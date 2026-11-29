@@ -63,6 +63,7 @@ enum Msg : uint8_t {
                       // block that holds text (a sign); the server checks and decides
     C_VOICE   = 13,   // u8 codec, u16 seq, u8 flags, rest = the voice data (unreliable; see VoiceChat.h)
     C_VOICE_STATE = 14, // u8 flags (muted, deafened, enabled)
+    C_SKIN    = 15,   // u16 length, PNG bytes   what you look like (the server passes it on)
     C_MOD_MSG = 11,   // str channel, str data   a mod's message to the server's mods (Lua:
                       // engine.send_to_server -> on_mod_message). Text only, never run.
 
@@ -110,6 +111,7 @@ enum Msg : uint8_t {
     S_BLOCK_TEXT = 89,// i32 x y z, u8 has (0: none now), then BlockText (writeText)   a block's text changed
     S_VOICE   = 92,   // u16 speaker, u8 codec, u16 seq, u8 gain, u8 flags, rest = the voice data (unreliable)
     S_VOICE_STATE = 93, // u16 id, u8 flags (speaking, muted, deafened, server-muted, enabled)
+    S_SKIN    = 94,   // u16 id, u16 length, PNG bytes   what that player looks like
     S_MOD_MSG = 86,   // str channel, str data   a server mod's message to this game's mods (Lua:
                       // engine.send_to_player -> on_server_message). Text only, never run.
     S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded  (your real position)
@@ -1359,6 +1361,7 @@ void GameServer::handleHello(Client& c, const uint8_t* data, size_t size) {
             if (spawnFor && spawnFor(name, saved)) hint = saved;
             c.spawnHint = hint;
             c.hasSpawnHint = true;
+            m_loadBoostUntil = net::clockSeconds() + 30.0;     // (loads faster while they log in)
         }
     }
     c.challenged = true;
@@ -1417,6 +1420,8 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     c.name = name;
     c.viewDistance = std::clamp(view, 2, m_maxView);
     c.joined = true;
+    c.joinedAt = net::clockSeconds();
+    m_loadBoostUntil = c.joinedAt + 20.0;               // (their surroundings load faster for a while)
 
     // Spawn: where they were last time (dedicated server), else on the ground at the world
     // spawn if it's loaded, else next to the host
@@ -2080,6 +2085,8 @@ void GameServer::dropClient(uint16_t id) {
     }
 }
 
+bool GameServer::loadBoost() const { return net::clockSeconds() < m_loadBoostUntil; }
+
 void GameServer::streamChunks(Client& c) {
     const World::ChunkCoord center = chunkOf(c.position);
     const int view = c.viewDistance;
@@ -2115,6 +2122,12 @@ void GameServer::streamChunks(Client& c) {
         sendTo(c.peer, w);
         c.sentChunks.insert(cc);
         ++sent;
+        if (c.joinedAt > 0.0) {
+            ++c.chunksSentTotal;
+            if (c.chunksSentTotal == 1 || c.chunksSentTotal == 25)
+                std::cout << "[Server] " << c.name << ": " << (c.chunksSentTotal == 1 ? "first chunk" : "25 chunks") << " sent "
+                          << (net::clockSeconds() - c.joinedAt) << " s after joining" << std::endl;
+        }
     }
 }
 
