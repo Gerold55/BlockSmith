@@ -142,6 +142,34 @@ end
 -- LAYOUT — shared by drawing and clicking
 -- ===========================================================================
 
+-- Buttons other mods add: pause_menu.add_button({ label = "Advancements", action = function() ... end [, disabled = ..., danger = ...] })
+-- They sit above "Options...". (The list is shared, so a mod that loads before this file can add its button too.)
+pause_menu = pause_menu or {}
+pause_menu.extra = pause_menu.extra or {}
+if not pause_menu.add_button then
+    function pause_menu.add_button(def)
+        assert(type(def) == "table" and def.label and def.action, "pause_menu.add_button({ label = ..., action = function })")
+        for _, b in ipairs(pause_menu.extra) do if b.label == def.label then return end end
+        table.insert(pause_menu.extra, def)
+    end
+end
+
+local function merged_buttons()
+    local extra = pause_menu.extra
+    if #extra == 0 then return Buttons end
+    local out, placed = {}, false
+    for _, b in ipairs(Buttons) do
+        if not placed and b.label == "Options..." then
+            for _, e in ipairs(extra) do out[#out + 1] = e end
+            out[#out + 1] = { gap = 0 }
+            placed = true
+        end
+        out[#out + 1] = b
+    end
+    if not placed then for _, e in ipairs(extra) do out[#out + 1] = e end end
+    return out
+end
+
 local function compute_layout(W, H)
     local S = math.min(W / 480, H / 360)
     S = clamp(math.floor(S * 2) / 2, 1, 4)
@@ -150,13 +178,14 @@ local function compute_layout(W, H)
     local bw, bh = Theme.button_w * S, Theme.button_h * S
 
     -- Total height of title + buttons, so the whole block is centred
+    local list = merged_buttons()
     local total = text_height(fs) + Theme.title_gap * S
-    for i, b in ipairs(Buttons) do
+    for i, b in ipairs(list) do
         if b.gap then
             total = total + b.gap * S
         else
             total = total + bh
-            if i < #Buttons then total = total + Theme.button_gap * S end
+            if i < #list then total = total + Theme.button_gap * S end
         end
     end
 
@@ -167,7 +196,7 @@ local function compute_layout(W, H)
     y = y + text_height(fs) + Theme.title_gap * S
 
     local x = math.floor((W - bw) / 2)
-    for _, b in ipairs(Buttons) do
+    for _, b in ipairs(list) do
         if b.gap then
             y = y + b.gap * S
         else

@@ -1,0 +1,8 @@
+{
+  "name": "craft_and_ruin:jungle",
+  "trunk_provider": "log_jungle",
+  "foliage_provider": "leaves_jungle",
+  "trunk_placer": { "type": "straight", "base_height": 9, "height_rand_a": 5 },
+  "foliage_placer": { "type": "jungle", "radius": 3 },
+  "placement": [ { "biome": "jungle", "weight": 65 } ]
+}

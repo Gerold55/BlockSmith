@@ -1,0 +1,18 @@
+{
+  "display": {
+    "title": "Benched",
+    "description": "Place a workbench",
+    "icon": "workbench",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "place": {
+      "trigger": "block_placed",
+      "conditions": {
+        "block": "workbench"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:getting_wood"
+}

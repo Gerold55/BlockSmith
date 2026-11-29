@@ -262,12 +262,33 @@ function M.install(engine)
             end
             total = total + layer.depth
             if total > 256 then return nil, "superflat layers cannot exceed 256 blocks total" end
-            layer.id = resolve_block(layer.node)
+            layer.id = (layer.node == "air") and 0 or resolve_block(layer.node)
             if not layer.id then
                 return nil, "superflat layer " .. i .. " references missing block '" .. layer.node .. "'"
             end
         end
         return layers, total
+    end
+
+    -- The biome of a superflat world (world option mapgen_flat_biome): its name, grass and leaf
+    -- colours, and whether it is cold (snow and ice weather)
+    local FLAT_BIOMES = {
+        plains         = { grass = { 145, 189, 89 },  foliage = { 119, 171, 47 } },
+        forest         = { grass = { 121, 192, 90 },  foliage = { 78, 156, 51 } },
+        birch_forest   = { grass = { 136, 187, 103 }, foliage = { 107, 169, 64 } },
+        taiga          = { grass = { 134, 183, 131 }, foliage = { 104, 164, 100 } },
+        snowy_plains   = { grass = { 128, 180, 151 }, foliage = { 96, 161, 123 }, cold = true },
+        desert         = { grass = { 191, 183, 85 },  foliage = { 174, 164, 42 } },
+        savanna        = { grass = { 191, 183, 85 },  foliage = { 174, 164, 42 } },
+        jungle         = { grass = { 89, 201, 60 },   foliage = { 48, 187, 11 } },
+        swamp          = { grass = { 106, 112, 57 },  foliage = { 106, 112, 57 } },
+        ocean          = { grass = { 142, 185, 113 }, foliage = { 113, 167, 77 } },
+        the_void       = { grass = { 145, 189, 89 },  foliage = { 119, 171, 47 } },
+    }
+    local function flat_biome_name()
+        local name = read_world_option("mapgen_flat_biome")
+        if type(name) == "string" and FLAT_BIOMES[name] then return name end
+        return "plains"
     end
 
     -- The style in force RIGHT NOW: the one saved with the world, else the mod's own choice.
@@ -378,7 +399,7 @@ function M.install(engine)
         if type(weather) ~= "table" or type(weather.is_cold) ~= "function" or wrapped_weather[weather.is_cold] then return end
         local original = weather.is_cold
         local function wrapper(...)
-            if is_flat() then return false end
+            if is_flat() then return FLAT_BIOMES[flat_biome_name()].cold == true end
             return original(...)
         end
         wrapped_weather[wrapper] = true
@@ -400,15 +421,15 @@ function M.install(engine)
             world_seed = finite(seed) and seed or 0
             if type(mod_set_seed) == "function" then return mod_set_seed(seed) end
         end
-        wrap_hook("get_biome", function() return "plains" end, function(x, z)
+        wrap_hook("get_biome", function() return flat_biome_name() end, function(x, z)
             if not build_biome_generator() then return "plains" end
             local biome = choose_biome(floor(x), floor(z))
             return biome and biome.name or "plains"
         end)
         wrap_hook("get_surface_height", function() local _, total = flat_state(); return (total or 1) - 1 end)
         wrap_hook("get_terrain_height", function() local _, total = flat_state(); return (total or 1) - 1 end)
-        wrap_hook("get_grass_color", function() return 145, 189, 89 end)
-        wrap_hook("get_foliage_color", function() return 119, 171, 47 end)
+        wrap_hook("get_grass_color", function() local c = FLAT_BIOMES[flat_biome_name()].grass; return c[1], c[2], c[3] end)
+        wrap_hook("get_foliage_color", function() local c = FLAT_BIOMES[flat_biome_name()].foliage; return c[1], c[2], c[3] end)
         wrap_weather()
         do
             local previous_update = _G.on_update

@@ -1,0 +1,18 @@
+{
+  "display": {
+    "title": "A Seed of a Tree",
+    "description": "Plant a sapling",
+    "icon": "sapling_oak",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "plant": {
+      "trigger": "block_placed",
+      "conditions": {
+        "block": "sapling_*"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:getting_wood"
+}

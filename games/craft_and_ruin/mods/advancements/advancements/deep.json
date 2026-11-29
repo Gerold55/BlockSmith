@@ -1,0 +1,18 @@
+{
+  "display": {
+    "title": "Into the Deep",
+    "description": "Dive into the deep ocean",
+    "icon": "kelp",
+    "frame": "goal",
+    "hidden": false
+  },
+  "criteria": {
+    "deep": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "deep_ocean"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:root"
+}

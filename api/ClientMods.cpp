@@ -104,11 +104,14 @@ do
     local _os = os
     os = { time = _os.time, clock = _os.clock, date = _os.date, difftime = _os.difftime }
     local _load = load
-    load = function(chunk, name, mode, env) return _load(chunk, name, "t", env) end
+    load = function(chunk, name, mode, ...)
+        if select('#', ...) == 0 then return _load(chunk, name, "t") end
+        return _load(chunk, name, "t", ...)
+    end
 end
 
 local callbacks = { update = {}, hud = {}, key = {}, chat_message = {}, right_click_block = {},
-                    dig_block = {}, join = {}, leave = {} }
+                    dig_block = {}, join = {}, leave = {}, server_message = {} }
 local commands = {}
 
 for kind, list in pairs(callbacks) do
@@ -153,11 +156,203 @@ function client.dofile(file)
     return f()
 end
 
+
+-- Key bindings: client.register_keybind(id, { label = "Push to talk", default = ui.keys.V }, function(action, mods) ... end)
+-- The player can change the key in Settings > Controls; the choice is kept in the mod's storage.
+-- Keys a mod simply compares against (key == ui.keys.G in register_on_key) are listed there too, so the
+-- player can move them: the engine notes which keys each mod looks up, and swaps the key before the mod sees it.
+local keybinds, key_order = {}, {}
+local used_keys = {}                 -- mod -> { [code] = name }: keys the mod looked up in ui.keys
+local dispatch_mod = nil             -- the mod whose callback is running
+local remap_cache = {}               -- mod -> { to = { [orig] = new }, from = { [new] = orig } }
+do
+    local real = ui.keys
+    ui.keys = setmetatable({}, {
+        __index = function(_, name)
+            local code = real[name]
+            local mod = dispatch_mod or client.get_current_modname()
+            if type(code) == "number" and mod then
+                used_keys[mod] = used_keys[mod] or {}
+                used_keys[mod][code] = tostring(name)
+            end
+            return code
+        end,
+        __pairs = function() return pairs(real) end,
+    })
+end
+local function bind_key(b)
+    local v = tonumber(__storage_get(b.mod, "__key_" .. b.id))
+    return v and math.floor(v) or b.default
+end
+local function remaps(mod)
+    local r = remap_cache[mod]
+    if not r then
+        r = { to = {}, from = {} }
+        for _, k in ipairs(__storage_keys(mod)) do
+            local orig = k:match("^__remap_(%d+)$")
+            if orig then
+                local new = tonumber(__storage_get(mod, k))
+                if new then r.to[tonumber(orig)] = new; r.from[new] = tonumber(orig) end
+            end
+        end
+        remap_cache[mod] = r
+    end
+    return r
+end
+-- the key the mod should see for a physical key (nil: this mod no longer gets that key)
+local function translate_key(mod, key)
+    local r = remaps(mod)
+    if r.from[key] then return r.from[key] end
+    if r.to[key] then return nil end
+    return key
+end
+function client.register_keybind(id, def, fn)
+    if type(id) ~= "string" or id == "" or id:find("[%s/]") then error("client.register_keybind needs an id without spaces", 2) end
+    if type(def) ~= "table" or type(def.default) ~= "number" then error("client.register_keybind needs { label = ..., default = a key }", 2) end
+    if type(fn) ~= "function" then error("client.register_keybind needs a function(action, mods)", 2) end
+    local mod = client.get_current_modname() or "?"
+    local k = mod .. "/" .. id
+    if not keybinds[k] then key_order[#key_order + 1] = k end
+    local b = { mod = mod, id = id, label = tostring(def.label or id), default = math.floor(def.default), fn = fn }
+    keybinds[k] = b
+    return {
+        key = function() return bind_key(b) end,                                      -- the key code now
+        name = function() return client.key_name and client.key_name(bind_key(b)) or tostring(bind_key(b)) end,
+    }
+end
+function __dispatch_keybinds(key, action, mods)
+    for _, k in ipairs(key_order) do
+        local b = keybinds[k]
+        if b and not b.dead and bind_key(b) == key then
+            dispatch_mod = b.mod
+            local ok, r = pcall(b.fn, action, mods)
+            dispatch_mod = nil
+            if not ok then b.dead = true; __client_error(b.mod, "keybind " .. b.id, tostring(r)) end
+        end
+    end
+end
+-- runs one callback; for keys, after the player's remapping
+local function call_cb(kind, c, ...)
+    dispatch_mod = c.mod
+    local ok, r
+    if kind == "key" then
+        local key, action, kmods = ...
+        local k2 = translate_key(c.mod, key)
+        if k2 == nil then ok, r = true, nil else ok, r = pcall(c.fn, k2, action, kmods) end
+    else
+        ok, r = pcall(c.fn, ...)
+    end
+    dispatch_mod = nil
+    return ok, r
+end
+function __client_keybinds()
+    local out = {}
+    local registered = {}
+    for _, k in ipairs(key_order) do
+        local b = keybinds[k]
+        registered[b.mod] = registered[b.mod] or {}
+        registered[b.mod][b.default] = true
+        out[#out + 1] = { mod = b.mod, id = b.id, label = b.label, key = bind_key(b), default = b.default }
+    end
+    -- keys a mod just compares against: "@<code>" entries
+    local mods_used = {}
+    for mod in pairs(used_keys) do mods_used[#mods_used + 1] = mod end
+    table.sort(mods_used)
+    for _, mod in ipairs(mods_used) do
+        local codes = {}
+        for code in pairs(used_keys[mod]) do
+            if code ~= 256 and not (registered[mod] and registered[mod][code]) then codes[#codes + 1] = code end
+        end
+        table.sort(codes)
+        for _, code in ipairs(codes) do
+            local r = remaps(mod)
+            out[#out + 1] = { mod = mod, id = "@" .. code, label = 'Uses the "' .. used_keys[mod][code] .. '" key',
+                              key = r.to[code] or code, default = code }
+        end
+    end
+    return out
+end
+function __client_set_keybind(mod, id, key)
+    local code = id:match("^@(%d+)$")
+    if code then
+        if not used_keys[mod] or not used_keys[mod][tonumber(code)] then return false end
+        if key == tonumber(code) then __storage_set(mod, "__remap_" .. code) else __storage_set(mod, "__remap_" .. code, tostring(key)) end
+        remap_cache[mod] = nil
+        return true
+    end
+    local b = keybinds[mod .. "/" .. id]
+    if not b then return false end
+    if key == b.default then __storage_set(mod, "__key_" .. id) else __storage_set(mod, "__key_" .. id, tostring(key)) end
+    return true
+end
+function __client_reset_keybinds()
+    for _, b in pairs(keybinds) do __storage_set(b.mod, "__key_" .. b.id) end
+    for mod in pairs(used_keys) do
+        for _, k in ipairs(__storage_keys(mod)) do
+            if k:match("^__remap_%d+$") then __storage_set(mod, k) end
+        end
+        remap_cache[mod] = nil
+    end
+end
+
+
+-- Screens: client.register_screen(name, { render = function(W, H), click = function(x, y, W, H), key = function(key, action, mods) -> true if used,
+--                                         scroll = function(dy), on_close = function() }); client.open_screen(name); client.close_screen()
+local screens, open_name = {}, nil
+function client.register_screen(name, def)
+    if type(name) ~= "string" or name == "" then error("client.register_screen needs a name", 2) end
+    if type(def) ~= "table" or type(def.render) ~= "function" then error("client.register_screen needs { render = function(W, H) ... end }", 2) end
+    screens[name] = { def = def, mod = client.get_current_modname() or "?" }
+end
+local function screen_fail(sc, what, err)
+    __client_error(sc.mod, "screen " .. what, tostring(err))
+    local was = open_name
+    open_name = nil
+    if was then __set_paused(false) end
+end
+function client.open_screen(name)
+    local sc = screens[name]
+    if not sc then error("client.open_screen: no screen called " .. tostring(name), 2) end
+    if not __in_world() then return false end
+    open_name = name
+    __set_paused(true)
+    return true
+end
+function client.close_screen()
+    local name = open_name
+    if not name then return end
+    open_name = nil
+    __set_paused(false)
+    local sc = screens[name]
+    if sc and sc.def.on_close then pcall(sc.def.on_close) end
+end
+function client.is_screen_open(name) return open_name ~= nil and (name == nil or open_name == name) end
+function __screen_open() return open_name ~= nil end
+function __screen_call(what, ...)
+    local sc = open_name and screens[open_name]
+    if not sc then return false end
+    local f = sc.def[what]
+    if type(f) ~= "function" then return false end
+    dispatch_mod = sc.mod
+    local ok, r = pcall(f, ...)
+    dispatch_mod = nil
+    if not ok then screen_fail(sc, what, r); return false end
+    return r == true
+end
+function __screen_check(paused)
+    if open_name and not paused then                      -- the engine resumed the game (Escape)
+        local sc = screens[open_name]
+        open_name = nil
+        if sc and sc.def.on_close then pcall(sc.def.on_close) end
+    end
+end
+
 function __client_dispatch(kind, ...)
+    if kind == "key" then __dispatch_keybinds(...) end
     local handled = false
     for _, c in ipairs(callbacks[kind]) do
         if not c.dead then
-            local ok, r = pcall(c.fn, ...)
+            local ok, r = call_cb(kind, c, ...)
             if not ok then
                 c.dead = true                       -- one error: that callback stops
                 __client_error(c.mod, "register_on_" .. kind, tostring(r))
@@ -251,6 +446,10 @@ void ClientMods::bridge(sol::table from, sol::table to, const std::string& fromN
 }
 
 void ClientMods::init(sol::state& gameLua, const std::string& folder) {
+    // (init again = a reload: close a screen that is open, forget what the old state loaded; storage stays)
+    if (m_lua && screenOpen() && setPaused) setPaused(false);
+    m_modFolders.clear(); m_modNames.clear(); m_loading.clear(); m_loadErrors.clear(); m_onAtStartup.clear();
+    m_modPaths.clear(); m_textures.clear(); m_where.clear(); m_address.clear(); m_inCallback = false;
     m_game = gameLua.lua_state();
     m_folder = folder;
     m_lua = std::make_unique<sol::state>();
@@ -379,6 +578,8 @@ void ClientMods::init(sol::state& gameLua, const std::string& folder) {
         else m_storage[mod].erase(key);
         saveStorage(mod);
     };
+    L["__set_paused"] = [this](bool p) { if (setPaused) setPaused(p); };
+    L["__in_world"] = [this]() { return active() && !m_where.empty(); };
     L["__storage_keys"] = [this](const std::string& mod, sol::this_state ts) {
         sol::state_view lv(ts);
         sol::table t = lv.create_table();
@@ -492,6 +693,19 @@ void ClientMods::load() {
         }
         inits.push_back(entry.path() / "init.lua");
     }
+    // The mods a server provides (clientmods/_server/<server>): all on for this session; the player's own mod wins a clash
+    if (!m_serverRoot.empty()) {
+        for (const auto& entry : fs::directory_iterator(m_serverRoot, ec)) {
+            if (!entry.is_directory()) continue;
+            const std::string name = entry.path().filename().string();
+            if (name.empty() || name[0] == '_' || name[0] == '.') continue;
+            if (!fs::exists(entry.path() / "init.lua", ec)) continue;
+            const auto mine = m_onAtStartup.find(name);
+            if (mine != m_onAtStartup.end()) { std::cout << "[Client mods] the server's " << name << " is not used: you have a mod with that name" << std::endl; continue; }
+            std::cout << "[Client mods] " << name << " comes from the server" << std::endl;
+            inits.push_back(entry.path() / "init.lua");
+        }
+    }
     modorder::sortRoot(inits, 0);
     modorder::applyDepends(inits);
     std::cout << "[Client mods] " << m_onAtStartup.size() << " found, " << inits.size()
@@ -596,7 +810,8 @@ bool ClientMods::setEnabled(const std::string& name, bool on, std::string& error
     std::ofstream out(file, std::ios::trunc);
     for (const auto& l : lines) out << l << "\n";
     if (!out) { error = "Could not save " + file.generic_string(); return false; }
-    std::cout << "[Client mods] " << name << " will be " << (on ? "on" : "off") << " after a restart" << std::endl;
+    std::cout << "[Client mods] " << name << " is now " << (on ? "on" : "off") << " (reloading)" << std::endl;
+    m_reloadRequested = true;
     return true;
 }
 
@@ -693,4 +908,92 @@ bool ClientMods::command(const std::string& text) {
         return true;
     }
     return r.get_type() == sol::type::boolean && r.get<bool>();
+}
+
+std::vector<ClientMods::KeyBind> ClientMods::keybinds() const {
+    std::vector<KeyBind> out;
+    if (!m_lua) return out;
+    sol::protected_function f = (*m_lua)["__client_keybinds"];
+    if (!f.valid()) return out;
+    sol::protected_function_result r = f();
+    if (!r.valid() || r.get_type() != sol::type::table) return out;
+    sol::table t = r;
+    const std::vector<Info> infos = list();
+    for (size_t i = 1;; ++i) {
+        sol::object o = t[i];
+        if (!o.is<sol::table>()) break;
+        sol::table e = o.as<sol::table>();
+        KeyBind b;
+        sol::optional<std::string> mod = e["mod"], id = e["id"], label = e["label"];
+        sol::optional<int> key = e["key"], def = e["default"];
+        if (!mod || !id) continue;
+        b.mod = *mod; b.id = *id; b.label = label.value_or(*id);
+        b.key = key.value_or(0); b.defaultKey = def.value_or(0);
+        b.modTitle = b.mod;
+        for (const auto& inf : infos) if (inf.name == b.mod && !inf.title.empty()) b.modTitle = inf.title;
+        out.push_back(b);
+    }
+    return out;
+}
+
+bool ClientMods::setKeybind(const std::string& mod, const std::string& id, int key, std::string& error) {
+    if (!m_lua) { error = "Client mods aren't running."; return false; }
+    if (key == 256) { error = "Escape is reserved for menus."; return false; }
+    if (key >= 1000) { error = "Client mod controls need a keyboard key."; return false; }
+    if (key < 32 || key > 348) { error = "That key can't be used."; return false; }
+    sol::protected_function f = (*m_lua)["__client_set_keybind"];
+    if (!f.valid()) { error = "Unknown control."; return false; }
+    sol::protected_function_result r = f(mod, id, key);
+    if (!r.valid() || r.get_type() != sol::type::boolean || !r.get<bool>()) { error = "Unknown control."; return false; }
+    return true;
+}
+
+void ClientMods::resetKeybinds() {
+    if (!m_lua) return;
+    sol::protected_function f = (*m_lua)["__client_reset_keybinds"];
+    if (f.valid()) f();
+}
+
+bool ClientMods::screenOpen() const {
+    if (!m_lua || !active() || m_where.empty()) return false;
+    sol::protected_function f = (*m_lua)["__screen_open"];
+    if (!f.valid()) return false;
+    sol::protected_function_result r = f();
+    return r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
+}
+
+void ClientMods::screenRender(float W, float H) {
+    if (!m_lua) return;
+    sol::protected_function f = (*m_lua)["__screen_call"];
+    if (f.valid()) f("render", W, H);
+}
+
+void ClientMods::screenClick(float x, float y, float W, float H) {
+    if (!m_lua) return;
+    sol::protected_function f = (*m_lua)["__screen_call"];
+    if (f.valid()) f("click", x, y, W, H);
+}
+
+bool ClientMods::screenKey(int key, int action, int mods) {
+    if (!m_lua) return false;
+    sol::protected_function f = (*m_lua)["__screen_call"];
+    if (!f.valid()) return false;
+    sol::protected_function_result r = f("key", key, action, mods);
+    return r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
+}
+
+void ClientMods::screenScroll(float dy) {
+    if (!m_lua) return;
+    sol::protected_function f = (*m_lua)["__screen_call"];
+    if (f.valid()) f("scroll", dy);
+}
+
+void ClientMods::screenCheck(bool paused) {
+    if (!m_lua) return;
+    sol::protected_function f = (*m_lua)["__screen_check"];
+    if (f.valid()) f(paused);
+}
+
+void ClientMods::serverMessage(const std::string& channel, const std::string& data) {
+    if (active() && !m_where.empty()) callDispatch(*m_lua, m_inCallback, "server_message", channel, data);
 }

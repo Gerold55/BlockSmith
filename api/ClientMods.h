@@ -80,6 +80,35 @@ public:
     // ".name args" typed in chat (without the dot) -> true if a client mod has that command
     bool command(const std::string& text);
 
+    // ---- Key bindings client mods register (client.register_keybind): listed in Settings > Controls ----
+    struct KeyBind {
+        std::string mod, modTitle, id, label;
+        int key = 0, defaultKey = 0;
+    };
+    std::vector<KeyBind> keybinds() const;
+    bool setKeybind(const std::string& mod, const std::string& id, int key, std::string& error);
+    void resetKeybinds();
+
+    // ---- Reloading without a restart, and mods a server provides ----
+    // setEnabled() (the Mods screen) asks for a reload; main.cpp does it between frames (init + addClientModWorldApi + load)
+    bool takeReloadRequest() { const bool r = m_reloadRequested; m_reloadRequested = false; return r; }
+    void requestReload() { m_reloadRequested = true; }
+    // A folder with one folder per mod (clientmods/_server/<server>): all of them run this session. "" = none.
+    void setServerMods(const std::string& folder) { m_serverRoot = folder; }
+    const std::string& serverMods() const { return m_serverRoot; }
+
+    // ---- Screens client mods open (client.register_screen / client.open_screen) ----
+    // The game is paused and the mouse is free while one is open; main.cpp draws it where the pause menu goes.
+    bool screenOpen() const;
+    void screenRender(float W, float H);
+    void screenClick(float x, float y, float W, float H);
+    bool screenKey(int key, int action, int mods);       // true: the screen used the key
+    void screenScroll(float dy);
+    void screenCheck(bool paused);                       // the game was resumed (Escape): the screen closes
+    void serverMessage(const std::string& channel, const std::string& data);
+    // Set by main.cpp: true = pause the game and free the mouse, false = give them back
+    std::function<void(bool)> setPaused;
+
     // A bare picture name ("map_frame.png") used by a client mod -> its full path ("" = not ours)
     std::string texturePath(const std::string& name) const;
 
@@ -109,4 +138,6 @@ private:
     ClientModRules m_rules = ClientModRules::unlimited();
     std::string m_where, m_address;                          // for join / leave
     bool m_inCallback = false;                               // no chat feedback loops
+    bool m_reloadRequested = false;
+    std::string m_serverRoot;
 };

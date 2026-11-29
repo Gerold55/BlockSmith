@@ -1,0 +1,12 @@
+{
+  "name": "craft_and_ruin:big_oak",
+  "trunk_provider": "log_oak",
+  "foliage_provider": "leaves_oak",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "fancy", "base_height": 8, "height_rand_a": 3, "branch_count": 3, "branch_length": 3 },
+  "foliage_placer": { "type": "fancy", "radius": 3, "height": 5 },
+  "placement": [
+    { "biome": "plains", "weight": 12 }, { "biome": "forest", "weight": 12 }, { "biome": "flower_forest", "weight": 12 },
+    { "biome": "meadow", "weight": 12 }, { "biome": "basalt_hills", "weight": 12 }
+  ]
+}

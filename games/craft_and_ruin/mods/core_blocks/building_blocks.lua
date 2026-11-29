@@ -12,21 +12,21 @@ local function slab_and_stairs(material, desc, texture, def)
 end
 
 local woods = {
-    { "oak", "Oak", "textures/planks_oak.png" },
-    { "birch", "Birch", "textures/planks_birch.png" },
-    { "spruce", "Spruce", "textures/cw_spruce_planks.png" },
-    { "jungle", "Jungle", "textures/planks_jungle.png" },
+    { "oak", "Oak", "planks_oak.png" },
+    { "birch", "Birch", "planks_birch.png" },
+    { "spruce", "Spruce", "cw_spruce_planks.png" },
+    { "jungle", "Jungle", "planks_jungle.png" },
 }
 for _, w in ipairs(woods) do
     slab_and_stairs(w[1], w[2], w[3], { tool = "axe", hardness = 2 })
     if signs and signs.register then
         signs.register("sign_" .. w[1], {
             texture = w[3],
-            inventory_image = "textures/sign_" .. w[1] .. ".png",
+            inventory_image = "sign_" .. w[1] .. ".png",
             description = w[2] .. " Sign",
         })
     end
 end
-slab_and_stairs("stone", "Stone", "textures/cw_stone.png", { tool = "pickaxe", hardness = 1.5 })
-slab_and_stairs("andesite", "Andesite", "textures/andesite.png", { tool = "pickaxe", hardness = 1.5 })
+slab_and_stairs("stone", "Stone", "cw_stone.png", { tool = "pickaxe", hardness = 1.5 })
+slab_and_stairs("andesite", "Andesite", "andesite.png", { tool = "pickaxe", hardness = 1.5 })
 

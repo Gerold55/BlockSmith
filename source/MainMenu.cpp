@@ -113,8 +113,23 @@ MainMenu::MainMenu() {
     centerButtons.push_back({ "quit",         "Exit Game",    -0.30f, -0.32f, 0.60f, 0.08f });
 
     // Top-right header buttons
+    topRightButtons.push_back({ "language",     "Language", 0.31f, 0.86f, 0.20f, 0.08f });
     topRightButtons.push_back({ "texturepacks", "Textures", 0.53f, 0.86f, 0.20f, 0.08f });
     topRightButtons.push_back({ "mods",         "Mods",     0.75f, 0.86f, 0.20f, 0.08f });
+}
+
+void MainMenu::setButtonLabel(const std::string& id, const std::string& label) {
+    for (auto* list : { &centerButtons, &topRightButtons })
+        for (auto& b : *list)
+            if (b.id == id) b.label = label;
+}
+
+bool MainMenu::hoveredButton(std::string& id, std::string& label) const {
+    id.clear(); label.clear();
+    for (const auto* list : { &centerButtons, &topRightButtons })
+        for (const auto& b : *list)
+            if (b.isHovered) { id = b.id; label = b.label; return true; }
+    return false;
 }
 
 MainMenu::~MainMenu() {
@@ -728,6 +743,12 @@ void MainMenu::updateAndBuildBuffers(double mouseX, double mouseY, int screenWid
             pxs(ix + q, iy, q - 1, q - 1, glm::vec4(0.60f, 0.45f, 0.30f, a));
             pxs(ix, iy + q, q - 1, q - 1, glm::vec4(0.55f, 0.58f, 0.62f, a));
             pxs(ix + q, iy + q, q - 1, q - 1, glm::vec4(0.40f, 0.62f, 0.90f, a));
+        } else if (btn.id == "language") {
+            // a speech bubble with a tail
+            const glm::vec4 c(0.55f, 0.80f, 0.95f, a);
+            const float tail = std::max(2.0f, std::round(is * 0.25f));
+            pxs(ix, iy, is, is - tail, c);
+            pxs(ix + std::round(is * 0.2f), iy + is - tail, std::max(2.0f, std::round(is * 0.2f)), tail, c);
         } else {
             // a puzzle piece: a square with a knob on top and one on the right
             const float k = std::max(2.0f, std::round(is * 0.22f));
@@ -849,6 +870,7 @@ std::string MainMenu::handleMouseClick(double mouseX, double mouseY, int screenW
     for (auto& btn : topRightButtons) {
         if (ndcX >= btn.x && ndcX <= (btn.x + btn.w) && ndcY >= btn.y && ndcY <= (btn.y + btn.h)) {
             if (btn.id == "mods") return "mods";
+            if (btn.id == "language") return "language";
             if (btn.id == "texturepacks") return "texturepacks";
         }
     }

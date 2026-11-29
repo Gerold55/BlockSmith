@@ -14,6 +14,13 @@
 -- ---------------------------------------------------------------------------
 
 print("[UI] pause_menu.lua loaded")
+-- translations: the engine's own texts are in mods/base/lang/*.json (see lang.lua). Texts drawn
+-- as they are written here are looked up in a language file's "strings" section.
+local function tr(s)
+    if type(s) == "string" and lang and lang.gettext then return lang.gettext(s) end
+    return s
+end
+
 
 -- ===========================================================================
 -- THEME
@@ -55,8 +62,8 @@ local Theme = {
 
 local Title = "Game Menu"
 
--- Multiplayer: "Host Game" opens this world to other players (its label and status below
--- the buttons, including its encryption fingerprint, come from engine.get_network_info()).
+-- Multiplayer: "Host Game" opens this world to other players (its label and the status
+-- line below the buttons are updated every frame from engine.get_network_info()).
 local HostButton
 HostButton = { label = "Host Game", action = function()
     local info = engine.get_network_info()
@@ -88,20 +95,13 @@ local function update_network_buttons()
         HostButton.label = "Playing on a server"
         HostButton.disabled = true
         QuitButton.label = "Disconnect"
-        return "Connected to " .. (info.address or "a server") .. " - " .. info.players .. " online", false
+        return tr("Connected to ") .. (info.address or "a server") .. " - " .. info.players .. " online", false
     end
     HostButton.disabled = false
     QuitButton.label = "Quit to Title"
     if info.hosting then
         HostButton.label = "Stop Hosting"
-        local fingerprint = info.fingerprint or ""
-        if #fingerprint == 40 then
-            fingerprint = fingerprint:sub(1, 8) .. "-" .. fingerprint:sub(9, 16) .. "-" ..
-                          fingerprint:sub(17, 24) .. "-" .. fingerprint:sub(25, 32) .. "-" ..
-                          fingerprint:sub(33, 40)
-        end
-        return "Hosting on port " .. info.port .. " - " .. info.players .. " online. Friends join with your IP address.",
-               false, fingerprint ~= "" and ("Server fingerprint: " .. fingerprint) or nil
+        return tr("Hosting on port ") .. info.port .. " - " .. info.players .. " online. Friends join with your IP address.", false
     end
     HostButton.label = "Host Game"
     if HostButton.error then return HostButton.error, true end
@@ -126,6 +126,7 @@ local function rect(x, y, w, h, c)
 end
 
 local function text_width(str, scale)
+    str = tr(str)
     if ui.text_width then return ui.text_width(str, scale) end   -- exact, from the engine
     return #str * Theme.font.char_w * scale
 end
@@ -136,6 +137,7 @@ end
 
 -- `y` is the TOP of the text
 local function text(str, x, y, scale, c, S)
+    str = tr(str)
     y = y + (ui.text_height and ui.text_height(scale) or Theme.font.char_h * scale) * Theme.font.y_offset
     ui.draw_text(str, x + S, y + S, scale, c[1] * 0.25, c[2] * 0.25, c[3] * 0.25, c[4] or 1)  -- shadow
     ui.draw_text(str, x, y, scale, c[1], c[2], c[3], c[4] or 1)
@@ -149,6 +151,34 @@ end
 -- LAYOUT — shared by drawing and clicking
 -- ===========================================================================
 
+-- Buttons other mods add: pause_menu.add_button({ label = "Advancements", action = function() ... end [, disabled = ..., danger = ...] })
+-- They sit above "Options...". (The list is shared, so a mod that loads before this file can add its button too.)
+pause_menu = pause_menu or {}
+pause_menu.extra = pause_menu.extra or {}
+if not pause_menu.add_button then
+    function pause_menu.add_button(def)
+        assert(type(def) == "table" and def.label and def.action, "pause_menu.add_button({ label = ..., action = function })")
+        for _, b in ipairs(pause_menu.extra) do if b.label == def.label then return end end
+        table.insert(pause_menu.extra, def)
+    end
+end
+
+local function merged_buttons()
+    local extra = pause_menu.extra
+    if #extra == 0 then return Buttons end
+    local out, placed = {}, false
+    for _, b in ipairs(Buttons) do
+        if not placed and b.label == "Options..." then
+            for _, e in ipairs(extra) do out[#out + 1] = e end
+            out[#out + 1] = { gap = 0 }
+            placed = true
+        end
+        out[#out + 1] = b
+    end
+    if not placed then for _, e in ipairs(extra) do out[#out + 1] = e end end
+    return out
+end
+
 local function compute_layout(W, H)
     local S = math.min(W / 480, H / 360)
     S = clamp(math.floor(S * 2) / 2, 1, 4)
@@ -157,13 +187,14 @@ local function compute_layout(W, H)
     local bw, bh = Theme.button_w * S, Theme.button_h * S
 
     -- Total height of title + buttons, so the whole block is centred
+    local list = merged_buttons()
     local total = text_height(fs) + Theme.title_gap * S
-    for i, b in ipairs(Buttons) do
+    for i, b in ipairs(list) do
         if b.gap then
             total = total + b.gap * S
         else
             total = total + bh
-            if i < #Buttons then total = total + Theme.button_gap * S end
+            if i < #list then total = total + Theme.button_gap * S end
         end
     end
 
@@ -174,7 +205,7 @@ local function compute_layout(W, H)
     y = y + text_height(fs) + Theme.title_gap * S
 
     local x = math.floor((W - bw) / 2)
-    for _, b in ipairs(Buttons) do
+    for _, b in ipairs(list) do
         if b.gap then
             y = y + b.gap * S
         else
@@ -192,6 +223,9 @@ end
 local function draw_button(it, hovered, S, fs)
     local b = it.button
     local x, y, w, h = it.x, it.y, it.w, it.h
+    if hovered and not b.disabled and narrator and narrator.hover then
+        narrator.hover("pause:" .. tostring(b.label), tostring(b.label) .. ", " .. narrator.word("button"))
+    end
 
     local fill = b.disabled and C.button_off or (hovered and C.button_hover or C.button)
     local outline = (hovered and not b.disabled) and C.outline_hover or C.outline
@@ -218,7 +252,7 @@ function render_pause_menu(W, H)
     local L = compute_layout(W, H)
     local mx, my = ui.get_mouse()
 
-    local status, is_error, fingerprint = update_network_buttons()
+    local status, is_error = update_network_buttons()
 
     rect(0, 0, W, H, C.dim)
     text_centered(Title, L.cx, L.titleY, L.fs, C.title, L.S)
@@ -232,11 +266,6 @@ function render_pause_menu(W, H)
         local last = L.items[#L.items]
         local color = is_error and { 1.0, 0.45, 0.40, 1.0 } or { 0.75, 0.75, 0.75, 1.0 }
         text_centered(status, L.cx, last.y + last.h + 10 * L.S, L.fs * 0.85, color, L.S)
-        if fingerprint then
-            text_centered(fingerprint, L.cx,
-                          last.y + last.h + 10 * L.S + text_height(L.fs * 0.85) + 4 * L.S,
-                          L.fs * 0.8, color, L.S)
-        end
     end
 end
 

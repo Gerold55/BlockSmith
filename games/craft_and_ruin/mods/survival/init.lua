@@ -199,8 +199,8 @@ local function die(reason)
             local px, py, pz = engine.get_player_position()
             local stacks = {}
             for i = 1, hotbar.get_slot_count() do
-                local name, count = hotbar.get_slot(i)
-                if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count } end
+                local name, count, meta = hotbar.get_slot(i)
+                if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count, meta = meta } end
             end
             if survival.inventory and survival.inventory.all_stacks then
                 for _, s in ipairs(survival.inventory.all_stacks()) do stacks[#stacks + 1] = s end
@@ -208,7 +208,7 @@ local function die(reason)
             for _, s in ipairs(stacks) do
                 local a = math.random() * math.pi * 2
                 local speed = math.random() * 2.5
-                engine.drop_item(s.name, s.count, px, py + 1.2, pz, math.cos(a) * speed, 3 + math.random() * 2, math.sin(a) * speed, 0.5)
+                engine.drop_item(s.name .. ((s.meta and s.meta ~= "") and ("|" .. s.meta) or ""), s.count, px, py + 1.2, pz, math.cos(a) * speed, 3 + math.random() * 2, math.sin(a) * speed, 0.5)
             end
         end
         for i = 1, hotbar.get_slot_count() do hotbar.set_slot(i, "", 0) end

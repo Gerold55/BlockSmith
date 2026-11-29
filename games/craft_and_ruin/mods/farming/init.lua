@@ -82,9 +82,11 @@ local function is_farmland(name) return name == "farmland_dry" or name == "farml
 -- Farmland
 -- ---------------------------------------------------------------------------
 engine.register_block("farmland_dry", 1, 1, 1, { top = "cw_farming_soil.png", sides = "cw_dirt.png", bottom = "cw_dirt.png" }, nil, {
+    description = "Farmland (Dry)",
     walkable = true, pattern = "cube", in_creative = true, pick = "dirt", drops = "dirt", hardness = 0.6, tool = "shovel",
 })
 engine.register_block("farmland_wet", 1, 1, 1, { top = "cw_farming_soil_wet.png", sides = "cw_dirt.png", bottom = "cw_dirt.png" }, nil, {
+    description = "Farmland (Wet)",
     walkable = true, pattern = "cube", in_creative = true, pick = "dirt", drops = "dirt", hardness = 0.6, tool = "shovel",
 })
 

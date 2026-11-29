@@ -49,6 +49,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "ModOrder.h"
 #include "SafeReplace.h"
 #include "ClientMods.h"
+#include "ClientModSync.h"
 #include "Auth.h"
 #include <cstdlib>
 #include <iomanip>
@@ -67,6 +68,10 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "BlockTextLua.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
+#include "server/Narrator.h"
+#include "server/VoiceChat.h"    // voice chat: codecs, the server's routing, the client
+#include "server/VoiceNet.h"     // ...carried by Net.h's GameServer / GameClient
+#include "server/VoiceAudio.h"   // ...heard and spoken through OpenAL
 #include "TextureAnim.h"
 #include "VoxelVolume.h"
 #include "Spotlights.h"
@@ -109,6 +114,8 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "UiDraw.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
+#include "GroupsLua.h"  // groups.* and hardness.*
+#include "ToolsLua.h"   // the tools API (tools.*)
 #include "BlockModifiers.h"
 #include "RemoteLua.h"
 #include "UpdateCheck.h"
@@ -285,6 +292,9 @@ void hotbarSlotRect(const Hotbar& hb, int i, float W, float H, float& x, float& 
 // The player's client mods (clientmods/ folder, see ClientMods.h). Lives next to the game's Lua
 // state in main(); null before it's made and after it's gone.
 ClientMods* g_ClientMods = nullptr;
+cmsync::Client g_ClientModSync;                 // client mods the server we joined provides (ClientModSync.h)
+std::function<void()> g_ReloadClientMods;        // reload the client mods now (set where they are loaded)
+std::string g_ServerModsKey;                     // the server we are on, as a name for its cache folder and its saved answer
 bool g_FlyAllowed = true;   // creative players may fly (engine.set_fly_allowed)
 
 // Pick block: puts the block at `pos` in the player's hand - or the item its `pick` property
@@ -325,23 +335,26 @@ void pickBlock(sol::state& lua, World& world, const glm::ivec3& pos) {
     g_Hotbar->activeSlot = slot;
 }
 
-bool giveHotbarItem(const std::string& name, int count) {
+bool giveHotbarItem(const std::string& fullName, int count) {
     if (!g_Hotbar) return false;
+    // "name|data": a dropped tool comes back with its wear (ToolsLua.h)
+    const std::string name = toolslua::itemName(fullName);
+    const std::string stackMeta = toolslua::itemMeta(fullName);
     const uint8_t id = BlockRegistry::getInstance().getBlockId(name);
     if (id == 0) return false;
     const int n = std::max(1, count);
     for (int i = 0; i < g_Hotbar->slotCount; ++i) {
         HotbarSlot s = g_Hotbar->getSlot(i);
-        if (s.blockId == id && s.count + n <= 64) { g_Hotbar->setSlot(i, id, s.count + n); return true; }
+        if (s.blockId == id && s.meta.empty() && stackMeta.empty() && s.count + n <= 64) { g_Hotbar->setSlot(i, id, s.count + n); return true; }
     }
     for (int i = 0; i < g_Hotbar->slotCount; ++i) {
-        if (g_Hotbar->getSlot(i).blockId == 0) { g_Hotbar->setSlot(i, id, n); return true; }
+        if (g_Hotbar->getSlot(i).blockId == 0) { g_Hotbar->setSlot(i, id, n, &stackMeta); return true; }
     }
     // Hotbar full: a mod's inventory may take it - on_hotbar_full(name, count) -> true if stored
     if (g_Lua) {
         sol::protected_function hook = (*g_Lua)["on_hotbar_full"];
         if (hook.valid()) {
-            auto r = hook(name, n);
+            auto r = hook(fullName, n);
             if (r.valid() && r.get_type() == sol::type::boolean && r.get<bool>()) return true;
         }
     }
@@ -422,6 +435,12 @@ WorldRenderer* g_WorldRenderer = nullptr;   // client-side drawing of g_WorldIns
 // Multiplayer: the server runs inside this game while hosting; the client while joined.
 GameServer g_Server;
 GameClient g_Client;
+// Voice chat (VoiceChat.h): the routing (when this game hosts), and this game's microphone and speakers
+voice::Server g_VoiceServer;
+voice::Client g_Voice;
+voice::OpenALVoice g_VoiceAudio;
+voice::HostQueues g_VoiceHostQueues;
+std::set<uint16_t> g_VoiceKnown;
 
 // ---- Entities (mobs, dropped items): Entities.h / EntityLua.h ----
 // Run here in singleplayer and when hosting; joined to a server, the server runs them and this
@@ -460,7 +479,7 @@ glm::vec3 modelLightAt(const glm::vec3& pos);
 bool canPickUpItem(const std::string& item, int count);
 
 bool dropItemInWorld(const std::string& item, int count, const glm::vec3& pos, const glm::vec3& vel, float pickupDelay) {
-    if (item.empty() || count <= 0 || BlockRegistry::getInstance().getBlockId(item) == 0) return false;
+    if (item.empty() || count <= 0 || BlockRegistry::getInstance().getBlockId(toolslua::itemName(item)) == 0) return false;
     if (entitiesHere()) {
         Entity* e = g_Entities.get(g_Entities.dropItem(item, count, pos, vel));
         if (!e) return false;
@@ -532,6 +551,7 @@ std::string g_WorldError;
 // LOADING timed out but the chunk under the player isn't loaded (e.g. its save file can't be
 // read yet): the loading screen says so and offers Esc = back to the menu, while it keeps trying
 bool g_SpawnChunkWaiting = false;
+bool g_LoadingBackdrop = false;   // the loading screen has the game's panorama behind it (render_loading gets it as info.backdrop)
 bool g_ShowDebugInfo = false;   // F3: FPS, ping and multiplayer info in the top-left corner
 std::string g_GpuName;          // graphics card in use (shown on F3)
 float g_Fps = 0.0f;       // frames per second, updated twice a second (shown by /netstats)   // why the last connection failed/ended (shown on the Multiplayer screen)
@@ -551,7 +571,8 @@ bool g_SpawnPlaced = false;
 double g_LoadStartTime = 0.0;
 float g_LoadingProgress = 0.0f;
 constexpr int kSpawnReadyRadius = 2;        // chunks around the spawn that must be ready
-constexpr double kLoadTimeoutSec = 30.0;    // start anyway after this long
+constexpr double kLoadTimeoutSec = 120.0;   // start anyway after this long
+constexpr double kLoadStallSec = 25.0;      // ...or when no chunk has become ready for this long
 
 struct WaterColors {
     glm::vec3 shallow;
@@ -563,6 +584,7 @@ enum class GameState {
     WORLD_SELECT,   // singleplayer world list (drawn by world_select.lua)
     MODS,           // installed mods list (drawn by mods_menu.lua)
     TEXTURE_PACKS,  // texture pack picker (drawn by texture_packs.lua)
+    LANGUAGE,       // language picker (drawn by language_menu.lua)
     SETTINGS,       // settings from the title screen (drawn by settings_menu.lua)
     MULTIPLAYER,    // server list / joining (drawn by multiplayer.lua)
     LOADING,
@@ -738,6 +760,7 @@ struct WorldMeta {
     glm::vec3 position{0.0f};
     float yaw = 0.0f, pitch = 0.0f;
     std::vector<std::pair<std::string, int>> hotbar;   // block name ("" = empty), count
+    std::vector<std::string> hotbarMeta;               // each stack's data ("" = none)
     std::string game;                                  // games/<folder> this world belongs to ("" = older save)
     std::string timeLine;                              // "time=<days> <speed>" (DayTime.h), "" = new
     std::string dimension;                             // where the player is ("" = the overworld)
@@ -775,10 +798,13 @@ bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
             const int idx = std::atoi(key.c_str() + 6);
             std::string name;
             int count = 0;
-            val >> name >> count;
+            std::string stackMeta;
+            val >> name >> count >> stackMeta;
             if (idx >= 1 && idx <= 64) {
                 if (static_cast<int>(meta.hotbar.size()) < idx) meta.hotbar.resize(idx);
+                if (static_cast<int>(meta.hotbarMeta.size()) < idx) meta.hotbarMeta.resize(idx);
                 meta.hotbar[idx - 1] = { name == "-" ? "" : name, count };
+                meta.hotbarMeta[idx - 1] = stackMeta;
             }
         }
     }
@@ -813,7 +839,9 @@ bool writeWorldMeta(const fs::path& file, uint32_t seed, const Player* player, c
             for (int i = 0; i < g_Hotbar->slotCount; ++i) {
                 const HotbarSlot s = g_Hotbar->getSlot(i);
                 const std::string name = s.blockId ? BlockRegistry::getInstance().getBlock(s.blockId).name : "-";
-                out << "hotbar" << (i + 1) << "=" << name << " " << (s.blockId ? s.count : 0) << "\n";
+                out << "hotbar" << (i + 1) << "=" << name << " " << (s.blockId ? s.count : 0);
+                if (s.blockId && !s.meta.empty()) out << " " << s.meta;
+                out << "\n";
             }
         }
         if (!out) return false;
@@ -930,7 +958,7 @@ bool canPickUpItem(const std::string& item, int count) {
     if (!g_Lua) return true;
     sol::protected_function hook = (*g_Lua)["can_pick_up_item"];
     if (!hook.valid()) return true;
-    auto r = hook(item, count);
+    auto r = hook(toolslua::itemName(item), count);
     if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] can_pick_up_item: " << err.what() << std::endl; return true; }
     return !(r.get_type() == sol::type::boolean && !r.get<bool>());
 }
@@ -1139,7 +1167,10 @@ bool openActiveWorld(World& world, Player& player) {
             const auto& entry = meta.hotbar[i];
             if (entry.first.empty()) continue;
             const uint8_t id = BlockRegistry::getInstance().getBlockId(entry.first);
-            if (id != 0) g_Hotbar->setSlot(static_cast<int>(i), id, entry.second > 0 ? entry.second : 64);
+            if (id != 0) {
+                const std::string stackMeta = i < meta.hotbarMeta.size() ? meta.hotbarMeta[i] : std::string();
+                g_Hotbar->setSlot(static_cast<int>(i), id, entry.second > 0 ? entry.second : 64, &stackMeta);
+            }
         }
     }
 
@@ -1220,7 +1251,7 @@ ModWatchSnapshot modWatchSnapshot() {
             const fs::path& p = it->path();
             const std::string name = p.filename().string();
             if (it->is_directory(ec)) {
-                if (name == "_storage" || name == "cache" || (!name.empty() && name[0] == '.')) it.disable_recursion_pending();
+                if (name == "_storage" || name == "_server" || name == "cache" || (!name.empty() && name[0] == '.')) it.disable_recursion_pending();
                 continue;
             }
             std::string ext = p.extension().string();
@@ -1550,6 +1581,7 @@ bool modIsEnabled(const fs::path& rootFolder, const std::string& id) {
 struct ModInfo {
     std::string id;           // folder or file name
     std::string title, author, description, version, depends, image;
+    std::string icon;         // small square logo (mod.conf icon = ..., or icon.png): the list
     std::string source;       // Global / Game: x
     std::string path;
     std::string status;       // "loaded", "error", "not_loaded", "disabled"
@@ -1562,6 +1594,9 @@ struct ModInfo {
 };
 
 std::string resolvePreviewImage(const fs::path& folder, const std::string& configured);
+// A mod's or pack's small logo: `configured` (mod.conf / pack.conf `icon = ...`), else icon.png
+// (and pack.png, for packs). "" if there's none.
+std::string resolveIconImage(const fs::path& folder, const std::string& configured, bool pack = false);
 
 // Fills status/error from what happened when the files were run at startup.
 void applyLoadStatus(ModInfo& m, const std::vector<fs::path>& files) {
@@ -1604,6 +1639,7 @@ std::vector<ModInfo> listInstalledMods() {
                 m.isFolder = true;
                 m.id = entry.path().filename().string();
                 m.image = resolvePreviewImage(entry.path(), "");
+                m.icon = resolveIconImage(entry.path(), "");
                 for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
                     if (f.is_regular_file() && f.path().extension() == ".lua") files.push_back(f.path());
                 }
@@ -1618,6 +1654,7 @@ std::vector<ModInfo> listInstalledMods() {
                     m.version = kv["version"];
                     m.depends = kv["depends"];
                     m.image = resolvePreviewImage(entry.path(), kv["image"]);
+                    m.icon = resolveIconImage(entry.path(), kv["icon"]);
                 }
             } else if (entry.is_regular_file() && entry.path().extension() == ".lua") {
                 m.id = entry.path().filename().string();
@@ -1929,6 +1966,17 @@ bool isSafeFolderName(const std::string& name) {
     return !name.empty() && name != "." && name != ".." &&
            name.find('/') == std::string::npos && name.find('\\') == std::string::npos &&
            name.find(':') == std::string::npos && name.find("..") == std::string::npos;
+}
+
+// A small logo: the configured file (inside the folder), else icon.png (a pack: also pack.png)
+std::string resolveIconImage(const fs::path& folder, const std::string& configured, bool pack) {
+    if (!configured.empty()) {
+        const std::string found = resolvePreviewImage(folder, configured);
+        if (!found.empty()) return found;
+    }
+    std::string found = resolvePreviewImage(folder, "icon.png");
+    if (found.empty() && pack) found = resolvePreviewImage(folder, "pack.png");
+    return found;
 }
 
 std::string resolvePreviewImage(const fs::path& folder, const std::string& configured) {
@@ -2266,7 +2314,7 @@ std::string readActiveTexturePack() {
 }
 
 struct TexturePackInfo {
-    std::string id, title, author, description, path, image;
+    std::string id, title, author, description, path, image, icon, version;
     int images = 0;      // image files in the pack
     int replaces = 0;    // how many of the game's textures it replaces
 };
@@ -2290,6 +2338,7 @@ std::vector<TexturePackInfo> listTexturePacks() {
         p.id = entry.path().filename().string();
         p.path = entry.path().string();
         p.image = resolvePreviewImage(entry.path(), "");
+        p.icon = resolveIconImage(entry.path(), "", true);
 
         const fs::path conf = entry.path() / "pack.conf";
         if (fs::exists(conf, ec)) {
@@ -2298,6 +2347,8 @@ std::vector<TexturePackInfo> listTexturePacks() {
             p.author = kv["author"];
             p.description = kv["description"];
             p.image = resolvePreviewImage(entry.path(), kv["image"]);
+            p.icon = resolveIconImage(entry.path(), kv["icon"], true);
+            if (kv.count("version")) p.version = kv["version"];
         }
         if (p.title.empty()) p.title = p.id;
 
@@ -2869,6 +2920,7 @@ local hooks = {
     { "render_multiplayer",       "(W, H)  server list (also handle_multiplayer_click/_key/_char/_scroll)" },
     { "render_mods",              "(W, H)  mods screen (also handle_mods_click/_key/_scroll)" },
     { "render_texture_packs",     "(W, H)  texture packs (also handle_texture_packs_click/_key/_scroll)" },
+    { "render_language",          "(W, H)  language picker (also handle_language_click/_key/_scroll, on_language_opened)" },
     { "render_player_list",       "(W, H)  player list (hold Tab)" },
     { "render_creative_inventory","(W, H)  creative inventory (also handle_creative_click/_key/_char/_scroll)" },
     { "render_inventory",         "(W, H)  survival inventory" },
@@ -3611,9 +3663,46 @@ ClientModRules lanClientModRules() {
 
 // Engine functions for client mods that read the world, held to the server's rules
 // (block range, other players). Added to the client state's `client` table before mods load.
+// ".servermods yes | no | forget": the answer to what a server's client mods offer (kept per server in settings.txt)
+void handleServerModsCommand(const std::string& text) {
+    auto say = [](const std::string& t) { if (g_ChatSystem) g_ChatSystem->addMessage(t, glm::vec3(1.0f, 0.85f, 0.5f)); };
+    std::string arg = text.size() > 10 ? text.substr(10) : "";
+    arg.erase(0, arg.find_first_not_of(" \t"));
+    arg.erase(arg.find_last_not_of(" \t") + 1);
+    if (g_ServerModsKey.empty()) { say("[Server mods] You are not on a server."); return; }
+    const std::string key = "servermods." + g_ServerModsKey;
+    if (arg == "yes" || arg == "allow") {
+        g_Settings[key] = "1"; saveSettings();
+        if (g_ClientModSync.state() == cmsync::Client::State::Offered) { say("[Server mods] Loading this server's client mods..."); g_ClientModSync.accept(); }
+        else say("[Server mods] This server's client mods are allowed (from the next time you join).");
+    } else if (arg == "no" || arg == "deny") {
+        g_Settings[key] = "0"; saveSettings();
+        g_ClientModSync.decline();
+        say("[Server mods] This server's client mods stay off. (.servermods forget makes it ask again.)");
+    } else if (arg == "forget") {
+        g_Settings.erase(key); saveSettings();
+        say("[Server mods] Forgotten: it will ask again the next time you join.");
+    } else {
+        say("[Server mods] .servermods yes | no | forget   (the setting server_client_mods = ask | always | never decides for every server)");
+    }
+}
+
 void addClientModWorldApi(ClientMods& cm) {
     sol::table client = cm.api();
     ClientMods* mods = &cm;
+    // Voice chat for client mods (client.voice: capture, push to talk, who is speaking...) and the narrator
+    voice::installClientProxy(client, g_Voice);
+    client["narrate"] = [](const std::string& text, sol::optional<bool> interrupt) {
+        if (!g_Lua) return false;
+        sol::object n = (*g_Lua)["narrator"];
+        if (!n.is<sol::table>()) return false;
+        sol::table opts = g_Lua->create_table();
+        opts["category"] = "event";
+        opts["interrupt"] = interrupt.value_or(false);
+        sol::protected_function say = n.as<sol::table>()["say"];
+        auto r = say(text, opts);
+        return r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
+    };
     auto near3 = [mods](int x, int y, int z) {
         const int r = mods->rules().blockRange;
         if (r <= 0) return true;
@@ -3779,6 +3868,33 @@ void registerBlockFromLua(const std::string& name, float r, float g, float b, so
     if (!g_CurrentModPath.empty()) g_BlockMod[name] = fs::path(g_CurrentModPath).filename().string();
     registerBlockDefinition(name, r, g, b, texObj, overlayObj, propsTable,
                             [](const std::string& path) { return loadTextureToLayer(path); });
+}
+
+// Your skin as PNG bytes: skins/<name>.png if settings.txt has ui_skin = <name>, else the picture the player mod publishes
+// (g_PlayerSkinPath). Only files inside the game folder, only a valid small PNG ("" = the game's own skin).
+std::string localSkinPng(sol::state& lua) {
+    std::vector<std::string> candidates;
+    const auto it = g_Settings.find("ui_skin");
+    if (it != g_Settings.end() && !it->second.empty() && it->second.size() <= 40) {
+        bool ok = true;
+        for (char ch : it->second) if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-')) ok = false;
+        if (ok) candidates.push_back("skins/" + it->second + ".png");
+    }
+    sol::object p = lua["g_PlayerSkinPath"];
+    if (p.is<std::string>()) candidates.push_back(p.as<std::string>());
+    std::error_code ec;
+    const fs::path here = fs::weakly_canonical(fs::current_path(ec), ec);
+    for (const std::string& path : candidates) {
+        const fs::path full = fs::weakly_canonical(fs::path(path), ec);
+        if (ec || full.empty()) continue;
+        const std::string a = full.generic_string(), b = here.generic_string();
+        if (a.compare(0, b.size(), b) != 0) continue;                        // inside the game folder only
+        std::ifstream in(full, std::ios::binary);
+        if (!in) continue;
+        std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (net::validSkinPng(bytes)) return bytes;
+    }
+    return {};
 }
 
 uint8_t getBlockIdLua(const std::string& name) {
@@ -4934,8 +5050,17 @@ void scroll_callback(GLFWwindow* window, double xoffset, double yoffset) {
         callLuaUI(ctx->lua, "handle_mods_scroll", yoffset);
         return;
     }
+    if (g_CurrentGameState == GameState::LANGUAGE) {
+        callLuaUI(ctx->lua, "handle_language_scroll", yoffset);
+    }
     if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
         callLuaUI(ctx->lua, "handle_texture_packs_scroll", yoffset);
+        return;
+    }
+
+    // A client mod's screen (client.open_screen) is open: the wheel is its
+    if (g_CurrentGameState == GameState::PLAYING && g_Paused && g_ClientMods && g_ClientMods->screenOpen()) {
+        g_ClientMods->screenScroll(static_cast<float>(yoffset));
         return;
     }
 
@@ -4989,6 +5114,19 @@ void resetUIRenderState() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     glBindVertexArray(0);
+}
+
+// How far around the spawn the loading screen waits for chunks (generated, meshed and uploaded) before the player
+// is let in: the render distance, so the world is whole when you arrive. settings.txt: preload_radius = auto | 2..16
+// (auto = the render distance; a smaller number lets you in sooner, with the far chunks still coming in)
+int loadingRadius() {
+    const int view = g_WorldInstance ? g_WorldInstance->renderDistance() : 10;
+    int want = view;
+    const auto it = g_Settings.find("preload_radius");
+    if (it != g_Settings.end() && it->second != "auto") {
+        try { want = std::stoi(it->second); } catch (...) { want = view; }
+    }
+    return std::clamp(std::min(want, view), kSpawnReadyRadius, 16);
 }
 
 void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progress, int width, int height) {
@@ -5335,6 +5473,10 @@ int main(int argc, char** argv) {
         glfwSetKeyCallback(window, [](GLFWwindow* win, int key, int scancode, int action, int mods) {
             EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
             if (!c) return;
+            // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
+            if (action == GLFW_PRESS && key == GLFW_KEY_B && (mods & GLFW_MOD_CONTROL)) {
+                if (callLuaUI(c->lua, "on_narrator_key", key, mods)) return;
+            }
             if (!(g_ChatSystem && g_ChatSystem->isOpen)) {
                 uidraw::addKey(key, action, mods);   // ui.get_key_events(), for every screen
                 if (action == GLFW_PRESS) uidraw::noteShortcut(key, mods, glfwGetTime());   // Ctrl+C/X/V: clipboard allowed
@@ -5381,6 +5523,9 @@ int main(int argc, char** argv) {
             }
 
             // Texture packs screen
+            if (g_CurrentGameState == GameState::LANGUAGE) {
+                if (callLuaUI(c->lua, "handle_language_key", key, action, mods)) return;
+            }
             if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
                 if (callLuaUI(c->lua, "handle_texture_packs_key", key, action, mods)) return;
                 if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
@@ -5406,6 +5551,12 @@ int main(int argc, char** argv) {
                 g_ClientMods->key(key, action, mods);
             }
 
+            // Game mods see the keys pressed while playing too: on_key(key, action, mods)
+            if (g_CurrentGameState == GameState::PLAYING && c && !g_Paused &&
+                !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+                callLuaUI(c->lua, "on_key", key, action, mods);
+            }
+
             // A mod's screen is open (engine.set_inventory_open / toggle_main_inventory): it sees
             // every key first. handle_inventory_key(key, action, mods) -> true keeps the key (so a
             // text field can take E, or Escape can leave the field before closing the screen)
@@ -5417,6 +5568,7 @@ int main(int argc, char** argv) {
             if (g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS) {
                 // While paused, only Escape does anything (it resumes the game)
                 if (g_Paused) {
+                    if (g_ClientMods && g_ClientMods->screenOpen() && g_ClientMods->screenKey(key, action, mods)) return;   // a client mod's screen
                     if (key == GLFW_KEY_ESCAPE) {
                         g_Paused = false;
                         glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -5841,21 +5993,38 @@ int main(int argc, char** argv) {
         hotbarTable["set_position"] = [](float x, float y) { if (g_Hotbar) { g_Hotbar->posX = x; g_Hotbar->posY = y; } };
 
         // hotbar.set_slot(slot, name [, count])  - name "" or "air" clears the slot
-        hotbarTable["set_slot"] = [](int slotIndex, const std::string& blockName, sol::optional<int> count) {
+        // hotbar.set_slot(slot, name [, count [, meta]]): meta is the stack's data (text, no spaces; "" = none).
+        // Left out, the stack keeps its data if it is still the same item.
+        hotbarTable["set_slot"] = [](int slotIndex, const std::string& blockName, sol::optional<int> count, sol::optional<std::string> meta) {
             if (!g_Hotbar) return;
             int adj = slotIndex - 1;
             if (adj < 0 || adj >= g_Hotbar->slotCount) return;
             uint8_t blockId = (blockName.empty() || blockName == "air")
                 ? 0 : BlockRegistry::getInstance().getBlockId(blockName);
-            g_Hotbar->setSlot(adj, blockId, blockId == 0 ? 0 : count.value_or(64));
+            std::string m;
+            if (meta) { m = *meta; for (char& ch : m) if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') ch = '_'; }
+            g_Hotbar->setSlot(adj, blockId, blockId == 0 ? 0 : count.value_or(64), meta ? &m : nullptr);
         };
 
-        // hotbar.get_slot(slot) -> name, count   ("" and 0 when empty)
+        // hotbar.get_slot(slot) -> name, count, meta   ("" and 0 when empty)
         hotbarTable["get_slot"] = [](int slotIndex) {
-            if (!g_Hotbar) return std::make_tuple(std::string(), 0);
+            if (!g_Hotbar) return std::make_tuple(std::string(), 0, std::string());
             HotbarSlot slot = g_Hotbar->getSlot(slotIndex - 1);
-            if (slot.blockId == 0) return std::make_tuple(std::string(), 0);
-            return std::make_tuple(BlockRegistry::getInstance().getBlock(slot.blockId).name, slot.count);
+            if (slot.blockId == 0) return std::make_tuple(std::string(), 0, std::string());
+            return std::make_tuple(BlockRegistry::getInstance().getBlock(slot.blockId).name, slot.count, slot.meta);
+        };
+        // hotbar.get_slot_meta(slot) -> text ("" when none),  hotbar.set_slot_meta(slot, text)
+        hotbarTable["get_slot_meta"] = [](int slotIndex) -> std::string {
+            if (!g_Hotbar) return std::string();
+            return g_Hotbar->getSlot(slotIndex - 1).meta;
+        };
+        hotbarTable["set_slot_meta"] = [](int slotIndex, const std::string& meta) {
+            if (!g_Hotbar) return;
+            const int adj = slotIndex - 1;
+            if (adj < 0 || adj >= g_Hotbar->slotCount || g_Hotbar->slots[adj].blockId == 0) return;
+            std::string m = meta;
+            for (char& ch : m) if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') ch = '_';
+            g_Hotbar->slots[adj].meta = m;
         };
 
         // hotbar.get_rect(W, H) -> x, y, w, h: where the bar is drawn (pixels, top-left), so HUD
@@ -6883,6 +7052,8 @@ int main(int argc, char** argv) {
             };
             g_EntityLua.bind(lua, host);
         }
+        groupslua::install(lua);  // groups.*, hardness.* (GroupsLua.h)
+        toolslua::install(lua);   // tools.* (ToolsLua.h): before any mod runs
         // engine.register_random_tick / register_abm / register_lbm: how the world changes by itself
         g_BlockMods.bind(lua, engineTable);
         g_BlockMods.randomTickSpeed = [] {       // the randomTickSpeed game rule (shared by /gamerule)
@@ -7311,6 +7482,8 @@ int main(int argc, char** argv) {
             sol::optional<std::string> biome = props["biome_tint"];
             if (biome) b.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -1;
             b.in_creative = props.get_or("in_creative", b.in_creative);
+            // description = the name players see (the language support changes it with the language)
+            if (sol::optional<std::string> d = props["description"]) b.description = *d;
             reg.registerBlock(b);
             return true;
         };
@@ -7408,6 +7581,27 @@ int main(int argc, char** argv) {
         };
         engineTable["close_settings"] = []() { closeSettings(); };
         engineTable["is_in_game"] = []() { return g_CurrentGameState == GameState::PLAYING; };
+        // engine.get_loading_info() -> the numbers and names the loading screen (loading.lua) shows:
+        //   { progress 0..1, elapsed, world, game, multiplayer, address, spawn_placed, spawn_waiting, reloading, backdrop, chunks_done, chunks_total, radius }
+        engineTable["get_loading_info"] = [&lua]() {
+            sol::table t = lua.create_table();
+            t["progress"] = g_LoadingProgress;
+            t["elapsed"] = static_cast<float>(glfwGetTime() - g_LoadStartTime);
+            t["world"] = g_ActiveWorldName;
+            t["game"] = g_ActiveGameFolder;
+            const bool online = g_Client.state() == GameClient::State::Joined;
+            t["multiplayer"] = online;
+            t["address"] = online ? g_Client.address() : std::string();
+            t["spawn_placed"] = g_SpawnPlaced;
+            t["spawn_waiting"] = g_SpawnChunkWaiting;
+            t["reloading"] = g_Reload.pending;
+            t["backdrop"] = g_LoadingBackdrop;
+            const int lr = loadingRadius();
+            t["chunks_total"] = (2 * lr + 1) * (2 * lr + 1);
+            t["chunks_done"] = static_cast<int>(std::floor(g_LoadingProgress * (2 * lr + 1) * (2 * lr + 1) + 0.5f));
+            t["radius"] = lr;
+            return t;
+        };
 
         // engine.get_keybinds() -> { { action, label, key, key_name, default_key }, ... } in display order
         engineTable["get_keybinds"] = [&lua]() {
@@ -7431,7 +7625,30 @@ int main(int argc, char** argv) {
             const bool ok = setKeybind(action, key, error);
             return std::make_tuple(ok, error);
         };
-        engineTable["reset_keybinds"] = []() { resetKeybinds(); };
+        engineTable["reset_keybinds"] = []() { resetKeybinds(); if (g_ClientMods) g_ClientMods->resetKeybinds(); };
+        // The controls client mods registered (client.register_keybind), for the Controls screen:
+        // engine.get_mod_keybinds() -> { { action = "mod:<mod>/<id>", mod, mod_title, id, label, key, key_name, default_key }, ... }
+        engineTable["get_mod_keybinds"] = [&lua]() {
+            sol::table t = lua.create_table();
+            int idx = 1;
+            if (g_ClientMods) {
+                for (const auto& b : g_ClientMods->keybinds()) {
+                    sol::table e = lua.create_table();
+                    e["action"] = "mod:" + b.mod + "/" + b.id;
+                    e["mod"] = b.mod; e["mod_title"] = b.modTitle; e["id"] = b.id; e["label"] = b.label;
+                    e["key"] = b.key; e["key_name"] = keyName(b.key); e["default_key"] = b.defaultKey;
+                    t[idx++] = e;
+                }
+            }
+            return t;
+        };
+        // engine.set_mod_keybind(mod, id, key) -> true, or false + reason
+        engineTable["set_mod_keybind"] = [](const std::string& mod, const std::string& id, int key) {
+            std::string error;
+            const bool ok = g_ClientMods && g_ClientMods->setKeybind(mod, id, key, error);
+            if (!g_ClientMods && error.empty()) error = "Client mods aren't running.";
+            return std::make_tuple(ok, error);
+        };
         engineTable["key_name"] = [](int key) { return keyName(key); };
 
         // Menu preferences (the settings screen's "Advanced" switch, a remembered tab...), kept in
@@ -7686,6 +7903,28 @@ int main(int argc, char** argv) {
             return std::make_tuple(ok, error);
         };
         // engine.get_game_info() -> { selected, loaded, title, can_play }
+        // engine.set_title_labels({ singleplayer = "...", multiplayer = ..., settings = ..., credits = ...,
+        //   quit = ..., texturepacks = ..., mods = ... }): the words on the title screen's buttons
+        //   (what the language support, lang.lua, uses). Names not given keep their text.
+        // Text to speech for the narrator (Narrator.h; the library is mods/base/narrator.lua)
+        narrator::install(engineTable);
+        // Voice chat: the `voice` table (the player's half, and the server's half when this game hosts)
+        g_Voice.audio = &g_VoiceAudio;
+        g_Voice.micAllowed = []() {      // the real microphone is the player's to allow (Settings > Accessibility)
+            const auto it = g_Settings.find("ui_voice_mic");
+            return it != g_Settings.end() && it->second == "1";
+        };
+        voice::installClient(lua, g_Voice, []() { return g_Lua; });
+        voice::installServer(lua, g_VoiceServer);
+        voice::bindServerHooks(lua, g_VoiceServer, []() { return g_Lua; });
+        voice::installPush(lua, g_Server);
+        engineTable["set_title_labels"] = [](sol::table labels) {
+            if (!g_MainMenu) return;
+            for (const auto& kv : labels) {
+                if (kv.first.is<std::string>() && kv.second.is<std::string>())
+                    g_MainMenu->setButtonLabel(kv.first.as<std::string>(), kv.second.as<std::string>());
+            }
+        };
         engineTable["get_game_info"] = [&lua]() {
             sol::table t = lua.create_table();
             std::string title = g_ActiveGameFolder;
@@ -7887,6 +8126,10 @@ int main(int argc, char** argv) {
                 g_Server.setDefaultMode(it != g_ModStorage.end() && !it->second.empty() ? it->second : std::string("survival"));
             }
             g_Server.onJoin = [](const std::string& name) { g_ServerApi.playerJoined(name); };
+            // Voice chat: this game's own player talks to (and hears) the server through the same classes
+            voice::attachHostClient(g_Server, g_VoiceServer, g_Voice, g_VoiceHostQueues, playerName());
+            voice::attachServer(g_Server, g_VoiceServer, &g_Voice);
+            g_VoiceKnown.clear();
             // Entities: the other players see ours, and can hit them and drop items
             g_Server.setEntities(&g_Entities);
             g_Server.onEntityAct = [](const std::string& name, uint32_t id, int kind, const std::string& item, const glm::vec3& at) {
@@ -7913,7 +8156,7 @@ int main(int argc, char** argv) {
                 g_ServerApi.modMessage(name, channel, data);
             };
             g_Server.onDropItem = [](const std::string&, const std::string& item, int count, const glm::vec3& at, const GameServer::DropInfo& how) {
-                if (BlockRegistry::getInstance().getBlockId(item) == 0) return;
+                if (BlockRegistry::getInstance().getBlockId(toolslua::itemName(item)) == 0) return;
                 const uint32_t id = how.hasVelocity ? g_Entities.dropItem(item, count, at, how.velocity) : g_EntityLua.drop(item, count, at);
                 Entity* e = g_Entities.get(id);
                 if (!e) return;
@@ -8276,6 +8519,7 @@ int main(int argc, char** argv) {
                 e["author"] = m.author;
                 e["description"] = m.description;
                 e["image"] = m.image;
+                e["icon"] = m.icon;
                 e["version"] = m.version;
                 e["depends"] = m.depends;
                 e["source"] = m.source;
@@ -8298,6 +8542,7 @@ int main(int argc, char** argv) {
                     e["author"] = m.author;
                     e["description"] = m.description;
                     e["image"] = resolvePreviewImage(m.path, m.image);
+                    e["icon"] = resolveIconImage(m.path, "");
                     e["version"] = m.version;
                     e["depends"] = m.depends;
                     e["source"] = std::string("Client mod");
@@ -8358,6 +8603,8 @@ int main(int argc, char** argv) {
                 e["description"] = p.description;
                 e["path"] = p.path;
                 e["image"] = p.image;
+                e["icon"] = p.icon;
+                e["version"] = p.version;
                 e["images"] = p.images;
                 e["replaces"] = p.replaces;
                 e["total"] = static_cast<int>(g_LayerSources.size() + g_StandardTextureSources.size());
@@ -8659,12 +8906,47 @@ int main(int argc, char** argv) {
                 g_ModToOwnServer.push_back({ channel, text });
                 return true;
             };
+            // Screens client mods open (client.open_screen): the game pauses and the mouse is free, like the pause menu
+            clientMods.setPaused = [window](bool pause) {
+                if (g_CurrentGameState != GameState::PLAYING) return;
+                g_Paused = pause;
+                if (!pause) g_SettingsInGame = false;
+                glfwSetInputMode(window, GLFW_CURSOR, pause ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
+            };
+            lua["__client_screen_render"] = [](float W, float H) { if (g_ClientMods) g_ClientMods->screenRender(W, H); };
+            lua["__client_screen_click"] = [](float x, float y, float W, float H) { if (g_ClientMods) g_ClientMods->screenClick(x, y, W, H); };
             clientMods.init(lua, folder.string());
             addClientModWorldApi(clientMods);
             clientMods.load();
+            // Reload them without a restart (the Mods screen asks for it when a mod is switched on or off)
+            g_ReloadClientMods = [&lua, &clientMods, folder]() {
+                clientMods.init(lua, folder.string());
+                addClientModWorldApi(clientMods);
+                clientMods.load();
+            };
+            // The client mods a server provides (ClientModSync.h)
+            g_ClientModSync.cacheRoot = (folder / "_server").string();
+            g_ClientModSync.send = [](const std::string& channel, const std::string& text) { return g_Client.sendModMessage(channel, text); };
+            g_ClientModSync.notify = [](const std::string& text) { if (g_ChatSystem) g_ChatSystem->addMessage(text, glm::vec3(1.0f, 0.85f, 0.5f)); };
+            g_ClientModSync.ready = [](const std::string& dir) {
+                if (!g_ClientMods) return;
+                g_ClientMods->setServerMods(dir);
+                g_ClientMods->requestReload();
+            };
+            g_ClientModSync.offer = [](const std::vector<std::string>& mods, uint64_t total, uint64_t need) {
+                std::string names;
+                for (const auto& n : mods) names += (names.empty() ? "" : ", ") + n;
+                const std::string policy = g_Settings.count("server_client_mods") ? g_Settings["server_client_mods"] : "ask";
+                const auto saved = g_Settings.find("servermods." + g_ServerModsKey);
+                if (policy == "never" || (saved != g_Settings.end() && saved->second == "0")) { g_ClientModSync.decline(); return; }
+                if (policy == "always" || (saved != g_Settings.end() && saved->second == "1")) { g_ClientModSync.accept(); return; }
+                if (g_ChatSystem) g_ChatSystem->addMessage("[Server mods] This server provides client mods: " + names + " (" + std::to_string((total + 1023) / 1024) +
+                    " KB, " + std::to_string((need + 1023) / 1024) + " KB to download). Type .servermods yes to use them on this server, or .servermods no.", glm::vec3(1.0f, 0.85f, 0.5f));
+            };
             // The HUD is drawn through the game's state, like render_hud
             lua["__client_hud"] = [](float W, float H) { if (g_ClientMods) g_ClientMods->hud(W, H); };
             g_ChatSystem->setLocalCommandHandler([](const std::string& text) {
+                if (text == "servermods" || text.rfind("servermods ", 0) == 0) { handleServerModsCommand(text); return true; }
                 return g_ClientMods && g_ClientMods->command(text);
             });
             g_ChatSystem->setMessageListener([](const std::string& text) {
@@ -8678,6 +8960,12 @@ int main(int argc, char** argv) {
         applyStoredVideoSettings();
 
         g_Lua = &lua;
+        // Every line of chat goes to the client mods (when they are on) and to on_chat_message, which
+        // the narrator (narrator.lua) reads aloud. One listener for both.
+        if (g_ChatSystem) g_ChatSystem->setMessageListener([](const std::string& text) {
+            if (g_ClientMods) g_ClientMods->chatMessage(text);
+            callLuaUI(g_Lua, "on_chat_message", text);
+        });
         installSoundFolders();   // (also with client mods off)
         // Other players building (and, when hosting, players editing our world): their
         // break/place sounds where it happened. Fluids flowing make no sound.
@@ -8921,6 +9209,9 @@ int main(int argc, char** argv) {
                         // Mods -> installed mods screen (mods_menu.lua)
                         g_CurrentGameState = GameState::MODS;
                         callLuaUI(ctx->lua, "on_mods_opened");
+                    } else if (actionResult == "language") {
+                        g_CurrentGameState = GameState::LANGUAGE;
+                        callLuaUI(ctx->lua, "on_language_opened");
                     } else if (actionResult == "texturepacks") {
                         // Textures -> texture pack picker (texture_packs.lua)
                         g_CurrentGameState = GameState::TEXTURE_PACKS;
@@ -8944,12 +9235,14 @@ int main(int argc, char** argv) {
                     callLuaUI(ctx->lua, "handle_multiplayer_click", mx, my, sw, sh);
                 } else if (g_CurrentGameState == GameState::MODS) {
                     callLuaUI(ctx->lua, "handle_mods_click", mx, my, sw, sh);
+                } else if (g_CurrentGameState == GameState::LANGUAGE) {
+                    callLuaUI(ctx->lua, "handle_language_click", mx, my, sw, sh);
                 } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
                     callLuaUI(ctx->lua, "handle_texture_packs_click", mx, my, sw, sh);
                 } else if (g_CurrentGameState == GameState::PLAYING && g_Paused) {
                     // Forwarded to handle_pause_click in pause_menu.lua
                     try {
-                        sol::protected_function clickFn = (*ctx->lua)["handle_pause_click"];
+                        sol::protected_function clickFn = (*ctx->lua)[(g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_click" : "handle_pause_click"];
                         if (clickFn.valid()) {
                             sol::protected_function_result res = clickFn(mx, my, sw, sh);
                             if (!res.valid()) {
@@ -9066,8 +9359,13 @@ int main(int argc, char** argv) {
                 toGame.swap(g_ModToOwnGame);
                 toServer.swap(g_ModToOwnServer);
                 if (g_Client.state() == GameClient::State::Joined) {
-                    for (auto& m : g_Client.takeModMessages()) toGame.push_back({ std::move(m.channel), std::move(m.data) });
+                    for (auto& m : g_Client.takeModMessages()) {
+                        if (m.channel == "voice:config") g_Voice.applyConfig(m.data);   // how voice works on this server
+                        if (m.channel.rfind("clientmods:", 0) == 0) { g_ClientModSync.onMessage(m.channel, m.data); continue; }   // the server's client mods
+                        toGame.push_back({ std::move(m.channel), std::move(m.data) });
+                    }
                 }
+                if (g_ClientMods) for (const auto& m : toGame) g_ClientMods->serverMessage(m.channel, m.data);   // client mods too
                 if (!toGame.empty()) {
                     sol::protected_function fn = lua["on_server_message"];
                     for (const auto& m : toGame) {
@@ -9154,6 +9452,27 @@ int main(int argc, char** argv) {
                 const bool inWorld = g_CurrentGameState == GameState::PLAYING && g_WorldInstance;
                 const std::string where = !inWorld ? "" : g_Server.running() ? "lan_host"
                                         : g_Client.state() == GameClient::State::Joined ? "server" : "singleplayer";
+                // Client mods the server provides: ask for them once joined; drop them again when we leave
+                {
+                    static bool wasJoined = false;
+                    const bool joinedNow = g_Client.state() == GameClient::State::Joined;
+                    const std::string policy = g_Settings.count("server_client_mods") ? g_Settings["server_client_mods"] : "ask";
+                    if (joinedNow && !wasJoined && policy != "never" && g_ClientMods->rules().allowed) {
+                        std::string key = g_Client.address();
+                        for (char& ch : key) if (!std::isalnum(static_cast<unsigned char>(ch)) && ch != '.' && ch != '-') ch = '_';
+                        g_ServerModsKey = key;
+                        g_ClientModSync.begin(key);
+                    }
+                    if (!joinedNow && wasJoined) {
+                        g_ClientModSync.end();
+                        g_ServerModsKey.clear();
+                        if (!g_ClientMods->serverMods().empty()) { g_ClientMods->setServerMods(""); g_ClientMods->requestReload(); }
+                    }
+                    wasJoined = joinedNow;
+                    g_ClientModSync.tick();
+                }
+                if (g_ClientMods->takeReloadRequest() && g_ReloadClientMods) g_ReloadClientMods();
+                g_ClientMods->screenCheck(g_Paused);
                 g_ClientMods->update(deltaTime, where, where == "server" ? g_Client.address() : g_ActiveWorldName);
             }
 
@@ -9215,6 +9534,25 @@ int main(int argc, char** argv) {
                 g_Lan.update();
             } else if (g_Lan.running()) {
                 g_Lan.stop();
+            }
+            {   // Voice chat (VoiceChat.h): the microphone, the speakers, and (hosting) the routing
+                const int voiceMode = g_Server.running() ? 2 : (g_Client.state() == GameClient::State::Joined ? 1 : 0);
+                static int lastVoiceMode = -1;
+                if (voiceMode != lastVoiceMode) {      // joined, hosting or alone: where this game's voice goes
+                    lastVoiceMode = voiceMode;
+                    g_Voice.reset();
+                    if (voiceMode == 1) voice::attachClient(g_Client, g_Voice);
+                    else if (voiceMode == 0) { g_Voice.io = {}; if (!g_Server.running()) voice::detachHostClient(g_Server); }
+                    g_Voice.pushState();
+                }
+                if (voiceMode == 2) {
+                    voice::tickServer(g_Server, g_VoiceServer, g_VoiceKnown);
+                    voice::tickHostClient(g_Voice, g_VoiceHostQueues, deltaTime);
+                } else if (voiceMode == 1) {
+                    voice::tickClient(g_Client, g_Voice, deltaTime);
+                } else {
+                    g_Voice.update(deltaTime, {}, {});     // (alone: only a mic test, and sounds played with voice.play)
+                }
             }
             if (g_Server.running()) {
                 g_Server.update(player.position, player.yaw, player.pitch, deltaTime);
@@ -9304,7 +9642,13 @@ int main(int argc, char** argv) {
 
                 const int sx = static_cast<int>(std::floor(player.position.x));
                 const int sz = static_cast<int>(std::floor(player.position.z));
-                const bool timedOut = (glfwGetTime() - g_LoadStartTime) > kLoadTimeoutSec;
+                // (waiting for the whole render distance can take a while: it only gives up when the clock runs out or nothing
+                // has become ready for a long time)
+                static double lastLoadStart = -1.0, bestLoadAt = 0.0;
+                static float bestLoadProgress = 0.0f;
+                if (lastLoadStart != g_LoadStartTime) { lastLoadStart = g_LoadStartTime; bestLoadProgress = 0.0f; bestLoadAt = glfwGetTime(); }
+                if (g_LoadingProgress > bestLoadProgress + 0.0001f) { bestLoadProgress = g_LoadingProgress; bestLoadAt = glfwGetTime(); }
+                const bool timedOut = (glfwGetTime() - g_LoadStartTime) > kLoadTimeoutSec || (glfwGetTime() - bestLoadAt) > kLoadStallSec;
 
                 // The chunk the player stands in must be there before they can move: the timeout
                 // may skip waiting for meshes, never for the ground (a missing chunk isn't air).
@@ -9321,7 +9665,7 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                g_LoadingProgress = worldRenderer.areaReadyProgress(world, player.position, kSpawnReadyRadius);
+                g_LoadingProgress = worldRenderer.areaReadyProgress(world, player.position, loadingRadius());
                 g_SpawnChunkWaiting = timedOut && !spawnChunkReady;   // Esc = back to the menu
 
                 if (g_SpawnPlaced && spawnChunkReady && (g_LoadingProgress >= 1.0f || timedOut)) {
@@ -9555,6 +9899,7 @@ int main(int argc, char** argv) {
                                                 glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
                         const int n = wholeStack ? inHand.count : 1;
                         const std::string itemName = BlockRegistry::getInstance().getBlock(inHand.blockId).name;
+                        const std::string dropName = toolslua::joinItem(itemName, inHand.meta);   // a worn tool stays worn
                         bool stopped = false;
                         sol::protected_function hook = lua["on_player_drop"];
                         if (hook.valid()) {
@@ -9564,7 +9909,7 @@ int main(int argc, char** argv) {
                         }
                         if (!stopped) {
                             const glm::vec3 look = rayDir;
-                            if (dropItemInWorld(itemName, n, player.position + glm::vec3(0.0f, 1.32f, 0.0f),
+                            if (dropItemInWorld(dropName, n, player.position + glm::vec3(0.0f, 1.32f, 0.0f),
                                                 look * 6.0f + glm::vec3(0.0f, 2.0f, 0.0f), 2.0f)) {
                                 g_Hotbar->setSlot(g_Hotbar->activeSlot, inHand.count - n > 0 ? inHand.blockId : 0,
                                                   std::max(0, inHand.count - n));
@@ -9637,6 +9982,13 @@ int main(int argc, char** argv) {
                         auto r = hook(block.name, activeItemName);
                         if (r.valid() && r.get_type() == sol::type::number) return r.get<float>();
                     }
+                    {   // tools.*: the tool's tier, speed and modifiers
+                        sol::protected_function td = lua["tools"]["_dig_time"];
+                        if (td.valid()) {
+                            auto r = td(block.name, activeItemName);
+                            if (r.valid() && r.get_type() == sol::type::number) return r.get<float>();
+                        }
+                    }
                     float t = blockHardness(block);
                     if (t <= 0.0f) return t;
                     if (rightTool(block)) t /= std::max(held->toolSpeed, 0.01f);
@@ -9658,8 +10010,23 @@ int main(int argc, char** argv) {
                     const BlockProperty block = reg.getBlock(id);
                     const uint8_t brokenMeta = world.getMetadataAt(pos);
                     bool handled = false;
+                    bool toolHarvest = true;
+                    bool toolOk = false;     // the tools API says this tool meets the block's requirement
+                    {   // tools.*: too weak a tool gives no drops; wear; the tool's own on_dig
+                        sol::protected_function td = lua["tools"]["_dig"];
+                        if (td.valid()) {
+                            auto r = td(pos.x, pos.y, pos.z, block.name, activeItemName);
+                            if (r.valid()) {
+                                sol::object a = r.get<sol::object>(0), b = r.get<sol::object>(1), c = r.get<sol::object>(2);
+                                if (c.is<bool>() && c.as<bool>()) toolOk = true;
+                                if (a.is<bool>() && !a.as<bool>()) toolHarvest = false;
+                                if (b.is<bool>() && b.as<bool>()) handled = true;
+                            } else { sol::error err = r; std::cerr << "[Lua] tools: " << err.what() << std::endl; }
+                        }
+                    }
+                    if (!toolHarvest) handled = true;
                     sol::protected_function hook = lua["on_dig_block"];
-                    if (hook.valid()) {
+                    if (hook.valid() && toolHarvest) {
                         auto r = hook(pos.x, pos.y, pos.z, block.name, activeItemName);
                         if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] on_dig_block: " << err.what() << std::endl; }
                         else if (r.get_type() == sol::type::boolean && r.get<bool>()) handled = true;
@@ -9669,7 +10036,7 @@ int main(int argc, char** argv) {
                     clearBrokenBlock(world, pos);
                     blockBroken(pos, block.name, brokenMeta);
                     if (handled) return;
-                    if (blockNeedsTool(block) && !rightTool(block)) return;   // stone by hand: nothing
+                    if (blockNeedsTool(block) && !rightTool(block) && !toolOk) return;   // stone by hand: nothing
                     const std::string drop = block.dropsSet ? block.drops : block.name;
                     // a double slab is two slabs
                     const int dropCount = (shape::isSlab(block) && (brokenMeta & 3) == shape::kSlabDouble) ? 2 : 1;
@@ -10430,7 +10797,7 @@ int main(int argc, char** argv) {
                     for (const EntityView& v : entityViews) {
                         const bool item = v.type == EntityManager::kItemType;
                         if (!item && g_EntityVisuals.count(v.type) && g_EntityVisuals[v.type].model) continue;
-                        uint8_t id = item ? breg.getBlockId(v.item) : breg.getBlockId("stone");
+                        uint8_t id = item ? breg.getBlockId(toolslua::itemName(v.item)) : breg.getBlockId("stone");
                         if (id == 0 && !item) id = 1;
                         if (id == 0) continue;
                         const glm::ivec3 cell(glm::floor(v.pos + glm::vec3(0.0f, 0.3f, 0.0f)));
@@ -10510,7 +10877,100 @@ int main(int argc, char** argv) {
 
                 // Other players (multiplayer)
                 const net::PlayerMap& otherPlayers = playersHere();
-                if (!otherPlayers.empty()) playerAvatars.render(otherPlayers, shaderProgram, view, proj);
+                {   // Tell the server (and so everyone) what you look like: once each time you join or start hosting
+                    static uint16_t s_skinSentTo = 0xFFFF;
+                    static bool s_skinHosting = false;
+                    if (g_Client.state() == GameClient::State::Joined) {
+                        if (s_skinSentTo != g_Client.playerId()) {
+                            s_skinSentTo = g_Client.playerId();
+                            const std::string png = localSkinPng(lua);
+                            if (!png.empty()) g_Client.sendSkin(png);
+                        }
+                    } else s_skinSentTo = 0xFFFF;
+                    if (g_Server.running()) {
+                        if (!s_skinHosting) { s_skinHosting = true; g_Server.setHostSkin(localSkinPng(lua)); }
+                    } else s_skinHosting = false;
+                }
+                // Other players: the game's player model with their skin (the coloured boxes only when the game has no player model).
+                // The model is a second one (get_remote_player_model, the player mod's), so your own pose is never disturbed.
+                std::shared_ptr<AnimatedModel> remotePm;
+                if (!otherPlayers.empty()) {
+                    try {
+                        sol::protected_function get = lua["get_remote_player_model"];
+                        if (get.valid()) {
+                            auto r = get();
+                            if (r.valid() && r.get_type() == sol::type::userdata) {
+                                sol::object o = r.get<sol::object>();
+                                if (o.is<std::shared_ptr<AnimatedModel>>()) remotePm = o.as<std::shared_ptr<AnimatedModel>>();
+                            }
+                        }
+                    } catch (const std::exception&) {}
+                    if (remotePm && !remotePm->loaded) remotePm.reset();
+                }
+                struct RemoteLook { glm::vec3 lastPos{0.0f}; double lastTime = 0.0; float speed = 0.0f, dt = 0.0f; uint32_t skinVersion = 0; GLuint tex = 0; };
+                static std::unordered_map<uint16_t, RemoteLook> s_looks;
+                auto drawRemotePlayers = [&](GLuint modelShader) {
+                    if (!remotePm) return;
+                    sol::protected_function pose = lua["update_remote_player_animation"];
+                    const double now = glfwGetTime();
+                    const GLint localLight = glGetUniformLocation(modelShader, "u_LocalLight");
+                    for (const auto& [id, pv] : otherPlayers) {
+                        if (!pv.hasPosition) continue;
+                        RemoteLook& lk = s_looks[id];
+                        const float since = lk.lastTime > 0.0 ? static_cast<float>(now - lk.lastTime) : 0.0f;
+                        if (lk.lastTime == 0.0 || since > 0.004f) {          // (once a frame: the mirror pass comes back to this)
+                            if (lk.lastTime > 0.0 && since < 1.0f) {
+                                const glm::vec2 d(pv.position.x - lk.lastPos.x, pv.position.z - lk.lastPos.z);
+                                lk.speed += (glm::length(d) / since - lk.speed) * std::min(1.0f, since * 8.0f);
+                                lk.dt = since;
+                            } else { lk.speed = 0.0f; lk.dt = 0.0f; }
+                            lk.lastPos = pv.position;
+                            lk.lastTime = now;
+                        }
+                        if (pv.skinVersion != lk.skinVersion) {                // a new skin: make its picture
+                            if (lk.tex) { glDeleteTextures(1, &lk.tex); lk.tex = 0; }
+                            lk.skinVersion = pv.skinVersion;
+                            int w = 0, h = 0, n = 0;
+                            stbi_set_flip_vertically_on_load(false);
+                            unsigned char* px = pv.skin.empty() ? nullptr
+                                : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(pv.skin.data()), static_cast<int>(pv.skin.size()), &w, &h, &n, 4);
+                            if (px && w >= 8 && h >= 8 && w <= 256 && h <= 256) {
+                                glGenTextures(1, &lk.tex);
+                                glBindTexture(GL_TEXTURE_2D, lk.tex);
+                                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                                glBindTexture(GL_TEXTURE_2D, 0);
+                            }
+                            if (px) stbi_image_free(px);
+                        }
+                        remotePm->resetPose();
+                        if (pose.valid()) {
+                            sol::table info = lua.create_table();
+                            info["speed"] = lk.speed; info["dt"] = lk.dt; info["id"] = id; info["name"] = pv.name;
+                            auto r = pose(remotePm, info);
+                            if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] update_remote_player_animation: " << err.what() << std::endl; }
+                        }
+                        glm::mat4 mm = glm::translate(glm::mat4(1.0f), pv.position);
+                        mm = glm::rotate(mm, glm::radians(-pv.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));   // (as the local model: faces where they look)
+                        const glm::vec3 lit = modelLightAt(pv.position + glm::vec3(0.0f, 1.0f, 0.0f));
+                        glUniform3f(localLight, lit.r, lit.g, lit.b);
+                        const GLuint keepTex = remotePm->texture;
+                        const GLuint keepTex0 = remotePm->textures.empty() ? 0 : remotePm->textures[0].id;
+                        if (lk.tex) { remotePm->texture = lk.tex; if (!remotePm->textures.empty()) remotePm->textures[0].id = lk.tex; }
+                        remotePm->draw(modelShader, mm);
+                        remotePm->texture = keepTex;
+                        if (!remotePm->textures.empty()) remotePm->textures[0].id = keepTex0;
+                    }
+                    for (auto it = s_looks.begin(); it != s_looks.end();) {   // players who left
+                        if (otherPlayers.find(it->first) == otherPlayers.end()) { if (it->second.tex) glDeleteTextures(1, &it->second.tex); it = s_looks.erase(it); }
+                        else ++it;
+                    }
+                };
+                if (!otherPlayers.empty() && !remotePm) playerAvatars.render(otherPlayers, shaderProgram, view, proj);
 
                 // Block-break particles (same shader as the world, so they get fog and lighting)
                 if (!g_Paused) {
@@ -10568,6 +11028,8 @@ int main(int argc, char** argv) {
                         s_PlayerModelWarned = problem;
                     }
                 }
+
+                drawRemotePlayers(modelShaderProgram);
 
                 // Models placed from Lua with engine.add_model (mobs etc.)
                 for (const auto& [id, inst] : g_ModelInstances) {
@@ -10735,7 +11197,7 @@ int main(int argc, char** argv) {
                         glUseProgram(shaderProgram);
                         glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
                         glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-                        if (!otherPlayers.empty()) playerAvatars.render(otherPlayers, shaderProgram, mview, mproj);
+                        if (!otherPlayers.empty() && !remotePm) playerAvatars.render(otherPlayers, shaderProgram, mview, mproj);
                         // models: you (in first person too - it's your reflection), models placed
                         // by mods, mobs
                         glUseProgram(modelShaderProgram);
@@ -10755,6 +11217,7 @@ int main(int argc, char** argv) {
                                 }
                             }
                         } catch (const std::exception&) {}
+                        drawRemotePlayers(modelShaderProgram);
                         for (const auto& [id, inst] : g_ModelInstances) {
                             if (!inst.visible || !inst.model) continue;
                             const glm::vec3 lit = modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
@@ -11175,6 +11638,14 @@ int main(int argc, char** argv) {
                                                     static_cast<float>(height), uiProgram, texturedUIProgram);
                         glDisable(GL_DEPTH_TEST);
                     }
+                    {   // the wear bars of tools (tools.show_wear_bar)
+                        sol::object th = lua["__tools_hud"];
+                        if (th.valid() && th.get_type() == sol::type::function) {
+                            g_Inventory.renderLuaScreen(window, lua, "__tools_hud", static_cast<float>(width),
+                                                        static_cast<float>(height), uiProgram, texturedUIProgram);
+                            glDisable(GL_DEPTH_TEST);
+                        }
+                    }
                 }
 
                 // The player's client mods' HUDs (minimap...), drawn on top of the game's
@@ -11214,6 +11685,13 @@ int main(int argc, char** argv) {
                 }
                 }   // !g_HudHidden
 
+                // Chat under an open inventory (it is drawn first and the inventory covers it); typing in it keeps it on top
+                const bool chatUnderInventory = (g_Inventory.isCreativeOpen() || g_LuaInventoryOpen) && g_ChatSystem && !g_ChatSystem->isOpen;
+                if (chatUnderInventory) {
+                    resetUIRenderState();
+                    g_ChatSystem->renderChatOverlay(g_FontRenderer, fontProgram, width, height);
+                }
+
                 // 2. Creative inventory (drawn by inventory.lua)
                 g_Inventory.renderCreativeInventory(window, lua, static_cast<float>(width), static_cast<float>(height), uiProgram, texturedUIProgram);
                 glDisable(GL_DEPTH_TEST);
@@ -11230,7 +11708,7 @@ int main(int argc, char** argv) {
 
                 // 4. Pause menu (pause_menu.lua), or Settings if opened from it (settings_menu.lua)
                 if (g_Paused) {
-                    g_Inventory.renderLuaScreen(window, lua, g_SettingsInGame ? "render_settings" : "render_pause_menu",
+                    g_Inventory.renderLuaScreen(window, lua, (g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_render" : g_SettingsInGame ? "render_settings" : "render_pause_menu",
                                                 static_cast<float>(width), static_cast<float>(height),
                                                 uiProgram, texturedUIProgram);
                     glDisable(GL_DEPTH_TEST);
@@ -11441,14 +11919,24 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                // 5. Chat always on top
+                // 5. Chat on top (unless it was drawn under an open inventory above)
                 resetUIRenderState();
-                if (g_ChatSystem) g_ChatSystem->renderChatOverlay(g_FontRenderer, fontProgram, width, height);
+                if (g_ChatSystem && !chatUnderInventory) g_ChatSystem->renderChatOverlay(g_FontRenderer, fontProgram, width, height);
 
                 glEnable(GL_DEPTH_TEST);
             } else if (g_CurrentGameState == GameState::LOADING) {
                 resetUIRenderState();
-                drawLoadingScreen(uiProgram, fontProgram, g_LoadingProgress, width, height);
+                sol::object loadingScreen = lua["render_loading"];
+                if (loadingScreen.valid() && loadingScreen.get_type() == sol::type::function) {
+                    // loading.lua: the game's panorama behind, the rest drawn in Lua
+                    g_LoadingBackdrop = g_MainMenu && g_MainMenu->renderBackdrop(width, height);
+                    resetUIRenderState();
+                    g_Inventory.renderLuaScreen(window, lua, "render_loading", static_cast<float>(width), static_cast<float>(height),
+                                                uiProgram, texturedUIProgram);
+                    glDisable(GL_DEPTH_TEST);
+                } else {
+                    drawLoadingScreen(uiProgram, fontProgram, g_LoadingProgress, width, height);
+                }
             } else if (g_CurrentGameState == GameState::WORLD_SELECT) {
                 resetUIRenderState();
                 if (g_MainMenu && g_MainMenu->renderBackdrop(width, height)) resetUIRenderState();
@@ -11464,6 +11952,11 @@ int main(int argc, char** argv) {
             } else if (g_CurrentGameState == GameState::MODS) {
                 resetUIRenderState();
                 g_Inventory.renderLuaScreen(window, lua, "render_mods",
+                                            static_cast<float>(width), static_cast<float>(height),
+                                            uiProgram, texturedUIProgram);
+            } else if (g_CurrentGameState == GameState::LANGUAGE) {
+                resetUIRenderState();
+                g_Inventory.renderLuaScreen(window, lua, "render_language",
                                             static_cast<float>(width), static_cast<float>(height),
                                             uiProgram, texturedUIProgram);
             } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
@@ -11491,6 +11984,15 @@ int main(int argc, char** argv) {
 
                 if (g_MainMenu) {
                     g_MainMenu->updateAndBuildBuffers(mx, my, sw, sh);
+                    {   // what the mouse is on, for the narrator (on_title_hover in narrator.lua)
+                        static std::string lastHover;
+                        std::string hid, hlabel;
+                        g_MainMenu->hoveredButton(hid, hlabel);
+                        if (hid != lastHover) {
+                            lastHover = hid;
+                            if (!hid.empty()) callLuaUI(g_Lua, "on_title_hover", hid, hlabel);
+                        }
+                    }
                     if (g_FontRenderer) g_MainMenu->render(uiProgram, texturedUIProgram, fontProgram, *g_FontRenderer, sw, sh);
                 }
             }

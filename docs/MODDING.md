@@ -7,7 +7,7 @@ BlockSmith is a voxel engine. Everything that makes it a *game* is written in Lu
 | Part | Read it when | What's in it |
 |---|---|---|
 | [Part 1: Learn](#part-1-learn) | you're new to BlockSmith modding | how mods run, a first mod step by step, hooks and chaining, blocks and metadata, multiplayer, debugging, client mods, the Lua API |
-| [Part 2: Cookbook](#part-2-cookbook) | you want to make something specific | 19 complete mods to copy: blocks, ores, lamps, food, tools, armour, items, commands, HUD, screens, weather, mobs, terrain, timers, a client mod |
+| [Part 2: Cookbook](#part-2-cookbook) | you want to make something specific | 28 complete mods to copy: blocks, ores, lamps, food, tools, armour, items, commands, HUD, screens, weather, mobs, terrain, timers, signs, lights, mirrors, moving builds, animated blocks, a client mod |
 | [Part 3: Reference](#part-3-reference) | you need the details of a function | every table and function, the hooks, and an A–Z function index |
 
 **New to Lua?** You need only the basics: variables (`local x = 5`), tables (`{ a = 1 }`), `if`, `for` and `function`. The free book [*Programming in Lua*](https://www.lua.org/pil/contents.html) covers them in its first chapters. BlockSmith uses Lua 5.4.
@@ -88,7 +88,13 @@ BlockSmith is a voxel engine. Everything that makes it a *game* is written in Lu
    - [20. Client mods](#20-client-mods)
    - [21. Online content](#21-online-content)
    - [22. Dimensions](#22-dimensions)
-   - [23. Glossary](#23-glossary)
+   - [23. Trees and saplings](#23-trees-and-saplings)
+   - [24. Advancements](#24-advancements)
+   - [25. Languages](#25-languages)
+   - [26. Explosions](#26-explosions)
+   - [27. Accessibility and the narrator](#27-accessibility-and-the-narrator)
+   - [28. Voice chat](#28-voice-chat)
+   - [29. Glossary](#29-glossary)
    - [24. Engine API map](#24-engine-api-map)
 
 ---
@@ -147,7 +153,7 @@ We'll make a mod that adds a ruby block and a `/ruby` command that gives you som
 
 **Step 2: describe it.** Create `mods/ruby/mod.conf`:
 
-```
+```text
 title = Ruby
 author = You
 description = A shiny red block.
@@ -248,7 +254,7 @@ end
 
 **Load order matters for chaining.** Mods load alphabetically, global mods first. The *last* mod to load gets called *first*, and it decides whether to pass the call on. If your mod must load after another one, list it in `mod.conf` and the engine will load it after those mods. Use `optional_depends` for mods that may not be installed:
 
-```
+```text
 depends = survival
 optional_depends = doors, weather
 ```
@@ -895,7 +901,9 @@ survival.register_craft({ type = "shapeless", output = "mushroom_stew",
     recipe = { "bowl", "mushroom_red", "mushroom_brown" } })
 ```
 
-- Recipes up to 2×2 work in the inventory. Bigger ones (up to 3×3) need a workbench.
+- **Where a recipe can be made.** The inventory's grid is 2×2 and the workbench's is 3×3, and a recipe is matched by its shape wherever it sits in the grid. So small recipes (up to 2×2) can be made in the inventory **and** at a workbench, and bigger ones (up to 3×3) only at a workbench.
+- **`station`** says where a recipe may be made, even a small one: `station = "workbench"` (only there), `station = "inventory"` (only in the 2×2 inventory), or a list, `station = { "workbench", "my_forge" }`. Without it: anywhere the recipe fits.
+- `survival.find_recipe(cells, w, station)` returns what a `w` × `w` grid (`cells`: `w*w` names, row by row, `""` = empty) would make at a station: `output, count`, or `nil`. `survival.list_recipes([station])` lists the recipes that can be made at a station (`output`, `count`, `width`, `height`, `rows` or `items`, `stations`), for recipe books.
 - Make your own crafting table: `survival.register_workbench("ruby_table")`. Right-clicking that block then opens the 3×3 grid.
 - Shift-click the output to craft as many as you can.
 
@@ -2076,6 +2084,15 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 **mirrors** (5, mods/base/mirrors.lua)  
 [`mirrors.register`](#fn-mirrors-register) · [`mirrors.register_frame`](#fn-mirrors-register_frame) · [`mirrors.place`](#fn-mirrors-place) · [`mirrors.get_facing`](#fn-mirrors-get_facing) · [`mirrors.is_mirror`](#fn-mirrors-is_mirror)
 
+**trees** (10, mods/base/trees.lua)  
+[`trees.register`](#fn-trees-register) · [`trees.register_json`](#fn-trees-register_json) · [`trees.grow`](#fn-trees-grow) · [`trees.can_grow`](#fn-trees-can_grow) · [`trees.build`](#fn-trees-build) · [`trees.place_in_chunk`](#fn-trees-place_in_chunk) · [`trees.for_biome`](#fn-trees-for_biome) · [`trees.pick`](#fn-trees-pick) · [`trees.register_sapling`](#fn-trees-register_sapling) · [`trees.register_decorator`](#fn-trees-register_decorator)
+
+**advancements** (14, mods/base/advancements.lua)  
+[`advancements.register`](#fn-advancements-register) · [`advancements.register_json`](#fn-advancements-register_json) · [`advancements.trigger`](#fn-advancements-trigger) · [`advancements.grant`](#fn-advancements-grant) · [`advancements.revoke`](#fn-advancements-revoke) · [`advancements.reset`](#fn-advancements-reset) · [`advancements.has`](#fn-advancements-has) · [`advancements.progress`](#fn-advancements-progress) · [`advancements.completed`](#fn-advancements-completed) · [`advancements.list`](#fn-advancements-list) · [`advancements.get`](#fn-advancements-get) · [`advancements.on_grant`](#fn-advancements-on_grant) · [`advancements.register_trigger`](#fn-advancements-register_trigger) · [`advancements.open`](#fn-advancements-open)
+
+**lang** (12, mods/base/lang.lua)  
+[`lang.t`](#fn-lang-t) · [`lang.t_or`](#fn-lang-t_or) · [`lang.has`](#fn-lang-has) · [`lang.gettext`](#fn-lang-gettext) · [`lang.add_file`](#fn-lang-add_file) · [`lang.add_files`](#fn-lang-add_files) · [`lang.add`](#fn-lang-add) · [`lang.translator`](#fn-lang-translator) · [`lang.set`](#fn-lang-set) · [`lang.get`](#fn-lang-get) · [`lang.list`](#fn-lang-list) · [`lang.on_change`](#fn-lang-on_change) · [`lang.open_picker`](#fn-lang-open_picker)
+
 **aurora** (6, mods/aurora)  
 [`aurora.set_options`](#fn-aurora-set_options) · [`aurora.start`](#fn-aurora-start) · [`aurora.stop`](#fn-aurora-stop) · [`aurora.is_active`](#fn-aurora-is_active) · [`aurora.is_visible`](#fn-aurora-is_visible) · [`aurora.on_change`](#fn-aurora-on_change)
 
@@ -2154,7 +2171,7 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 
 ## 1. Folders
 
-```
+```text
 BlockSmith.exe
 BlockSmithServer.exe            dedicated server (see section 17)
 lua_api.txt                     written at startup: what this build can do
@@ -3341,6 +3358,9 @@ The engine has the mechanics; **`mods/survival`** has the rules (health, hunger,
 | `hardness` | seconds to dig by hand (0 = instant, -1 = can't be dug). If it's not set, the engine guesses from the name: dirt 0.6, logs 2, stone 1.5... |
 | `tool` | the tool type that digs it fastest: `"pickaxe"`, `"axe"`, `"shovel"` |
 | `needs_tool` | without that tool it's 3.3× slower and drops nothing (stone, ores) |
+| `harvest_level` | the lowest tool level that gets the drops (0 = any tool of the `tool` type, 2 = a level 2 tool...). A tool's level comes from its tier (the [tools API](#28b-tools)). |
+| `description` | the name players see ("Acacia Log"). Without one the engine makes a name from the id, in the same word order (`log_acacia` -> "Log Acacia"): give your blocks and items a `description`. |
+| `groups` | what the block is, as `{ name = level }`: see [groups](#28c-block-groups-and-hardness) |
 | `drops` | what it gives (`""` = nothing). By default it drops itself. |
 | `tool_type`, `tool_speed` | on an **item**: it's a tool of that type, and digs that many times faster |
 
@@ -3900,6 +3920,7 @@ The title screen's pages and the pause menu are drawn by Lua files in the base m
 
 - `_key` handlers return `true` when they used the key; Escape then doesn't go back.
 - Menus that change the engine's state use `engine.*` functions: `engine.play_world`, `engine.join_server`, `engine.resume`, `engine.quit_to_menu` and so on.
+- **A button in the pause menu** doesn't need a replacement: `pause_menu.add_button({ label = "Advancements", action = function() ... end })` adds one above "Options..." (optional `disabled`, `danger`). The list is shared, so a mod can add its button before or after the pause menu file loads. The base mod's Advancements button is added this way.
 - The base mod's files (`pause_menu.lua`, `settings_menu.lua`, `world_select.lua`, `multiplayer.lua`, `mods_menu.lua`) are complete, working examples. Copy one to start.
 
 ### 14.5 `ui_kit`: forms the easy way
@@ -4493,7 +4514,7 @@ The player who was reported has to be on the server or have played on it (any ca
 
 Reading and handling them, in the console or as an operator (level 3) in chat:
 
-```
+```text
 reports                       the open reports, newest first
 reports all                   the closed ones too
 reports show 2                one report in full: positions, reason, the chat
@@ -4532,7 +4553,7 @@ For mods:
 - **Crash reports**: a crash (bad memory access, abort, illegal instruction...) or an uncaught C++ exception prints what happened and the call stack, to the console, the end of `latest.log`, and `logs/crash-<date>_<time>.txt`.
 - **`diag`** (server console, or operators level 4): the system report, ticks per second, chunks and players, the update check, and the warnings so far, most frequent first.
 
-```
+```text
 [Lua] on_chat_command: mods/mymod/init.lua:20: command blew up
     | trace: server BlockSmith 0.1-alpha (commit 2d5ea37fe8) | thread 1406907518 | up 7.0 s
     |   #0 ??  (BlockSmithServer+0x8118f)
@@ -4541,7 +4562,7 @@ For mods:
 
 Stack frames name the function where the platform can, with its module and offset. On Linux and macOS only *exported* functions have names there, and a function that isn't exported shows as the nearest one that is, which can mislead. So each trace ends with a ready-made command that gives the exact function, file and line of every frame in the program: copy it and run it next to the program.
 
-```
+```text
     |   exact names and lines: addr2line -f -C -i -e BlockSmithServer 0x1752c6 0x96ada 0x78aef
 ```
 
@@ -4570,7 +4591,7 @@ That's `addr2line` on Linux and `atos -o BlockSmithServer -l <load address> ...`
 
 Where it shows: the title screen gets a gold "Update available: 0.2-alpha - click to download" line above the version (red "Update required" when it must be installed); clicking it opens the download page in your browser. The server prints it in its console (and log) when it changes, tells operators when they join, and adds it to `version`. With a warning (an update available or required, or a check that failed) the details follow on the next lines: the file that was checked, the HTTP result, this build's version and commit, the latest and minimum versions, what it decided and why, and the error if there was one:
 
-```
+```text
 [Server] Couldn't check for updates: the site answered 404
 [Server]   version file: https://raw.githubusercontent.com/Gerold55/BlockSmith/main/version.json
 [Server]   result: HTTP 404, download failed
@@ -4770,7 +4791,7 @@ ui.draw_text(label, ...)                                -- then draw the label o
 Button pictures are drawn **9-slice**. The corners stay as drawn, the edges stretch one way and the middle stretches both ways, so one picture fits wide and narrow buttons. The picture is scaled to each button's height, so pixel art stays crisp and square. A 100×20 picture with a 3-pixel border is a good start.
 
 Optional settings in `game.conf`:
-```
+```text
 button_border = 3                 # corner size in the picture's pixels (default: a sixth of its height)
 button_text_color = #e0e0e0       # label colour (or 224, 224, 224)
 button_text_hover_color = #ffffa0
@@ -4788,6 +4809,19 @@ Mostly used by the base mod's menus. You'll only need these to replace those men
 - <a id="fn-menu-get_active_game"></a><a id="fn-menu-get_games"></a><a id="fn-menu-set_active_game"></a>**Choosing a game:** `menu.get_games`, `get_active_game`, `set_active_game`
 
 ## 19. Tips
+
+**Global hooks are shared: pass on what isn't yours.** Hooks such as `on_chat_command`, `on_update`, `on_dig_block`, `on_hotbar_full` and `render_hud` are single functions that every mod wants to use. A mod that just defines `function on_chat_command(...)` replaces everyone else's, and their commands (`/advancements`, `/reload`...) stop working. Keep the one that was there and call it for anything you don't handle:
+
+```lua
+local previous = on_chat_command
+function on_chat_command(text, player, is_operator, reply, ...)
+    if text == "hello" then reply("hi"); return true end        -- (the text arrives without the slash: "/hello" is "hello")
+    if previous then return previous(text, player, is_operator, reply, ...) end   -- not mine
+    return false
+end
+```
+(`chat.register_command` only adds a command to the help and Tab completion; this hook is what runs it.)
+
 
 - **Errors** go to the console with the file and line, and to the Mods screen. A broken mod doesn't stop the others.
 - **F3** in-game shows the block and fluid you're looking at, with its id and metadata.
@@ -4814,12 +4848,111 @@ Scripts in `clientmods/<name>/init.lua` that run only in the player's own game. 
 | <a id="fn-client-register_on_update"></a>`client.register_on_update(fn)` | `dt` | every frame while you're in a world |
 | <a id="fn-client-register_on_hud"></a>`client.register_on_hud(fn)` | `W, H` | every frame, to draw with `ui.*`, on top of the game's HUD |
 | <a id="fn-client-register_on_key"></a>`client.register_on_key(fn)` | `key, action, mods` | a key pressed or released while playing. Compare with `ui.keys.M`, `ui.keys.F4`, `ui.keys["1"]`... and `ui.actions.PRESS`. You can't take the key away from the game. |
+| <a id="fn-client-register_keybind"></a>`client.register_keybind(id, { label, default }, fn)` → `{ key(), name() }` | `fn(action, mods)` | a control the player can change. It is listed in **Settings > Controls**, under your mod's title, like the game's own controls (click it, press a new key; a key used twice is shown in red; Reset All puts it back). `id` is a short name without spaces or `/`; `label` is the text in the list; `default` is a key (`ui.keys.V`). `fn` is called with `ui.actions.PRESS`, `RELEASE` or `REPEAT` whenever the player's key for it is pressed (only while playing, like `register_on_key`). The returned `key()` is the key code now and `name()` its name (`"V"`), for hints like "Hold V to talk". The choice is kept in the mod's storage. Keyboard keys only; Escape is reserved. |
 | <a id="fn-client-register_on_chat_message"></a>`client.register_on_chat_message(fn)` | `text` | every line added to chat (not those your client mods write) |
 | <a id="fn-client-register_on_right_click_block"></a>`client.register_on_right_click_block(fn)` | `x, y, z, block` | you right-click a block |
 | <a id="fn-client-register_on_dig_block"></a>`client.register_on_dig_block(fn)` | `x, y, z, block` | you break a block |
 | <a id="fn-client-register_on_join"></a>`client.register_on_join(fn)` | `{ mode, address, world }` | you enter a world (`mode` = `"singleplayer"`, `"lan_host"` or `"server"`). Use it to load per-world data. |
 | <a id="fn-client-register_on_leave"></a>`client.register_on_leave(fn)` | | you leave it |
 | <a id="fn-client-register_chat_command"></a>`client.register_chat_command(name, { params, description, func })` | `param` (the text after the name) | you type `.name ...` in chat. Return `true, "message"` or `false, "error"` to answer. |
+
+**Keys a client mod just checks.** A mod does not have to use `register_keybind` for the player to move its keys. The engine notes every key a client mod looks up in `ui.keys` (`local KEY = ui.keys.G`, `key == ui.keys.F7`) and lists it in **Settings > Controls** under the mod's title as *Uses the "G" key*. If the player picks another key there, the engine swaps the keys before the mod sees them: pressing the new key reaches the mod as the old one, and the old key no longer reaches that mod (the game itself is not affected). The mod needs no changes. Keys registered with `register_keybind` are listed once, with their label, and keys the mod only uses as a `default` are not listed twice. Only keys looked up through `ui.keys` are noticed (a mod that compares with a bare number, like `key == 71`, is not), and this is for client mods only.
+
+<a id="client-screens"></a>**Screens and server messages for client mods.** A client mod can open its own screen, with the game paused and the mouse free (the way the pause menu works), and can receive the messages the server's mods send.
+
+```lua
+client.register_screen("notes", {
+    render = function(W, H)                      -- every frame while it is open; draw with ui.*
+        ui.draw_rect(0, 0, W, H, 0, 0, 0, 0.5)
+        ui.draw_text("Hello", 20, 40, 1, 1, 1, 1, 1)
+    end,
+    click  = function(x, y, W, H) ... end,       -- a left click
+    key    = function(key, action, mods) return false end,   -- true if the screen used the key (Escape always closes)
+    scroll = function(dy) end,
+    on_close = function() end,                   -- closed (by you or by Escape)
+})
+client.register_keybind("notes", { label = "Notes", default = ui.keys.N }, function(action)
+    if action == ui.actions.PRESS then client.open_screen("notes") end
+end)
+client.register_on_server_message(function(channel, data) ... end)   -- engine.send_to_player / send_to_all
+```
+
+| function | |
+|---|---|
+| `client.register_screen(name, { render, click, key, scroll, on_close })` | `render(W, H)` is required, the rest are optional. A screen that raises an error is closed and the error is shown in chat. |
+| `client.open_screen(name)` → `true` | pause the game, free the mouse and show it (only while playing; `false` otherwise). Opening another replaces it. |
+| `client.close_screen()`, `client.is_screen_open([name])` | close it and give the game back; is it open |
+| `client.register_on_server_message(fn)` | `fn(channel, data)`: a message the server's mods sent this player (`engine.send_to_player(name, channel, data)` or `send_to_all`). `data` is text. |
+
+**The title screen** (`mods/base/main_menu.lua`) is drawn by Lua; the engine is its backend. The engine finds the games and loads their pictures, draws the game's rotating panorama behind the menu, and carries out what the buttons do. `main_menu.lua` decides what it looks like: the top bar with the game selector, the logo and its splash, the stack of buttons, the Language / Textures / Mods buttons, the footer and the "new version" line. A game or install without the file gets the engine's own title screen, exactly as before.
+
+```lua
+main_menu.add_button{ id = "wiki", label = "Wiki", action = function() ... end, before = "credits" }
+main_menu.remove_button("quit")
+main_menu.copyright = "My Game Studio 2026"
+main_menu.theme.splash = { 1, 0.6, 0.2, 1 }
+-- change the layout or the drawing: replace a function of the same name
+function main_menu.layout(W, H, games, selected) ... return rectangles ... end
+function main_menu.draw_logo(W, H, L, game) ... end
+-- ...or draw the whole screen yourself:
+function render_main_menu(W, H) ... end
+function handle_main_menu_click(mx, my, W, H) ... end
+```
+
+| function | |
+|---|---|
+| `main_menu.buttons`, `main_menu.top_right`, `main_menu.add_button(def)`, `main_menu.remove_button(id)` | the buttons (`{ id, label_key, label, action }`; `action` is a menu action below or a function) |
+| `main_menu.layout`, `draw_scene`, `draw_bar`, `draw_logo`, `draw_buttons`, `draw_footer` | the parts of the screen, each replaceable. `draw_scene` is the sky and hills shown when a game has no panorama. |
+| `engine.menu_action(id)` → `true` | what a button does: `"play"` (the world list), `"multiplayer"`, `"settings"`, `"mods"`, `"language"`, `"texturepacks"`, `"update"` (opens the new version's download page), `"quit"` |
+| `menu.get_menu_games()` | `{ { folder, title, author, description, header, icon, has_panorama, splashes }, ... }`: the games as the title screen lists them (`header` and `icon` are picture paths for `ui.draw_image`) |
+| `menu.select_game(index)` → `true` | pick a game (an index in that list) |
+| `render_main_menu(W, H)`, `handle_main_menu_click(mx, my, W, H)` | the hooks; the engine has already drawn the panorama when `render_main_menu` runs |
+
+**How long the loading screen waits.** The world is entered only once the chunks around the player are generated, meshed and uploaded, out to the **render distance** (it used to be just the 5 × 5 chunks beside the spawn). The loading screen counts them ("163 / 441 chunks"). In `settings.txt`, `preload_radius = auto` (the default) waits for the whole render distance; a number from 2 to 16 waits for fewer, letting the player in sooner with the far chunks still arriving. It gives up and lets the player in after 25 seconds without a new chunk becoming ready, or after 2 minutes in all.
+
+**The loading screen** (`mods/base/loading.lua`) is shown while a world opens, a server is joined and the spawn area builds. The engine draws the game's rotating panorama behind it (when the game has one) and calls `render_loading(W, H)` every frame. The stock screen shows the world's name and the game's name under a bobbing block, what the game is doing ("Loading terrain", "Building the landscape", "Placing you in the world", or "Joining <server>"), a progress bar made of grass blocks that fill one by one, and a **Did you know?** tip that changes every seven seconds. Tips can name the player's own keys: `{key:sprint}` becomes whatever key they chose for sprinting.
+
+```lua
+loading.register_tip("Hold {key:sprint} to run; {key:sneak} keeps you on the edge.")   -- a game's own tips come first
+loading.set_icon("core_blocks:grass")                    -- the block that bobs (default: grass, dirt or stone)
+loading.theme.accent = { 1.0, 0.6, 0.2 }                 -- colours: bar_fill, bar_top, bar_empty, card, accent, title, muted
+loading.stage_text = function(info) return "Waking the golems" end   -- your own status line
+function render_loading(W, H) ... end                     -- or draw the whole screen yourself
+```
+
+| function | |
+|---|---|
+| `engine.get_loading_info()` | `{ progress 0..1, elapsed (seconds), world, game (folder), multiplayer, address, spawn_placed, spawn_waiting, reloading, backdrop }`: what a loading screen shows. `backdrop` says the panorama is drawn behind you; `spawn_waiting` says the ground can't be loaded yet (Esc leaves). |
+| `loading.register_tip(text)`, `loading.set_icon(block)`, `loading.theme`, `loading.stage_text(info)`, `loading.tips()` | the stock screen's knobs |
+| `render_loading(W, H)` | the hook; a game without it gets the engine's plain fallback |
+
+**Reloading, and client mods a server provides.** Switching a client mod on or off on the **Mods** screen takes effect **at once**: the engine reloads the client mods (they start over, as if you had just joined; their storage is kept), so there is no restart. The same reload happens when a server's mods arrive or go away.
+
+A **server** can give every player its own client mods. Put them in the dedicated server's `clientmods/` folder, laid out like a player's own `clientmods/` (one folder per mod, each with an `init.lua`, plus `mod.conf`, pictures, sounds, more Lua files). When a player joins, the game asks the server for its mods, downloads what it doesn't have yet (anything that changed is fetched again; the rest comes from `clientmods/_server/<server>/` on the player's computer), and runs them for that session only. When the player leaves, they are gone again. They run in the same sandbox as the player's own client mods and under the same rules the server sets for them (`client_mods` rules: a server that switches client mods off switches these off too). Edit the folder while the server runs and players get the new files within about 20 seconds of joining again.
+
+- **Limits:** up to 200 files, 2 MB each and 16 MB together, of type `.lua .json .txt .conf .png .ogg .wav`, with plain relative names (letters, digits, `_ - .`). The game checks every file against its SHA-256 checksum.
+- **The player decides.** The first time, the game says in chat what the server offers and how big it is, and the player answers `.servermods yes` or `.servermods no` (it remembers per server; `.servermods forget` makes it ask again). The setting `server_client_mods = ask | always | never` in `settings.txt` decides for every server (`ask` is the default).
+- A player's own mod with the same name wins over the server's.
+- A **hosting** player (in-game LAN host) doesn't send their own `clientmods/` folder to the people who join, only dedicated servers do.
+
+**Controls from game mods.** Game mods have the same thing in the `keybinds` library (`mods/base/keybinds.lua`), built on the `on_key(key, action, mods)` hook the engine calls for every key pressed or released while playing (not in a menu, not while typing in chat):
+
+```lua
+keybinds.register("open_pack", { label = "Open Backpack", default = ui.keys.B, category = "Backpacks" },
+    function(action, mods)
+        if action == ui.actions.PRESS then open_backpack() end
+    end)
+```
+
+The player changes the key in **Settings > Controls**, under the `category` heading (default "Mods"); the choice is kept in `settings.txt` (`ui_kb_<id>`).
+
+| function | |
+|---|---|
+| `keybinds.register(id, { label, default, category }, fn)` → `{ key(), name() }` | add a control. `id`: letters, digits and `_`, unique to your mod. `fn(action, mods)` gets `ui.actions.PRESS`, `RELEASE` or `REPEAT`. |
+| `keybinds.get(id)`, `keybinds.name(id)` | the key code now, and its name (`"B"`) for hints |
+| `keybinds.set(id, key)` → `true` \| `false, why`, `keybinds.reset()` | change one, or put every control back (Reset All does this) |
+| `keybinds.list()` | the controls, as the Controls screen reads them |
+| `on_key(key, action, mods)` | the hook itself, if you want every key. Chain it like the other hooks (`local previous = on_key` ... `if previous then return previous(...) end`). |
 
 **Reading the world** (limited by the server's block range; nil when out of range or not loaded):
 - <a id="fn-client-get_block"></a>`client.get_block(x, y, z)` returns name, meta.
@@ -4869,7 +5002,7 @@ Packets are only ever data: nothing in them is run.
 **Also there:** `ui.*` (all the drawing functions, `ui.keys` and `ui.actions`), `sound.play` / `stop` / `fade` / `set_gain` / `set_pitch` / `set_position` / `is_playing` / `exists` / `get_volume`, `print`, and Lua's `string`, `table`, `math`, `utf8`, and `os.time` / `clock` / `date`.
 
 **Server settings** (`server.conf`, then type `reload` in the server window):
-```
+```text
 client_mods = true                 # false: players' client mods don't run here
 client_mods_chat = false           # may they send chat and commands for the player?
 client_mods_players = true         # may they see other players?
@@ -4888,7 +5021,7 @@ Mods can show content that lives online, on **GitHub** (raw files or GitHub Page
 
 1. Put your files in a GitHub repository, for example `news.json` and `banner.png` in `you/mymod-content`.
 2. Say where your mod's content lives, in its `mod.conf`:
-   ```
+   ```text
    remote_sources = https://raw.githubusercontent.com/you/mymod-content/main/
    ```
    Several sources are separated by commas. A mod can only download from below its own sources. On GitHub a source must name the owner and the repository, so no mod can claim all of GitHub.
@@ -5099,7 +5232,580 @@ A `trip` is `{ name = the portal kind, player, entity, from, to, x, y, z (where 
 
 Hook: `on_portal_travel(player, from, to, kind)`. Breaking a frame block or portal block breaks the portal (once its frame isn't whole). Each world's portals are kept in its mod storage, so linking survives restarts.
 
-## 23. Glossary
+## 23. Trees and saplings
+
+A tree is **data**: a table, or a `.json` file in your mod, that says what the trunk and the leaves are made of, how the trunk grows and how the leaves are laid out. The terrain plants it, a sapling grows into it, and your own code can grow one anywhere. The shape of a definition (trunk placer, foliage placer, providers) is the one tree definitions in the big block games use, so they carry over.
+
+<a id="fn-trees-register_json"></a><a id="fn-trees-register"></a>
+```json
+{
+  "name": "mymod:cherry",
+  "trunk_provider": "log_cherry",
+  "foliage_provider": { "weighted": [ { "block": "leaves_cherry", "weight": 4 }, { "block": "leaves_cherry_pink", "weight": 1 } ] },
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "bending", "base_height": 4, "height_rand_a": 2, "bend_length_min": 1, "bend_length_max": 3 },
+  "foliage_placer": { "type": "blob", "radius": 3, "height": 4, "offset": 0 },
+  "can_grow_on": ["grass", "dirt", "coarse_dirt"],
+  "sapling": { "block": "sapling_cherry", "description": "Cherry Sapling", "texture": "sapling_cherry.png", "growth_chance": 0.25 },
+  "placement": [ { "biome": "meadow", "weight": 10 }, { "biome": "forest", "weight": 1 } ]
+}
+```
+
+```lua
+-- init.lua of your mod: read the file while the mod loads
+trees.register_json("trees/cherry.json")
+-- ...or give the same table in Lua
+trees.register("mymod:cherry", { trunk_provider = "log_cherry", foliage_provider = "leaves_cherry" })
+```
+
+`engine.read_mod_file(name)` (and `structure.read_mod_file`) reads a `.json`, `.txt` or `.csv` file from the folder of the mod that is loading: text, or `nil` and why. It is data only, never run, at most 8 MB, and only inside your mod's folder. It works in every Lua state, so the world generator's threads read the same files. `require("json")` (`lualib/json.lua`, with the engine) turns the text into a table: `json.decode(text)` and `json.encode(value [, true])`.
+
+**The definition.** Every key is optional.
+
+| key | what it does |
+|---|---|
+| `trunk_provider`, `foliage_provider` | a block name, or `{ "weighted": [ { "block": "a", "weight": 3 }, ... ] }`, or a list of names (equally likely) |
+| `trunk_placer` | `{ "type": ..., "base_height": 4, "height_rand_a": 2, "height_rand_b": 0 }`: the height is `base_height` plus a random 0 to `a` plus a random 0 to `b`. Types below. |
+| `foliage_placer` | `{ "type": ..., "radius": 2, "height": 4, "offset": 0 }`. `radius` and `height` can also be `{ "min": 2, "max": 3 }`. Types below. |
+| `dirt_provider` | the ground under the trunk (soil only: grass, dirt, coarse dirt) |
+| `decorators` | extra steps: `{ "type": "alter_ground", "provider": "coarse_dirt", "radius": 2, "chance": 0.8 }`, or your own ([below](#fn-trees-register_decorator)) |
+| `can_grow_on` | what a sapling can grow on (default: grass, dirt, coarse dirt, snowy grass, podzol) |
+| `sapling` | `block`, `description`, `texture`, `growth_chance` (per random tick, default 0.25), `min_light` (default 9), `register = false` when the block exists already |
+| `placement` | the biomes a world generator should plant it in, and how often among the trees of that biome (`weight`) |
+
+**Trunk placers:** `straight`; `giant` (2 x 2); `forking` (leans over, like an acacia: `lean_start_min`, `branch_chance`); `bending` (a crooked trunk: `bend_length_min`, `bend_length_max`); `fancy` (tall, with branches that each carry leaves: `branch_count`, `branch_length`).
+**Foliage placers:** `blob` (a round canopy: two narrow and two wide layers, corners often missing); `spruce` (a cone of narrowing layers); `pine` (a narrow one); `acacia` (flat and wide); `fancy` (a ball); `bush`; `dark_oak` (wide, low and dense: pair it with `giant`); `jungle`.
+
+<a id="fn-trees-grow"></a><a id="fn-trees-can_grow"></a><a id="fn-trees-build"></a><a id="fn-trees-place_in_chunk"></a><a id="fn-trees-for_biome"></a><a id="fn-trees-pick"></a><a id="fn-trees-register_sapling"></a><a id="fn-trees-register_decorator"></a>
+| function | |
+|---|---|
+| `trees.register(name, def)` | adds a tree from a Lua table (the same keys as the JSON) |
+| `trees.register_json(file [, name])` | adds a tree from a `.json` file in your mod, while it loads. The name is the file's `"name"`. |
+| `trees.grow(name, x, y, z [, { force = true, seed = n }])` | grows one in the world; `x, y, z` is the first trunk block (the air above the ground). `true`, or `false` and why ("it can't grow on stone", "something is in the way"). `force` skips the checks. Where the world runs. |
+| `trees.can_grow(name, x, y, z)` | the checks alone |
+| `trees.build(name, x, y, z [, seed])` | the blocks it would make: `{ { x, y, z, kind = "log" \| "leaves" \| "ground", block }, ... }`. The same tree from the same position every time. |
+| `trees.place_in_chunk(chunk, cx, cz, name, x, y, z [, seed])` | in `generate_chunk`: writes the part of the tree inside that chunk. Call it from every chunk the tree reaches, the same way, and it comes out whole, with nothing cut at a chunk's edge. It works on the generator threads. |
+| `trees.for_biome(biome)`, `trees.pick(biome, roll)` | the trees whose `placement` names that biome, and one of them chosen by a number from 0 to 1 |
+| `trees.register_sapling(block, { tree = name, growth_chance, min_light, description, texture })` | a sapling that grows into the tree on random ticks, when there's light and room. It registers the block unless it exists. |
+| `trees.register_decorator(type, function(ctx, deco) end)` | your own decorator: add blocks with `ctx.blocks[#ctx.blocks + 1] = { x = dx, y = dy, z = dz, kind = "log" \| "leaves" \| "ground", block = name }` (relative to the first trunk block) and use `ctx.r.float()` or `ctx.r.int(n)` for dice that give the same answer everywhere |
+| `trees.list()`, `trees.get(name)`, `trees.exists(name)`, `trees.set_soft({ "name", ... })` | the registered trees; and which blocks a tree may grow into (air, plants and leaves by default) |
+
+**Planting trees in a world generator.** Pick the trees of a biome and place each one from every chunk it can reach:
+
+```lua
+function generate_chunk(chunk, cx, cz)
+    -- ... terrain ...
+    for wx = cx * 16 - 6, cx * 16 + 21 do
+        for wz = cz * 16 - 6, cz * 16 + 21 do
+            if hash(wx, wz) < 0.03 then                       -- a tree stands here (your own dice)
+                local name = trees.pick(get_biome(wx, wz), hash2(wx, wz))
+                if name then trees.place_in_chunk(chunk, cx, cz, name, wx, surface(wx, wz) + 1, wz, world_seed) end
+            end
+        end
+    end
+end
+```
+
+`terrain_gen` (Craft & Ruin's terrain) does exactly this: its trees are the `.json` files in the `tree_types` mod, so adding a file and a line in that mod's `init.lua` is all it takes to plant a new tree.
+
+## 24. Advancements
+
+An advancement is a goal with a title, an icon and one or more **criteria**. A criterion is met when something happens that matches it: a block is broken, an item lands in the hotbar, the player enters a biome, or your own mod says so. When enough criteria are met the advancement is done: a toast shows, the player may get a reward, and it is remembered with the world. A parent makes a tree. `/advancements` opens the screen.
+
+<a id="fn-advancements-register_json"></a><a id="fn-advancements-register"></a>
+```json
+{
+  "parent": "mymod:story/root",
+  "display": { "title": "Getting Wood", "description": "Collect some logs", "icon": "log_oak", "frame": "task", "hidden": false },
+  "criteria": {
+    "log": { "trigger": "inventory_changed", "conditions": { "item": "log_*" } }
+  },
+  "requirements": [ ["log"] ],
+  "rewards": { "items": [ { "item": "bread", "count": 2 } ] }
+}
+```
+
+```lua
+advancements.register_json("advancements/getting_wood.json", "mymod:story/getting_wood")
+-- or in Lua
+advancements.register("mymod:story/root", { title = "My Mod", description = "Welcome", icon = "grass",
+    criteria = { start = { trigger = "tick" } } })
+```
+
+**Fields.** `title`, `description`, `icon` (a block or item name), `frame` (`task`, `goal` or `challenge`: the toast says "Advancement made!", "Goal reached!" or "Challenge complete!"), `parent`, `hidden` (not shown until done), `announce = false` (no toast), `criteria`, `requirements`, `rewards`. Without `requirements`, every criterion is needed; `[["a", "b"], ["c"]]` means (a or b) and c. An advancement with no criteria is granted by hand.
+
+**Built-in triggers** and the fields their `data` has:
+
+| trigger | when | data |
+|---|---|---|
+| `block_broken`, `block_placed` | a player breaks or places a block | `block`, `x`, `y`, `z` |
+| `inventory_changed` | the hotbar gets something | `item`, `count` |
+| `item_used` | a right-click with an item | `item`, `block` |
+| `location` | twice a second | `biome`, `dimension`, `x`, `y`, `z` |
+| `tick` | once a second | `seconds` |
+| anything else | `advancements.trigger` by your mod | whatever you give |
+
+**Conditions** say what the data must be: a value must be equal; a list matches any of its values; text with `*` matches any ending (`"log_*"`); `{ "min": 3, "max": 9 }` is a range. A trigger of your own can have its own rule with `advancements.register_trigger(name, function(conditions, data) return bool end)`.
+
+<a id="fn-advancements-trigger"></a><a id="fn-advancements-grant"></a><a id="fn-advancements-revoke"></a><a id="fn-advancements-reset"></a><a id="fn-advancements-has"></a><a id="fn-advancements-progress"></a><a id="fn-advancements-completed"></a><a id="fn-advancements-list"></a><a id="fn-advancements-get"></a><a id="fn-advancements-on_grant"></a><a id="fn-advancements-register_trigger"></a><a id="fn-advancements-open"></a>
+| function | |
+|---|---|
+| `advancements.register(id, def)`, `advancements.register_json(file [, id])` | adds one (ids like `"mymod:story/root"`). `register_json` reads the file while the mod loads. |
+| `advancements.trigger(player, trigger, data)` | something happened. `player` is a name, or `"*"` for the local player. Every criterion with that trigger whose conditions fit is met. |
+| `advancements.grant(player, id [, criterion])` | meets a criterion, or all of them. `true` if it newly completed. |
+| `advancements.revoke(player, id [, criterion])`, `advancements.reset(player)` | takes one back, or everything |
+| `advancements.has(player, id)`, `advancements.progress(player, id)` | done?, and `done, total` requirement groups |
+| `advancements.completed(player)`, `advancements.list()`, `advancements.get(id)` | the ids done; every id; one definition |
+| `advancements.on_grant(function(player, id, def) end)` | runs when one is completed |
+| `advancements.open()` | the screen (in the player's own game) |
+
+**Rewards.** `rewards.items = { { "bread", 3 } }` go to the local player (singleplayer or the host). `rewards.callback = function(player, id) end` runs for anyone: use it on a server.
+
+**Where it works.** Where the world runs: singleplayer, a hosted game and a dedicated server. Progress is saved with the world, per player. On a server the player's game is sent its state to show on the screen, and toasts travel as [HUD pieces](#fn-hud-show). The block triggers come from the engine's hooks and know which player; the hotbar and location triggers watch the local player. For other players on a server, call `advancements.trigger(name, ...)` from your own server code.
+
+**For operators.** `/advancement list <player>`, `/advancement grant <player> <id|all>`, `/advancement revoke <player> <id|all>`, `/advancement reset <player>`.
+
+Craft & Ruin's advancements are the `.json` files in the `advancements_pack` mod (getting wood, a workbench, stone, saplings that grow, flowers, the deep sea, a mountain top and "Adventuring Time": every biome).
+
+## 25. Languages
+
+BlockSmith ships with languages for its own menus, and every game and mod can add its own texts in any language. A language is a `.json` file of `"key": "text"` lines named after its code (`en_us.json`, `es_es.json`, `fr_fr.json`). The player picks the language with `/language` (or a Language button in the settings); it is kept in `settings.txt`.
+
+**What ships with the engine:** `mods/base/lang/` holds English (US), Spanish (Spain), French (France), German (Germany), Portuguese (Brazil) and **Pirate Speak** (`en_pt`, "English (Pirate)"). They cover the whole main menu: the title screen, Singleplayer (creating a world, deleting one, a world's mods), Multiplayer (servers, direct connect, the identity check), Settings (every tab, the controls' names), the Mods and Texture Packs screens, the pause menu, the language picker and the advancement toasts. Pirate Speak has every text; the four real languages have every label, but a few long help sentences are still English there. English is what everything falls back to, so a language file only needs the texts that differ. To add a language to the engine, copy `en_us.json`, translate the values and add its code to the list at the bottom of `lang.lua`.
+
+**What a game or mod does:** put the texts in `lang/<code>.json` in the mod and read them while the mod loads:
+
+```lua
+-- init.lua of your mod
+lang.add_files("lang", { "en_us", "es_es", "fr_fr" })     -- lang/en_us.json, lang/es_es.json, lang/fr_fr.json
+```
+
+```json
+{
+  "block.ruby_block": "Bloque de rubí",
+  "ruby.greeting": "¡Hola, %s! Tienes %d rubíes.",
+  "advancement.mymod:story/root.title": "Mi mod",
+  "advancement.mymod:story/root.description": "Bienvenido"
+}
+```
+
+```lua
+chat.send("*", lang.t("ruby.greeting", engine.get_player_name(), 5))   -- in the player's language
+```
+
+**The `"strings"` section.** A screen written before the keys existed draws English texts exactly as they are in its code. A language file can translate those without touching the screen: put them in a `"strings"` section, the English text on the left. The screen passes every text through `lang.gettext`, and capitals work too (`"Movement"` also translates the heading `MOVEMENT`). A text with a name or a number in it is translated in two parts, the words and then the value (`tr("Playing as ") .. name`). The engine's own labels, like the controls' names ("Walk Forward"), are translated this way.
+
+```json
+{
+  "language.name": "Español (España)",
+  "strings": { "Settings": "Ajustes", "Walk Forward": "Avanzar" }
+}
+```
+
+**Keys.** `block.<name>` and `item.<name>` give a block or item its name in that language (shown in the hotbar, inventories and tooltips: the engine swaps them in when the language changes). `advancement.<id>.title` and `.description` translate an [advancement](#24-advancements). `mod.<id>.title` and `.description` translate a mod's entry on the Mods screen, and `pack.<id>.title` and `.description` a texture pack's. `language.name` is the language's name for the picker. Every other key is yours: pick a prefix for your mod (`ruby.greeting`) so keys don't clash.
+
+**Filling in.** `"%s"` and `"%d"` take the extra arguments in order, `"%1$s"` takes them by number (some languages need another word order), and `lang.t(key, { name = "Bob" })` fills `"{name}"`. `%%` is a percent sign.
+
+**If there is no text.** The player's language is tried, then English, then `lang.t` gives the key itself (the console says which key is missing, once) and `lang.t_or(key, default)` gives your default.
+
+<a id="fn-lang-gettext"></a><a id="fn-lang-t"></a><a id="fn-lang-t_or"></a><a id="fn-lang-has"></a><a id="fn-lang-add_file"></a><a id="fn-lang-add_files"></a><a id="fn-lang-add"></a><a id="fn-lang-translator"></a><a id="fn-lang-set"></a><a id="fn-lang-get"></a><a id="fn-lang-list"></a><a id="fn-lang-on_change"></a><a id="fn-lang-open_picker"></a>
+| function | |
+|---|---|
+| `lang.t(key, ...)` | the text in the player's language |
+| `lang.t_or(key, default, ...)` | the same, with your own default when there is none |
+| `lang.gettext(text)` | a text exactly as a screen draws it, translated through the `"strings"` section (or as it is) |
+| `lang.has(key)` | is there a text for it |
+| `lang.add_file(file [, code])` | adds a language file of your mod (while it loads); the code is the file's name |
+| `lang.add_files(dir, { "en_us", ... })` | adds `dir/<code>.json` for each code (one that doesn't exist is skipped, except English) |
+| `lang.add(code, table)` | adds texts from a Lua table |
+| `lang.translator(prefix)` | a `lang.t` that adds the front of every key: `local T = lang.translator("ruby.")` |
+| `lang.set(code)`, `lang.get()` | changes the language (kept in `settings.txt`), and the code now in use |
+| `lang.list()` | `{ { code = "es_es", name = "Español (España)" }, ... }` |
+| `lang.on_change(function(code) end)` | runs when the language changes: rebuild anything you made once |
+| `lang.coverage(code)` | how much of the base English texts a language has, as a whole percent |
+| `lang.sample(code)` | the language's `"language.sample"` text, a line for previews |
+| `lang.open_picker()` | the language screen (also `/language`; `/language es_es` sets it) |
+
+**Where players choose.** The title screen has a **Language** button, and **Settings** has an **Accessibility** tab with a Language section. Both list every language the engine, the game and the mods have added, with how much of each is translated. A language shows its own name (`"language.name"`) and an optional `"language.sample"` line; the title screen's button and the tab take their label from `"menu.language"`.
+
+**Translating your own screens.** Use `lang.t` where you draw text, every frame, not once at load (the language can change while the game runs): `ui.draw_text(lang.t("ruby.title"), ...)`. The engine's `mods_menu.lua`, `texture_packs.lua` and `world_select.lua` are examples. The engine's font draws Latin letters with accents (the languages of western Europe); other alphabets need a font with their letters.
+
+**Still English.** The inventory and chat screens, the credits and the console's messages are not translated yet: they're drawn from fixed texts. To translate a screen like that, call `lang.gettext` on every text it draws (in its `text`, `text_width` and `fit` helpers) and add the texts to the `"strings"` section of each language.
+
+`engine.read_mod_file`, `engine.set_title_labels({ singleplayer = ..., multiplayer = ..., settings = ..., credits = ..., quit = ..., texturepacks = ..., mods = ... })` and `engine.override_block(name, { description = ... })` are what the language support uses; you rarely need them yourself.
+
+## 26. Explosions
+
+An **explosion** is a blast with a power (its radius in blocks). It can break blocks, set fires, hurt and push mobs and players, and set off other explosive blocks. An **explosion component** is what you attach to a block or an item: which **triggers** set it off, and what the blast is like. The library is `explosions` (base mod, `explosions.lua`). Craft & Ruin's `explosives` mod (TNT, dynamite, powder keg) is a complete example.
+
+```lua
+explosions.register_block("mymod:tnt", {
+    block = { texture = { top = "tnt_top.png", bottom = "tnt_bottom.png", sides = "tnt_side.png" }, description = "TNT", hardness = 0 },
+    explosion = { power = 4, breaks_blocks = true, fire = false },
+    fuse = 4,                                              -- seconds between the trigger and the blast (0 = at once)
+    triggers = {
+        interact = { requires_item = "flint_and_steel" },  -- right-click it with that
+        projectile_hit = true,                             -- an arrow or a thrown stick of dynamite hits it
+    },
+})
+
+explosions.register_item("mymod:dynamite", {
+    item = { texture = "dynamite.png", description = "Dynamite" },
+    explosion = { power = 3, fire = true },
+    triggers = { use = { mode = "throw", speed = 16, fuse = 3, impact = "bounce", consume = true } },
+})
+```
+
+`block` and `item` make the block or item for you (any `engine.register_block` property works there). Leave them out and use `explosions.attach(name, component)` for something you made elsewhere. A component can also be a JSON file: `explosions.register_json("explosives/tnt.json")` takes `{ "target": "mymod:tnt", "kind": "block", "block": {...}, "explosion": {...}, "fuse": 4, "triggers": { "interact": { "requires_item": "flint_and_steel" } } }`.
+
+**Triggers.** A list (`{ "interact", "break" }`) or a table with settings for each (`true` = defaults).
+
+| trigger | what sets it off | settings |
+|---|---|---|
+| `interact` | a player right-clicks the block | `requires_item` (a name or a list), `consume_item`, `sneak_places` (Sneak places a block against it, default true unless an item is needed) |
+| `break` | a player breaks the block (the blast is where it was) | |
+| `projectile_hit` | a projectile hits the block | `min_speed` |
+| `use` | an **item** is used (right-click) | `mode`: `"throw"` (a projectile that explodes on impact or when its fuse runs out), `"point"` (a blast where you look, `range` 40), `"place"` (a primed block at the face you click), `"self"` (at your feet); `speed`, `gravity`, `impact` (`"explode"`, `"bounce"`, `"stick"`), `consume` (default true), `cooldown` |
+
+Every trigger also accepts `fuse`, `explosion` (changes for this trigger only) and `can_trigger(ctx)` (return `false` to refuse; `ctx` has `player`, `item`, `kind`, `x`, `y`, `z`). A block with `chain = true` (the default) is set off by any blast that reaches it, with a short random fuse (`explosions.settings.chain_fuse`).
+
+**The explosion** (all optional): `power` (radius, default 4, at most `settings.max_power`), `breaks_blocks`, `drops` (chance a broken block drops, default 1/power), `fire` (true, or a chance 0–1: fire on solid ground where blocks went), `damage` and `knockback` (factors, 0 = none), `sound`, `effects`, `source` (who to blame, shown when someone dies of it).
+
+**How blast works.** Rays spread out from the middle and lose strength in every block they pass, by its *blast resistance*: derived from the block's hardness (bedrock, water, lava and obsidian are set; change any with `explosions.set_resistance(block, n)`). Mobs and players inside twice the power take damage and are thrown away from the middle, less when something is in the way.
+
+| function | |
+|---|---|
+| `explosions.explode(x, y, z, opts)` → `{ blocks, mobs, players }` | a blast now |
+| `explosions.prime(x, y, z, opts)` | a primed block (an entity with a burning fuse), then a blast. `opts.fuse` seconds |
+| `explosions.launch(x, y, z, vx, vy, vz, spec)` | a projectile: `spec = { explosion, fuse, impact, gravity, owner }` |
+| `explosions.projectile_hit(x, y, z, info)` | your own projectile hit the block at x, y, z: sets off explosive blocks |
+| `explosions.attach / detach / get`, `register_block`, `register_item`, `register_json` | components |
+| `explosions.set_resistance(block, n)` | how hard a block is to blast (`math.huge`: never) |
+| `explosions.on_explode(fn(ctx))` | before a blast; return `false` to cancel, or change `ctx` (`power`, `fire`...) |
+| `explosions.on_blast_block(fn(x, y, z, block, ctx))` | for each block about to go; return `false` to keep it (protected areas) |
+| `explosions.settings` | `max_power`, `max_blocks`, `damage_players`, `damage_mobs`, `break_blocks`, `fire_block`, `chain`, `effects`, `reach`... |
+
+Operators get `/explode [power] [fuse]` to try it.
+
+**Who decides.** Blasts happen where the world is decided: singleplayer, the host, the server. A player's game that joined a server sends only *what they did* (which block, which item, which way they look) as data. The server checks it (within `settings.reach` of the block, at most `act_rate` acts a second, the block really is explosive) and decides. A trigger's `requires_item` is what the player's game reports; a server that must enforce it adds a `can_trigger`. Players are pushed with `engine.push_player(name, vx, vy, vz)` (the server moves them, their game follows; `false` for the game's own player, who uses `engine.add_player_velocity`). Sound and a flash are made in the games of players near by.
+
+## 27. Accessibility and the narrator
+
+**Settings > Accessibility** holds ways to make the game easier to use: the **narrator** (reads menus, chat and events aloud), the language, and the voice-chat microphone permission. The tab is a normal Settings tab, so mods can't change what's in it: these are the player's choices. **Ctrl+B** turns the narrator on and off from anywhere; **Ctrl+Shift+B** says the last line again.
+
+| setting | choices |
+|---|---|
+| Narrator | on / off (`settings.txt`: `ui_narrator`) |
+| Narrate | **All**, **Menus** (screens and what you point at), **Chat**, **Events** (game events and system messages) |
+| Speech rate | −10 (slow) … 10 (fast) |
+| Speech volume | 0 … 100 |
+| Voice | a voice installed on the computer (or the default) |
+
+The engine speaks with the computer's own voice: **SAPI** on Windows, `say` on macOS, `spd-say` (speech-dispatcher) or `espeak-ng` / `espeak` on Linux. With none of those, the narrator says so in Settings and does nothing. Speaking never blocks the game, and the text is only ever *data* handed to the voice.
+
+**`narrator`: send your words here.** Everything that is read aloud goes through one library, so the player's settings apply to every mod alike.
+
+```lua
+narrator.say("Low on fuel", { category = "event" })        -- speak (or queue) a line
+narrator.say_t("mymod.low_fuel", 3)                         -- the same, translated (lang.t, with %s filled in)
+narrator.hover("shop:buy", "Buy, 5 gold, button")           -- what the mouse is on: said when the id changes, so call it every frame
+narrator.focus("Slot 3: Iron Sword")                        -- keyboard selection (interrupts)
+narrator.on_speak(function(text, ctx) return text:gsub("HP", "health") end)   -- change (return a string) or drop (return false) a line
+```
+
+| function | |
+|---|---|
+| `narrator.say(text [, opts])` | `opts.category`: `"ui"`, `"chat"`, `"event"` (default), `"system"` or one you registered; `interrupt` (default: only for `"ui"`); `id` (the same id within 0.6 s is dropped); `force` (speak even when the narrator is off: a "test voice" button) |
+| `narrator.say_t(key, ...)` | a translated text; a last table argument is the options |
+| `narrator.hover(id, text)`, `narrator.focus(text [, id])` | for screens |
+| `narrator.stop()` | silence |
+| `narrator.register_category(name, { group = "ui" \| "chat" \| "events" })` | which **Narrate** choice your category belongs to |
+| `narrator.on_speak(fn)` | hook before a line is spoken |
+| `narrator.enabled()`, `available()`, `mode()`, `rate()`, `volume()`, `voice()`, `voices()`, `settings()` | read the player's settings |
+| `narrator.last()`, `narrator.repeat_last()` | |
+| `narrator.word("button")` | a short word ("button", "tab", "on", "off", "selected") in the player's language |
+
+**What already speaks.** The title screen's buttons; every settings row, tab and button; the world list, Multiplayer, Mods, Textures and Language screens (their rows and buttons); the pause menu; every `ui_kit` form (buttons, checkboxes, icons: hover and they're read); every line of chat; the advancement toast; and, with the survival mod, low health, death and respawn. Your own hand-drawn screen speaks by calling `narrator.hover(id, text)` where it works out what is under the mouse (see `settings_menu.lua`).
+
+**Engine functions** behind it (use `narrator`, not these, so the player's settings count): `engine.tts_available()`, `tts_backend()`, `tts_speak(text [, interrupt])`, `tts_stop()`, `tts_is_speaking()`, `tts_set_rate(n)`, `tts_set_volume(n)`, `tts_set_voice(name)`, `tts_voices()`. Hooks the engine calls for it: `on_narrator_key(key, mods)` (Ctrl+B), `on_title_hover(id, label)`, `on_chat_message(text)`. **Client mods** get `client.narrate(text [, interrupt])`.
+
+## 28. Voice chat
+
+The engine carries voice; a mod decides everything else. The engine captures the microphone, cuts it into 20 ms frames, compresses them, sends them as small **unreliable** datagrams (a late or lost frame is skipped, never waited for), has the server pass them on to the players it chose, and on the other side reorders, smooths (a jitter buffer), decodes and plays each speaker **in 3D where they stand**. A client mod adds the push-to-talk key and the "speaking" icons. A server mod decides who hears whom. Craft & Ruin ships no voice chat of its own: this is the base to build it on.
+
+**The player's permission.** Opening the real microphone needs **Settings > Accessibility > Voice chat > Let mods use my microphone** (off by default); turning it off stops any capture at once. A mod that feeds its own audio (`source = "inject"`) needs no permission.
+
+**A client mod** (the player's game; `voice` in game mods, `client.voice` in client mods):
+
+```lua
+-- clientmods/voice/init.lua: push to talk on V, and a speaking icon for everyone
+voice.start_capture{ codec = "adpcm" }                      -- the microphone (needs the permission above)
+client.register_on_key(function(key, action)
+    if key == ui.keys.V then voice.set_transmit(action ~= ui.actions.RELEASE) end
+end)
+client.register_on_hud(function(W, H)
+    local y = 4
+    for name, st in pairs(voice.get_players()) do
+        if st.speaking then ui.draw_text("(o) " .. name, 4, y, 0.5, 1, 1, 0.4, 1); y = y + 10 end
+    end
+end)
+```
+
+| function | |
+|---|---|
+| `voice.available()`, `voice.server_supported()`, `voice.config()` | this computer can play and record; the server carries voice; `{ mode, range, rate, frame_ms, codec }` |
+| `voice.list_input_devices()` | microphones |
+| `voice.start_capture{ device, source = "device" \| "inject", codec }` → `true` \| `false, why`; `voice.stop_capture()`, `voice.is_capturing()` | `codec`: `"pcm16"`, `"mulaw"`, `"adpcm"` (default; 4 bits a sample) or a number 16–255 for your own |
+| `voice.set_transmit(bool)` | push to talk: frames are sent while true |
+| `voice.set_vad(threshold \| false [, hangover_ms])` | voice activation (0–1 loudness) |
+| `voice.set_muted(bool)`, `set_deafened(bool)` | told to the server and everyone |
+| `voice.set_input_gain(g)`, `set_output_volume(v)`, `set_player_volume(name, v)`, `mute_player(name, bool)` | only for you |
+| `voice.get_level()`, `voice.stats()` | the last frame's loudness (a mic meter); `{ sent, received, bytes_out, bytes_in, dropped }` |
+| `voice.is_speaking(name)`, `voice.get_state(name)`, `voice.get_players()` | `{ speaking, muted, deafened, server_muted, enabled }` |
+| `voice.inject(pcm)` | audio into your own outgoing voice: a soundboard, a radio |
+| `voice.play(pcm, { stream, x, y, z, volume, rate })`, `voice.stop_stream(id)` | audio into your own speakers, in 3D when x, y, z are given |
+| `voice.send_raw(codec, bytes)` | a packet in a codec of your own |
+| `voice.encode(pcm, codec)`, `decode(bytes, codec)`, `rms(pcm)`, `pcm_to_table(pcm)`, `pcm_from_table(t)` | helpers. **PCM** is a Lua string of 16-bit little-endian mono samples at `voice.config().rate` (16000 Hz) |
+| `voice.set_loopback(bool)` | hear yourself (a mic test) |
+
+Hooks (game mods; define them as globals and chain as usual): `on_voice_capture(pcm, rms)` → nothing, `false` (drop the frame) or a new `pcm` (a filter, a voice changer); `on_voice_receive(name, codec, bytes, seq)` for codecs 16+ → return a `pcm` string to play it (your own decoder); `on_voice_state(name, state)`. **Client mods** poll instead (`get_players` in `register_on_update` / `register_on_hud`) and have no hooks.
+
+**The Voice Chat screen** is part of the example client mod, `clientmods/voicechat` (`menu.lua`), written with the client mod screen API ([§ client mods](#client-screens)): a small panel with **Settings**, **Players** and **Party** buttons and quick icons (microphone on/off, deafen, settings, hear yourself, show or hide the voice list); a Settings page with the volume, microphone gain, **Activation Method** (Push to Talk / Voice / Always On), a live microphone meter with the voice activation level on it (drag the marker), the microphone to use and the on-screen list; and a Players page with a volume slider and a mute button for each player you hear. **K** opens it (the key can be changed in Settings > Controls) and so does `.voice menu`. The player's choices are kept in the mod's storage. It uses only `client.voice` and the screen functions, so it is a template for your own voice screen.
+
+**Voice parties (inviting players).** On the Voice Chat screen, **Party** lets a player invite others to a private voice chat: the invited player gets a chat line and a button to **Accept** or **Decline** (an invite runs out after a minute), and everyone in a party hears each other **wherever they are**, in any dimension, whatever the server's voice mode (except `"off"`), up to 8 players. The server decides: players only ask, and the **`voice_party`** mod (`mods/voice_party`, switch it on for your game or server) checks the invite and calls `voice.set_party`. Without that mod the Party page shows but invitations go nowhere. The messages between them are mod messages (text): `voice:invite`, `voice:accept`, `voice:decline`, `voice:leave` to the server, and `voice:invited`, `voice:party` (`id|name,name`), `voice:notice` back. The example client mod's `.voice invite|accept|decline|leave|party` commands use the same messages. Server mods can read and set parties themselves:
+
+| function (server) | |
+|---|---|
+| `voice.set_party(name, party \| nil)` → `true` | put a player in a party (any text up to 48 characters) or take them out. Players in the same party hear each other at any distance. The `voice_party` mod names its parties `party_<inviter>`, so use another naming for your own. |
+| `voice.get_party(name)` → string \| nil, `voice.party_members(party)` → `{ names }` | who is in which |
+
+**A server mod** (the dedicated server, or the game that hosts; the same `voice` table):
+
+```lua
+voice.set_mode("proximity")        -- players within 48 blocks hear each other, in 3D
+voice.set_range(32)
+
+-- teams: only your own team hears you
+voice.set_mode("group")
+function on_player_join(name) voice.set_group(name, team_of(name)) end
+
+-- something of your own (radios): a router per speaker/listener pair, asked at most 4 times a second
+voice.set_mode("custom")
+voice.set_router(function(speaker, listener, distance)
+    if has_radio(speaker) and has_radio(listener) then return 0.7 end    -- true, false, or a volume 0..1
+    return distance < 8
+end)
+```
+
+| function / hook | |
+|---|---|
+| `voice.set_mode(m)` / `get_mode()` | `"proximity"` (default), `"global"`, `"group"`, `"custom"`, `"off"` |
+| `voice.set_range(blocks)` / `get_range()`, `set_max_listeners(n)`, `set_same_dimension(bool)`, `set_codec(name)` | defaults 48 blocks, 32 listeners, true, `"adpcm"` |
+| `voice.mute(name, bool)` / `is_muted(name)` | a muted player's voice goes nowhere |
+| `voice.set_group(name, group \| nil)` / `get_group(name)` | |
+| `voice.set_router(fn)` | the rule for `"custom"`, or a veto in any mode |
+| `voice.get_state(name)`, `is_speaking(name)`, `get_listeners(name)`, `players_in_range(x, y, z, radius [, dimension])` | |
+| `on_voice_state(name, state)` | started or stopped speaking, muted, deafened |
+| `on_voice_packet(name, codec, bytes)` | every packet before it is passed on; return `false` to drop it |
+
+**On the wire.** Voice packets use the same ENet connection as the game, on its **unreliable channel** (no extra port to open). Each is at most 1100 bytes of payload; the server drops anything bigger, from a player who isn't joined, from a muted player, or faster than 100 packets a second. A player's `speaking` flag is the server's: on while packets arrive, off 0.4 s after the last. The settings clients are told (mode, range, rate, codec) arrive as the mod message `voice:config` when they join and whenever a server mod changes them. A server without voice (or an older game) simply ignores the packets; a game that never joined a voice-capable server sees `voice.server_supported() == false`. About 6.5 kB/s per speaker with ADPCM at 16 kHz, 16 kB/s with mu-law, 32 kB/s with PCM16.
+
+## 28b. Tools
+
+`tools` is part of the engine: it is there before any mod runs, in the game and on a dedicated server, with nothing to `require` or enable. **The engine ships no tools, tiers or tool types**: your game (or a mod) says what a "pickaxe" is, what material a tool can be made of, and how hard it hits. The engine's digging uses `tools` directly (so another mod's `get_dig_time` or `on_dig_block` can't skip a tool's rules), the HUD draws the wear bars, and weapons hit for their damage through `entities.get_attack_damage`.
+
+```lua
+-- A tier is a material: how hard a block it can harvest (level), how fast it digs, how long it lasts, how much it adds to a hit.
+tools.register_tier("ruby", { level = 3, speed = 9, durability = 2000, damage = 4, repair = "ruby" })
+
+-- A type is a kind of tool: its base damage, how it wears, and the recipe shape (m = the material, s = a stick).
+tools.register_type("pickaxe", { damage = 2, recipe = function(m, s) return { { m, m, m }, { "", s, "" }, { "", s, "" } } end })
+tools.register_type("sword",   { damage = 4, wear_per_dig = 2, wear_per_hit = 1,
+                                 recipe = function(m, s) return { { m }, { m }, { s } } end })
+
+tools.register_set("ruby", { material = "ruby" })      -- ruby_pickaxe and ruby_sword: one tool per registered type
+tools.register{ name = "ruby_sword", type = "sword", tier = "ruby", image = "ruby_sword.png", damage = 8 }   -- or one at a time
+tools.register{ name = "drill", type = "pickaxe", level = 2, speed = 20, durability = 500, image = "drill.png",
+                on_dig = function(info) end }          -- no tier needed: set it all yourself
+
+tools.set_requirement("diamond_ore", "pickaxe", 3)     -- needs a level 3+ pickaxe to drop anything
+tools.require_levels{ stone = 0, iron_ore = 2 }
+tools.set_group_requirement("ore", "pickaxe", 2)       -- every block in a [group](#28c-block-groups-and-hardness)
+```
+
+The `type` is only a name: blocks ask for it with `tool = "pickaxe"` (see `engine.register_block`), and a tool of that type digs them faster. Invent your own (`"wand"`, `"scythe"`, `"drill"`).
+
+| Function | Use |
+|---|---|
+| `tools.is_tool(name)`, `get`, `type_of`, `level_of`, `max_wear`, `list([type])`, `list_types()`, `list_tiers()` | look things up |
+| `tools.can_harvest(block, tool [, slot])`, `dig_time(block, tool [, slot])`, `damage_of(tool [, slot])` | what a tool does (give the `slot` to count its enchantments) |
+| `tools.get_wear(slot)`, `set_wear`, `remaining`, `wear(slot, n)`, `repair(slot, n)`, `repair_with(slot, item)` | durability (`wear` returns true if the tool broke) |
+| `tools.register_on_use(fn)`, `register_on_wear(fn)`, `register_on_break(fn)` | react to use, wear and breaking |
+
+`tools.config` has `durability`, `hand_time_factor`, `wrong_tool_factor` and `show_wear_bar`.
+
+A block dug with too weak a tool is removed but drops nothing. Only the tool in the hand wears or is enchanted. On a dedicated server the tools, tiers and damage are known, but wear and enchantments need the player's hotbar, so they only apply in the game itself.
+
+### Stack data (hotbar slot metadata)
+
+Wear and enchantments live in the stack's **meta**: a short text (no spaces) the engine keeps with the item. It moves with the stack, survives saving and loading, and any mod can use it for its own data.
+
+```lua
+local name, count, meta = hotbar.get_slot(1)      -- meta is "" when there is none
+hotbar.set_slot(1, "ruby_pickaxe", 1, "wear=12")  -- the fourth argument sets it
+hotbar.set_slot(1, "ruby_pickaxe", 1)             -- left out: the stack keeps its meta if it is still the same item
+hotbar.get_slot_meta(1)  /  hotbar.set_slot_meta(1, "wear=12")
+```
+
+Items with meta never merge into another stack. The survival inventory carries meta when stacks are moved, split, swapped and saved. A mod with its own inventory should pass it along the same way (`hotbar.get_slot` gives it, `hotbar.set_slot` takes it). **Dropped items keep their meta**, like in Minecraft: Q, dying, and dropping from the inventory put the data on the item on the ground, and picking it up gives it back. In the name of a dropped item (`engine.drop_item`, `on_hotbar_full`) the data follows a bar: `"ruby_pickaxe|wear=12"`. A mod that takes items in (`on_hotbar_full(name, count)`) should split it at the bar: `local item, data = name:match("^([^|]*)|?(.*)$")`. A dropped item with data never merges with a different one.
+
+### Your own data on a tool
+
+Any mod can keep text with a tool, next to the wear and enchantments, and it is saved, carried and dropped with the item in the same way:
+
+```lua
+tools.set_data(slot, "owner", player_name)     -- nil removes it; keys are letters, digits, "_" and "."
+tools.get_data(slot, "owner")                   -- "bob"
+tools.data(slot)                                -- { owner = "bob" }
+tools.read_data(meta) / tools.with_data(meta, key, value)    -- the same on the stack's data text (chests, anvils...)
+```
+
+Values are text (numbers come back as text: `tonumber(...)`).
+
+## 28c. Block groups and hardness
+
+`groups` and `hardness` are part of the engine, like `tools`: always there, in the game and on a dedicated server.
+
+**Groups** say what a block *is*. A block carries any number of named groups, each with a level, and mods ask about groups instead of listing block names: all `wood` burns, all `ore` needs a good pickaxe.
+
+```lua
+engine.register_block("ruby_ore", 1, 1, 1, "ruby_ore.png", nil, { groups = { ore = 3, stone = 1 }, hardness = 4 })
+
+groups.set("oak_planks", { wood = 1, flammable = 3 })     -- replace a block's groups
+groups.add("stone", { cracky = 2 })                       -- add or change some
+groups.remove("stone", "cracky")
+groups.level("stone", "stone")                            -- 1 (0 = not in it)
+groups.has("oak_planks", "flammable", 2)                  -- true: level 3 is at least 2
+groups.list("ore")                                        -- every block in the group, sorted
+groups.matches("oak_planks", "group:wood")                -- a recipe ingredient: "group:name[,name2]" or a block name
+groups.expand("group:wood")                               -- the blocks an ingredient can be
+groups.register_on_change(function(block, name, level) end)
+```
+
+`groups.names()`, `groups.register(name, { title, description })` and `groups.title(name)` give a group a readable name for menus and tooltips. `groups.get(block)` returns a copy of a block's groups. Blocks the engine itself registers start with no groups: tag them yourself with `groups.add`.
+
+**Hardness** is how many seconds a block takes to dig by hand (tools make it faster):
+
+```lua
+hardness.get("stone")                -- 1.5
+hardness.set("stone", 3)             -- twice as long
+hardness.set("bedrock", -1)          -- -1: can't be dug at all
+hardness.reset("stone")              -- back to how it was registered
+hardness.scale("group:ore", 2)       -- a block, a list of blocks, or a group, times a factor
+hardness.set_group("ore", 4)         -- every ore, now and any registered later (optional third argument: minimum level)
+hardness.time("stone", "ruby_pickaxe")   -- seconds with that tool ("" = by hand), counting tiers and modifiers
+```
+
+Groups and tools work together. `tools.set_group_requirement("ore", "pickaxe", 2)` makes every block in the group (also ones registered later) need a level 2 pickaxe to drop anything, the same as `tools.set_requirement` does for one block. A block's own requirement wins over its groups'.
+
+## 28d. Enchantments
+
+An enchantment is anything that changes a tool, and **the engine has none of its own**. A mod registers one with a name and what it does: numbers (more damage, faster digging, a longer life) and/or functions that run when the tool hits, digs, wears or breaks. Every tool the enchantment applies to can then carry it. The level is kept in the stack's data, so it is saved with the world and travels with the item, even when it is dropped.
+
+```lua
+enchantments.register("sharpness", {
+    title = "Sharpness", description = "More damage.", max_level = 5,
+    types = { "sword", "axe" },                  -- which tools take it (or applies_to = function(tool) ... end)
+    exclusive = "damage",                        -- only one enchantment of this exclusive group per tool
+    damage = function(level) return level * 1.5 end,
+})
+
+enchantments.apply(slot, "sharpness", 3)         -- true, or false and why not
+```
+
+**Numbers** (each is `function(level, ctx)`; `ctx` is `{ tool, slot, block }` where it makes sense):
+
+| Field | Does |
+|---|---|
+| `damage` | added to the attack |
+| `speed` | multiplies digging speed |
+| `durability` | multiplies how many uses the tool lasts |
+| `harvest_level` | the tool counts as this many levels better when a block asks for a level |
+| `adds_types` | the tool also counts as these types: `{ "shovel" }` (or `function(level)` returning a list) |
+| `sets_type` | the tool counts as this type **instead of** its own: `"axe"` (or `function(level)`) |
+
+**Events** (each is `function(ctx)`; `ctx.level` is this enchantment's level and `ctx.tool`, `ctx.slot`, `ctx.enchants` say what it is on; `ctx.get_data(key)` and `ctx.set_data(key, value)` keep text of this enchantment's own with the tool, e.g. a counter):
+
+| Field | When | `ctx` also has |
+|---|---|---|
+| `on_hit` | the tool hits an entity | `target` (entity id), `player`, `damage` (change it to change the hit) |
+| `on_dig` | the tool digs a block it can harvest | `block`, `pos`, `default_drops`, `set_drops(list)`, `cancel_drops()` |
+| `on_wear` | the tool is about to be used up | `amount` (change it; 0 saves the tool) |
+| `on_break` | the tool is about to break | |
+| `on_apply`, `on_remove` | it is put on or taken off | |
+
+So the usual ones are a few lines each, and so are new ones:
+
+```lua
+-- Silk touch: the block itself instead of its drops
+enchantments.register("silk_touch", { types = { "pickaxe" }, exclusive = "drops",
+    on_dig = function(ctx) ctx.set_drops({ { ctx.block, 1 } }) end })
+
+-- Fortune: more of what it drops
+enchantments.register("fortune", { max_level = 3, types = { "pickaxe" }, exclusive = "drops",
+    on_dig = function(ctx)
+        local name, count = ctx.default_drops[1][1], ctx.default_drops[1][2]
+        ctx.set_drops({ { name, count * (1 + math.random(0, ctx.level)) } })
+    end })
+
+-- Unbreaking: sometimes a use costs nothing
+enchantments.register("unbreaking", { max_level = 3,
+    on_wear = function(ctx) if math.random() < ctx.level / (ctx.level + 1) then ctx.amount = 0 end end })
+
+-- Fire: set what you hit alight (what "on fire" means is up to your mobs)
+enchantments.register("scorching", { max_level = 2, types = { "sword" },
+    on_hit = function(ctx) local e = entities.get(ctx.target); if e and e.set_fire then e:set_fire(3 * ctx.level) end end })
+
+-- Something nobody planned: lightning on every tenth hit
+local hits = 0
+enchantments.register("stormcaller", { types = { "sword" },
+    on_hit = function(ctx) hits = hits + 1; if hits % 10 == 0 then my_mod.lightning_at(ctx.target) end end })
+```
+
+**Changing what a tool is.** `adds_types` and `sets_type` change the type a tool counts as, so an enchantment can make a pickaxe dig like a shovel too (a hammer), or turn it into an axe. Blocks that ask for that type accept the tool, and `tools.dig_time`, `tools.can_harvest`, `tools.types_of(tool_name, slot)` and `tools.has_type(tool_name, slot, type)` all take it into account.
+
+```lua
+enchantments.register("hammer", { types = { "pickaxe" }, adds_types = { "shovel" } })
+
+-- keeping data: this sword hits harder the more it has hit
+enchantments.register("bloodthirst", { types = { "sword" },
+    on_hit = function(ctx)
+        local hits = tonumber(ctx.get_data("hits") or 0) + 1
+        ctx.set_data("hits", hits)
+        ctx.damage = ctx.damage + math.min(hits * 0.1, 3)
+    end })
+```
+
+An event that errors is reported in the log and skipped; it never stops the hit or the dig.
+
+**Using them**
+
+| Function | Use |
+|---|---|
+| `enchantments.apply(slot, name [, level])` | put it on the tool in a hotbar slot: `true`, or `false` and the reason (wrong kind of tool, too high a level, clashes with another) |
+| `enchantments.can_apply(slot_or_tool_name, name [, level])` | the same check without doing it |
+| `enchantments.remove(slot, name)`, `clear(slot)` | take them off |
+| `enchantments.of(slot)`, `level(slot, name)`, `has(slot, name)` | what a tool has |
+| `enchantments.describe(slot)` | tooltip lines: `{ "Sharpness III", "Unbreaking II" }` |
+| `enchantments.get(name)`, `list([tool_name])`, `exists(name)`, `title(name [, level])`, `roman(n)` | look them up (`list("iron_sword")` is what fits that tool) |
+| `enchantments.roll(tool_name, power [, random])` | what an enchanting table could offer: a few `{ name, level }` choices, picked by `weight` (default 1), each at the highest level whose `cost(level)` the `power` covers |
+| `enchantments.register_on_apply(fn(slot, name, level, tool))` | react to any being applied |
+
+For items that are not in the hotbar (a chest, an anvil screen, a mod's own inventory) the same work on the stack's data text: `enchantments.read(meta)` gives `{ name = level }`, `enchantments.with(meta, name, level)` gives the new text (level `nil` removes it), and `enchantments.can_apply_meta(meta, tool_name, name, level)` checks it.
+
+An enchantment's name is letters, digits and `_` (it is kept in the data text), and `"wear"` is taken. **What the engine does not do:** show a glint on enchanted items, or draw the enchanting screen, an anvil or a book: those are for your game or a mod to build on this.
+
+## 29. Glossary
 
 | Word | Meaning |
 |---|---|

@@ -29,6 +29,8 @@
 #include "BlockTextLua.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
+#include "VoiceChat.h"    // voice chat (routing only: a server has no microphone)
+#include "VoiceNet.h"
 #include "DimensionWorlds.h"
 #include "Net.h"
 #include "Sha256.h"
@@ -41,6 +43,8 @@
 #include "LuaSandbox.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
+#include "GroupsLua.h"  // groups.* and hardness.*
+#include "ToolsLua.h"   // the tools API (tools.*)
 #include "BlockModifiers.h"
 #include "Light.h"
 #include "RemoteLua.h"
@@ -1623,6 +1627,8 @@ int main(int argc, char** argv) {
     // ---- World ----
     World world;
     GameServer server;
+    voice::Server voiceServer;           // who hears whom (VoiceChat.h)
+    std::set<uint16_t> voiceKnown;
     ctx.world = &world;
     // The world's other dimensions (Dimensions.h): loaded while someone's in them, each saved in
     // dimensions/<name>/ inside the world's folder
@@ -1685,6 +1691,9 @@ int main(int argc, char** argv) {
     ctx.api.dedicated = true;
     ctx.api.timeLimit = config.luaTimeLimit;
     setupLua(lua, ctx);
+    voice::installServer(lua, voiceServer);          // the server's `voice` table: modes, mutes, groups, routers
+    voice::bindServerHooks(lua, voiceServer, [&lua]() { return &lua; });
+    voice::installPush(lua, server);                 // engine.push_player (explosions' knockback)
     // Entities (mobs, dropped items): run here; players' games get them as data (Entities.h)
     // The server's light query. It keeps no light data (no lighting), so: under open sky, the
     // sunlight for the time of day; under anything solid that light can't get through, dark.
@@ -1739,6 +1748,8 @@ int main(int argc, char** argv) {
         host.timeLimit = config.luaTimeLimit;
         entityLua.bind(lua, host);
     }
+    groupslua::install(lua);  // groups.*, hardness.* (GroupsLua.h)
+    toolslua::install(lua);   // tools.* (ToolsLua.h): before any mod runs
     server.setEntities(&entityManager);
     // ABMs and LBMs (engine.register_abm / register_lbm)
     BlockModifiers blockMods;
@@ -1766,7 +1777,7 @@ int main(int argc, char** argv) {
         ctx.api.harvest(name, item, pos);
     };
     server.onDropItem = [&](const std::string&, const std::string& item, int count, const glm::vec3& at, const GameServer::DropInfo& how) {
-        if (BlockRegistry::getInstance().getBlockId(item) == 0) return;
+        if (BlockRegistry::getInstance().getBlockId(toolslua::itemName(item)) == 0) return;
         const uint32_t id = how.hasVelocity ? entityManager.dropItem(item, count, at, how.velocity) : entityLua.drop(item, count, at);
         Entity* e = entityManager.get(id);
         if (!e) return;
@@ -2132,6 +2143,7 @@ int main(int argc, char** argv) {
         std::cout << "[Server] No operators yet: join, then type 'op <your name>' here to manage the server "
                   << "from inside the game" << std::endl;
     }
+    voice::attachServer(server, voiceServer);     // voice packets: unreliable datagrams, passed on by the router
     ctx.api.serverStarted();   // on_server_start()
 
     std::signal(SIGINT, onSignal);
@@ -3004,6 +3016,7 @@ int main(int argc, char** argv) {
             break;
         }
         server.update(spawnCenter, 0.0f, 0.0f, tickDt);
+        voice::tickServer(server, voiceServer, voiceKnown);   // joins and leaves, who is speaking
         world.updateFluids(tickDt);   // each fluid at its own speed (Fluids.h)
         structure::runMoveCallbacks(lua, world);   // (moves placed: mods' on_done)
         // The other dimensions with players in them: loading around those players, fluids...

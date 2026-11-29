@@ -506,10 +506,21 @@ function Frame:tooltip(x, y, w, h, text)
     if text and self:hovered(x, y, w, h) then self.host_ref.tip = text end
 end
 
+-- Forms speak for the narrator (narrator.lua) when the mouse is on a control: its text and what it is
+local function narrator_word_state(on)
+    if not (narrator and narrator.word) then return on and "on" or "off" end
+    return narrator.word(on and "on" or "off")
+end
+local function narrate(id, text, kind)
+    if narrator and narrator.hover and text and text ~= "" then
+        narrator.hover("kit:" .. tostring(id), tostring(text) .. (kind and (", " .. narrator.word(kind)) or ""))
+    end
+end
+
 function Frame:button(id, x, y, w, h, label, opts)
     opts = opts or {}
     local hover = not opts.disabled and self:hovered(x, y, w, h)
-    if hover then cursor("hand") end
+    if hover then cursor("hand"); narrate(id, label, "button") end
     local state = opts.disabled and "disabled" or (hover and "hover") or (opts.selected and "selected") or "normal"
     local px, py = self:px(x, y)
     if not (ui.draw_button and ui.draw_button(px, py, w * self.u, h * self.u, state, opts.danger)) then
@@ -541,7 +552,10 @@ function Frame:checkbox(id, x, y, label, value, opts)
     local s = 0.8
     local tw = (label and label ~= "") and (self:label(x + s + 0.3, y + (s - kit.text_size) / 2, label, { color = opts.color }) + 0.3) or 0
     local hover = self:hovered(x, y, s + tw, s)
-    if hover then cursor("hand") end
+    if hover then
+        cursor("hand")
+        narrate(id, tostring(label or "") .. ", " .. narrator_word_state(value))
+    end
     self:box(x, y, s, s, hover and kit.theme.field_focus or kit.theme.field, hover and kit.theme.focus_border or kit.theme.field_border)
     if value then self:rect(x + s * 0.22, y + s * 0.22, s * 0.56, s * 0.56, kit.theme.accent) end
     self:tooltip(x, y, s + tw, s, opts.tooltip)
@@ -866,7 +880,7 @@ function Frame:icon(id, x, y, size, picture, label, opts)
     local hover = self:hovered(x - 0.2, y - 0.1, size + 0.4, h)
     if opts.selected then self:rect(x - 0.2, y - 0.1, size + 0.4, h, kit.theme.row_selected)
     elseif hover then self:rect(x - 0.2, y - 0.1, size + 0.4, h, kit.theme.row_hover) end
-    if hover then cursor("hand") end
+    if hover then cursor("hand"); narrate(id, label) end
     if opts.draw then                              -- your own drawing: draw(px, py, size_px)
         local px, py = self:px(x, y)
         opts.draw(px, py, size * self.u)

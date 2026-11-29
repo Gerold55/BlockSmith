@@ -30,7 +30,9 @@
 --   survival.register_craft({ output = "planks", count = 4, recipe = { { "log_oak" } } })
 --   survival.register_craft({ output = "stick", count = 4, recipe = { { "planks" }, { "planks" } } })
 --   survival.register_craft({ type = "shapeless", output = "x", recipe = { "a", "b" } })
---   (recipes up to 2x2 work in the inventory; up to 3x3 at a workbench)
+--   (recipes up to 2x2 work in the inventory; up to 3x3 at a workbench: the workbench takes both sizes)
+--   survival.register_craft({ output = "x", station = "workbench", recipe = ... })   -- only at the workbench, even a small one
+--   survival.find_recipe(cells, w, station) -> output, count      survival.list_recipes([station])
 --   survival.register_workbench("my_table")   -- right-clicking that block opens the 3x3 grid
 --   survival.inventory.open_workbench(), survival.inventory.get_screen() -> "inventory"|"workbench"|nil
 
@@ -138,8 +140,18 @@ function survival.register_craft(def)
         r.items = {}
         for _, it in ipairs(def.recipe) do r.items[#r.items + 1] = it end
         table.sort(r.items)
+        r.width, r.height = math.min(#r.items, 3), math.ceil(#r.items / 3)
     else
         r.rows = def.recipe
+        r.height, r.width = #r.rows, 0
+        for _, row in ipairs(r.rows) do r.width = math.max(r.width, #row) end
+    end
+    -- station = "workbench" | { "workbench", "forge" }: only there (nil: anywhere the recipe fits)
+    local st = def.station or def.stations
+    if type(st) == "string" then st = { st } end
+    if st then
+        r.stations = {}
+        for _, id in ipairs(st) do r.stations[id] = true end
     end
     recipes[#recipes + 1] = r
 end
@@ -185,21 +197,78 @@ local function shaped_match(rows, want, mirror)
     return true
 end
 
-local function current_recipe()
-    local rows, list = grid_shape()
-    if not rows then return nil end
+-- The first recipe that `rows` / `list` (a trimmed grid, see grid_shape) makes at `station`. A recipe that names stations is
+-- only made at those; the grid itself decides what fits (the inventory's is 2x2, the workbench's 3x3).
+local function match_recipe(rows, list, station)
     for _, r in ipairs(recipes) do
-        if r.shapeless then
-            if #r.items == #list then
-                local same = true
-                for i = 1, #list do if list[i] ~= r.items[i] then same = false break end end
-                if same then return r end
+        if not r.stations or r.stations[station] then
+            if r.shapeless then
+                if #r.items == #list then
+                    local same = true
+                    for i = 1, #list do if list[i] ~= r.items[i] then same = false break end end
+                    if same then return r end
+                end
+            elseif shaped_match(rows, r.rows, false) or shaped_match(rows, r.rows, true) then
+                return r
             end
-        elseif shaped_match(rows, r.rows, false) or shaped_match(rows, r.rows, true) then
-            return r
         end
     end
     return nil
+end
+
+local function current_recipe()
+    local rows, list = grid_shape()
+    if not rows then return nil end
+    return match_recipe(rows, list, screen)
+end
+
+-- survival.find_recipe(cells, w, station) -> output, count: what a w x w grid (cells: w*w names, "" = empty, row by row)
+-- would make at a station ("inventory", "workbench"...). nil when nothing, or when it doesn't fit that station's grid.
+function survival.find_recipe(cells, w, station)
+    local sc = SCREENS[station]
+    if sc and w > sc.grid_w then
+        for i = 1, w * w do                     -- a bigger grid than the station has: only if the extra cells are empty
+            local r, c = math.floor((i - 1) / w) + 1, (i - 1) % w + 1
+            if (r > sc.grid_w or c > sc.grid_w) and (cells[i] or "") ~= "" then return nil end
+        end
+    end
+    local minr, maxr, minc, maxc = w + 1, 0, w + 1, 0
+    for r = 1, w do for c = 1, w do
+        if (cells[(r - 1) * w + c] or "") ~= "" then
+            minr, maxr = math.min(minr, r), math.max(maxr, r)
+            minc, maxc = math.min(minc, c), math.max(maxc, c)
+        end
+    end end
+    if maxr == 0 then return nil end
+    local rows, list = {}, {}
+    for r = minr, maxr do
+        local row = {}
+        for c = minc, maxc do
+            local n = cells[(r - 1) * w + c] or ""
+            row[#row + 1] = n
+            if n ~= "" then list[#list + 1] = n end
+        end
+        rows[#rows + 1] = row
+    end
+    table.sort(list)
+    local r = match_recipe(rows, list, station)
+    if r then return r.output, r.count end
+    return nil
+end
+
+-- survival.list_recipes([station]) -> every recipe that can be made at a station (all of them when left out)
+function survival.list_recipes(station)
+    local out = {}
+    local gw = station and SCREENS[station] and SCREENS[station].grid_w
+    for _, r in ipairs(recipes) do
+        if not station or ((not r.stations or r.stations[station]) and (not gw or (r.width <= gw and r.height <= gw))) then
+            local stations
+            if r.stations then stations = {}; for id in pairs(r.stations) do stations[#stations + 1] = id end; table.sort(stations) end
+            out[#out + 1] = { output = r.output, count = r.count, shapeless = r.shapeless, rows = r.rows, items = r.items,
+                              width = r.width, height = r.height, stations = stations }
+        end
+    end
+    return out
 end
 
 local function use_up_grid()
@@ -219,7 +288,7 @@ local function save()
     local parts = {}
     for i = 1, SIZE do
         local s = slots[i]
-        parts[#parts + 1] = s and (s.name .. "*" .. s.count) or ""
+        parts[#parts + 1] = s and (s.name .. "*" .. s.count .. ((s.meta and s.meta ~= "") and ("*" .. s.meta) or "")) or ""
     end
     engine.set_storage("survival:inventory", table.concat(parts, ";"))
     local eq = {}
@@ -238,8 +307,8 @@ function inv.load()
         local i = 0
         for part in (data .. ";"):gmatch("([^;]*);") do
             i = i + 1
-            local name, count = part:match("^(.+)%*(%d+)$")
-            if name and i <= SIZE then slots[i] = { name = name, count = tonumber(count) } end
+            local name, count, meta = part:match("^(.-)%*(%d+)%*?(.*)$")
+            if name and i <= SIZE then slots[i] = { name = name, count = tonumber(count), meta = (meta ~= "") and meta or nil } end
         end
     end
     local eq = engine.get_storage("survival:equipment")
@@ -251,10 +320,10 @@ function inv.load()
 end
 
 function inv.size() return SIZE end
-function inv.get(i) local s = slots[i] if s then return s.name, s.count end return "", 0 end
-function inv.set(i, name, count)
+function inv.get(i) local s = slots[i] if s then return s.name, s.count, s.meta end return "", 0 end
+function inv.set(i, name, count, meta)
     if i < 1 or i > SIZE then return end
-    slots[i] = (name and name ~= "" and (count or 0) > 0) and { name = name, count = count } or nil
+    slots[i] = (name and name ~= "" and (count or 0) > 0) and { name = name, count = count, meta = (meta and meta ~= "") and meta or nil } or nil
     save()
 end
 function inv.clear() slots = {}; equipment = {}; grid = {}; held = nil; update_armor(); save() end
@@ -262,7 +331,7 @@ function inv.clear() slots = {}; equipment = {}; grid = {}; held = nil; update_a
 -- { name, count } - e.g. to drop it all when you die
 function inv.all_stacks()
     local out = {}
-    local function add(s) if s and s.name and s.name ~= "" and (s.count or 0) > 0 then out[#out + 1] = { name = s.name, count = s.count } end end
+    local function add(s) if s and s.name and s.name ~= "" and (s.count or 0) > 0 then out[#out + 1] = { name = s.name, count = s.count, meta = s.meta } end end
     for _, s in pairs(slots) do add(s) end
     for _, s in pairs(equipment) do add(s) end
     for _, s in pairs(grid) do add(s) end
@@ -272,11 +341,12 @@ end
 function inv.is_open() return open end
 
 -- Into storage: onto matching stacks first, then empty slots. Returns what didn't fit.
-function inv.add(name, count)
+function inv.add(name, count, meta)
     local max = stack_max(name)
+    if meta == "" then meta = nil end
     for i = 1, SIZE do
         local s = slots[i]
-        if count > 0 and s and s.name == name and s.count < max then
+        if count > 0 and not meta and s and s.name == name and not s.meta and s.count < max then
             local n = math.min(count, max - s.count)
             s.count, count = s.count + n, count - n
         end
@@ -284,7 +354,7 @@ function inv.add(name, count)
     for i = 1, SIZE do
         if count > 0 and not slots[i] then
             local n = math.min(count, max)
-            slots[i], count = { name = name, count = n }, count - n
+            slots[i], count = { name = name, count = n, meta = meta }, count - n
         end
     end
     save()
@@ -322,9 +392,9 @@ local function get_slot(id)
     if type(id) == "number" then return slots[id] end
     if id:sub(1, 2) == "e:" then return equipment[id:sub(3)] end
     if id:sub(1, 1) == "g" then return grid[tonumber(id:sub(2))] end
-    local name, count = hotbar.get_slot(tonumber(id:sub(2)))
+    local name, count, meta = hotbar.get_slot(tonumber(id:sub(2)))
     if name == "" or count <= 0 then return nil end
-    return { name = name, count = count }
+    return { name = name, count = count, meta = (meta and meta ~= "") and meta or nil }
 end
 
 local function set_slot(id, s)
@@ -337,7 +407,7 @@ local function set_slot(id, s)
         save()
         for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, s and s.name or nil) end
     elseif id:sub(1, 1) == "g" then grid[tonumber(id:sub(2))] = s
-    else hotbar.set_slot(tonumber(id:sub(2)), s and s.name or "", s and s.count or 0) end
+    else hotbar.set_slot(tonumber(id:sub(2)), s and s.name or "", s and s.count or 0, s and s.meta or "") end
 end
 
 -- survival.inventory.set_equipment(slot, name): put an item in an equipment slot ("" or nil
@@ -398,7 +468,7 @@ local function click_slot(id, button, shift)
         elseif not s then
             if not accepts(id, held) then return end
             local n = math.min(held.count, max_in(id, held.name))
-            set_slot(id, { name = held.name, count = n })
+            set_slot(id, { name = held.name, count = n, meta = held.meta })
             held.count = held.count - n
             if held.count <= 0 then held = nil end
         elseif s.name == held.name then
@@ -415,13 +485,13 @@ local function click_slot(id, button, shift)
         if not held then
             if s then
                 local take = math.ceil(s.count / 2)
-                held = { name = s.name, count = take }
+                held = { name = s.name, count = take, meta = s.meta }
                 s.count = s.count - take
                 set_slot(id, s)
             end
         elseif not s then
             if not accepts(id, held) then return end
-            set_slot(id, { name = held.name, count = 1 })
+            set_slot(id, { name = held.name, count = 1, meta = held.meta })
             held.count = held.count - 1
             if held.count <= 0 then held = nil end
         elseif s.name == held.name and s.count < max_in(id, s.name) then
@@ -741,7 +811,7 @@ function handle_inventory_click(mx, my, W, H, button, shift)
     -- Outside the window while holding a stack: drop it into the world (left: all, right: one)
     if held and not (mx >= L.x and mx < L.x + L.w and my >= L.y and my < L.y + L.h) then
         local n = button == "right" and 1 or held.count
-        if engine.drop_item then engine.drop_item(held.name, n) end
+        if engine.drop_item then engine.drop_item(held.name .. ((held.meta and held.meta ~= "") and ("|" .. held.meta) or ""), n) end
         held.count = held.count - n
         if held.count <= 0 then held = nil end
         save()
@@ -820,10 +890,10 @@ function inv.pick(name)
             if hotbar.get_slot(i) == "" then to = i break end
         end
     end
-    local old_name, old_count = hotbar.get_slot(to)
+    local old_name, old_count, old_meta = hotbar.get_slot(to)
     local s = slots[from]
-    hotbar.set_slot(to, s.name, s.count)
-    slots[from] = (old_name ~= "" and old_count > 0) and { name = old_name, count = old_count } or nil
+    hotbar.set_slot(to, s.name, s.count, s.meta or "")
+    slots[from] = (old_name ~= "" and old_count > 0) and { name = old_name, count = old_count, meta = (old_meta ~= "") and old_meta or nil } or nil
     hotbar.set_active_slot(to)
     save()
     return true
@@ -842,8 +912,12 @@ end
 -- Dug items that don't fit in the hotbar
 local previous_full = on_hotbar_full
 function on_hotbar_full(name, count)
+    -- a dropped tool comes as "name|data"
+    local bar = name:find("|", 1, true)
+    local item, data = name, nil
+    if bar then item, data = name:sub(1, bar - 1), name:sub(bar + 1) end
     if survival.get_mode() == "survival" then
-        local left = inv.add(name, count)
+        local left = inv.add(item, count, data)
         if left < count then return true end
     end
     if previous_full then return previous_full(name, count) end

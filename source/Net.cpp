@@ -61,6 +61,9 @@ enum Msg : uint8_t {
                       // server works out what happens there and gives what it yields
     C_BLOCK_TEXT = 12,// i32 x y z, u8 side (0 front, 1 back), u8 lines, { str }   a player wrote on a
                       // block that holds text (a sign); the server checks and decides
+    C_VOICE   = 13,   // u8 codec, u16 seq, u8 flags, rest = the voice data (unreliable; see VoiceChat.h)
+    C_VOICE_STATE = 14, // u8 flags (muted, deafened, enabled)
+    C_SKIN    = 15,   // u16 length, PNG bytes   what you look like (the server passes it on)
     C_MOD_MSG = 11,   // str channel, str data   a mod's message to the server's mods (Lua:
                       // engine.send_to_server -> on_mod_message). Text only, never run.
 
@@ -106,6 +109,9 @@ enum Msg : uint8_t {
                       // the blocks leaving and arriving are ordinary S_BLOCKS changes
     S_MOVE_END = 91,  // u32 id   that move has been placed (its blocks were sent just before)
     S_BLOCK_TEXT = 89,// i32 x y z, u8 has (0: none now), then BlockText (writeText)   a block's text changed
+    S_VOICE   = 92,   // u16 speaker, u8 codec, u16 seq, u8 gain, u8 flags, rest = the voice data (unreliable)
+    S_VOICE_STATE = 93, // u16 id, u8 flags (speaking, muted, deafened, server-muted, enabled)
+    S_SKIN    = 94,   // u16 id, u16 length, PNG bytes   what that player looks like
     S_MOD_MSG = 86,   // str channel, str data   a server mod's message to this game's mods (Lua:
                       // engine.send_to_player -> on_server_message). Text only, never run.
     S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded  (your real position)
@@ -383,8 +389,7 @@ bool beginServerHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
         error = "Invalid encryption handshake";
         return true;
     }
-    Reader reader(data, size);
-    reader.u8();
+    Reader reader(data, size);              // (a Reader starts after the type byte: no u8() here)
     if (reader.u32() != net::kProtocolVersion) {
         error = "This server requires a client with encrypted multiplayer support";
         return true;
@@ -1203,6 +1208,25 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (!editBlockText(name, pos, side, lines, &why) && !why.empty()) sendMessageTo(c, why, glm::vec3(1.0f, 0.55f, 0.55f));
         break;
     }
+    case C_SKIN: {
+        Reader r(data, size);
+        const uint16_t n = r.u16();
+        if (!r.ok || n == 0 || n > net::kMaxSkinBytes || r.p + n > r.n) return;
+        std::string png(reinterpret_cast<const char*>(r.d + r.p), n);
+        if (!net::validSkinPng(png) || png == c.skin) return;
+        const double now = net::clockSeconds();
+        if (now - c.skinAt < 3.0) return;                         // (one change every 3 seconds)
+        c.skinAt = now;
+        c.skin = png;
+        Writer w(S_SKIN);
+        w.u16(c.id); w.u16(n);
+        w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
+        for (auto& [oid, other] : m_clients) {
+            if (!other.joined || oid == c.id) continue;
+            sendTo(other.peer, w);
+        }
+        break;
+    }
     case C_MOD_MSG: {
         Reader r(data, size);
         const std::string channel = r.str();
@@ -1218,6 +1242,22 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         const std::string name = c.name;   // (a mod may kick them: c gone after)
         dims::InDimension here(c.dimension);
         onModMessage(name, channel, text);
+        break;
+    }
+    case C_VOICE: {
+        Reader r(data, size);
+        const uint8_t codec = r.u8();
+        const uint16_t seq = r.u16();
+        const uint8_t flags = r.u8();
+        const std::vector<uint8_t> payload = r.rest();
+        if (!r.ok || !c.joined || !onVoice || payload.empty() || payload.size() > 1100) return;
+        onVoice(c.id, codec, seq, flags, payload.data(), payload.size());
+        break;
+    }
+    case C_VOICE_STATE: {
+        Reader r(data, size);
+        const uint8_t flags = r.u8();
+        if (r.ok && c.joined && onVoiceState) onVoiceState(c.id, flags);
         break;
     }
     case C_COMMAND: {
@@ -1386,6 +1426,16 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
         // which dimension each is in (the overworld isn't said: older games don't know dimensions)
         if (!other.dimension.empty()) { Writer d(S_PLAYER_DIM); d.u16(id); d.str(other.dimension); sendTo(c.peer, d); }
         if (!c.dimension.empty()) { Writer d(S_PLAYER_DIM); d.u16(c.id); d.str(c.dimension); sendTo(other.peer, d); }
+    }
+    // What the others look like (the host's, then each player's): the newcomer's own goes out when it sends it
+    if (m_hasHost && !m_hostSkin.empty()) {
+        Writer s(S_SKIN); s.u16(0); s.u16(static_cast<uint16_t>(m_hostSkin.size()));
+        s.bytes(std::vector<uint8_t>(m_hostSkin.begin(), m_hostSkin.end())); sendTo(c.peer, s);
+    }
+    for (const auto& [id, other] : m_clients) {
+        if (!other.joined || id == c.id || other.skin.empty()) continue;
+        Writer s(S_SKIN); s.u16(id); s.u16(static_cast<uint16_t>(other.skin.size()));
+        s.bytes(std::vector<uint8_t>(other.skin.begin(), other.skin.end())); sendTo(c.peer, s);
     }
     // Not in the overworld: their game switches to that dimension before any chunk arrives
     if (!c.dimension.empty()) sendDimension(c);
@@ -1711,6 +1761,49 @@ int GameServer::sendModMessageToAll(const std::string& channel, const std::strin
         ++n;
     }
     return n;
+}
+
+std::vector<GameServer::VoicePeer> GameServer::voicePeers() const {
+    std::vector<VoicePeer> out;
+    if (m_hasHost) out.push_back({ 0, m_hostName, m_hostPos, m_hostDimension });
+    for (const auto& [id, c] : m_clients)
+        if (c.joined) out.push_back({ id, c.name, c.position, c.dimension });
+    return out;
+}
+
+void GameServer::sendVoice(uint16_t to, uint16_t speaker, uint8_t codec, uint16_t seq, uint8_t gain, uint8_t flags, const uint8_t* data, size_t size) {
+    if (!data || size == 0 || size > 1100) return;
+    if (to == 0) {
+        if (onHostVoice) onHostVoice(speaker, codec, seq, gain, flags, std::vector<uint8_t>(data, data + size));
+        return;
+    }
+    auto it = m_clients.find(to);
+    if (it == m_clients.end() || !it->second.joined) return;
+    Writer w(S_VOICE);
+    w.u16(speaker); w.u8(codec); w.u16(seq); w.u8(gain); w.u8(flags);
+    w.d.insert(w.d.end(), data, data + size);
+    sendTo(it->second.peer, w, false);     // unreliable: a late voice packet is worth nothing
+}
+
+void GameServer::sendVoiceState(uint16_t to, uint16_t id, uint8_t flags) {
+    if (to == 0 || to == 0xFFFF) { if (onHostVoiceState) onHostVoiceState(id, flags); if (to == 0) return; }
+    Writer w(S_VOICE_STATE);
+    w.u16(id); w.u8(flags);
+    for (auto& [cid, c] : m_clients) {
+        if (!c.joined || (to != 0xFFFF && cid != to)) continue;
+        sendTo(c.peer, w);
+    }
+}
+
+bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) {
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        c.sim.velocity += velocity;
+        c.sim.grounded = false;
+        c.moveBudget = std::max(c.moveBudget, 0.2f);
+        return true;
+    }
+    return false;
 }
 
 bool GameServer::messagePlayer(const std::string& name, const std::string& text, const glm::vec3& color) {
@@ -2752,6 +2845,21 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (r.ok && net::validModChannel(m.channel) && m_modMessages.size() < 1024) m_modMessages.push_back(std::move(m));
         break;
     }
+    case S_VOICE: {
+        if (m_state != State::Joined) return;
+        VoicePacket p;
+        p.speaker = r.u16(); p.codec = r.u8(); p.seq = r.u16(); p.gain = r.u8(); p.flags = r.u8();
+        p.data = r.rest();
+        if (r.ok && !p.data.empty() && p.data.size() <= 1100 && m_voice.size() < 256) m_voice.push_back(std::move(p));
+        break;
+    }
+    case S_VOICE_STATE: {
+        if (m_state != State::Joined) return;
+        VoiceStateMsg s;
+        s.id = r.u16(); s.flags = r.u8();
+        if (r.ok && m_voiceStates.size() < 256) m_voiceStates.push_back(s);
+        break;
+    }
     case S_ACTION: {
         if (m_state != State::Joined) return;
         Action a;
@@ -2813,6 +2921,18 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
     case S_REMOVE: {
         const uint16_t id = r.u16();
         if (r.ok) m_views.erase(id);
+        break;
+    }
+    case S_SKIN: {
+        const uint16_t id = r.u16();
+        const uint16_t n = r.u16();
+        if (!r.ok || n == 0 || n > net::kMaxSkinBytes || r.p + n > r.n) return;
+        std::string png(reinterpret_cast<const char*>(r.d + r.p), n);
+        if (!net::validSkinPng(png)) return;
+        const auto it = m_views.find(id);
+        if (it == m_views.end()) return;                           // (not here: S_ADD comes first)
+        it->second.skin = std::move(png);
+        ++it->second.skinVersion;
         break;
     }
     case S_PLAYERS: {
@@ -3054,6 +3174,23 @@ bool GameClient::sendModMessage(const std::string& channel, const std::string& t
     return true;
 }
 
+bool GameClient::sendVoice(uint8_t codec, uint16_t seq, uint8_t flags, const uint8_t* data, size_t size) {
+    if (m_state != State::Joined || !data || size == 0 || size > 1100) return false;
+    Writer w(C_VOICE);
+    w.u8(codec); w.u16(seq); w.u8(flags);
+    w.d.insert(w.d.end(), data, data + size);
+    sendTo(m_peer, w, false);     // unreliable
+    return true;
+}
+
+bool GameClient::sendVoiceState(uint8_t flags) {
+    if (m_state != State::Joined) return false;
+    Writer w(C_VOICE_STATE);
+    w.u8(flags);
+    sendTo(m_peer, w);
+    return true;
+}
+
 void GameClient::sendHarvest(const std::string& item, const glm::ivec3& pos) {
     if (m_state != State::Joined || item.empty() || item.size() > 64) return;
     Writer w(C_HARVEST);
@@ -3102,6 +3239,36 @@ void GameClient::interpolateEntities(double renderTime) {
         v.pos = glm::distance(a.pos, b.pos) > 8.0f ? (t < 0.5f ? a.pos : b.pos) : glm::mix(a.pos, b.pos, t);
         v.yaw = lerpAngle(a.yaw, b.yaw, t);
     }
+}
+
+bool net::validSkinPng(const std::string& b) {
+    static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n' };
+    if (b.size() < 33 || b.size() > net::kMaxSkinBytes) return false;
+    if (std::memcmp(b.data(), sig, 8) != 0) return false;
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(b.data());
+    if (std::memcmp(p + 12, "IHDR", 4) != 0) return false;                      // the first chunk is the header
+    const uint32_t w = (uint32_t(p[16]) << 24) | (uint32_t(p[17]) << 16) | (uint32_t(p[18]) << 8) | p[19];
+    const uint32_t h = (uint32_t(p[20]) << 24) | (uint32_t(p[21]) << 16) | (uint32_t(p[22]) << 8) | p[23];
+    return w >= 8 && w <= 256 && h >= 8 && h <= 256;
+}
+
+bool GameClient::sendSkin(const std::string& png) {
+    if (m_state != State::Joined || !net::validSkinPng(png)) return false;
+    Writer w(C_SKIN);
+    w.u16(static_cast<uint16_t>(png.size()));
+    w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
+    sendTo(m_peer, w);
+    return true;
+}
+
+void GameServer::setHostSkin(std::string png) {
+    if (!png.empty() && !net::validSkinPng(png)) png.clear();
+    if (png == m_hostSkin) return;
+    m_hostSkin = std::move(png);
+    if (!m_hasHost || m_hostSkin.empty()) return;
+    Writer s(S_SKIN); s.u16(0); s.u16(static_cast<uint16_t>(m_hostSkin.size()));
+    s.bytes(std::vector<uint8_t>(m_hostSkin.begin(), m_hostSkin.end()));
+    for (auto& [id, other] : m_clients) if (other.joined) sendTo(other.peer, s);
 }
 
 void GameClient::sendChat(const std::string& text) {

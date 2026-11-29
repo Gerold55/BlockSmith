@@ -53,6 +53,13 @@
 -- ---------------------------------------------------------------------------
 
 print("[UI] multiplayer.lua loaded")
+-- translations: the engine's own texts are in mods/base/lang/*.json (see lang.lua). Texts drawn
+-- as they are written here are looked up in a language file's "strings" section.
+local function tr(s)
+    if type(s) == "string" and lang and lang.gettext then return lang.gettext(s) end
+    return s
+end
+
 
 -- ===========================================================================
 -- THEME (shared look with Singleplayer and Settings)
@@ -149,6 +156,7 @@ local function outline(x, y, w, h, r, c, t)
     rect(x + w - t, y + r, t, h - 2 * r, c)
 end
 local function text_width(str, scale)
+    str = tr(str)
     if ui.text_width then return ui.text_width(str, scale) end
     return #str * FONT.char_w * scale
 end
@@ -157,6 +165,7 @@ local function text_height(scale)
     return FONT.char_h * scale
 end
 local function text(str, x, y, scale, c, shadow, S)
+    str = tr(str)
     y = y + text_height(scale) * FONT.y_offset
     if shadow then ui.draw_text(str, x + S, y + S, scale, 0, 0, 0, (c[4] or 1) * 0.45) end
     ui.draw_text(str, x, y, scale, c[1], c[2], c[3], c[4] or 1)
@@ -168,6 +177,7 @@ local function text_center(str, cx, y, h, scale, c, shadow, S)
     text_mid(str, cx - text_width(str, scale) / 2, y, h, scale, c, shadow, S)
 end
 local function fit(str, w, scale)
+    str = tr(str)
     if text_width(str, scale) <= w then return str end
     while #str > 1 and text_width(str .. "...", scale) > w do str = str:sub(1, -2) end
     return (#str > 1) and (str .. "...") or ""
@@ -180,6 +190,7 @@ end
 local function button(b, mx, my, S, fs)
     local enabled = b.enabled ~= false
     local hov = enabled and inside(mx, my, b.x, b.y, b.w, b.h)
+    if hov and narrator and narrator.hover then narrator.hover("btn:" .. tostring(b.label), tostring(b.label) .. ", " .. narrator.word("button")) end
     local kind = b.kind or "secondary"
     local tc
     if kind == "primary" then
@@ -432,16 +443,16 @@ local function joinable(e)
         if st.compatible == false then
             -- which way round: the server's BlockSmith against this game's
             if st.engine_compare == "newer" then
-                return false, "This server runs a newer BlockSmith (" .. st.engine_version .. "): update your game to join."
+                return false, tr("This server runs a newer BlockSmith (") .. st.engine_version .. "): update your game to join."
             elseif st.engine_compare == "older" then
-                return false, "This server runs an older BlockSmith (" .. st.engine_version .. "): it needs updating."
+                return false, tr("This server runs an older BlockSmith (") .. st.engine_version .. "): it needs updating."
             end
-            return false, "This server runs a different version (" .. (st.version or "?") .. ")."
+            return false, tr("This server runs a different version (") .. (st.version or "?") .. ")."
         end
         if st.same_game == false then
             local title = st.game_title or st.game or "another game"
-            if st.game_installed then return false, "It plays " .. title .. ": select that game on the title screen to join." end
-            return false, "It plays " .. title .. ", which you don't have installed."
+            if st.game_installed then return false, tr("It plays ") .. title .. ": select that game on the title screen to join." end
+            return false, tr("It plays ") .. title .. ", which you don't have installed."
         end
     end
     return true
@@ -593,8 +604,8 @@ local function layout(W, H)
     L.tabY = L.bodyY + 6 * S
     L.tabH = 18 * S
     local lanCount = #(engine.get_lan_games and engine.get_lan_games() or {})
-    local t1 = "Servers  " .. #(state.servers or {})
-    local t2 = "Local Network  " .. lanCount
+    local t1 = tr("Servers  ") .. #(state.servers or {})
+    local t2 = tr("Local Network  ") .. lanCount
     local tfs = fs * 0.8
     L.tabs = {
         { id = "saved", label = t1, x = L.leftX + 8 * S, w = text_width(t1, tfs) + 16 * S },
@@ -724,6 +735,7 @@ local function draw_row(e, rx, ry, rw, rh, hmx, hmy, L, selected)
         rect(rx, ry + 4 * S, 2 * S, rh - 8 * S, C.accent)
     elseif inside(hmx, hmy, rx, ry, rw, rh) then
         box(rx, ry, rw, rh, S, C.row_hover)
+        if narrator and narrator.hover then narrator.hover("server:" .. tostring(e.address), tostring(e.name or e.address)) end
     end
     local isz = rh - 8 * S
     draw_icon(e, rx + 8 * S, ry + 4 * S, isz, S, fs)
@@ -823,12 +835,12 @@ local function draw_details(L, hmx, hmy)
 
     -- A newer BlockSmith on the server (still joinable): there's an update for this game
     if st and st.state == "online" and st.engine_compare == "newer" and st.compatible ~= false then
-        text(fit("Update available: this server runs " .. st.engine_version, L.dw, fs * 0.62), L.dx, y, fs * 0.62, C.accent, false, S)
+        text(fit(tr("Update available: this server runs ") .. st.engine_version, L.dw, fs * 0.62), L.dx, y, fs * 0.62, C.accent, false, S)
         y = y + text_height(fs * 0.62) + 6 * S
     end
     -- An older BlockSmith on the server: a newer game can still join it
     if st and st.state == "online" and st.engine_compare == "older" and st.compatible ~= false then
-        text(fit("Runs an older BlockSmith (" .. st.engine_version .. "): you can still join", L.dw, fs * 0.62), L.dx, y, fs * 0.62, C.detail, false, S)
+        text(fit(tr("Runs an older BlockSmith (") .. st.engine_version .. "): you can still join", L.dw, fs * 0.62), L.dx, y, fs * 0.62, C.detail, false, S)
         y = y + text_height(fs * 0.62) + 6 * S
     end
 
@@ -916,7 +928,7 @@ local function draw_main(L, W, H, mx, my, interactive)
 
     -- Header
     text("Multiplayer", L.cardX + L.pad, L.cardY + 9 * S, fs * 1.2, C.title, true, S)
-    local sub = "Playing as " .. (state.player_name ~= "" and state.player_name or "?")
+    local sub = tr("Playing as ") .. (state.player_name ~= "" and state.player_name or "?")
     local game = state.game and state.game.title
     if game and game ~= "" then sub = sub .. "  -  " .. game end
     text(fit(sub, L.directBtn.x - L.cardX - L.pad - 8 * S, fs * 0.68), L.cardX + L.pad,
@@ -987,7 +999,7 @@ local function draw_main(L, W, H, mx, my, interactive)
     local u = engine.get_update_info and engine.get_update_info() or nil
     local right = L.cardX + L.cardW - L.pad
     if u and (u.available or u.required) then
-        local label = (u.required and "Update required: " or "Update available: ") .. (u.latest or "?")
+        local label = tr(u.required and "Update required: " or "Update available: ") .. (u.latest or "?")
         if u.download and u.download ~= "" then label = label .. "  -  Download" end
         local lf = fs * 0.7
         local lw = text_width(label, lf) + 14 * S
