@@ -288,6 +288,20 @@ public:
     bool sendModMessage(const std::string& name, const std::string& channel, const std::string& text);
     int sendModMessageToAll(const std::string& channel, const std::string& text);   // -> how many got it
 
+    // Voice chat (VoiceChat.h): small unreliable datagrams on channel 1. The server passes a player's voice
+    // on to the players VoiceChat.h's router chooses.
+    struct VoicePeer { uint16_t id; std::string name; glm::vec3 pos; std::string dimension; };
+    std::vector<VoicePeer> voicePeers() const;                       // everyone joined (the host as id 0)
+    std::function<void(uint16_t id, uint8_t codec, uint16_t seq, uint8_t flags, const uint8_t* data, size_t size)> onVoice;
+    std::function<void(uint16_t id, uint8_t flags)> onVoiceState;    // a player's own state (muted, deafened...)
+    // to one player (0 is the game that hosts: its owner hears it through onHostVoice)
+    void sendVoice(uint16_t to, uint16_t speaker, uint8_t codec, uint16_t seq, uint8_t gain, uint8_t flags, const uint8_t* data, size_t size);
+    void sendVoiceState(uint16_t to, uint16_t id, uint8_t flags);    // to == 0xFFFF: everyone
+    std::function<void(uint16_t speaker, uint8_t codec, uint16_t seq, uint8_t gain, uint8_t flags, std::vector<uint8_t> data)> onHostVoice;
+    std::function<void(uint16_t id, uint8_t flags)> onHostVoiceState;
+    // Gives a player's movement a push (explosions, knockback): their next ACK carries the new speed
+    bool pushPlayer(const std::string& name, const glm::vec3& velocity);
+
     // Dimensions (Dimensions.h). The world's dimensions are shared by everyone on it; each
     // player is in one of them. The owner gives the world of a dimension ("" = the overworld;
     // nullptr: no such dimension) and every loaded one (for their changes and load centres).
@@ -564,6 +578,13 @@ public:
     // Mod messages (see GameServer::onModMessage): to the server's mods, and what its mods sent
     // us since the last call, oldest first
     bool sendModMessage(const std::string& channel, const std::string& text);
+    // Voice chat (VoiceChat.h)
+    bool sendVoice(uint8_t codec, uint16_t seq, uint8_t flags, const uint8_t* data, size_t size);   // unreliable
+    bool sendVoiceState(uint8_t flags);
+    struct VoicePacket { uint16_t speaker; uint8_t codec; uint16_t seq; uint8_t gain; uint8_t flags; std::vector<uint8_t> data; };
+    struct VoiceStateMsg { uint16_t id; uint8_t flags; };
+    std::vector<VoicePacket> takeVoice() { std::vector<VoicePacket> out; out.swap(m_voice); return out; }
+    std::vector<VoiceStateMsg> takeVoiceStates() { std::vector<VoiceStateMsg> out; out.swap(m_voiceStates); return out; }
     // We wrote on a block (a sign): the server decides (GameServer::editBlockText)
     bool sendBlockText(const glm::ivec3& pos, int side, const std::vector<std::string>& lines);
     bool takeTextArrived() { const bool a = m_textArrived; m_textArrived = false; return a; }
@@ -592,6 +613,8 @@ private:
     std::vector<std::string> m_sharedChanges;
     std::vector<Action> m_actions;
     std::vector<ModMessage> m_modMessages;
+    std::vector<VoicePacket> m_voice;
+    std::vector<VoiceStateMsg> m_voiceStates;
     bool m_textArrived = false;
     std::string m_dimension;
     DimensionType m_dimType;
