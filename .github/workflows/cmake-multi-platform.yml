@@ -86,7 +86,7 @@ jobs:
       shell: bash
       env:
         VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg_cache
-        VCPKG_BINARY_SOURCES: clean;files,${{ github.workspace }}/vcpkg_cache,readwrite
+        VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg_cache,readwrite
       run: |
         mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
         vcpkg install --debug glfw3:x64-windows glm:x64-windows sol2:x64-windows nlohmann-json:x64-windows lua:x64-windows
