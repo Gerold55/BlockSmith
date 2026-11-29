@@ -709,6 +709,13 @@ local function connecting_layout(L, W, H)
                 end
             end })
     end
+    if status.mods_pending then
+        -- the server runs its own mods: they would run on this PC (engine.accept_server_mods)
+        local D = dialog_box(L, W, H, 320, 188)
+        return two_buttons(D, S,
+            { label = "Leave", action = function() engine.decline_server_mods() end },
+            { label = "Run these mods", kind = "primary", action = function() engine.accept_server_mods(true) end })
+    end
     local D = dialog_box(L, W, H, 240, 110)
     D.cancel = { x = D.x + (D.w - 90 * S) / 2, y = D.y + D.h - 32 * S, w = 90 * S, h = 20 * S, label = "Cancel",
                  action = cancel_connect }
@@ -1081,7 +1088,25 @@ local function draw_connecting(L, W, H, mx, my)
         button(D.right, mx, my, S, fs)
         return
     end
+    if status.mods_pending and status.mods then
+        local m = status.mods
+        text_center(fit("This server plays " .. (m.game_title or "its own game"), D.iw, fs * 1.05), D.x + D.w / 2, D.y + 12 * S, 16 * S, fs * 1.05, C.title, true, S)
+        text_center(fit(string.format("%d mods, %d new or changed files (%.1f MB). They run on your PC while you play here;"
+                    .. " your own mods are set aside.", m.count, m.files, (m.bytes or 0) / 1048576), D.iw, fs * 0.72),
+                    D.x + D.w / 2, D.y + 36 * S, 36 * S, fs * 0.72, C.detail, false, S)
+        local names = table.concat(m.names or {}, ", ") .. ((m.more or 0) > 0 and (" and " .. m.more .. " more") or "")
+        text_center(fit("New or changed: " .. names, D.iw, fs * 0.8), D.x + D.w / 2, D.y + 84 * S, 24 * S, fs * 0.8, C.title, true, S)
+        text_center("Only run mods from a server you trust.", D.x + D.w / 2, D.y + 112 * S, 14 * S, fs * 0.68, C.error, false, S)
+        button(D.left, mx, my, S, fs)
+        button(D.right, mx, my, S, fs)
+        return
+    end
     local line = status.state == "joined" and "Joining world" or "Connecting"
+    if status.mods_state == "downloading" then
+        line = string.format("Getting the server's mods (%d of %d KB)", math.floor((status.mods_got or 0) / 1024), math.floor((status.mods_total or 0) / 1024))
+    elseif status.mods_state == "loading" then
+        line = "Loading the server's mods"
+    end
     text_center(line, D.x + D.w / 2, D.y + 14 * S, 14 * S, fs * 1.05, C.title, true, S)
     text_center(fit(status.address or "", D.iw, fs * 0.7), D.x + D.w / 2, D.y + 32 * S, 10 * S, fs * 0.7, C.detail, false, S)
     -- a bar sweeping left to right

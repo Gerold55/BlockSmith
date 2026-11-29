@@ -71,6 +71,11 @@ struct BlockProperty {
     // Slabs and stairs can hold water (Minecraft's waterlogging, BlockShape.h): register_block's
     // `waterloggable = false` stops it
     bool waterloggable = true;
+    // pattern = "layers" (BlockShape.h): up to maxLayers thin layers on top of each other (snow); the metadata's bits 0-3 are
+    // the count minus one, each layer is 1/maxLayers of a block high. layersSoft: you sink into it - the top layer has no
+    // collision (so one layer doesn't stop you), like Minecraft's snow.
+    uint8_t maxLayers = 8;
+    bool layersSoft = true;
 
     // --- Survival digging (used when the game isn't in creative mode) ---
     float hardness = -2.0f;       // seconds to dig by hand; 0 = instant, -1 = unbreakable,

@@ -5,6 +5,7 @@
 // and everything here quietly does nothing.
 
 #include "VoiceChat.h"
+#include "VoiceOutput.h"
 #include <AL/al.h>
 #include <AL/alc.h>
 
@@ -14,11 +15,12 @@ class OpenALVoice : public AudioBackend {
 public:
     ~OpenALVoice() override {
         captureClose();
-        for (auto& [h, s] : m_streams) destroy(s);
+        { OutScope scope(m_out); for (auto& [h, s] : m_streams) destroy(s); }
         m_streams.clear();
+        m_out.close();
     }
 
-    bool available() override { return alcGetCurrentContext() != nullptr; }
+    bool available() override { return alcGetCurrentContext() != nullptr || m_out.active(); }
 
     std::vector<std::string> inputDevices() override {
         std::vector<std::string> out;
@@ -56,12 +58,9 @@ public:
 
     int streamOpen() override {
         if (!available()) return 0;
+        OutScope scope(m_out);
         Stream s;
-        alGenSources(1, &s.source);
-        if (alGetError() != AL_NO_ERROR) return 0;
-        alSourcef(s.source, AL_ROLLOFF_FACTOR, 1.0f);
-        alSourcei(s.source, AL_SOURCE_RELATIVE, AL_TRUE);
-        alSource3f(s.source, AL_POSITION, 0.0f, 0.0f, 0.0f);
+        if (!revive(s)) return 0;
         const int h = m_next++;
         m_streams[h] = s;
         return h;
@@ -69,13 +68,16 @@ public:
     void streamClose(int h) override {
         auto it = m_streams.find(h);
         if (it == m_streams.end()) return;
+        OutScope scope(m_out);
         destroy(it->second);
         m_streams.erase(it);
     }
     void streamQueue(int h, const int16_t* pcm, size_t n, int rate) override {
         auto it = m_streams.find(h);
         if (it == m_streams.end() || !pcm || n == 0) return;
+        OutScope scope(m_out);
         Stream& s = it->second;
+        if (!s.source && !revive(s)) return;
         reclaim(s);
         ALuint buf = 0;
         if (!s.free.empty()) { buf = s.free.back(); s.free.pop_back(); }
@@ -89,7 +91,8 @@ public:
     }
     size_t streamQueued(int h) override {
         auto it = m_streams.find(h);
-        if (it == m_streams.end()) return 0;
+        if (it == m_streams.end() || !it->second.source) return 0;
+        OutScope scope(m_out);
         reclaim(it->second);
         size_t total = 0;
         for (const auto& b : it->second.sizes) total += b.second;
@@ -98,7 +101,10 @@ public:
     void streamPlace(int h, bool positional, const glm::vec3& pos, float maxDistance) override {
         auto it = m_streams.find(h);
         if (it == m_streams.end()) return;
-        const ALuint src = it->second.source;
+        OutScope scope(m_out);
+        Stream& s = it->second;
+        if (!s.source && !revive(s)) return;
+        const ALuint src = s.source;
         alSourcei(src, AL_SOURCE_RELATIVE, positional ? AL_FALSE : AL_TRUE);
         if (positional) {
             alSource3f(src, AL_POSITION, pos.x, pos.y, pos.z);
@@ -110,19 +116,53 @@ public:
     }
     void streamGain(int h, float gain) override {
         auto it = m_streams.find(h);
-        if (it != m_streams.end()) alSourcef(it->second.source, AL_GAIN, gain);
+        if (it == m_streams.end()) return;
+        OutScope scope(m_out);
+        Stream& s = it->second;
+        if (!s.source && !revive(s)) return;
+        alSourcef(s.source, AL_GAIN, gain);
     }
+
+    // ---- where voice plays ----
+    std::vector<std::string> outputDevices() override { return OutputRoute::devices(); }
+    std::string outputDevice() override { return m_out.name; }
+    // "" = the game's own device. The speakers playing now are moved over (what was queued is dropped)
+    bool setOutputDevice(const std::string& device, std::string* why = nullptr) override {
+        if (device == m_out.name) return true;
+        { OutScope scope(m_out); for (auto& [h, s] : m_streams) destroy(s); }       // (in the old device's context)
+        OutputRoute fresh;
+        if (!fresh.open(device, why)) {
+            // the old one is gone: back to the game's device, the streams start again there
+            m_out.close();
+            return false;
+        }
+        m_out.close();
+        m_out = fresh;
+        fresh.ctx = nullptr; fresh.dev = nullptr;                                        // (m_out owns them now)
+        return true;
+    }
+    void setListener(const glm::vec3& pos, const glm::vec3& forward, const glm::vec3& up) override { m_out.setListener(pos, forward, up); }
 
 private:
     struct Stream {
-        ALuint source = 0;
+        ALuint source = 0;                                     // 0 = its device was changed: made again when it is used
         std::vector<ALuint> free;                              // buffers ready to be filled again
         std::deque<std::pair<ALuint, size_t>> sizes;           // queued buffers, oldest first, with their samples
     };
     ALCdevice* m_capture = nullptr;
+    OutputRoute m_out;
     std::map<int, Stream> m_streams;
     int m_next = 1;
 
+    // a source in the current context (the voice output's, when there is one)
+    static bool revive(Stream& s) {
+        alGenSources(1, &s.source);
+        if (alGetError() != AL_NO_ERROR) { s.source = 0; return false; }
+        alSourcef(s.source, AL_ROLLOFF_FACTOR, 1.0f);
+        alSourcei(s.source, AL_SOURCE_RELATIVE, AL_TRUE);
+        alSource3f(s.source, AL_POSITION, 0.0f, 0.0f, 0.0f);
+        return true;
+    }
     // buffers the source has finished playing go back to the free list
     static void reclaim(Stream& s) {
         ALint done = 0;
@@ -141,6 +181,7 @@ private:
             alGetSourcei(s.source, AL_BUFFERS_QUEUED, &queued);
             while (queued-- > 0) { ALuint b = 0; alSourceUnqueueBuffers(s.source, 1, &b); alDeleteBuffers(1, &b); }
             alDeleteSources(1, &s.source);
+            s.source = 0;
         }
         for (ALuint b : s.free) alDeleteBuffers(1, &b);
         s.free.clear();

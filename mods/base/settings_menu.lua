@@ -163,6 +163,7 @@ local CONTROL_SECTIONS = {
 }
 
 local function value_text(s)
+    if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
     if s.id == "vsync" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
     if s.id == "render_distance" then return s.value .. " chunks" end
@@ -190,7 +191,10 @@ local state = {
     sound = {},
     player = {},
     server = {},
+    client = {},          -- settings client mods added (engine.get_client_settings)
     editing = nil,        -- the text item being typed in (nil = none)
+    dropdown = nil,       -- the drop-down list that is open: { item, x, y, w, scroll }
+    voice_output = nil,   -- the "Voice Chat Output" item on the Sound tab
     edit_text = "",       -- what's in the box while typing
     scroll = 0,           -- first entry shown (entries are rows and section headings)
     waiting = nil,        -- action waiting for a key press
@@ -203,6 +207,20 @@ local state = {
 -- ===========================================================================
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+
+-- The categories: ours, then any a client mod made for its settings
+local function all_tabs()
+    local list, seen = {}, {}
+    for _, t in ipairs(TABS) do list[#list + 1] = t; seen[t.id] = true end
+    for _, s in ipairs(state.client or {}) do
+        if not seen[s.category] then
+            seen[s.category] = true
+            list[#list + 1] = { id = s.category, label = s.category_label or s.category, title = s.category_label or s.category,
+                                desc = "Settings added by client mods." }
+        end
+    end
+    return list
+end
 local function inside(mx, my, x, y, w, h) return mx >= x and mx < x + w and my >= y and my < y + h end
 
 local function rect(x, y, w, h, c, a)
@@ -299,6 +317,22 @@ local function refresh()
     if keybinds and keybinds.list then                                                          -- ...and game mods (keybinds.lua)
         for _, b in ipairs(keybinds.list()) do state.modbinds[#state.modbinds + 1] = b end
     end
+    state.client = (engine and engine.get_client_settings and engine.get_client_settings()) or {}
+    state.voice_output = nil
+    if engine and engine.get_audio_devices then
+        local dev = engine.get_audio_devices() or {}
+        local opts = { { label = "Same as game sound", value = "" } }
+        local known = false
+        for _, name in ipairs(dev.outputs or {}) do
+            opts[#opts + 1] = { label = (name:gsub("^OpenAL Soft on ", "")), value = name }
+            if name == dev.voice_output then known = true end
+        end
+        if dev.voice_output and dev.voice_output ~= "" and not known then       -- (chosen earlier, not plugged in now)
+            opts[#opts + 1] = { label = dev.voice_output .. " (not found)", value = dev.voice_output }
+        end
+        state.voice_output = { id = "voice_output", kind = "dropdown", label = "Voice Chat Output", options = opts,
+            value = dev.voice_output or "", note = "Players' voices play here. Send it to its own device and OBS can record it as a separate track." }
+    end
     state.video, state.sound = {}, {}
     for _, s in ipairs((engine and engine.get_video_settings and engine.get_video_settings()) or {}) do
         if s.id:find("^volume_") then state.sound[#state.sound + 1] = s
@@ -363,7 +397,7 @@ local function entries()
     local pending, hidden, sectionAdvanced = nil, 0, false
     local function section(title) pending = title; sectionAdvanced = ADVANCED_CONTROL_SECTIONS[title] == true and state.tab == "controls" end
     local function row(item)
-        if not state.advanced and (sectionAdvanced or ADVANCED[item.id]) then hidden = hidden + 1; return end
+        if not state.advanced and (sectionAdvanced or ADVANCED[item.id] or item.advanced) then hidden = hidden + 1; return end
         if pending then out[#out + 1] = { section = pending }; pending = nil end
         out[#out + 1] = { item = item }
     end
@@ -413,6 +447,7 @@ local function entries()
     elseif state.tab == "sound" then
         section("Volume")
         for _, s in ipairs(state.sound) do row(s) end
+        if state.voice_output then section("Voice Chat"); row(state.voice_output) end
     elseif state.tab == "player" then
         section("Profile"); row(state.player[1])
         section("Security"); row(state.player[2])
@@ -433,6 +468,17 @@ local function entries()
         section("Hosting")
         for _, s in ipairs(state.server) do row(s) end
         if state.udp_input then section("Client mods"); row(state.udp_input) end
+    end
+    -- settings from client mods, under their own headings
+    do
+        local last                    -- (a mod's settings go under the heading that is already there, like Voice Chat)
+        for i = #out, 1, -1 do if out[i].section then last = out[i].section; break end end
+        for _, s in ipairs(state.client or {}) do
+            if s.category == state.tab then
+                if s.section ~= last then section(s.section); last = s.section end
+                row(s)
+            end
+        end
     end
     -- what's hidden: one line that shows it
     if hidden > 0 then out[#out + 1] = { more = hidden } end
@@ -463,6 +509,8 @@ end
 
 -- Saves a setting through the right engine function
 local function set_value(item, value)
+    if item.id == "voice_output" then return engine.set_voice_output_device(value) end
+    if item.client then return engine.set_client_setting(item.id, value) end
     if item.id == "hud_scale" then
         if hud and hud.set_user_scale then hud.set_user_scale(value / 100) end
         return true
@@ -514,7 +562,7 @@ local function layout(W, H)
     -- Sidebar: title, the categories, Done at the bottom
     L.nav = {}
     local ny = L.cardY + 46 * S
-    for i, t in ipairs(TABS) do
+    for i, t in ipairs(all_tabs()) do
         L.nav[i] = { id = t.id, label = t.label, x = L.cardX + 6 * S, y = ny, w = L.sideW - 12 * S, h = Theme.nav_h * S }
         ny = ny + (Theme.nav_h + 2) * S
     end
@@ -570,7 +618,7 @@ local function widget(L, item, ry, rh)
     local right = L.listX + L.listW - 8 * S
     local ch = Theme.control_h * S
     local cy = ry + math.floor((rh - ch) / 2)
-    if state.tab == "controls" then
+    if state.tab == "controls" and not item.client then
         local w = Theme.key_w * S
         return { kind = "key", x = right - w, y = cy, w = w, h = ch }
     end
@@ -584,6 +632,10 @@ local function widget(L, item, ry, rh)
     if item.kind == "lang" then
         local w = 56 * S
         return { kind = "lang", x = right - w, y = cy, w = w, h = ch }
+    end
+    if item.kind == "dropdown" then
+        local w = math.min(math.floor(L.listW * 0.55), 280 * S)
+        return { kind = "dropdown", x = right - w, y = cy, w = w, h = ch }
     end
     if item.kind == "text" then
         local w = math.min((item.wide and Theme.wide_field_w or Theme.field_w) * S, L.listW * 0.6)
@@ -658,6 +710,56 @@ local function draw_field(w, item, S, fs)
     if item.secret then value, color = item.is_set and "********" or "Not set", item.is_set and C.text or C.detail end
     if value == "" then value, color = "Empty", C.detail end
     text_mid(fit(value, tw, fs), tx, w.y, w.h, fs, color, false, S)
+end
+
+-- The open drop-down: where its lines are (and which one is at the mouse)
+local function dropdown_rows(L)
+    local d = state.dropdown
+    if not d then return nil end
+    local S = L.S
+    local rh = Theme.control_h * S + 4 * S
+    local opts = d.item.options or {}
+    local maxRows = math.max(3, math.min(8, #opts))
+    local w = math.max(d.w, math.min(300 * S, L.cardW * 0.7))
+    local x = math.min(d.x + d.w - w, L.cardX + L.cardW - w - 8 * S)
+    x = math.max(x, L.cx + 4 * S)
+    local rows = math.min(maxRows, #opts)
+    local h = rows * rh + 4 * S
+    local y = d.y + d.h + 2 * S
+    if y + h > L.cardY + L.cardH then y = d.y - h - 2 * S end            -- no room below: above
+    d.scroll = clamp(d.scroll, 0, math.max(0, #opts - rows))
+    return { x = x, y = y, w = w, h = h, rh = rh, rows = rows, opts = opts, first = d.scroll }
+end
+
+local function dropdown_hit(L, mx, my)
+    local r = dropdown_rows(L)
+    if not r or not inside(mx, my, r.x, r.y, r.w, r.h) then return nil end
+    local i = r.first + math.floor((my - r.y - 2 * L.S) / r.rh) + 1
+    return r.opts[i]
+end
+
+local function draw_dropdown(L, mx, my)
+    local r = dropdown_rows(L)
+    if not r then return end
+    local S, fs = L.S, L.fs
+    box(r.x - S, r.y - S, r.w + 2 * S, r.h + 2 * S, 2 * S, { 0, 0, 0, 0.55 })
+    box(r.x, r.y, r.w, r.h, 2 * S, { 0.10, 0.11, 0.15, 1 })
+    outline(r.x, r.y, r.w, r.h, S, C.control_edge)
+    local cur = state.dropdown.item.value
+    for i = 1, r.rows do
+        local o = r.opts[r.first + i]
+        local ry = r.y + 2 * S + (i - 1) * r.rh
+        local hov = inside(mx, my, r.x, ry, r.w, r.rh)
+        if o.value == cur then box(r.x + 2 * S, ry, r.w - 4 * S, r.rh, S, { C.accent[1], C.accent[2], C.accent[3], 0.9 })
+        elseif hov then box(r.x + 2 * S, ry, r.w - 4 * S, r.rh, S, { 1, 1, 1, 0.09 }) end
+        text_mid(fit(o.label, r.w - 16 * S, fs * 0.9), r.x + 8 * S, ry, r.rh, fs * 0.9, o.value == cur and C.accent_text or C.text, false, S)
+    end
+    if #r.opts > r.rows then                                               -- more lines than fit: a thin scroll bar
+        local frac = r.rows / #r.opts
+        local th = math.max(10 * S, math.floor((r.h - 4 * S) * frac))
+        local ty = r.y + 2 * S + math.floor((r.h - 4 * S - th) * (r.first / (#r.opts - r.rows)))
+        box(r.x + r.w - 4 * S, ty, 2 * S, th, 0, { 1, 1, 1, 0.35 })
+    end
 end
 
 local function draw_list(L, mx, my)
@@ -737,6 +839,19 @@ local function draw_list(L, mx, my)
                         text_mid(ct, wdg.x - 10 * S - text_width(ct, fs * 0.8), ry, rh, fs * 0.8, C.detail, false, S)
                     end
                 end
+            elseif wdg.kind == "dropdown" then
+                local open = state.dropdown and state.dropdown.item.id == item.id
+                box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control)
+                outline(wdg.x, wdg.y, wdg.w, wdg.h, S, (open or hov) and C.control_hover or C.control_edge)
+                local cur = tostring(item.value)
+                for _, o in ipairs(item.options or {}) do if o.value == item.value then cur = o.label end end
+                text_mid(fit(cur, wdg.w - 24 * S, fs * 0.9), wdg.x + 6 * S, wdg.y, wdg.h, fs * 0.9, C.text, false, S)
+                local ax, ay, as = wdg.x + wdg.w - 12 * S, wdg.y + math.floor(wdg.h / 2), 4 * S         -- the little arrow
+                if ui.draw_triangle then
+                    if open then ui.draw_triangle(ax - as, ay + as / 2, ax + as, ay + as / 2, ax, ay - as / 2, C.detail[1], C.detail[2], C.detail[3], 1)
+                    else ui.draw_triangle(ax - as, ay - as / 2, ax + as, ay - as / 2, ax, ay + as / 2, C.detail[1], C.detail[2], C.detail[3], 1) end
+                end
+                if item.note and inside(mx, my, L.listX, ry, L.listW, rh) then state.hover_note = item.note end
             elseif wdg.kind == "field" then
                 draw_field(wdg, item, S, fs)
             elseif wdg.kind == "switch" then
@@ -806,7 +921,7 @@ end
 -- ===========================================================================
 
 function settings_set_tab(id)
-    for _, t in ipairs(TABS) do
+    for _, t in ipairs(all_tabs()) do
         if t.id == id then
             state.tab, state.scroll, state.waiting, state.editing = id, 0, nil, nil
             return true
@@ -881,7 +996,8 @@ function render_settings(W, H)
 
     -- Content header
     local tab
-    for _, t in ipairs(TABS) do if t.id == state.tab then tab = t end end
+    for _, t in ipairs(all_tabs()) do if t.id == state.tab then tab = t end end
+    if not tab then state.tab = "controls"; tab = TABS[1] end        -- (a category whose mod is gone)
     text(tab.title, L.cx + L.pad, L.headerY, fs * 1.1, C.title, true, S)
     local descW = L.cw - 2 * L.pad - (L.reset and (L.reset.w + 8 * S) or 0)
     local desc = tab.desc
@@ -894,6 +1010,7 @@ function render_settings(W, H)
     rect(L.cx + L.pad - 6 * S, L.dividerY, L.cw - 2 * L.pad + 12 * S, 1, C.divider)
 
     draw_list(L, mx, my)
+    draw_dropdown(L, mx, my)
     if advHover then state.hover_note = "Show every setting. Off: just the ones most players use." end
 
     -- Status line: what to do now, or what went wrong
@@ -911,6 +1028,19 @@ end
 
 function handle_settings_click(mx, my, W, H)
     local L = layout(W, H)
+
+    -- An open drop-down takes the click: choose a line, or close it
+    if state.dropdown then
+        local d = state.dropdown
+        local pick = dropdown_hit(L, mx, my)
+        state.dropdown = nil
+        if pick then
+            local ok, err = set_value(d.item, pick.value)
+            if ok == false then state.message = err end
+            refresh()
+        end
+        return true
+    end
 
     -- Clicking anywhere except the box being typed in saves what was typed
     if state.editing then
@@ -985,6 +1115,10 @@ function handle_settings_click(mx, my, W, H)
                 te.focus("settings", state.edit_text)
                 state.waiting = nil
                 return true
+            elseif hit and w.kind == "dropdown" then
+                state.dropdown = { item = item, x = w.x, y = w.y, w = w.w, h = w.h, scroll = 0 }
+                state.waiting = nil
+                return true
             elseif hit and w.kind == "key" then
                 state.waiting = (state.waiting == item.action) and nil or item.action   -- click again to cancel
                 return true
@@ -1019,12 +1153,20 @@ function handle_settings_click(mx, my, W, H)
 end
 
 function handle_settings_scroll(dy)
+    if state.dropdown then
+        state.dropdown.scroll = state.dropdown.scroll - (dy > 0 and 1 or dy < 0 and -1 or 0)
+        return
+    end
     if dy > 0 then state.scroll = state.scroll - 1
     elseif dy < 0 then state.scroll = state.scroll + 1 end
     if state.scroll < 0 then state.scroll = 0 end   -- upper bound clamped while drawing
 end
 
 function handle_settings_key(key, action, mods)
+    if state.dropdown then
+        if action == ui.actions.PRESS and key == ui.keys.ESCAPE then state.dropdown = nil end
+        return true
+    end
     if state.editing then
         if action ~= ui.actions.PRESS and action ~= ui.actions.REPEAT then return true end
         if key == ui.keys.ESCAPE then

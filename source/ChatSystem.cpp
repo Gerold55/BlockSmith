@@ -224,6 +224,7 @@ void ChatSystem::openChat(GLFWwindow* window, int triggerKey) {
 
 void ChatSystem::closeChat(GLFWwindow* window) {
     isOpen = false;
+    clearSelection();
     suppressNextChar = false;
     currentInput.clear();
     m_cursor = 0;
@@ -255,7 +256,12 @@ void ChatSystem::addMessage(const std::string& message, const glm::vec3& color) 
 void ChatSystem::pushLine(const std::string& text, const glm::vec3& color) {
     if (text.empty()) return;
     m_lines.push_back(ChatLine{text, color, glfwGetTime()});
-    while (m_lines.size() > maxHistorySize) m_lines.pop_front();
+    while (m_lines.size() > maxHistorySize) {
+        m_lines.pop_front();
+        if (m_selA >= 0) --m_selA;
+        if (m_selB >= 0) --m_selB;
+        if (m_selA < 0 || m_selB < 0) clearSelection();
+    }
     if (m_scroll > 0.0) scrollLog(1.0);               // scrolled back: what you're reading stays put
 }
 
@@ -280,7 +286,50 @@ bool ChatSystem::handleMouseClick(double x, double y, GLFWwindow* window) {
             return true;
         }
     }
+    // not a link: start selecting lines (drag, then Ctrl+C); a click anywhere else clears the selection
+    const int idx = (fx >= m_logX0 && fx < m_logX1) ? lineAt(fy, false) : -1;
+    if (idx >= 0) { m_selA = m_selB = idx; m_selDragging = true; return true; }
+    clearSelection();
     return false;
+}
+
+// The line at this height (log drawn this frame); nearest: above or below the log gives the end line
+int ChatSystem::lineAt(float y, bool nearest) const {
+    if (m_lineHits.empty()) return -1;
+    int best = -1;
+    float bestD = 1e9f;
+    for (const auto& h : m_lineHits) {
+        if (y >= h.y0 && y < h.y1) return h.index;
+        const float d = y < h.y0 ? h.y0 - y : y - h.y1;
+        if (d < bestD) { bestD = d; best = h.index; }
+    }
+    return nearest ? best : -1;
+}
+
+bool ChatSystem::handleRightClick(double x, double y, GLFWwindow* window) {
+    if (!isOpen || !m_pendingLink.empty()) return false;
+    const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+    if (fx < m_logX0 || fx >= m_logX1) return false;
+    const int i = lineAt(fy, false);
+    if (i < 0) return false;
+    copyLines(i, i, window);
+    return true;
+}
+
+void ChatSystem::copyLines(int a, int b, GLFWwindow* window) {
+    if (!window || m_lines.empty()) return;
+    const int lo = std::max(0, std::min(a, b));
+    const int hi = std::min(static_cast<int>(m_lines.size()) - 1, std::max(a, b));
+    std::string out;
+    int n = 0;
+    for (int i = lo; i <= hi; ++i) {
+        if (n++) out += "\n";
+        out += m_lines[static_cast<size_t>(i)].text;
+    }
+    if (n == 0) return;
+    glfwSetClipboardString(window, out.c_str());
+    m_copyNote = n == 1 ? "Copied 1 line" : "Copied " + std::to_string(n) + " lines";
+    m_copyNoteUntil = glfwGetTime() + 2.0;
 }
 
 void ChatSystem::openPendingLink() {
@@ -429,6 +478,20 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     case GLFW_KEY_END:
         m_cursor = currentInput.size();
         refreshSuggestions();
+        break;
+
+    case GLFW_KEY_C:
+        if (ctrl) {
+            if ((mods & GLFW_MOD_SHIFT) != 0) {                       // Ctrl+Shift+C: the whole log
+                copyLines(0, static_cast<int>(m_lines.size()) - 1, window);
+            } else if (m_selA >= 0) {                                 // the selected lines
+                copyLines(m_selA, m_selB, window);
+            } else if (!currentInput.empty() && window) {             // nothing selected: what you've typed
+                glfwSetClipboardString(window, currentInput.c_str());
+                m_copyNote = "Copied what you typed";
+                m_copyNoteUntil = glfwGetTime() + 2.0;
+            }
+        }
         break;
 
     case GLFW_KEY_V:
@@ -676,7 +739,15 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             mouseY = static_cast<float>(cy * H / wh);
         }
     }
-    m_linkHits.clear();
+    // Dragging over lines selects them (the lines drawn last frame are what the mouse is over)
+    if (currentWindow && isOpen && m_pendingLink.empty() && m_selDragging) {
+        if (glfwGetMouseButton(currentWindow, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS) m_selDragging = false;
+        else { const int i = lineAt(mouseY, true); if (i >= 0) m_selB = i; }
+    }
+    m_lineHits.clear();
+    m_logX0 = boxLeft;
+    m_logX1 = boxLeft + boxWidth;
+    const int selLo = std::min(m_selA, m_selB), selHi = std::max(m_selA, m_selB);
 
     // Log lines stack upward from the suggestions when open, or from the hotbar line when closed.
     const float baseY = isOpen ? suggestTop : chatBottom;
@@ -711,6 +782,12 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         const float bgAlpha = (isOpen ? 0.5f : 0.35f) * alpha;
 
         addRectTask(boxLeft, lineTop, boxWidth, kLinePixelH, glm::vec4(0.0f, 0.0f, 0.0f, bgAlpha));
+        if (isOpen) {
+            const int lineIndex = static_cast<int>(m_lines.size()) - 1 - static_cast<int>(skip + row);
+            m_lineHits.push_back({lineTop, lineTop + kLinePixelH, lineIndex});
+            if (m_selA >= 0 && lineIndex >= selLo && lineIndex <= selHi)
+                addRectTask(boxLeft, lineTop, boxWidth, kLinePixelH, glm::vec4(0.3f, 0.5f, 1.0f, 0.38f));
+        }
         const auto links = weblink::find(it->text);
         if (links.empty()) {
             textTasks.push_back({it->text, boxLeft + kTextInsetX, lineTop + kLineTextDropY,
@@ -743,6 +820,14 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             from = start + length;
         }
         piece(it->text.substr(from), glm::vec4(it->color, alpha));
+    }
+
+    // "Copied 3 lines": above the log for a moment
+    if (isOpen && !m_copyNote.empty() && now < m_copyNoteUntil) {
+        const float ny = baseY - static_cast<float>(std::min(maxLines, m_lines.size()) + 1) * kLinePixelH;
+        const float nw = fontRenderer->textWidth(m_copyNote, 1.0f, screen) / textScaleX + 2.0f * kTextInsetX;
+        addRectTask(boxLeft, ny, nw, kLinePixelH, glm::vec4(0.05f, 0.25f, 0.1f, 0.85f));
+        textTasks.push_back({m_copyNote, boxLeft + kTextInsetX, ny + kLineTextDropY, glm::vec4(0.7f, 1.0f, 0.75f, 1.0f)});
     }
 
     // Save state we change so the rest of the frame is unaffected.

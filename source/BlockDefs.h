@@ -8,6 +8,7 @@
 // passes a function that does nothing and returns -1).
 
 #include <functional>
+#include <vector>
 #include <string>
 #include <sol/sol.hpp>
 
@@ -19,6 +20,11 @@ struct BlockProperty;
 // tool_speed). Used by register_block's properties and engine.override_block.
 // Forgets every block (the mods are being loaded again): ids start from 1 again
 void resetBlockDefinitions();
+
+// What each engine.register_block call was given, in order, as data (LuaValueCodec.h): the dedicated server sends
+// it to a game that takes the server's definitions instead of running its mods.
+struct BlockDefRecord { std::string name, modPath, payload; };
+const std::vector<BlockDefRecord>& blockDefLog();
 
 void applyDigProperties(BlockProperty& block, const sol::table& props);
 

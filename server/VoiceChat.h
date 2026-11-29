@@ -518,6 +518,11 @@ public:
     virtual void streamPlace(int handle, bool positional, const glm::vec3& pos, float maxDistance) = 0;
     virtual void streamGain(int handle, float gain) = 0;
     virtual void service() {}                                                // once a frame
+    // where voice plays: "" = the game's own sound device, otherwise one of outputDevices()
+    virtual std::vector<std::string> outputDevices() { return {}; }
+    virtual std::string outputDevice() { return {}; }
+    virtual bool setOutputDevice(const std::string&, std::string* why = nullptr) { if (why) *why = "Not supported here"; return false; }
+    virtual void setListener(const glm::vec3&, const glm::vec3&, const glm::vec3&) {}   // (the voice output has its own listener)
 };
 
 class Client {
@@ -535,6 +540,7 @@ public:
     struct PlayerView { uint8_t flags = 0; };
 
     AudioBackend* audio = nullptr;
+    std::function<void(const std::string&)> rememberOutputDevice;   // voice.set_output_device(name, { remember = true })
     IO io;
     Config cfg;
     bool serverSupported = false;
@@ -986,6 +992,20 @@ inline void installClient(sol::state_view lua, Client& client, std::function<sol
         if (C->audio) for (const auto& d : C->audio->inputDevices()) t[i++] = d;
         return t;
     };
+    // Where the voice of other players plays: "" = the game's own sound device, or any name from list_output_devices()
+    v["list_output_devices"] = [C](sol::this_state ts) {
+        sol::table t = sol::state_view(ts).create_table();
+        int i = 1;
+        if (C->audio) for (const auto& d : C->audio->outputDevices()) t[i++] = d;
+        return t;
+    };
+    v["get_output_device"] = [C]() { return C->audio ? C->audio->outputDevice() : std::string(); };
+    v["set_output_device"] = [C](const std::string& name, sol::optional<sol::table> opts) {
+        std::string why;
+        const bool ok = C->audio && C->audio->setOutputDevice(name, &why);
+        if (ok && opts && (*opts).get_or("remember", false) && C->rememberOutputDevice) C->rememberOutputDevice(name);
+        return std::make_tuple(ok, why);
+    };
     v["start_capture"] = [C](sol::optional<sol::table> o, sol::this_state ts) {
         std::string device, why;
         bool inject = false;
@@ -1148,6 +1168,20 @@ inline void installClientProxy(sol::table client, Client& c) {
         int i = 1;
         if (C->audio) for (const auto& d : C->audio->inputDevices()) t[i++] = d;
         return t;
+    };
+    // Where the voice of other players plays: "" = the game's own sound device, or any name from list_output_devices()
+    v["list_output_devices"] = [C](sol::this_state ts) {
+        sol::table t = sol::state_view(ts).create_table();
+        int i = 1;
+        if (C->audio) for (const auto& d : C->audio->outputDevices()) t[i++] = d;
+        return t;
+    };
+    v["get_output_device"] = [C]() { return C->audio ? C->audio->outputDevice() : std::string(); };
+    v["set_output_device"] = [C](const std::string& name, sol::optional<sol::table> opts) {
+        std::string why;
+        const bool ok = C->audio && C->audio->setOutputDevice(name, &why);
+        if (ok && opts && (*opts).get_or("remember", false) && C->rememberOutputDevice) C->rememberOutputDevice(name);
+        return std::make_tuple(ok, why);
     };
     v["start_capture"] = [C](sol::optional<sol::table> o, sol::this_state ts) {
         std::string device, why;

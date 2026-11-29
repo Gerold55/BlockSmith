@@ -71,6 +71,7 @@ public:
     // Web addresses in chat lines are links. A click on one (chat open) asks "Open this link?"
     // first; x, y in the same pixels the chat is drawn in. True = the click was the chat's.
     bool handleMouseClick(double x, double y, GLFWwindow* window);
+    bool handleRightClick(double x, double y, GLFWwindow* window);   // a right-click on a log line copies it
     bool linkPromptOpen() const { return !m_pendingLink.empty(); }
     // What opens a link the player agreed to (default: weblink::open, the system browser)
     void setLinkOpener(std::function<bool(const std::string&)> opener) { m_linkOpener = std::move(opener); }
@@ -120,6 +121,17 @@ private:
     int m_suggestTop = 0;               // the first suggestion shown (the list scrolls with Up/Down)
     double m_scroll = 0.0;              // lines scrolled back from the newest
 
+    // Selecting and copying lines of the log (drag over them, or right-click one; Ctrl+C / Ctrl+Shift+C)
+    struct LineHit { float y0, y1; int index; };
+    std::vector<LineHit> m_lineHits;    // the lines drawn this frame (where they are on screen)
+    float m_logX0 = 0.0f, m_logX1 = 0.0f;
+    int m_selA = -1, m_selB = -1;       // the selected lines: indexes in m_lines (-1 = none)
+    bool m_selDragging = false;
+    std::string m_copyNote;             // "Copied 3 lines"
+    double m_copyNoteUntil = 0.0;
+    void copyLines(int a, int b, GLFWwindow* window);
+    void clearSelection() { m_selA = m_selB = -1; m_selDragging = false; }
+    int lineAt(float y, bool nearest) const;
     struct LinkHit { float x0, y0, x1, y1; std::string url; };
     std::vector<LinkHit> m_linkHits;    // links drawn this frame (where to click)
     LinkHit m_linkButtons[3] = {};      // Open, Copy, Cancel in the "Open this link?" box

@@ -1,5 +1,6 @@
 // Client mods: see ClientMods.h
 #include "ClientMods.h"
+#include "ClientSettings.h"
 #include "UdpInput.h"
 #include "Diagnostics.h"
 #include "ModOrder.h"
@@ -486,6 +487,8 @@ void ClientMods::init(sol::state& gameLua, const std::string& folder) {
         for (size_t i = 0; i < m_modNames.size(); ++i) t[i + 1] = m_modNames[i];
         return t;
     };
+    // client.register_setting / client.get_setting: settings on the Settings screen (ClientSettings.h)
+    clientsettings::install(client, [this]() { return m_loading; });
     client["get_rules"] = [this](sol::this_state ts) {
         sol::state_view lv(ts);
         sol::table t = lv.create_table();
@@ -637,6 +640,7 @@ void ClientMods::init(sol::state& gameLua, const std::string& folder) {
              { "engine", "get_player_position", "get_player_position" },
              { "engine", "get_player_name", "get_player_name" },
              { "engine", "is_creative", "is_creative" },
+             { "engine", "is_debug_open", "is_debug_open" },
              { "engine", "is_left_handed", "is_left_handed" },
              { "engine", "key_name", "key_name" },
              { "engine", "get_block_def", "get_block_def" },
@@ -654,6 +658,7 @@ void ClientMods::init(sol::state& gameLua, const std::string& folder) {
 }
 
 void ClientMods::load() {
+    clientsettings::reset(m_folder);          // (the mods register their settings again)
     g_UdpInput.closeAll();          // (client mods loading again: they ask for their ports again)
     if (!m_lua) return;
     sol::state& L = *m_lua;

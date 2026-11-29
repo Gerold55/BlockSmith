@@ -1,5 +1,6 @@
 #include "BlockDefs.h"
 #include "Block.h"
+#include "LuaValueCodec.h"
 #include "Types.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -11,8 +12,12 @@ namespace {
 uint8_t g_NextBlockId = 1;   // 0 is air
 }
 
+static std::vector<BlockDefRecord>& defLog() { static std::vector<BlockDefRecord> v; return v; }
+const std::vector<BlockDefRecord>& blockDefLog() { return defLog(); }
+
 void resetBlockDefinitions() {
     g_NextBlockId = 1;
+    defLog().clear();
     BlockRegistry::getInstance().reset();
 }
 
@@ -177,6 +182,23 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
                              sol::optional<sol::table> propsTable, const TextureLoader& loadPicture) {
     // animation = { frame_time = 0.15 } (or just 0.15): the block's pictures are vertical strips of
     // square frames (the top one first), each shown that long. main.cpp's loader reads the mark.
+    {   // as data, for games that take the server's definitions (blockDefLog)
+        lua_State* L = texObj.lua_state();
+        if (!L && propsTable) L = propsTable->lua_state();
+        if (L) {
+            sol::state_view sv(L);
+            BlockDefRecord rec;
+            rec.name = name;
+            rec.modPath = sv["g_CurrentModPath"].get_or(std::string());
+            luacodec::encode(sol::make_object(sv, r), rec.payload);
+            luacodec::encode(sol::make_object(sv, g), rec.payload);
+            luacodec::encode(sol::make_object(sv, b), rec.payload);
+            luacodec::encode(texObj, rec.payload);
+            luacodec::encode(overlayObj, rec.payload);
+            if (propsTable) luacodec::encode(sol::object(*propsTable), rec.payload); else rec.payload.push_back('N');
+            if (rec.payload.size() <= luacodec::kMaxBytes) defLog().push_back(std::move(rec));
+        }
+    }
     float animFrameTime = 0.0f;
     if (propsTable) {
         sol::object a = (*propsTable)["animation"];
@@ -249,6 +271,19 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.rotation = rot == "axis" ? 3 : 0;
             block.waterloggable = props.get_or("waterloggable", true);
             block.stairsConnect = props.get_or("stairs_connect", true);
+            if (block.pattern == "layers") {        // layers = { max = 8, soft = true } (BlockShape.h)
+                int mx = 8;
+                bool soft = true;
+                const sol::object l = props["layers"];
+                if (l.is<sol::table>()) {
+                    const sol::table lt = l.as<sol::table>();
+                    mx = lt.get_or("max", 8);
+                    soft = lt.get_or("soft", true);
+                }
+                block.maxLayers = static_cast<uint8_t>(std::clamp(mx, 1, 16));
+                block.layersSoft = soft;
+                block.waterloggable = false;
+            }
             if (!rot.empty() && block.rotation == 0)
                 std::cerr << "[Block] " << name << ": rotation \"" << rot << "\" isn't known (only \"axis\", for logs; "
                           << "slabs and stairs turn by their pattern)" << std::endl;

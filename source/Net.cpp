@@ -176,6 +176,16 @@ World::ChunkCoord chunkOf(const glm::vec3& p) {
 }
 
 // --- Writing / reading packets ---------------------------------------------
+// Server-provided mods (ModSync.h)
+enum ModPacket : uint8_t {
+    C_MODS_NEED  = 16,  // u32 count, { u16 mod, u32 file }   the files this game lacks (maybe none)
+    C_MODS_READY = 17,  // (nothing)   this game runs the server's mods now
+    S_MODS_BEGIN = 95,  // u16 mods, u32 files, u32 bytes, 32 bytes digest   the server's mods follow
+    S_MOD_INFO   = 96,  // str id, u8 source (0 game, 1 global), u32 files, { str path, u32 size, 32 bytes hash }
+    S_MOD_DATA   = 97,  // u16 mod, u32 file, u32 offset, bytes   a piece of a requested file
+    S_MODS_DONE  = 98,  // everything asked for was sent
+};
+
 struct Writer {
     std::vector<uint8_t> d;
     explicit Writer(uint8_t type) { d.push_back(type); }
@@ -910,11 +920,14 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
         }
     }
 
+    for (auto& [id, mc] : m_clients) pumpMods(mc);   // (server-provided mods being sent)
+
     // 2. Keep chunks loaded around every joined player, in their own dimension's world (the
     //    owner's DimensionWorlds does the same for the dimensions it keeps)
     std::map<std::string, std::vector<World::LoadCenter>> centers;
     for (const auto& [id, c] : m_clients) {
         if (c.joined && c.hasPosition) centers[c.dimension].push_back({c.position, c.viewDistance});
+        else if (!c.joined && c.hasSpawnHint) centers[std::string()].push_back({c.spawnHint, 4});   // (about to join)
     }
     if (forEachWorld) {
         forEachWorld([&](const std::string& dim, World& w) { w.setExtraLoadCenters(centers[dim]); });
@@ -1079,6 +1092,10 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
     if (!c.joined) {
         if (type == C_HELLO) handleHello(c, data, size);
         else if (type == C_AUTH) handleAuth(c, data, size);
+        else if (type == C_MODS_NEED) handleModNeed(c, data, size);
+        else if (type == C_MODS_READY) {
+            if (c.modStage == 3 && !c.modsDone) { c.modsDone = true; c.modStage = 0; finishJoin(c, c.helloName, c.helloView); }
+        }
         return;
     }
 
@@ -1300,6 +1317,8 @@ void GameServer::handleHello(Client& c, const uint8_t* data, size_t size) {
             }
             const uint32_t m = extra.u32();
             if (extra.ok && m <= protocol) theirMin = m;
+            const uint8_t caps = extra.u8();                       // bit 0: can take the server's mods
+            if (extra.ok) { c.modsCapable = (caps & 1) != 0; c.adoptsGame = (caps & 2) != 0; c.wantsThin = (caps & 4) != 0; }
         }
     }
     c.engineVersion = engine;
@@ -1321,7 +1340,8 @@ void GameServer::handleHello(Client& c, const uint8_t* data, size_t size) {
         if (!update::parseVersion(engine, them) || update::compareRelease(them, mine) < 0) { kick(c, olderGame); return; }
     }
     if (!net::validPlayerName(name)) { kick(c, "Invalid name (use 1-16 letters, numbers, _ or -)"); return; }
-    if (game != m_game) {
+    // (a game that takes the server's own game along with its mods needn't have this one installed)
+    if (game != m_game && !(c.adoptsGame && c.modsCapable && m_modManifest && !m_modManifest->mods.empty())) {
         const std::string title = m_gameTitle.empty() ? m_game : m_gameTitle;
         kick(c, "This server plays " + title + " (" + m_game + "). Select that game on the title screen first.");
         return;
@@ -1331,6 +1351,18 @@ void GameServer::handleHello(Client& c, const uint8_t* data, size_t size) {
     // Password challenge (Auth.h): a fresh single-use nonce bound to this server's identity.
     // Nothing secret has been sent yet; the player answers with C_AUTH.
     if (m_serverId.empty()) m_serverId = "temp-" + auth::randomHex(16);   // setServerId wasn't called
+    // Where they will appear, so that area starts loading now - while they log in and get the mods -
+    // instead of after they are let in (the overworld only: another dimension loads when they arrive)
+    {
+        std::string dim;
+        if (dimensionFor) dim = dimensionFor(name);
+        if (dim.empty() || dim == dims::kOverworld) {
+            glm::vec3 hint(8.5f, 100.0f, 8.5f), saved;
+            if (spawnFor && spawnFor(name, saved)) hint = saved;
+            c.spawnHint = hint;
+            c.hasSpawnHint = true;
+        }
+    }
     c.challenged = true;
     c.nonce = auth::randomHex(32);
     c.helloName = name;
@@ -1376,6 +1408,11 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     }
     if (playerCount() >= m_maxPlayers) {
         kick(c, "The server is full (" + std::to_string(m_maxPlayers) + " players)");
+        return;
+    }
+    // Server-provided mods: a game that can take them gets the server's mods before it is let in
+    if (!c.modsDone && c.modsCapable && m_modManifest && !m_modManifest->mods.empty()) {
+        beginModOffer(c);
         return;
     }
 
@@ -1469,6 +1506,102 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     std::cout << "[Server] " << name << " joined" << std::endl;
     broadcastChat(name + " joined the game", kInfoColor);
     if (onJoin) { dims::InDimension here(c.dimension); onJoin(name); }
+}
+
+void GameServer::beginModOffer(Client& c) {
+    c.offerThin = c.wantsThin && m_thinManifest && !m_thinManifest->mods.empty();
+    const modsync::Manifest& m = c.offerThin ? *m_thinManifest : *m_modManifest;
+    c.modStage = 1;
+    c.modOfferAt = nowSeconds();
+    Writer b(S_MODS_BEGIN);
+    b.u16(static_cast<uint16_t>(m.mods.size()));
+    b.u32(static_cast<uint32_t>(m.fileCount()));
+    b.u32(static_cast<uint32_t>(std::min<uint64_t>(m.totalBytes(), 0xFFFFFFFFull)));
+    const std::string digest = m.digest();
+    b.bytes(std::vector<uint8_t>(digest.begin(), digest.end()));
+    b.str(m_game);
+    b.str(m_gameTitle.empty() ? m_game : m_gameTitle);
+    b.u8(c.offerThin ? 1 : 0);
+    sendTo(c.peer, b);
+    for (const auto& mod : m.mods) {
+        Writer w(S_MOD_INFO);
+        w.str(mod.id);
+        w.u8(mod.source == "game" ? 0 : mod.source == "gamefiles" ? 2 : mod.source == "clientmods" ? 3 : mod.source == "defs" ? 4 : 1);
+        w.u32(static_cast<uint32_t>(mod.files.size()));
+        for (const auto& f : mod.files) {
+            w.str(f.path);
+            w.u32(f.size);
+            w.bytes(std::vector<uint8_t>(f.hash.begin(), f.hash.end()));
+        }
+        sendTo(c.peer, w);
+    }
+    std::cout << "[Server] Offering " << c.helloName << " the server's " << m.mods.size() << " mods ("
+              << m.fileCount() << " files, " << m.totalBytes() / 1024 << " KB)" << std::endl;
+}
+
+void GameServer::handleModNeed(Client& c, const uint8_t* data, size_t size) {
+    const modsync::Manifest* om = offeredManifest(c);
+    if (c.modStage != 1 || !om) return;
+    Reader r(data, size);
+    const uint32_t n = r.u32();
+    if (!r.ok || n > modsync::kMaxFiles) { kick(c, "Bad mod request"); return; }
+    std::vector<std::pair<uint16_t, uint32_t>> queue;
+    uint64_t bytes = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const uint16_t mi = r.u16();
+        const uint32_t fi = r.u32();
+        if (!r.ok || mi >= om->mods.size() || fi >= om->mods[mi].files.size()) { kick(c, "Bad mod request"); return; }
+        bytes += om->mods[mi].files[fi].size;
+        queue.emplace_back(mi, fi);
+    }
+    if (bytes > modsync::kMaxTotalBytes) { kick(c, "Bad mod request"); return; }
+    c.modQueue = std::move(queue);
+    c.modQueuePos = 0;
+    c.modFileLoaded = false;
+    c.modOffset = 0;
+    c.modStage = 2;
+    c.modOfferAt = nowSeconds();
+}
+
+// Sends the files they asked for, a few pieces a tick (a slow player doesn't hold the server up)
+void GameServer::pumpMods(Client& c) {
+    const modsync::Manifest* om = offeredManifest(c);
+    if (c.modStage == 0 || c.joined || !om) return;
+    const double now = nowSeconds();
+    if (now - c.modOfferAt > 300.0) { kick(c, "Getting the server's mods took too long"); return; }
+    if (c.modStage != 2) return;
+    int budget = 16;
+    while (budget-- > 0 && c.modQueuePos < c.modQueue.size()) {
+        const auto [mi, fi] = c.modQueue[c.modQueuePos];
+        const modsync::Mod& mod = om->mods[mi];
+        const modsync::File& f = mod.files[fi];
+        if (!c.modFileLoaded) {
+            c.modBytes.clear();
+            if (!modFileReader || !modFileReader(mod.source, f.path, c.modBytes) || c.modBytes.size() != f.size ||
+                modsync::sha256(c.modBytes) != f.hash) {
+                kick(c, "The server's mods changed while you were joining. Please try again.");
+                return;
+            }
+            c.modOffset = 0;
+            c.modFileLoaded = true;
+        }
+        const size_t n = std::min(modsync::kChunkBytes, c.modBytes.size() - c.modOffset);
+        Writer w(S_MOD_DATA);
+        w.u16(mi); w.u32(fi); w.u32(static_cast<uint32_t>(c.modOffset));
+        w.bytes(std::vector<uint8_t>(c.modBytes.begin() + static_cast<std::ptrdiff_t>(c.modOffset),
+                                     c.modBytes.begin() + static_cast<std::ptrdiff_t>(c.modOffset + n)));
+        sendTo(c.peer, w);
+        c.modOffset += n;
+        c.modOfferAt = now;
+        if (c.modOffset >= c.modBytes.size()) { ++c.modQueuePos; c.modFileLoaded = false; c.modBytes.clear(); }
+    }
+    if (c.modQueuePos >= c.modQueue.size()) {
+        Writer d(S_MODS_DONE);
+        sendTo(c.peer, d);
+        c.modStage = 3;                  // now their game loads the mods: it says so with C_MODS_READY
+        c.modOfferAt = now;
+        c.modQueue.clear();
+    }
 }
 
 void GameServer::sendMode(Client& c) {
@@ -1969,7 +2102,7 @@ void GameServer::streamChunks(Client& c) {
     // Send the nearest loaded chunks they don't have yet
     int sent = 0;
     for (const auto& [dx, dz] : ringOffsets()) {
-        if (sent >= kChunksPerUpdate) break;
+        if (sent >= (c.sentChunks.size() < 49 ? 16 : kChunksPerUpdate)) break;   // (a burst for the first 7x7)
         if (c.peer->reliableDataInTransit > kMaxChunkBytesInFlight) break;
         if (std::max(std::abs(dx), std::abs(dz)) > view) continue;
 
@@ -2421,6 +2554,7 @@ void GameClient::disconnect() {
     m_host = nullptr;
     m_peer = nullptr;
     m_state = State::Idle;
+    resetMods();   // (disconnect)
     m_serverIdentityPending = false;
     m_views.clear();
     m_entityViews.clear();
@@ -2442,6 +2576,7 @@ void GameClient::finish(const std::string& reason) {
         m_peer = nullptr;
     }
     m_state = State::Idle;
+    resetMods();   // (finish)
     m_serverIdentityPending = false;
     m_views.clear();
     m_entityViews.clear();
@@ -2565,6 +2700,34 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
     if (m_host) enet_host_flush(m_host);
 }
 
+void GameClient::failMods(const std::string& why) {
+    finish("The server's mods could not be used: " + why);
+}
+
+void GameClient::requestMods(const std::vector<std::pair<uint16_t, uint32_t>>& wanted) {
+    if (m_modPhase != ModPhase::Offered || !m_peer) return;
+    m_modWanted.clear();
+    m_modPartial.clear();
+    m_modBytesNeeded = m_modBytesGot = 0;
+    Writer w(C_MODS_NEED);
+    w.u32(static_cast<uint32_t>(wanted.size()));
+    for (const auto& [mi, fi] : wanted) {
+        if (mi >= m_modOffer.mods.size() || fi >= m_modOffer.mods[mi].files.size()) continue;
+        m_modWanted.insert((static_cast<uint64_t>(mi) << 32) | fi);
+        m_modBytesNeeded += m_modOffer.mods[mi].files[fi].size;
+        w.u16(mi); w.u32(fi);
+    }
+    sendTo(m_peer, w);
+    m_modPhase = ModPhase::Downloading;
+}
+
+void GameClient::modsReady() {
+    if (m_modPhase != ModPhase::Downloaded || !m_peer) return;
+    Writer w(C_MODS_READY);
+    sendTo(m_peer, w);
+    m_modPhase = ModPhase::Done;
+}
+
 void GameClient::sendHello() {
     if (!m_peer) return;
     Writer w(C_HELLO);
@@ -2575,6 +2738,7 @@ void GameClient::sendHello() {
     w.u8(m_password.empty() ? 0 : 1);
     w.str(BLOCKSMITH_VERSION);
     w.u32(net::kMinProtocolVersion);
+    w.u8(m_wantsThin ? 7 : 3);     // bit 0: the server's mods (ModSync.h), bit 1: its game too, bit 2: only its definitions and files
     sendTo(m_peer, w);
 }
 
@@ -2638,6 +2802,82 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         std::cout << "[Client] Joined " << m_addressText << std::endl;
         break;
     }
+    case S_MODS_BEGIN: {
+        if (m_state != State::Connecting || m_modPhase != ModPhase::None) return;     // (only before we are let in)
+        const uint16_t mods = r.u16();
+        const uint32_t files = r.u32();
+        (void)r.u32();
+        std::string digest;
+        for (int i = 0; i < 32; ++i) digest.push_back(static_cast<char>(r.u8()));
+        m_modGame = r.str();
+        m_modGameTitle = r.str();
+        if (r.ok && !modsync::validModId(m_modGame)) { failMods("the game has a bad name"); return; }
+        if (m_modGameTitle.size() > 60) m_modGameTitle.resize(60);
+        m_modThin = r.u8() != 0;
+        if (!r.ok || mods == 0 || mods > modsync::kMaxMods || files > modsync::kMaxFiles) { failMods("the offer is not valid"); return; }
+        m_modOffer = modsync::Manifest();
+        m_modDigest = digest;
+        m_modExpectMods = mods;
+        m_modExpectFiles = files;
+        m_modPhase = ModPhase::Receiving;
+        break;
+    }
+    case S_MOD_INFO: {
+        if (m_modPhase != ModPhase::Receiving) return;
+        modsync::Mod mod;
+        mod.id = r.str();
+        { const uint8_t src = r.u8(); mod.source = src == 0 ? "game" : src == 2 ? "gamefiles" : src == 3 ? "clientmods" : src == 4 ? "defs" : "global"; }
+        const uint32_t n = r.u32();
+        if (!r.ok || n > modsync::kMaxFilesPerMod) { failMods("the offer is not valid"); return; }
+        for (uint32_t i = 0; i < n; ++i) {
+            modsync::File f;
+            f.path = r.str();
+            f.size = r.u32();
+            for (int k = 0; k < 32; ++k) f.hash.push_back(static_cast<char>(r.u8()));
+            if (!r.ok) { failMods("the offer is not valid"); return; }
+            mod.files.push_back(std::move(f));
+        }
+        m_modOffer.mods.push_back(std::move(mod));
+        if (m_modOffer.mods.size() > m_modExpectMods) { failMods("the offer is not valid"); return; }
+        if (m_modOffer.mods.size() == m_modExpectMods) {
+            std::string why;
+            if (!modsync::validate(m_modOffer, why) || m_modOffer.fileCount() != m_modExpectFiles || m_modOffer.digest() != m_modDigest) {
+                failMods(why.empty() ? "the offer is not valid" : why);
+                return;
+            }
+            m_modPhase = ModPhase::Offered;
+        }
+        break;
+    }
+    case S_MOD_DATA: {
+        if (m_modPhase != ModPhase::Downloading) return;
+        const uint16_t mi = r.u16();
+        const uint32_t fi = r.u32();
+        const uint32_t off = r.u32();
+        const std::vector<uint8_t> chunk = r.rest();
+        const uint64_t key = (static_cast<uint64_t>(mi) << 32) | fi;
+        if (!r.ok || mi >= m_modOffer.mods.size() || fi >= m_modOffer.mods[mi].files.size() || !m_modWanted.count(key)) {
+            failMods("the server sent a file nobody asked for"); return;
+        }
+        const modsync::Mod& mod = m_modOffer.mods[mi];
+        const modsync::File& f = mod.files[fi];
+        std::string& buf = m_modPartial[key];
+        if (off != buf.size() || buf.size() + chunk.size() > f.size) { failMods("a file arrived out of order"); return; }
+        buf.append(chunk.begin(), chunk.end());
+        m_modBytesGot += chunk.size();
+        if (buf.size() == f.size) {
+            const std::string& root = m_modMirror[mod.source == "game" ? 0 : mod.source == "gamefiles" ? 2 : mod.source == "clientmods" ? 3 : mod.source == "defs" ? 2 : 1];
+            if (root.empty() || !modsync::store(std::filesystem::path(root), f, buf)) { failMods("a file did not match what the server promised (" + f.path + ")"); return; }
+            m_modPartial.erase(key);
+            m_modWanted.erase(key);
+        }
+        break;
+    }
+    case S_MODS_DONE:
+        if (m_modPhase != ModPhase::Downloading) return;
+        if (!m_modWanted.empty()) { failMods("some files never arrived"); return; }
+        m_modPhase = ModPhase::Downloaded;
+        break;
     case S_DIMENSION: {
         // The server put us in another dimension (or this is where we were last time): a fresh
         // world for its chunks, with its rules (sunlight, sky...)

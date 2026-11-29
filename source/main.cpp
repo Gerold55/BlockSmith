@@ -49,6 +49,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "ModOrder.h"
 #include "SafeReplace.h"
 #include "ClientMods.h"
+#include "ClientSettings.h"
 #include "ClientModSync.h"
 #include "Auth.h"
 #include <cstdlib>
@@ -83,6 +84,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "SceneCopy.h"
 #include "DimensionWorlds.h"
 #include "Net.h"
+#include "LuaValueCodec.h"
 #include "BlockDefs.h"
 #include "PlayerMovement.h"
 #include "PlayerAvatars.h"
@@ -569,6 +571,7 @@ bool g_Paused = false;   // pause menu open (drawn by pause_menu.lua)
 // Loading screen state
 bool g_SpawnPlaced = false;
 double g_LoadStartTime = 0.0;
+double g_LoadBoostUntil = 0.0;      // after loading: faster meshing until then
 float g_LoadingProgress = 0.0f;
 constexpr int kSpawnReadyRadius = 2;        // chunks around the spawn that must be ready
 constexpr double kLoadTimeoutSec = 120.0;   // start anyway after this long
@@ -1458,7 +1461,39 @@ struct ModRoot {
 };
 
 // Same folders the startup loader reads, each listed once.
+// ---- Server-provided mods (ModSync.h): the mods this game runs while it is on a server that sends
+//      its own. A mirror of the server's mods stands in for the player's own mods/ and the game's mods ----
+struct ServerMods {
+    bool active = false;
+    fs::path globalRoot, gameRoot;     // the mirror: cache/servermods/<server>/mods and games/_servers/<server>/mods
+    std::string address, digest;
+    std::string gameId;                // the server's game as a games/ folder: "_servers/<server>"
+    fs::path clientModsRoot;           // the server's client mods (they run on this game instead of the player's own)
+    bool thin = false;                 // runs none of the server's scripts: only its definitions and files (and its client mods)
+    std::string prevGame;              // the game this PC had before joining (back to it on leaving)
+};
+ServerMods g_ServerMods;
+
+// What joining a server that sends its mods needs (see serverModsStep)
+struct ModPlan {
+    struct Copy { uint16_t mod; uint32_t file; fs::path from; };
+    bool analysed = false, accepted = false, applied = false, prompt = false;
+    std::vector<std::pair<uint16_t, uint32_t>> need;     // files to download
+    std::vector<Copy> copies;                            // files this PC already has (into the mirror)
+    uint64_t needBytes = 0;
+    std::vector<std::string> names;                      // mods with something to download
+    std::string digestHex;
+    fs::path mirrorGlobal, mirrorGame, mirrorGameFiles, mirrorClientMods;
+    std::string gameId, gameTitle;
+};
+ModPlan g_ModPlan;
+bool g_ModsReadyPending = false;    // the reload for a server's mods is under way: say "ready" when it's done
+bool g_ModsRestoring = false;       // ... or the one that brings the player's own mods back
+
 std::vector<ModRoot> modRoots() {
+    if (g_ServerMods.active && !g_ServerMods.thin) {           // (the server's mods; the player's own are set aside until they leave)
+        return { { g_ServerMods.globalRoot, "Global" }, { g_ServerMods.gameRoot, "Game: " + g_LoadedGameFolder } };
+    }
     std::vector<ModRoot> roots;
     std::set<std::string> seen;
     auto add = [&](const std::string& rel, const std::string& source) {
@@ -1833,6 +1868,11 @@ bool globalModOn(const std::string& game, const std::string& world, const std::s
 }
 
 std::set<std::string> resolveGlobalMods(const std::string& game, const std::string& world) {
+    if (g_ServerMods.active && g_ServerMods.thin) return std::set<std::string>{ "base" };   // (the engine's own screens only)
+    if (g_ServerMods.active) {           // everything in the server's mirror runs
+        const auto ids = installedGlobalModIds();
+        return std::set<std::string>(ids.begin(), ids.end());
+    }
     const auto g = loadGameModDefaults(game);
     const auto w = loadWorldModChoices(world);
     std::set<std::string> on;
@@ -3064,6 +3104,7 @@ void installModSandbox(sol::state& lua) {
     existing("mods", modRoots);
     existing("games/" + game + "/mods", modRoots);
     modRoots.push_back(globalModsFolder());
+    if (g_ServerMods.active) { modRoots.push_back(g_ServerMods.globalRoot); modRoots.push_back(g_ServerMods.gameRoot); }   // (the server's mods may load their own files)
     existing("lualib", libs);
     existing("games/" + game + "/lualib", libs);
     luasandbox::install(lua, gameRoots, modRoots, libs);
@@ -5264,6 +5305,202 @@ void resetForReload() {
     g_LoadingProgress = 0.0f;
 }
 
+// Builds the server's blocks from the definitions it sent (no scripts of the server run). The mods' folders are
+// searched for pictures and sounds, and each block is made as if its mod had registered it.
+void applyServerDefs(sol::state& lua) {
+    if (!g_ServerMods.active || !g_ServerMods.thin) return;
+    std::string blob;
+    const fs::path file = g_ServerMods.gameRoot.parent_path() / "_defs" / "defs.txt";
+    if (!modsync::readFile(file, blob, 8u * 1024 * 1024) || blob.size() < 8 || blob.compare(0, 4, "BSD1") != 0) {
+        std::cerr << "[Server definitions] missing or not valid: " << file.string() << std::endl;
+        return;
+    }
+    std::error_code ec;
+    for (const fs::path& root : { g_ServerMods.gameRoot, g_ServerMods.globalRoot }) {
+        for (const auto& e : fs::directory_iterator(root, ec)) {
+            if (!e.is_directory(ec)) continue;
+            const std::string dir = e.path().string();
+            if (std::find(g_ModFolders.begin(), g_ModFolders.end(), dir) == g_ModFolders.end()) g_ModFolders.push_back(dir);
+        }
+    }
+    size_t p = 4;
+    uint32_t count = 0;
+    if (!luacodec::getU32(blob, p, count)) return;
+    auto readStr = [&](std::string& out) {
+        uint32_t n = 0;
+        if (!luacodec::getU32(blob, p, n) || p + n > blob.size()) return false;
+        out = blob.substr(p, n);
+        p += n;
+        return true;
+    };
+    uint32_t made = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        std::string modId, name, payload;
+        if (!readStr(modId) || !readStr(name) || !readStr(payload)) break;
+        if (!modsync::validModId(modId)) continue;
+        fs::path modDir = g_ServerMods.gameRoot / modId;
+        if (!fs::is_directory(modDir, ec)) modDir = g_ServerMods.globalRoot / modId;
+        g_CurrentModPath = modDir.string();
+        lua["g_CurrentModPath"] = g_CurrentModPath;
+        size_t q = 0;
+        bool ok = true;
+        sol::object r = luacodec::decode(lua, payload, q, ok), g = luacodec::decode(lua, payload, q, ok), b = luacodec::decode(lua, payload, q, ok);
+        sol::object tex = luacodec::decode(lua, payload, q, ok), overlay = luacodec::decode(lua, payload, q, ok), props = luacodec::decode(lua, payload, q, ok);
+        if (!ok || !r.is<double>() || !g.is<double>() || !b.is<double>()) continue;
+        sol::optional<sol::table> propsTable;
+        if (props.is<sol::table>()) propsTable = props.as<sol::table>();
+        registerBlockFromLua(name, static_cast<float>(r.as<double>()), static_cast<float>(g.as<double>()),
+                             static_cast<float>(b.as<double>()), tex, overlay, propsTable);
+        ++made;
+    }
+    std::cout << "[Server definitions] " << made << " of " << count << " blocks built from the server's definitions (none of its scripts run)" << std::endl;
+}
+
+// ---------------------------------------------------------------------------
+// Server-provided mods (ModSync.h): a server that sends its mods offers the list before it lets us
+// in. What is already on this PC (same file, same hash) is copied into a mirror; what isn't is
+// downloaded - after the player says yes - and checked against its hash; then the game reloads
+// running the mirror and tells the server it is ready. Leaving the server brings the player's own
+// mods back.
+// ---------------------------------------------------------------------------
+std::vector<fs::path> localModRoots(const std::string& source) {
+    const std::string& sg = g_Client.modGame();     // (a copy of the server's game on this PC, if there is one)
+    std::vector<std::string> rels = source == "game"
+        ? std::vector<std::string>{ "games/" + sg + "/mods", "../../games/" + sg + "/mods" }
+        : source == "gamefiles"
+        ? std::vector<std::string>{ "games/" + sg, "../../games/" + sg }
+        : source == "clientmods"
+        ? std::vector<std::string>{ "clientmods", "../clientmods", "../../clientmods" }
+        : std::vector<std::string>{ "mods", "../mods", "../../mods" };
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (const auto& r : rels) if (fs::is_directory(r, ec)) out.emplace_back(r);
+    return out;
+}
+
+// The mirror's folder for a kind of file: the game's mods, the player's mods/ ones, the game's own files
+const fs::path& mirrorFor(const std::string& source) {
+    return source == "game" ? g_ModPlan.mirrorGame : source == "gamefiles" ? g_ModPlan.mirrorGameFiles : source == "clientmods" ? g_ModPlan.mirrorClientMods : source == "defs" ? g_ModPlan.mirrorGameFiles : g_ModPlan.mirrorGlobal;
+}
+fs::path gamesFolder() {
+    std::error_code ec;
+    for (const char* r : { "games", "../../games" }) if (fs::is_directory(r, ec)) return fs::absolute(r, ec);
+    return fs::absolute("games", ec);
+}
+
+fs::path serverModsMirror(const std::string& address) {
+    std::error_code ec;
+    return fs::absolute(settingsFile().parent_path() / "cache" / "servermods" / modsync::cacheName(address), ec);
+}
+
+void analyseServerMods() {
+    const modsync::Manifest& m = g_Client.modOffer();
+    g_ModPlan = ModPlan{};
+    g_ModPlan.analysed = true;
+    g_ModPlan.digestHex = modsync::toHex(m.digest());
+    const fs::path base = serverModsMirror(g_Client.address());
+    g_ModPlan.mirrorGlobal = base / "mods";
+    // The server's game lives in games/_servers/<server>/ like any game (so everything that looks for
+    // a game's textures, models, sounds and lualib finds it), but only for that server
+    g_ModPlan.gameId = "_servers/" + modsync::cacheName(g_Client.address());
+    g_ModPlan.gameTitle = g_Client.modGameTitle();
+    g_ModPlan.mirrorGameFiles = gamesFolder() / "_servers" / modsync::cacheName(g_Client.address());
+    g_ModPlan.mirrorGame = g_ModPlan.mirrorGameFiles / "mods";
+    std::error_code ec;
+    fs::create_directories(g_ModPlan.mirrorGlobal, ec);
+    fs::create_directories(g_ModPlan.mirrorGame, ec);
+    g_ModPlan.mirrorClientMods = base / "clientmods";
+    fs::create_directories(g_ModPlan.mirrorClientMods, ec);
+    g_Client.setClientModsMirror(g_ModPlan.mirrorClientMods.string());
+    g_Client.setModMirror(g_ModPlan.mirrorGame.string(), g_ModPlan.mirrorGlobal.string(), g_ModPlan.mirrorGameFiles.string());
+    for (uint16_t mi = 0; mi < m.mods.size(); ++mi) {
+        const modsync::Mod& mod = m.mods[mi];
+        const fs::path& mirror = mirrorFor(mod.source);
+        bool needsDownload = false;
+        for (uint32_t fi = 0; fi < mod.files.size(); ++fi) {
+            const modsync::File& f = mod.files[fi];
+            if (modsync::fileMatches(f, mirror)) continue;                    // from an earlier visit
+            bool found = false;
+            for (const auto& local : localModRoots(mod.source)) {
+                if (modsync::fileMatches(f, local)) { g_ModPlan.copies.push_back({ mi, fi, local }); found = true; break; }
+            }
+            if (found) continue;
+            g_ModPlan.need.emplace_back(mi, fi);
+            g_ModPlan.needBytes += f.size;
+            needsDownload = true;
+        }
+        if (needsDownload && mod.id != modsync::kDefsId) g_ModPlan.names.push_back(mod.id);
+    }
+    // Nothing new to run (every file is one this PC already has): no question. Otherwise the player
+    // decides, unless they said "remember" for exactly this set of mods.
+    const auto pinned = g_Settings.find("server_mods_ok." + g_Client.address());
+    // (what arrives is data - pictures, sounds, definitions - unless the game runs the server's scripts: then those, or the
+    //  server's client mods, are what the player is asked about)
+    bool needsCode = false;
+    for (const auto& n : g_ModPlan.need) if (!g_Client.modThin() || m.mods[n.first].source == "clientmods") needsCode = true;
+    g_ModPlan.prompt = needsCode && !(pinned != g_Settings.end() && pinned->second == g_ModPlan.digestHex);
+    g_ModPlan.accepted = !g_ModPlan.prompt;
+    std::cout << "[Mods] The server runs " << m.mods.size() << " mods: " << g_ModPlan.need.size() << " files to download ("
+              << g_ModPlan.needBytes / 1024 << " KB), " << g_ModPlan.copies.size() << " from this PC"
+              << (g_ModPlan.prompt ? " - asking the player" : "") << std::endl;
+}
+
+void applyServerMods() {
+    const modsync::Manifest& m = g_Client.modOffer();
+    auto fail = [&](const std::string& why) { g_NetError = "Could not set up the server's mods: " + why; g_Client.disconnect(); g_ModPlan.applied = true; };
+    for (const auto& c : g_ModPlan.copies) {
+        const modsync::Mod& mod = m.mods[c.mod];
+        const modsync::File& f = mod.files[c.file];
+        std::string bytes;
+        if (!modsync::readFile(c.from / fs::path(f.path), bytes) || !modsync::store(mirrorFor(mod.source), f, bytes)) {
+            fail("could not copy " + f.path); return;
+        }
+    }
+    modsync::pruneMirror(g_ModPlan.mirrorGlobal, m, "global");
+    modsync::pruneMirror(g_ModPlan.mirrorGame, m, "game");
+    modsync::pruneMirror(g_ModPlan.mirrorGameFiles, m, "gamefiles");
+    modsync::pruneMirror(g_ModPlan.mirrorClientMods, m, "clientmods");
+    {   // the server's client mods all run (the server chose them; there is no per-player switch for them)
+        std::ofstream conf(g_ModPlan.mirrorClientMods / "mods.conf", std::ios::trunc);
+        conf << "# The client mods this server gives everyone (written by the game each time you join)\n";
+        for (const auto& mod : m.mods) if (mod.source == "clientmods") conf << "load_mod_" << mod.id << " = true\n";
+    }
+    for (const auto& mod : m.mods) {                                         // the mirror is the server's set, exactly
+        if (!modsync::matches(mod, mirrorFor(mod.source))) { fail(mod.id + " is incomplete"); return; }
+    }
+    if (!g_ServerMods.active) g_ServerMods.prevGame = g_LoadedGameFolder;       // (back to it when we leave)
+    g_ServerMods.active = true;
+    g_ServerMods.gameId = g_ModPlan.gameId;
+    g_ServerMods.clientModsRoot = g_ModPlan.mirrorClientMods;
+    g_ServerMods.thin = g_Client.modThin();
+    g_ServerMods.globalRoot = g_ModPlan.mirrorGlobal;
+    g_ServerMods.gameRoot = g_ModPlan.mirrorGame;
+    g_ServerMods.address = g_Client.address();
+    g_ServerMods.digest = g_ModPlan.digestHex;
+    g_ModPlan.applied = true;
+    g_ModsReadyPending = true;
+    g_Reload = ReloadRequest{ true, "", g_ModPlan.gameId };                  // the next session runs the server's game and mods
+}
+
+void serverModsStep() {
+    using Phase = GameClient::ModPhase;
+    const Phase ph = g_Client.modPhase();
+    // Left the server (or it never let us in): the player's own mods come back
+    if (g_ServerMods.active && g_Client.state() == GameClient::State::Idle && ph == Phase::None && !g_Reload.pending) {
+        const std::string backTo = g_ServerMods.prevGame.empty() ? g_LoadedGameFolder : g_ServerMods.prevGame;
+        g_ServerMods = ServerMods{};
+        g_ModPlan = ModPlan{};
+        g_ModsReadyPending = false;
+        g_ModsRestoring = true;
+        g_Reload = ReloadRequest{ true, "", backTo };
+        return;
+    }
+    if (ph == Phase::None && g_Client.state() == GameClient::State::Idle && !g_ServerMods.active) g_ModPlan = ModPlan{};
+    if (ph == Phase::Offered && !g_ModPlan.analysed) analyseServerMods();
+    if (ph == Phase::Offered && g_ModPlan.analysed && g_ModPlan.accepted) g_Client.requestMods(g_ModPlan.need);
+    if (ph == Phase::Downloaded && !g_ModPlan.applied && !g_Reload.pending) applyServerMods();
+}
+
 int main(int argc, char** argv) {
     // Remember where the game's .exe is: BlockSmithServer is built next to it (My Servers screen)
     if (argc > 0 && argv[0]) {
@@ -5577,7 +5814,8 @@ int main(int argc, char** argv) {
                 }
 
                 // Keys come from the Controls settings (see keyActions())
-                if (key == keyForAction("chat") || key == keyForAction("command")) {
+                // (not while an inventory is open: the creative inventory's search box and the mods' screens use those keys)
+                if ((key == keyForAction("chat") || key == keyForAction("command")) && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
                     // The chat system expects T (plain chat) or Slash (starts with "/")
                     g_ChatSystem->openChat(win, key == keyForAction("command") ? GLFW_KEY_SLASH : GLFW_KEY_T);
                     return;
@@ -7073,6 +7311,7 @@ int main(int argc, char** argv) {
             return id == 0 ? std::string() : blockDisplayName(reg.getBlock(id));
         };
         engineTable["is_hud_visible"] = []() { return !g_HudHidden; };
+        engineTable["is_debug_open"] = []() { return g_ShowDebugInfo; };   // F3 info on screen
         // engine.set_player_look(yaw, pitch): where the player looks, in degrees (yaw -90 = north,
         //   -Z; 0 = east, +X; pitch 90 = straight up). engine.get_player_look() -> yaw, pitch
         engineTable["set_player_look"] = [](float yaw, float pitch) {
@@ -7626,6 +7865,31 @@ int main(int argc, char** argv) {
             return std::make_tuple(ok, error);
         };
         engineTable["reset_keybinds"] = []() { resetKeybinds(); if (g_ClientMods) g_ClientMods->resetKeybinds(); };
+        // Settings that client mods added: engine.get_client_settings() / engine.set_client_setting(id, value)
+        engineTable["get_client_settings"] = [](sol::this_state ts) { return clientsettings::menuList(sol::state_view(ts)); };
+        engineTable["set_client_setting"] = [](const std::string& key, sol::object value) { return clientsettings::menuSet(key, value); };
+        // Sound devices, for the Settings screen: engine.get_audio_devices() -> { outputs = { names }, default_output = name,
+        // inputs = { names }, voice_output = the name voice chat plays through ("" = the game's own) }
+        engineTable["get_audio_devices"] = [](sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table t = lv.create_table();
+            sol::table outs = lv.create_table(), ins = lv.create_table();
+            int i = 1;
+            for (const auto& d : g_VoiceAudio.outputDevices()) outs[i++] = d;
+            i = 1;
+            for (const auto& d : g_VoiceAudio.inputDevices()) ins[i++] = d;
+            t["outputs"] = outs; t["inputs"] = ins;
+            t["default_output"] = voice::OutputRoute::defaultDevice();
+            t["voice_output"] = g_VoiceAudio.outputDevice();
+            return t;
+        };
+        // engine.set_voice_output_device(name) -> true, or false + why. "" = the game's own device. Remembered.
+        engineTable["set_voice_output_device"] = [](const std::string& name) {
+            std::string why;
+            const bool ok = g_VoiceAudio.setOutputDevice(name, &why);
+            if (ok) { g_Settings["voice_output_device"] = name; saveSettings(); }
+            return std::make_tuple(ok, why);
+        };
         // The controls client mods registered (client.register_keybind), for the Controls screen:
         // engine.get_mod_keybinds() -> { { action = "mod:<mod>/<id>", mod, mod_title, id, label, key, key_name, default_key }, ... }
         engineTable["get_mod_keybinds"] = [&lua]() {
@@ -7910,6 +8174,13 @@ int main(int argc, char** argv) {
         narrator::install(engineTable);
         // Voice chat: the `voice` table (the player's half, and the server's half when this game hosts)
         g_Voice.audio = &g_VoiceAudio;
+        g_Voice.rememberOutputDevice = [](const std::string& n) { g_Settings["voice_output_device"] = n; saveSettings(); };
+        {   // the voice output device the player chose last time (Settings > Sound)
+            const auto it = g_Settings.find("voice_output_device");
+            std::string why;
+            if (it != g_Settings.end() && !it->second.empty() && !g_VoiceAudio.setOutputDevice(it->second, &why))
+                std::cerr << "[Voice] Audio device '" << it->second << "': " << why << " - using the game's output" << std::endl;
+        }
         g_Voice.micAllowed = []() {      // the real microphone is the player's to allow (Settings > Accessibility)
             const auto it = g_Settings.find("ui_voice_mic");
             return it != g_Settings.end() && it->second == "1";
@@ -8041,6 +8312,10 @@ int main(int argc, char** argv) {
                     if (key != g_Settings.end()) knownServerKey = key->second;
                 }
             }
+            {   // settings.txt: thin_client = true - take only the server's definitions and files, run none of its scripts
+                const auto th = g_Settings.find("thin_client");
+                g_Client.setWantsThin(th != g_Settings.end() && (th->second == "true" || th->second == "1"));
+            }
             if (!g_Client.connect(*g_WorldInstance, address, playerName(), g_LoadedGameFolder,
                                   view, error, token, knownId, knownServerKey)) {
                 return std::make_tuple(false, error);
@@ -8084,7 +8359,43 @@ int main(int argc, char** argv) {
             t["trust_pending"] = g_Client.serverIdentityPending();
             t["identity_changed"] = g_Client.serverIdentityChanged();
             t["fingerprint"] = g_Client.serverFingerprint();
+            // server-provided mods: asking the player, then the download
+            const auto ph = g_Client.modPhase();
+            t["mods_pending"] = g_ModPlan.analysed && g_ModPlan.prompt && !g_ModPlan.accepted && ph == GameClient::ModPhase::Offered;
+            if (g_ModPlan.analysed) {
+                sol::table mt = lua.create_table();
+                mt["count"] = static_cast<int>(g_Client.modOffer().mods.size());
+                mt["game"] = g_Client.modGame();
+                mt["game_title"] = g_ModPlan.gameTitle;
+                mt["files"] = static_cast<int>(g_ModPlan.need.size());
+                mt["bytes"] = static_cast<double>(g_ModPlan.needBytes);
+                sol::table names = lua.create_table();
+                for (size_t i = 0; i < g_ModPlan.names.size() && i < 12; ++i) names[i + 1] = g_ModPlan.names[i];
+                mt["names"] = names;
+                mt["more"] = g_ModPlan.names.size() > 12 ? static_cast<int>(g_ModPlan.names.size() - 12) : 0;
+                t["mods"] = mt;
+            }
+            t["mods_state"] = ph == GameClient::ModPhase::Downloading ? "downloading"
+                            : (ph == GameClient::ModPhase::Downloaded || g_ModsReadyPending) ? "loading" : "";
+            t["mods_got"] = static_cast<double>(g_Client.modBytesGot());
+            t["mods_total"] = static_cast<double>(g_Client.modBytesNeeded());
             return t;
+        };
+        // engine.accept_server_mods([remember]) -> true. The player said yes to running the mods the server
+        // sent (remember: don't ask again while the server's mods are exactly these).
+        engineTable["accept_server_mods"] = [](sol::optional<bool> remember) {
+            if (!g_ModPlan.analysed || !g_ModPlan.prompt || g_ModPlan.accepted) return false;
+            g_ModPlan.accepted = true;
+            if (remember.value_or(false)) {
+                g_Settings["server_mods_ok." + g_Client.address()] = g_ModPlan.digestHex;
+                saveSettings();
+            }
+            return true;
+        };
+        // engine.decline_server_mods(): the player doesn't want them: leave the server
+        engineTable["decline_server_mods"] = []() {
+            g_Client.disconnect();
+            g_NetError = "You chose not to run this server's mods.";
         };
         // engine.host_game([port]) -> true, or false + error   (opens the current world to others)
         engineTable["host_game"] = [](sol::optional<int> port) {
@@ -8759,6 +9070,8 @@ int main(int argc, char** argv) {
         }
 
         std::vector<std::string> modSearchPaths = { "mods", "../mods", "../../mods", "games/" + g_ActiveGameFolder + "/mods" };
+        if (g_ServerMods.active && g_ServerMods.thin) modSearchPaths = { "mods", "../mods", "../../mods" };   // (none of the server's scripts: our own screens only)
+        else if (g_ServerMods.active) modSearchPaths = { g_ServerMods.globalRoot.string(), g_ServerMods.gameRoot.string() };   // (the server's mods)
         buildTextureIndex();   // pictures anywhere in the game / mods can be used by name
         std::vector<fs::path> modFiles;
         std::set<std::string> initFolders;
@@ -8781,7 +9094,7 @@ int main(int argc, char** argv) {
             std::cout << "[Mod] Mod folder: " << rootKey << " (search path '" << searchPath << "')" << std::endl;
 
             // Mods in the mods/ folder can be switched off on the Mods screen; game mods always load.
-            const bool isGlobalFolder = searchPath.rfind("games/", 0) != 0;
+            const bool isGlobalFolder = (g_ServerMods.active && !g_ServerMods.thin) ? (searchPath == g_ServerMods.globalRoot.string()) : (searchPath.rfind("games/", 0) != 0);
             std::set<std::string> reportedDisabled;
             const size_t rootStart = modFiles.size();
 
@@ -8861,13 +9174,14 @@ int main(int argc, char** argv) {
             if (file.filename() == "init.lua" || isInsideInitFolder(file)) continue;
             runModFile(file);
         }
+        applyServerDefs(lua);   // (a game that took the server's definitions: its blocks, with no scripts run)
         basic_mapgen::installSimpleMapgen(lua, true);
 
         // The player's own client mods (clientmods/), after the game's mods so they can use
         // its ui.* and sound.*. settings.txt: client_mods = false switches them all off.
         // Where client mods are: a clientmods/ folder next to mods/ or inside it, or next to the
         // game (the first one that exists; made next to mods/ if there's none)
-        const fs::path clientModsFolder = [] {
+        const fs::path clientModsFolder = g_ServerMods.active ? g_ServerMods.clientModsRoot : [] {
             const fs::path modsDir = globalModsFolder();
             const fs::path beside = (modsDir.has_parent_path() ? modsDir.parent_path() : fs::path(".")) / "clientmods";
             const std::vector<fs::path> places = { beside, modsDir / "clientmods", "clientmods", "../clientmods",
@@ -9141,13 +9455,16 @@ int main(int argc, char** argv) {
                 uidraw::addMouse(e);
             }
             // Chat open: a click on a web address in it ("Open this link?" first)
-            if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS && button == GLFW_MOUSE_BUTTON_LEFT) {
+            if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS &&
+                (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
                 int fw = 0, fh = 0;
                 glfwGetFramebufferSize(win, &fw, &fh);
                 double mx = 0.0, my = 0.0;
                 glfwGetCursorPos(win, &mx, &my);
                 scaleCursorToFramebuffer(win, mx, my, fw, fh);
-                if (g_ChatSystem->handleMouseClick(mx, my, win)) return;
+                // (a right-click on a log line copies that line; a left-click starts selecting / opens a link)
+                if (button == GLFW_MOUSE_BUTTON_RIGHT ? g_ChatSystem->handleRightClick(mx, my, win)
+                                                      : g_ChatSystem->handleMouseClick(mx, my, win)) return;
             }
             // Settings > Controls waiting for a new key: any mouse button can be the answer.
             // handle_settings_mouse(code) -> true = used (code = 1000 + button, as keybinds store it)
@@ -9290,6 +9607,13 @@ int main(int argc, char** argv) {
             if (!target.empty()) {
                 g_ActiveWorldName = target;
                 beginLoadingWorld(window);
+            } else if (g_ModsReadyPending || g_ModsRestoring) {
+                // Mods for (or back from) a server: the server's mods are loaded - tell it so it lets us in
+                if (g_ModsReadyPending && g_WorldInstance) { g_Client.rebindWorld(*g_WorldInstance); g_Client.modsReady(); }
+                g_ModsReadyPending = g_ModsRestoring = false;
+                g_CurrentGameState = GameState::MULTIPLAYER;
+                callLuaUI(&lua, "on_multiplayer_opened");
+                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             }
         }
 
@@ -9327,6 +9651,7 @@ int main(int argc, char** argv) {
                                     std::sin(glm::radians(player.pitch)),
                                     std::sin(glm::radians(player.yaw)) * std::cos(glm::radians(player.pitch)));
                 g_Audio.setListener(eye, fwd, glm::vec3(0.0f, 1.0f, 0.0f));
+                g_VoiceAudio.setListener(eye, fwd, glm::vec3(0.0f, 1.0f, 0.0f));   // (voice on its own output device)
                 g_Audio.update(deltaTime);
                 pollFirewallUpdates(deltaTime);
                 if (remoteContent) remoteContent->update();   // finished downloads -> mods' callbacks
@@ -9561,6 +9886,7 @@ int main(int argc, char** argv) {
                     if (g_ChatSystem) g_ChatSystem->addMessage(line.text, line.color);
                 }
             }
+            serverModsStep();
             if (g_Client.active()) {
                 g_Client.update(MoveState{player.position, player.velocity, player.isGrounded},
                                 player.yaw, player.pitch, deltaTime);
@@ -9669,15 +9995,24 @@ int main(int argc, char** argv) {
                 g_SpawnChunkWaiting = timedOut && !spawnChunkReady;   // Esc = back to the menu
 
                 if (g_SpawnPlaced && spawnChunkReady && (g_LoadingProgress >= 1.0f || timedOut)) {
+                    std::cout << "[Load] World ready after " << (glfwGetTime() - g_LoadStartTime) << " s" << (timedOut ? " (timed out)" : "") << std::endl;
                     g_SpawnChunkWaiting = false;
-                    world.setLoadBudgetMs(4.0f);
-                    worldRenderer.setMeshBudgetMs(4.0f);
-                    worldRenderer.setUploadBudgetMs(3.0f);
+                    // The rest of the chunks keep coming in: meshed faster for the first few seconds
+                    world.setLoadBudgetMs(16.0f);
+                    worldRenderer.setMeshBudgetMs(14.0f);
+                    worldRenderer.setUploadBudgetMs(12.0f);
+                    g_LoadBoostUntil = glfwGetTime() + 4.0;
                     g_CurrentGameState = GameState::PLAYING;
                     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
                 }
             }
 
+            if (g_LoadBoostUntil > 0.0 && glfwGetTime() > g_LoadBoostUntil) {
+                g_LoadBoostUntil = 0.0;
+                world.setLoadBudgetMs(4.0f);
+                worldRenderer.setMeshBudgetMs(4.0f);
+                worldRenderer.setUploadBudgetMs(3.0f);
+            }
             if (g_CurrentGameState == GameState::PLAYING) {
                 // Autosave
                 if (glfwGetTime() - g_LastAutosave >= kAutosaveSeconds) {
@@ -10212,6 +10547,11 @@ int main(int argc, char** argv) {
                                     if (targetProp.name == "short_grass" || targetProp.name == "flower_red" || targetProp.pattern == "plantlike" || targetProp.name.find("farmland") != std::string::npos) {
                                         replaceTarget = true;
                                     }
+                                    {   // a single layer (snow) gives way to whatever is put there - unless it's another layer of the same
+                                        const glm::ivec3 hc(rayResult.blockPos);
+                                        if (shape::isLayers(targetProp) && targetProp.layersSoft && world.getBlockAt(hc) != selectedBlock &&
+                                            shape::layerCount(targetProp, world.getMetadataAt(hc)) == 1) replaceTarget = true;
+                                    }
                                     // Work in whole-block (integer) coordinates for both cases so the
                                     // ternary isn't mixing glm::ivec3 and glm::vec3.
                                     const glm::ivec3 hitCell(rayResult.blockPos);
@@ -10248,6 +10588,22 @@ int main(int argc, char** argv) {
                                         }
                                         placeMeta = mergeSlab ? shape::kSlabDouble
                                                   : (clickN.y > 0 ? shape::kSlabBottom : upperHalf ? shape::kSlabTop : shape::kSlabBottom);
+                                    } else if (shape::isLayers(placeProp)) {
+                                        // snow on snow: clicking the top of a layers block (or its cell) adds a layer
+                                        auto layersAt = [&](const glm::ivec3& c, int& have) {
+                                            if (world.getBlockAt(c) != selectedBlock) return false;
+                                            have = shape::layerCount(placeProp, world.getMetadataAt(c));
+                                            return have < placeProp.maxLayers;
+                                        };
+                                        int have = 0;
+                                        if (!replaceTarget && clickN.y > 0 && layersAt(hitCell, have)) {
+                                            cell = hitCell;
+                                            mergeSlab = true;
+                                            placeMeta = static_cast<uint8_t>(have);
+                                        } else if (layersAt(cell, have)) {
+                                            mergeSlab = true;
+                                            placeMeta = static_cast<uint8_t>(have);
+                                        }
                                     } else if (shape::isStairs(placeProp)) {
                                         placeMeta = static_cast<uint8_t>(lookDir | (upperHalf && clickN.y <= 0 ? shape::kStairUpsideDown : 0));
                                     } else if (placeProp.pattern == "mirror") {
@@ -10277,7 +10633,8 @@ int main(int argc, char** argv) {
                                         const uint8_t existing = world.getBlockAt(cell);
                                         const auto& ep = BlockRegistry::getInstance().getBlock(existing);
                                         cellFree = existing == 0 || FluidRegistry::get().forBlock(existing) != nullptr
-                                                || ep.pattern == "plantlike";
+                                                || ep.pattern == "plantlike"
+                                                || (shape::isLayers(ep) && ep.layersSoft && shape::layerCount(ep, world.getMetadataAt(cell)) == 1);
                                     }
 
                                     if (cellFree && !(solid && overlapsPlayer && !mergeSlab)) {
@@ -12054,7 +12411,7 @@ int main(int argc, char** argv) {
 
         // Closing the window (or Quit Game) while playing saves the world first
         if (g_CurrentGameState == GameState::PLAYING) { world.finishFalling(); world.finishMoves(); saveCurrentWorld(); }
-        g_Client.disconnect();
+        if (!g_ModsReadyPending) g_Client.disconnect();   // (a reload for a server's mods keeps the connection)
         g_Server.stop("The host closed the game");
         g_DimWorlds.unloadAll();       // (before the generator their chunks come from goes)
         g_DimWorlds.primary = nullptr;
