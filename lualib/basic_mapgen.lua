@@ -16,11 +16,20 @@ function M.install(engine)
     local superflat_layers
 
     engine._basic_mapgen_biomes = biomes
-    local function saved_style()
+    -- What the world's storage holds, as it is (nil when nothing is saved)
+    local function saved_raw()
         if type(engine.get_storage) ~= "function" then return nil end
         local value = engine.get_storage("world:mapgen_style")
         if type(value) == "string" and value ~= "" then return value end
         return nil
+    end
+    -- The style the world forces on the generator. "normal" is what the New World screen saves when you leave the
+    -- style alone: it means no override (the game's own generate_chunk, or the style the mod chose), so it is
+    -- none here - for a new world and for a save that already has it. "superflat", "v6" and "v7" are authoritative.
+    local function saved_style()
+        local value = saved_raw()
+        if value == nil or value == "normal" then return nil end
+        return value
     end
 
     -- A world's style is chosen once and then never changes: chunks already made would no
@@ -29,6 +38,7 @@ function M.install(engine)
     -- every load, so it must not overwrite what an existing world saved.
     -- Returns true, and a second value naming the saved style when that one is used instead.
     engine.set_mapgen_style = function(style)
+        if style == "normal" then return true end        -- (no override: nothing to select)
         if style ~= "v6" and style ~= "v7" and style ~= "superflat" then
             return false, "mapgen style must be 'v6', 'v7' or 'superflat'"
         end
@@ -45,7 +55,8 @@ function M.install(engine)
 
         -- The world generator runs in a separate Lua state. Persist the selected
         -- style so that its copy of the mods can see the world's mapgen choice.
-        if type(engine.set_storage) == "function" then
+        -- (a world that saved "normal" keeps it: its chunks were made without any style)
+        if type(engine.set_storage) == "function" and saved_raw() == nil then
             engine.set_storage("world:mapgen_style", style)
         end
 
