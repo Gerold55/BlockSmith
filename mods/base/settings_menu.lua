@@ -378,6 +378,10 @@ local function refresh()
         { id = "hud_scale", label = "HUD Size", min = 50, max = 300, step = 10,
           value = math.floor(((hud and hud.get_user_scale and hud.get_user_scale()) or 1) * 100 + 0.5) },
     }
+    -- a server's mods run for everyone who joins, unless this is switched off (then the game asks first)
+    state.autoMods = { id = "auto_server_mods", kind = "toggle", label = "Run a server's mods automatically",
+        value = ((engine.get_ui_setting and engine.get_ui_setting("auto_server_mods")) ~= "0") and 1 or 0,
+        note = "A server's mods and client mods are downloaded and run when you join, with no question." }
     local sv = (engine.get_server_settings and engine.get_server_settings()) or {}
     state.server = {
         { id = "motd", kind = "text", label = "Description", max = 200, allowed = "^[ -~]$", wide = true,
@@ -467,6 +471,7 @@ local function entries()
     elseif state.tab == "server" then
         section("Hosting")
         for _, s in ipairs(state.server) do row(s) end
+        if state.autoMods then section("Joining servers"); row(state.autoMods) end
         if state.udp_input then section("Client mods"); row(state.udp_input) end
     end
     -- settings from client mods, under their own headings
@@ -509,6 +514,10 @@ end
 
 -- Saves a setting through the right engine function
 local function set_value(item, value)
+    if item.id == "auto_server_mods" then
+        engine.set_ui_setting("auto_server_mods", (value ~= 0 and value ~= false) and "1" or "0")
+        return true
+    end
     if item.id == "voice_output" then return engine.set_voice_output_device(value) end
     if item.client then return engine.set_client_setting(item.id, value) end
     if item.id == "hud_scale" then
@@ -641,7 +650,7 @@ local function widget(L, item, ry, rh)
         local w = math.min((item.wide and Theme.wide_field_w or Theme.field_w) * S, L.listW * 0.6)
         return { kind = "field", x = right - w, y = cy, w = w, h = ch }
     end
-    if item.id == "vsync" or item.kind == "switch" then
+    if item.id == "vsync" or item.kind == "switch" or item.kind == "toggle" then
         local w = 26 * S
         return { kind = "switch", x = right - w, y = ry + math.floor((rh - 13 * S) / 2), w = w, h = 13 * S }
     end

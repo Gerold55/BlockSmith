@@ -168,6 +168,9 @@ public:
     // The bytes of one file of the offered mods (source "game" / "global", the manifest's path)
     std::function<bool(const std::string& source, const std::string& path, std::string& bytes)> modFileReader;
     int playerCount() const;   // including the host
+    // True while someone is logging in or has just been let in: the world loads chunks faster for that time
+    bool loadBoost() const;
+    double m_loadBoostUntil = 0.0;      // (see loadBoost)
 
     // Call every frame while hosting (also while paused or loading).
     void update(const glm::vec3& hostPos, float hostYaw, float hostPitch, float dt);
@@ -419,6 +422,8 @@ private:
         std::string dimension;            // which dimension they're in ("" = the overworld)
         bool hasSpawnHint = false;        // where they will appear (once they have said hello): its chunks load early
         glm::vec3 spawnHint{0.0f};
+        double joinedAt = 0.0;            // when they were let in (the server logs how fast their chunks came)
+        int chunksSentTotal = 0;
         // Server-provided mods: stage 0 none, 1 offered (waiting for their answer), 2 sending,
         // 3 sent (waiting for "ready": their game is loading them)
         bool modsCapable = false;

@@ -2,6 +2,7 @@
 #include "Block.h"
 #include "LuaValueCodec.h"
 #include "Types.h"
+#include "TextureAnim.h"
 #include <glm/glm.hpp>
 #include <algorithm>
 #include <cmath>
@@ -379,5 +380,10 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         else if (name.find("leaves") != std::string::npos) block.biomeTint = 1;
     }
     if (block.biomeTint == -2) block.biomeTint = -1;
+    {   // a fluid's pictures get the water look in the world shader; no other block's, whatever its colour
+        const bool liquid = name == "water" || name == "flowing_water" ||
+            (propsTable.has_value() && propsTable->get_or("behavior", std::string()) == "liquid");
+        if (liquid) for (int f = 0; f < 6; ++f) { setLayerFluid(block.faces[f].baseLayer); setLayerFluid(block.faces[f].overlayLayer); }
+    }
     BlockRegistry::getInstance().registerBlock(block);
 }

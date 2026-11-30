@@ -239,6 +239,7 @@ struct ServerConfig {
     bool requirePassword = false;
     std::string gameMode = "survival";   // mode for players who haven't been given another
     int generatorThreads = 0;   // 0 = automatic (CPU cores - 1)
+    int spawnRadius = 6;        // chunks kept loaded around the world spawn for good (1..12)
     std::set<std::string> disabledMods;
     int tickRate = 30;
     int autosaveSeconds = 60;
@@ -384,6 +385,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
         else if (m == "survival" || m == "0" || m == "s") c.gameMode = "survival";
     }
     c.generatorThreads = std::clamp(toInt(kv["generator_threads"], 0), 0, 32);
+    c.spawnRadius = std::clamp(toInt(kv["spawn_radius"], c.spawnRadius), 1, 12);
     {
         std::istringstream mods(kv["disabled_mods"]);
         std::string id;
@@ -2020,7 +2022,7 @@ int main(int argc, char** argv) {
 
     // ---- Spawn area ----
     const glm::vec3 spawnCenter(config.spawnX + 0.5f, 80.0f, config.spawnZ + 0.5f);
-    world.setRenderDistance(3);
+    world.setRenderDistance(config.spawnRadius);      // (the spawn area stays loaded: players arriving there find it ready)
     world.setLoadBudgetMs(50.0f);
     const auto loadStart = Clock::now();
     while (world.areaLoadProgress(spawnCenter, 2) < 1.0f && Clock::now() - loadStart < std::chrono::seconds(60)) {
@@ -3265,6 +3267,8 @@ int main(int argc, char** argv) {
                 break;
             }
         }
+        // while someone logs in, more of the tick goes to reading and generating chunks (else a quarter of it)
+        world.setLoadBudgetMs(server.loadBoost() ? 40.0f : 1000.0f / config.tickRate * 0.25f);
         world.update(spawnCenter, lua);   // spawn + every player's surroundings stay loaded
         if (!world.fatalError().empty()) {    // the world generator stopped working: save and stop
             std::cerr << "[Server] " << world.fatalError() << " - saving and stopping" << std::endl;

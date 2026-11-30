@@ -574,6 +574,7 @@ double g_LoadStartTime = 0.0;
 double g_LoadBoostUntil = 0.0;      // after loading: faster meshing until then
 float g_LoadingProgress = 0.0f;
 constexpr int kSpawnReadyRadius = 2;        // chunks around the spawn that must be ready
+constexpr int kServerLoadRadius = 3;       // chunks around you that must be ready before you are let into a server (7 x 7)
 constexpr double kLoadTimeoutSec = 120.0;   // start anyway after this long
 constexpr double kLoadStallSec = 25.0;      // ...or when no chunk has become ready for this long
 
@@ -1948,16 +1949,20 @@ GLuint g_AnimTableTex = 0;
 void uploadAnimTable() {
     if (!layerAnimationsChanged() && g_AnimTableTex != 0) return;
     layerAnimationsChanged() = false;
-    std::vector<float> row(static_cast<size_t>(MAX_TEXTURE_LAYERS) * 2, 0.0f);
+    std::vector<float> row(static_cast<size_t>(MAX_TEXTURE_LAYERS) * 3, 0.0f);   // frames, frame time, fluid
     const auto& v = layerAnimations();
     for (size_t i = 0; i < v.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) {
-        row[i * 2] = static_cast<float>(v[i].frames);
-        row[i * 2 + 1] = v[i].frameTime;
+        row[i * 3] = static_cast<float>(v[i].frames);
+        row[i * 3 + 1] = v[i].frameTime;
+    }
+    {   // which layers are fluids
+        const auto& fl = layerFluids();
+        for (size_t i = 0; i < fl.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) row[i * 3 + 2] = fl[i] ? 1.0f : 0.0f;
     }
     if (g_AnimTableTex == 0) glGenTextures(1, &g_AnimTableTex);
     glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, g_AnimTableTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RG32F, MAX_TEXTURE_LAYERS, 1, 0, GL_RG, GL_FLOAT, row.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB32F, MAX_TEXTURE_LAYERS, 1, 0, GL_RGB, GL_FLOAT, row.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -4457,6 +4462,12 @@ float animLayer(float l) {
     return l;
 }
 
+// 1 when the layer belongs to a fluid (water): only those slide like water, whatever a block's colour is
+float layerFluid(float l) {
+    if (l < 0.0) return 0.0;
+    return texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).b;
+}
+
 void main() {
     vec4 finalColor = vec4(TintColor, 1.0);
     // The surface's true direction (before anything can skip a pixel: screen-space slopes need
@@ -4474,7 +4485,7 @@ void main() {
         float baseL = animLayer(BaseLayer);
         float overL = animLayer(OverlayLayer);
 
-        if (TintColor.b > TintColor.r && TintColor.b > TintColor.g && BaseLayer > 0.0 && u_IsGUI == 0) {
+        if (TintColor.b > TintColor.r && TintColor.b > TintColor.g && BaseLayer > 0.0 && u_IsGUI == 0 && layerFluid(BaseLayer) > 0.5) {
             // Water moves the way water goes. (Texture v runs down a block's sides, and along +z
             // on its top; the pattern moves the way the coordinate it's sampled at moves back.)
             vec3 n = surfN.y < 0.0 ? -surfN : surfN;          // (the surface's upward side)
@@ -5167,7 +5178,11 @@ int loadingRadius() {
     if (it != g_Settings.end() && it->second != "auto") {
         try { want = std::stoi(it->second); } catch (...) { want = view; }
     }
-    return std::clamp(std::min(want, view), kSpawnReadyRadius, 16);
+    int radius = std::min(want, view);
+    // On a server the game starts once the area around you is ready; the rest streams in while you play (the server has to
+    // make and send every chunk of the render distance first: 1089 of them at 16).
+    if (g_Client.active()) radius = std::min(radius, kServerLoadRadius);
+    return std::clamp(radius, kSpawnReadyRadius, 16);
 }
 
 void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progress, int width, int height) {
@@ -5244,7 +5259,7 @@ void resetForReload() {
 
     // Textures: the block texture array and every picture loaded by name
     if (g_TextureArrayID) { glDeleteTextures(1, &g_TextureArrayID); g_TextureArrayID = 0; }
-    layerAnimations().clear();          // (the layers are given out again)
+    layerAnimations().clear(); layerFluids().clear();          // (the layers are given out again)
     layerAnimationsChanged() = true;
     g_NextTextureLayer = 0;
     g_LayerSources.clear();
@@ -5438,7 +5453,10 @@ void analyseServerMods() {
     //  server's client mods, are what the player is asked about)
     bool needsCode = false;
     for (const auto& n : g_ModPlan.need) if (!g_Client.modThin() || m.mods[n.first].source == "clientmods") needsCode = true;
-    g_ModPlan.prompt = needsCode && !(pinned != g_Settings.end() && pinned->second == g_ModPlan.digestHex);
+    // Automatic (the default): the server's mods run for everyone who joins. Switched off in Settings > Network: ask first.
+    const auto autoIt = g_Settings.find("ui_auto_server_mods");
+    const bool autoRun = autoIt == g_Settings.end() || autoIt->second != "0";
+    g_ModPlan.prompt = needsCode && !autoRun && !(pinned != g_Settings.end() && pinned->second == g_ModPlan.digestHex);
     g_ModPlan.accepted = !g_ModPlan.prompt;
     std::cout << "[Mods] The server runs " << m.mods.size() << " mods: " << g_ModPlan.need.size() << " files to download ("
               << g_ModPlan.needBytes / 1024 << " KB), " << g_ModPlan.copies.size() << " from this PC"
