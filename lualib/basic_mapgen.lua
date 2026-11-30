@@ -33,6 +33,14 @@ function M.install(engine)
         if type(value) == "string" and value ~= "" then return value end
         return nil
     end
+    -- The style the world forces on the generator. "normal" is what the New World screen saves when you leave the
+    -- style alone: it means no override (the game's own generate_chunk, or the style the mod chose), so it is
+    -- none here - for a new world and for a save that already has it. "superflat", "v6" and "v7" are authoritative.
+    local function saved_style()
+        local value = saved_raw()
+        if value == nil or value == "normal" then return nil end
+        return value
+    end
 
     local function saved_style()
         local value = saved_raw()
