@@ -25,6 +25,21 @@ struct BlockText {
     static constexpr size_t kMaxLineBytes = 96;
 };
 
+// What a block remembers (BlockDataLua.h): text values and lists of item stacks (a chest's slots, a furnace's fuel).
+struct BlockDataSlot {
+    std::string item;                 // "" = empty
+    int count = 0;
+    std::string meta;                 // the stack's own metadata (tool wear...)
+    bool empty() const { return item.empty() || count <= 0; }
+};
+struct BlockData {
+    std::map<std::string, std::string> values;
+    std::map<std::string, std::vector<BlockDataSlot>> lists;
+    static constexpr size_t kMaxValues = 24, kMaxLists = 6, kMaxSlots = 64, kMaxKey = 32, kMaxValue = 256, kMaxItem = 64, kMaxMeta = 128;
+    static constexpr int kMaxCount = 4096;
+    bool empty() const { return values.empty() && lists.empty(); }
+};
+
 class ChunkData {
 public:
     ChunkData();
@@ -88,6 +103,16 @@ public:
     void clearText(int x, int y, int z) { if (inside(x, y, z) && !texts.empty()) texts.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockText>& allTexts() const { return texts; }
 
+    // ---- Block data (BlockData above), by local position; goes when the block there changes ----
+    const BlockData* getData(int x, int y, int z) const {
+        if (!inside(x, y, z) || datas.empty()) return nullptr;
+        const auto it = datas.find(textKey(x, y, z));
+        return it == datas.end() ? nullptr : &it->second;
+    }
+    void setData(int x, int y, int z, const BlockData& d) { if (inside(x, y, z)) datas[textKey(x, y, z)] = d; }
+    void clearData(int x, int y, int z) { if (inside(x, y, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
+    const std::map<uint32_t, BlockData>& allData() const { return datas; }
+
     // Neighbour slots: 0 = +X, 1 = -X, 4 = +Z, 5 = -Z (2/3 unused). Managed by World.
     ChunkData* neighbors[6];
     // This chunk's coordinates (set by World when it's added)
@@ -106,4 +131,5 @@ private:
     bool tintSet[kTintChannels] = {};
     std::vector<uint16_t> light;   // empty = no light kept
     std::map<uint32_t, BlockText> texts;   // (by textKey)
+    std::map<uint32_t, BlockData> datas;   // (by textKey)
 };

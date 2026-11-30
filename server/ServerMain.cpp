@@ -27,6 +27,7 @@
 #include "BlockDefs.h"
 #include "DimensionsLua.h"
 #include "BlockTextLua.h"
+#include "BlockDataLua.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
 #include "VoiceChat.h"    // voice chat (routing only: a server has no microphone)
@@ -1367,6 +1368,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         // block text (signs): get / set where the world runs; the server has no player of its own
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
+        blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h
     } else {
         engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
             const auto it = ctx.generatorStorage.find(key);

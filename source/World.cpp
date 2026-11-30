@@ -42,6 +42,7 @@ constexpr uint32_t kTerrainMagic = 0x52524554;  // "TERR"
 // Block text (signs...): u16 count, then each: u8 x, u8 y, u8 z, u8 flags (1 waxed), and front
 // then back: u8 r g b, u8 glowing, u8 lines, { u16 length, bytes }. Before the colours.
 constexpr uint32_t kTextMagic    = 0x54584554;  // "TEXT"
+constexpr uint32_t kDataMagic    = 0x54414442;  // "BDAT" (block data)
 constexpr int      kChunkCells   = CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH;
 
 // Neighbor slots match ChunkData::neighbors:
@@ -761,7 +762,7 @@ std::string World::chunkPath(int cx, int cz) const {
 // Cells are stored y-major, then z, then x.
 // The palette stores block NAMES, so saves still load correctly if mods
 // are added/removed and block ids shift.
-std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk) {
+std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
     auto& registry = BlockRegistry::getInstance();
 
     // Run-length encode (id, meta) pairs
@@ -847,6 +848,42 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk) {
                     const size_t len = std::min(l.size(), BlockText::kMaxLineBytes);
                     put16(out, static_cast<uint16_t>(len));
                     out.insert(out.end(), l.begin(), l.begin() + static_cast<std::ptrdiff_t>(len));
+                }
+            }
+        }
+    }
+
+    // Block data (a chest's slots...): saved, never sent to players
+    if (withData && !chunk.allData().empty()) {
+        put32(out, kDataMagic);
+        put16(out, static_cast<uint16_t>(std::min<size_t>(chunk.allData().size(), 0xFFFF)));
+        size_t n = 0;
+        for (const auto& [key, bd] : chunk.allData()) {
+            if (++n > 0xFFFF) break;
+            int x, y, z;
+            ChunkData::textPos(key, x, y, z);
+            out.push_back(static_cast<uint8_t>(x)); out.push_back(static_cast<uint8_t>(y)); out.push_back(static_cast<uint8_t>(z));
+            auto putStr8 = [&](const std::string& s) { const size_t len = std::min<size_t>(s.size(), 255); out.push_back(static_cast<uint8_t>(len)); out.insert(out.end(), s.begin(), s.begin() + static_cast<std::ptrdiff_t>(len)); };
+            out.push_back(static_cast<uint8_t>(std::min<size_t>(bd.values.size(), BlockData::kMaxValues)));
+            size_t nv = 0;
+            for (const auto& [k, v] : bd.values) {
+                if (++nv > BlockData::kMaxValues) break;
+                putStr8(k);
+                const size_t len = std::min<size_t>(v.size(), BlockData::kMaxValue);
+                put16(out, static_cast<uint16_t>(len));
+                out.insert(out.end(), v.begin(), v.begin() + static_cast<std::ptrdiff_t>(len));
+            }
+            out.push_back(static_cast<uint8_t>(std::min<size_t>(bd.lists.size(), BlockData::kMaxLists)));
+            size_t nl = 0;
+            for (const auto& [name, slots] : bd.lists) {
+                if (++nl > BlockData::kMaxLists) break;
+                putStr8(name);
+                const size_t ns = std::min<size_t>(slots.size(), BlockData::kMaxSlots);
+                out.push_back(static_cast<uint8_t>(ns));
+                for (size_t i = 0; i < ns; ++i) {
+                    putStr8(slots[i].empty() ? std::string() : slots[i].item);
+                    put16(out, static_cast<uint16_t>(slots[i].empty() ? 0 : std::min(slots[i].count, BlockData::kMaxCount)));
+                    putStr8(slots[i].empty() ? std::string() : slots[i].meta);
                 }
             }
         }
@@ -1028,6 +1065,57 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
                 }
             }
             if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT) chunk.setText(x, y, z, t);
+        }
+        if (!ok) p = d.size();
+    }
+    // Block data (a chest's slots...), if saved - read carefully: a damaged section just ends it
+    if (cell == kChunkCells && p + 6 <= d.size() && get32(d, p) == kDataMagic) {
+        p += 4;
+        const uint16_t count = get16(d, p);
+        p += 2;
+        bool ok = true;
+        auto getStr8 = [&](std::string& s) {
+            if (p + 1 > d.size()) return false;
+            const size_t len = d[p++];
+            if (p + len > d.size()) return false;
+            s.assign(reinterpret_cast<const char*>(d.data() + p), len);
+            p += len;
+            return true;
+        };
+        for (uint16_t i = 0; i < count && ok; ++i) {
+            if (p + 4 > d.size()) { ok = false; break; }
+            const int x = d[p], y = d[p + 1], z = d[p + 2];
+            const int nv = d[p + 3];
+            p += 4;
+            BlockData bd;
+            for (int v = 0; v < nv && ok; ++v) {
+                std::string k;
+                if (!getStr8(k) || p + 2 > d.size()) { ok = false; break; }
+                const uint16_t len = get16(d, p);
+                p += 2;
+                if (p + len > d.size()) { ok = false; break; }
+                if (bd.values.size() < BlockData::kMaxValues) bd.values[k] = std::string(reinterpret_cast<const char*>(d.data() + p), std::min<size_t>(len, BlockData::kMaxValue));
+                p += len;
+            }
+            if (!ok || p + 1 > d.size()) { ok = false; break; }
+            const int nl = d[p++];
+            for (int l = 0; l < nl && ok; ++l) {
+                std::string name;
+                if (!getStr8(name) || p + 1 > d.size()) { ok = false; break; }
+                const int ns = d[p++];
+                std::vector<BlockDataSlot> slots;
+                for (int s = 0; s < ns && ok; ++s) {
+                    BlockDataSlot slot;
+                    if (!getStr8(slot.item) || p + 2 > d.size()) { ok = false; break; }
+                    slot.count = get16(d, p);
+                    p += 2;
+                    if (!getStr8(slot.meta)) { ok = false; break; }
+                    if (slot.item.empty() || slot.count <= 0) slot = BlockDataSlot();
+                    if (slots.size() < BlockData::kMaxSlots) slots.push_back(std::move(slot));
+                }
+                if (bd.lists.size() < BlockData::kMaxLists) bd.lists[name] = std::move(slots);
+            }
+            if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT && !bd.empty()) chunk.setData(x, y, z, bd);
         }
         if (!ok) p = d.size();
     }
@@ -1311,6 +1399,28 @@ bool World::clearBlockTextAt(const glm::ivec3& loc) {
     c->clearText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
     if (!m_remote) markModified(loc);
     if (m_recordChanges) m_textChanges.push_back(loc);
+    return true;
+}
+
+const BlockData* World::getBlockDataAt(const glm::ivec3& loc) const {
+    const ChunkData* c = chunkAt(loc);
+    if (!c) return nullptr;
+    return c->getData(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+}
+
+bool World::setBlockDataAt(const glm::ivec3& loc, const BlockData& data) {
+    ChunkData* c = chunkAt(loc);
+    if (!c || loc.y < 0 || loc.y >= CHUNK_HEIGHT || m_remote) return false;
+    c->setData(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), data);
+    markModified(loc);
+    return true;
+}
+
+bool World::clearBlockDataAt(const glm::ivec3& loc) {
+    ChunkData* c = chunkAt(loc);
+    if (!c || m_remote || !getBlockDataAt(loc)) return false;
+    c->clearData(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    markModified(loc);
     return true;
 }
 

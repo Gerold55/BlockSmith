@@ -209,6 +209,11 @@ public:
     const BlockText* getBlockTextAt(const glm::ivec3& loc) const;
     bool setBlockTextAt(const glm::ivec3& loc, const BlockText& text);
     bool clearBlockTextAt(const glm::ivec3& loc);
+    // Block data (ChunkData.h's BlockData: a chest's slots...). nullptr = none, or not loaded. Where the world runs only;
+    // saved with the chunk, never sent to other players.
+    const BlockData* getBlockDataAt(const glm::ivec3& loc) const;
+    bool setBlockDataAt(const glm::ivec3& loc, const BlockData& data);
+    bool clearBlockDataAt(const glm::ivec3& loc);
     std::vector<glm::ivec3> takeTextChanges() { std::vector<glm::ivec3> out; out.swap(m_textChanges); return out; }
     // A joined game: the server's text for a block (nullptr: it has none)
     void applyNetworkText(const glm::ivec3& loc, const BlockText* text);
@@ -245,7 +250,7 @@ public:
     static void computeBiomeTint(ChunkData& chunk, int cx, int cz, sol::state* lua);
 
     // Chunk <-> bytes, using the save file format (block names, run-length encoded).
-    static std::vector<uint8_t> encodeChunk(const ChunkData& chunk);
+    static std::vector<uint8_t> encodeChunk(const ChunkData& chunk, bool withData = true);   // (withData = false: what players are sent)
     static bool decodeChunk(const std::vector<uint8_t>& bytes, ChunkData& chunk);
 
     // ---------------- Change tracking (for the renderer, later the network) ----------------

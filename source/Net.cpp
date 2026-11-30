@@ -2118,7 +2118,7 @@ void GameServer::streamChunks(Client& c) {
 
         Writer w(S_CHUNK);
         w.i32(cc.first); w.i32(cc.second);
-        w.bytes(World::encodeChunk(*data));
+        w.bytes(World::encodeChunk(*data, false));      // (block data - chests... - stays on the server)
         sendTo(c.peer, w);
         c.sentChunks.insert(cc);
         ++sent;

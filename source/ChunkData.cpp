@@ -11,6 +11,7 @@ ChunkData::ChunkData() {
 void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));   // (another block: its text goes)
+        if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));   // (and its data)
         blocks[x][y][z] = blockId;
     }
 }
@@ -18,6 +19,7 @@ void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
 void ChunkData::setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta) {
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));
+        if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));
         blocks[x][y][z] = blockId;
         metadata[x][y][z] = meta;
     }

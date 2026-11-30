@@ -67,6 +67,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "Mirrors.h"
 #include "SignText.h"
 #include "BlockTextLua.h"
+#include "BlockDataLua.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
 #include "server/Narrator.h"
@@ -7111,6 +7112,7 @@ int main(int argc, char** argv) {
         // Block text (signs): reading and setting where the world runs; this game's player's own
         // edits go to the server when joined, else through the same checks here
         blockstate::install(engineTable, []() { return apiWorld(); });   // BlockStateLua.h
+        blockdata::install(engineTable, []() { return apiWorld(); }, []() { return !g_Client.active(); });   // BlockDataLua.h
         blocktext::install(engineTable, []() { return apiWorld(); }, []() { return !g_Client.active(); },
             [](const glm::ivec3& pos, int side, const std::vector<std::string>& linesIn) {
                 if (g_Client.state() == GameClient::State::Joined) return g_Client.sendBlockText(pos, side, linesIn);
@@ -9268,7 +9270,9 @@ int main(int argc, char** argv) {
             g_ClientModSync.offer = [](const std::vector<std::string>& mods, uint64_t total, uint64_t need) {
                 std::string names;
                 for (const auto& n : mods) names += (names.empty() ? "" : ", ") + n;
-                const std::string policy = g_Settings.count("server_client_mods") ? g_Settings["server_client_mods"] : "ask";
+                const auto autoSw = g_Settings.find("ui_auto_server_mods");   // (Settings > Network; on unless switched off)
+                const std::string policy = g_Settings.count("server_client_mods") ? g_Settings["server_client_mods"]
+                                         : (autoSw == g_Settings.end() || autoSw->second != "0") ? "always" : "ask";
                 const auto saved = g_Settings.find("servermods." + g_ServerModsKey);
                 if (policy == "never" || (saved != g_Settings.end() && saved->second == "0")) { g_ClientModSync.decline(); return; }
                 if (policy == "always" || (saved != g_Settings.end() && saved->second == "1")) { g_ClientModSync.accept(); return; }
@@ -9450,12 +9454,21 @@ int main(int argc, char** argv) {
         g_PlayerInstance = &player;
 
         glfwSetCursorPosCallback(window, [](GLFWwindow* win, double xpos, double ypos) {
+            // mouseWasCaptured: the camera was following the mouse the last time we looked. After the cursor was free
+            // (a screen, the chat, the pause menu) the first movement only sets the new starting point - without this the
+            // old position made the view whip round when the screen closed.
+            static bool mouseWasCaptured = false;
             if (g_CurrentGameState == GameState::PLAYING) {
-                if (g_ChatSystem && g_ChatSystem->isOpen) return;
+                if (g_ChatSystem && g_ChatSystem->isOpen) { mouseWasCaptured = false; return; }
                 EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
                 if (c && c->player && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+                    if (!mouseWasCaptured) { c->player->firstMouse = true; mouseWasCaptured = true; }
                     c->player->handleMouseLook(xpos, ypos);
+                } else {
+                    mouseWasCaptured = false;
                 }
+            } else {
+                mouseWasCaptured = false;
             }
         });
 
