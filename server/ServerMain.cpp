@@ -27,20 +27,27 @@
 #include "BlockDefs.h"
 #include "DimensionsLua.h"
 #include "BlockTextLua.h"
+#include "BlockDataLua.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
+#include "VoiceChat.h"    // voice chat (routing only: a server has no microphone)
+#include "VoiceNet.h"
 #include "DimensionWorlds.h"
 #include "Net.h"
 #include "Sha256.h"
 #include "ChunkGenerator.h"
 #include "Fluids.h"
 #include "ModOrder.h"
+#include "ModSync.h"
+#include "LuaValueCodec.h"
 #include "SafeReplace.h"
 #include "ClientModRules.h"
 #include "Auth.h"
 #include "LuaSandbox.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
+#include "GroupsLua.h"  // groups.* and hardness.*
+#include "ToolsLua.h"   // the tools API (tools.*)
 #include "BlockModifiers.h"
 #include "Light.h"
 #include "RemoteLua.h"
@@ -233,6 +240,7 @@ struct ServerConfig {
     bool requirePassword = false;
     std::string gameMode = "survival";   // mode for players who haven't been given another
     int generatorThreads = 0;   // 0 = automatic (CPU cores - 1)
+    int spawnRadius = 6;        // chunks kept loaded around the world spawn for good (1..12)
     std::set<std::string> disabledMods;
     int tickRate = 30;
     int autosaveSeconds = 60;
@@ -241,6 +249,8 @@ struct ServerConfig {
     int opLevel = 4;                  // the level 'op <name>' gives when no level is said (1-4)
     double luaTimeLimit = 5.0;   // seconds one mod event may run before it's stopped (0 = no limit)
     bool remoteContent = true;   // mods may download data (JSON, text, pictures, sounds) - never code
+    bool sendMods = true;        // players' games take the mods this server runs (ModSync.h)
+    bool thinClients = true;     // ... and a game that asks may take just the definitions and files, no scripts
     std::vector<std::string> remoteDomains;   // approved besides GitHub
     bool updateCheck = true;                  // look for a newer BlockSmith now and then (data only)
     std::string updateUrl = update::kDefaultUrl;
@@ -294,6 +304,13 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# The server loads the game's mods and everything in mods/, except these\n"
         << "# (comma separated mod folder names). Players need the same mods.\n"
         << "disabled_mods = \n"
+        << "# Players' games take the mods this server runs: the ones they lack are downloaded from the\n"
+        << "# server (after the player says yes), and their own mods are set aside while they play here,\n"
+        << "# so everyone plays with the same mods. false: players must install the same mods themselves.\n"
+        << "send_mods = " << (c.sendMods ? "true" : "false") << "\n"
+        << "# A game that asks may take only what the server's mods define (blocks) and their pictures, sounds and\n"
+        << "# models - never the scripts - and so runs none of the server's code. (Needs send_mods.)\n"
+        << "thin_clients = " << (c.thinClients ? "true" : "false") << "\n"
         << "\n"
         << "# --- Players' client mods ---\n"
         << "# Players can run their own scripts in their game (clientmods/ folder: minimaps, HUDs,\n"
@@ -369,6 +386,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
         else if (m == "survival" || m == "0" || m == "s") c.gameMode = "survival";
     }
     c.generatorThreads = std::clamp(toInt(kv["generator_threads"], 0), 0, 32);
+    c.spawnRadius = std::clamp(toInt(kv["spawn_radius"], c.spawnRadius), 1, 12);
     {
         std::istringstream mods(kv["disabled_mods"]);
         std::string id;
@@ -397,6 +415,8 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
     };
     if (double v = 0.0; finiteNumber("day_length", v)) c.dayLengthMinutes = std::clamp(v, 0.5, 100000.0);
     if (kv.count("remote_content")) c.remoteContent = toBool(kv["remote_content"], c.remoteContent);
+    if (kv.count("send_mods")) c.sendMods = toBool(kv["send_mods"], c.sendMods);
+    if (kv.count("thin_clients")) c.thinClients = toBool(kv["thin_clients"], c.thinClients);
     if (kv.count("update_check")) c.updateCheck = toBool(kv["update_check"], c.updateCheck);
     if (kv.count("update_url") && !kv["update_url"].empty()) c.updateUrl = kv["update_url"];
     {
@@ -1348,6 +1368,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         // block text (signs): get / set where the world runs; the server has no player of its own
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
+        blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h
     } else {
         engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
             const auto it = ctx.generatorStorage.find(key);
@@ -1471,6 +1492,7 @@ void printUsage() {
     std::cout << "Usage: BlockSmithServer [options]\n"
               << "  --version         show the version and commit, and exit\n"
               << "  --setup           answer a few questions to set up (or change) the server\n"
+              << "  --pack <folder>   make a standalone server folder (the server, a game, its mods, client mods...) - add --game to pick the game\n"
               << "  --config <file>   settings file (default server.conf, created if missing)\n"
               << "  --game <folder>   game to run (overrides 'game' in the settings)\n"
               << "  --world <name>    world folder in saves/ (overrides 'world')\n"
@@ -1558,6 +1580,115 @@ void runSetup(const fs::path& configFile) {
 }  // namespace
 
 // ===========================================================================
+// --pack <folder>: everything the server needs, in one folder (like a Minecraft server folder)
+// ===========================================================================
+static bool packSkip(const fs::path& rel) {
+    for (const auto& part : rel) {
+        const std::string n = part.string();
+        if (n.empty() || n[0] == '.' || n == "_storage" || n == "saves" || n == "cache" || n == "logs") return true;
+    }
+    const std::string name = rel.filename().string();
+    for (const char* ext : { ".bak", ".tmp", ".part" }) {
+        const size_t len = std::strlen(ext);
+        if (name.size() >= len && name.compare(name.size() - len, len, ext) == 0) return true;
+    }
+    return false;
+}
+
+static void packCopy(const fs::path& from, const fs::path& to, size_t& files, uint64_t& bytes,
+                     const std::function<bool(const fs::path&)>& extraSkip = nullptr) {
+    std::error_code ec;
+    if (!fs::is_directory(from, ec)) return;
+    fs::create_directories(to, ec);
+    for (fs::recursive_directory_iterator it(from, fs::directory_options::follow_directory_symlink, ec), end; it != end; it.increment(ec)) {
+        if (ec) break;
+        const fs::path rel = fs::relative(it->path(), from, ec);
+        if (ec || packSkip(rel) || (extraSkip && extraSkip(rel))) {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        if (it->is_directory(ec)) { fs::create_directories(to / rel, ec); continue; }
+        if (!it->is_regular_file(ec)) continue;
+        fs::create_directories((to / rel).parent_path(), ec);
+        fs::copy_file(it->path(), to / rel, fs::copy_options::overwrite_existing, ec);
+        if (!ec) { ++files; bytes += static_cast<uint64_t>(fs::file_size(it->path(), ec)); }
+    }
+}
+
+static int packServer(const std::string& target, std::string game, const char* argv0) {
+    std::error_code ec;
+    const auto installed = listGames();
+    if (game.empty()) {
+        if (installed.size() == 1) game = installed.front().folder;
+        else {
+            std::cerr << (installed.empty() ? "[Pack] No game found to pack (looked in games/)." : "[Pack] Several games are installed: say which with --game <folder>.") << std::endl;
+            printGames();
+            return 1;
+        }
+    }
+    const fs::path gameDir = findFolder("games/" + game);
+    if (!fs::is_directory(gameDir, ec)) { std::cerr << "[Pack] There's no game called '" << game << "'." << std::endl; printGames(); return 1; }
+    const fs::path dest = fs::absolute(target, ec);
+    if (fs::exists(dest, ec) && !fs::is_empty(dest, ec)) {
+        std::cerr << "[Pack] " << dest.string() << " already has files in it: choose a new or empty folder." << std::endl;
+        return 1;
+    }
+    fs::create_directories(dest, ec);
+    if (ec) { std::cerr << "[Pack] Can't create " << dest.string() << ": " << ec.message() << std::endl; return 1; }
+    size_t files = 0;
+    uint64_t bytes = 0;
+    // the server program itself
+    fs::path exe = fs::absolute(argv0, ec);
+    if (!fs::is_regular_file(exe, ec)) exe = fs::read_symlink("/proc/self/exe", ec);
+    if (fs::is_regular_file(exe, ec)) {
+        fs::copy_file(exe, dest / exe.filename(), fs::copy_options::overwrite_existing, ec);
+        if (!ec) { ++files; bytes += fs::file_size(exe, ec); fs::permissions(dest / exe.filename(), fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec, fs::perm_options::add, ec); }
+    } else {
+        std::cerr << "[Pack] (couldn't find this program to copy it: copy BlockSmithServer into the folder yourself)" << std::endl;
+    }
+    // the game (its title-screen pictures are for the game's menu, not a server), its mods, the shared libraries
+    packCopy(gameDir, dest / "games" / game, files, bytes, [](const fs::path& rel) { return *rel.begin() == "menu"; });
+    packCopy(findFolder("mods"), dest / "mods", files, bytes, [](const fs::path& rel) {
+        const std::string n = rel.begin()->string();
+        return n == "clientmods" || n == "mod_settings.txt" || n.rfind("game_mods_", 0) == 0;
+    });
+    packCopy(findFolder("lualib"), dest / "lualib", files, bytes);
+    // client mods: copied, all switched OFF - the owner switches on the ones every player should run
+    {
+        fs::path cm;
+        for (const char* rel : { "clientmods", "../clientmods", "../../clientmods", "mods/clientmods" }) if (fs::is_directory(rel, ec)) { cm = rel; break; }
+        std::vector<std::string> names;
+        if (!cm.empty()) {
+            packCopy(cm, dest / "clientmods", files, bytes, [](const fs::path& rel) { return rel.filename() == "mods.conf" && rel.has_parent_path() == false; });
+            for (const auto& e : fs::directory_iterator(dest / "clientmods", ec)) if (e.is_directory(ec)) names.push_back(e.path().filename().string());
+            std::sort(names.begin(), names.end());
+        }
+        fs::create_directories(dest / "clientmods", ec);
+        std::ofstream conf(dest / "clientmods" / "mods.conf", std::ios::trunc);
+        conf << "# Client mods every player's game runs while playing on this server (they get them automatically).\n"
+                "# Switch one on with load_mod_<name> = true, then restart the server.\n";
+        for (const auto& n : names) conf << "load_mod_" << n << " = false\n";
+    }
+    ServerConfig cfg;
+    cfg.game = game;
+    writeDefaultConfig(dest / "server.conf", cfg);
+    {
+        std::ofstream readme(dest / "README.txt", std::ios::trunc);
+        readme << "BlockSmith server folder - everything the server needs is in here.\n\n"
+                  "  BlockSmithServer     the server: run it (it makes saves/ and logs/ here)\n"
+                  "  server.conf          name, port, game mode, rules... (edit, then restart, or type 'reload')\n"
+                  "  games/" << game << "/   the game this server plays\n"
+                  "  mods/                mods that go with it - add or remove mods here\n"
+                  "  clientmods/          client mods every player runs on this server (switch on in mods.conf)\n"
+                  "  lualib/              shared Lua libraries\n\n"
+                  "Players need nothing installed or enabled: the game, mods and files they need come from the server when they join.\n";
+    }
+    std::cout << "[Pack] " << dest.string() << ": " << files << " files, " << bytes / 1024 << " KB, game '" << game << "'.\n"
+              << "[Pack] Move that folder to where the server will run, then start BlockSmithServer from inside it." << std::endl;
+    return 0;
+}
+
+// ===========================================================================
 // main
 // ===========================================================================
 int main(int argc, char** argv) {
@@ -1569,6 +1700,7 @@ int main(int argc, char** argv) {
     fs::path configFile = "server.conf";
     std::map<std::string, std::string> overrides;
     bool setup = false;
+    std::string packTarget;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() { return (i + 1 < argc) ? std::string(argv[++i]) : std::string(); };
@@ -1576,6 +1708,7 @@ int main(int argc, char** argv) {
         else if (a == "--version" || a == "-v") return 0;   // (the first line printed says it)
         else if (a == "--list-games") { printGames(); return 0; }
         else if (a == "--setup") setup = true;
+        else if (a == "--pack") packTarget = next();
         else if (a == "--config") configFile = next();
         else if (a == "--game") overrides["game"] = next();
         else if (a == "--world") overrides["world"] = next();
@@ -1584,11 +1717,15 @@ int main(int argc, char** argv) {
         else { std::cerr << "Unknown option '" << a << "'\n"; printUsage(); return 1; }
     }
 
+    if (!packTarget.empty()) return packServer(packTarget, overrides["game"], argv[0]);
     std::error_code ec;
     if (setup) {
         runSetup(configFile);
     } else if (!fs::exists(configFile, ec)) {
-        writeDefaultConfig(configFile, ServerConfig{});
+        ServerConfig first;
+        const auto installed = listGames();                  // (nothing of a game is built into the server: it plays what is in games/)
+        if (!installed.empty()) first.game = installed.front().folder;
+        writeDefaultConfig(configFile, first);
         std::cout << "[Server] Created " << configFile.string() << " with default settings. Edit it, or run "
                   << "BlockSmithServer --setup to answer a few questions instead." << std::endl;
     }
@@ -1613,6 +1750,12 @@ int main(int argc, char** argv) {
     if (!fs::is_directory(gameDir, ec)) {
         std::cerr << "[Server] There's no game called '" << config.game << "'." << std::endl;
         printGames();
+        if (listGames().empty()) {
+            std::cerr << "[Server] Nothing of any game is built into the server: put the game next to it, then set game = <its folder name> in server.conf:\n"
+                      << "           games/<game>/     the game (game.conf, its mods/ ...)\n"
+                      << "           mods/             mods that go with it (base, ...)\n"
+                      << "           clientmods/       client mods every player's game runs here (switch them on in clientmods/mods.conf)" << std::endl;
+        }
         return 1;
     }
     ServerContext ctx;
@@ -1623,6 +1766,8 @@ int main(int argc, char** argv) {
     // ---- World ----
     World world;
     GameServer server;
+    voice::Server voiceServer;           // who hears whom (VoiceChat.h)
+    std::set<uint16_t> voiceKnown;
     ctx.world = &world;
     // The world's other dimensions (Dimensions.h): loaded while someone's in them, each saved in
     // dimensions/<name>/ inside the world's folder
@@ -1685,6 +1830,9 @@ int main(int argc, char** argv) {
     ctx.api.dedicated = true;
     ctx.api.timeLimit = config.luaTimeLimit;
     setupLua(lua, ctx);
+    voice::installServer(lua, voiceServer);          // the server's `voice` table: modes, mutes, groups, routers
+    voice::bindServerHooks(lua, voiceServer, [&lua]() { return &lua; });
+    voice::installPush(lua, server);                 // engine.push_player (explosions' knockback)
     // Entities (mobs, dropped items): run here; players' games get them as data (Entities.h)
     // The server's light query. It keeps no light data (no lighting), so: under open sky, the
     // sunlight for the time of day; under anything solid that light can't get through, dark.
@@ -1739,6 +1887,8 @@ int main(int argc, char** argv) {
         host.timeLimit = config.luaTimeLimit;
         entityLua.bind(lua, host);
     }
+    groupslua::install(lua);  // groups.*, hardness.* (GroupsLua.h)
+    toolslua::install(lua);   // tools.* (ToolsLua.h): before any mod runs
     server.setEntities(&entityManager);
     // ABMs and LBMs (engine.register_abm / register_lbm)
     BlockModifiers blockMods;
@@ -1766,7 +1916,7 @@ int main(int argc, char** argv) {
         ctx.api.harvest(name, item, pos);
     };
     server.onDropItem = [&](const std::string&, const std::string& item, int count, const glm::vec3& at, const GameServer::DropInfo& how) {
-        if (BlockRegistry::getInstance().getBlockId(item) == 0) return;
+        if (BlockRegistry::getInstance().getBlockId(toolslua::itemName(item)) == 0) return;
         const uint32_t id = how.hasVelocity ? entityManager.dropItem(item, count, at, how.velocity) : entityLua.drop(item, count, at);
         Entity* e = entityManager.get(id);
         if (!e) return;
@@ -1874,7 +2024,7 @@ int main(int argc, char** argv) {
 
     // ---- Spawn area ----
     const glm::vec3 spawnCenter(config.spawnX + 0.5f, 80.0f, config.spawnZ + 0.5f);
-    world.setRenderDistance(3);
+    world.setRenderDistance(config.spawnRadius);      // (the spawn area stays loaded: players arriving there find it ready)
     world.setLoadBudgetMs(50.0f);
     const auto loadStart = Clock::now();
     while (world.areaLoadProgress(spawnCenter, 2) < 1.0f && Clock::now() - loadStart < std::chrono::seconds(60)) {
@@ -2114,6 +2264,127 @@ int main(int argc, char** argv) {
                   << std::endl;
         return 1;
     }
+    // ---- Server-provided mods (ModSync.h): joining games take the mods this server runs ----
+    if (config.sendMods) {
+        namespace ms = modsync;
+        std::vector<std::pair<fs::path, std::string>> rootList;               // the mods folders, with "global" / "game"
+        std::map<std::string, std::vector<fs::path>> rootsBySource;
+        {
+            std::set<std::string> seenRoots;
+            const std::vector<std::pair<std::string, std::string>> search = {
+                {"mods", "global"}, {"../mods", "global"}, {"../../mods", "global"}, {"games/" + config.game + "/mods", "game"}};
+            for (const auto& [rel, source] : search) {
+                std::string resolved = rel;
+                if (!fs::exists(resolved) && fs::exists("../../" + rel)) resolved = "../../" + rel;
+                std::error_code ec;
+                if (!fs::is_directory(resolved, ec)) continue;
+                const fs::path canon = fs::weakly_canonical(resolved, ec);
+                if (!seenRoots.insert((ec ? fs::path(resolved) : canon).string()).second) continue;
+                rootList.emplace_back(fs::path(resolved), source);
+                rootsBySource[source].push_back(fs::path(resolved));
+            }
+        }
+        std::vector<ms::Source> sources;                                       // each mod once, in the order they run
+        {
+            const fs::path gameDir = findFolder("games/" + config.game);       // the game's own files (game.conf, textures, lualib...)
+            std::error_code gec;
+            if (fs::is_directory(gameDir, gec)) {
+                sources.push_back({ ms::kGameFilesId, "gamefiles", gameDir });
+                rootsBySource["gamefiles"].push_back(gameDir);
+            }
+        }
+        {   // the client mods this server gives every player: the ones switched on in its clientmods/mods.conf
+            std::set<std::string> seenCm, seenRoots;
+            for (const char* rel : { "clientmods", "../clientmods", "../../clientmods", "mods/clientmods" }) {
+                std::error_code cec;
+                if (!fs::is_directory(rel, cec)) continue;
+                const fs::path canon = fs::weakly_canonical(rel, cec);
+                if (!seenRoots.insert((cec ? fs::path(rel) : canon).string()).second) continue;
+                auto conf = readConfFile(fs::path(rel) / "mods.conf");
+                std::vector<std::string> names;
+                for (const auto& e : fs::directory_iterator(rel, cec)) if (e.is_directory(cec)) names.push_back(e.path().filename().string());
+                std::sort(names.begin(), names.end());
+                for (const auto& name : names) {
+                    if (name.empty() || name[0] == '_' || name[0] == '.' || !ms::validModId(name)) continue;
+                    const std::string on = conf["load_mod_" + name];
+                    if ((on != "true" && on != "1") || !fs::exists(fs::path(rel) / name / "init.lua", cec)) continue;
+                    if (!seenCm.insert(name).second) continue;
+                    sources.push_back({ name, "clientmods", fs::path(rel) });
+                    rootsBySource["clientmods"].push_back(fs::path(rel));
+                }
+            }
+            if (!seenCm.empty()) std::cout << "[Server] Client mods for every player: " << joinIds(seenCm) << std::endl;
+        }
+        std::set<std::string> seenMods;
+        for (const auto& file : modFiles) {
+            for (const auto& [root, source] : rootList) {
+                std::error_code ec;
+                const fs::path rel = fs::relative(file, root, ec);
+                if (ec || rel.empty() || *rel.begin() == "..") continue;
+                std::string id = rel.begin()->string();
+                if (std::next(rel.begin()) == rel.end()) id = fs::path(id).stem().string();   // a single-file mod
+                if (seenMods.insert(source + "/" + id).second) sources.push_back({id, source, root});
+                break;
+            }
+        }
+        auto manifest = std::make_shared<ms::Manifest>();
+        std::string why;
+        if (ms::build(sources, *manifest, why)) {
+            server.setModManifest(manifest);
+            // What the mods registered, as data, plus every mod's files without the scripts: for games that
+            // take the server's definitions instead of running its mods
+            auto defsBytes = std::make_shared<std::string>();
+            if (config.thinClients) {
+                std::string blob = "BSD1";
+                std::string records;
+                uint32_t count = 0;
+                for (const auto& rec : blockDefLog()) {
+                    std::string modId;
+                    for (const auto& [root, source] : rootList) {
+                        std::error_code rec2;
+                        const fs::path rel = fs::relative(rec.modPath, root, rec2);
+                        if (rec2 || rel.empty() || *rel.begin() == "..") continue;
+                        modId = rel.begin()->string();
+                        if (std::next(rel.begin()) == rel.end()) modId = fs::path(modId).stem().string();
+                        break;
+                    }
+                    if (modId.empty()) continue;
+                    luacodec::putU32(records, static_cast<uint32_t>(modId.size())); records += modId;
+                    luacodec::putU32(records, static_cast<uint32_t>(rec.name.size())); records += rec.name;
+                    luacodec::putU32(records, static_cast<uint32_t>(rec.payload.size())); records += rec.payload;
+                    ++count;
+                }
+                luacodec::putU32(blob, count);
+                blob += records;
+                auto thin = std::make_shared<ms::Manifest>();
+                std::string whyThin;
+                if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true)) {
+                    ms::addDefs(*thin, blob);
+                    *defsBytes = blob;
+                    server.setThinManifest(thin);
+                    std::cout << "[Server] Games that ask get " << count << " block definitions and " << thin->fileCount() - 1
+                              << " files without scripts (thin_clients)" << std::endl;
+                } else if (!whyThin.empty()) {
+                    std::cerr << "[Server] No definitions-only offer: " << whyThin << std::endl;
+                }
+            }
+            server.modFileReader = [rootsBySource, defsBytes](const std::string& source, const std::string& rel, std::string& bytes) {
+                if (source == "defs") {
+                    if (rel != ms::kDefsPath || defsBytes->empty()) return false;
+                    bytes = *defsBytes;
+                    return true;
+                }
+                const auto it = rootsBySource.find(source);
+                if (it == rootsBySource.end() || !ms::validRelPath(rel) || !ms::allowedFile(rel)) return false;
+                for (const auto& root : it->second) if (ms::readFile(root / fs::path(rel), bytes)) return true;
+                return false;
+            };
+            std::cout << "[Server] Players take this server's " << manifest->mods.size() << " mods (" << manifest->fileCount()
+                      << " files, " << manifest->totalBytes() / 1024 << " KB) when they join (send_mods)" << std::endl;
+        } else {
+            std::cerr << "[Server] Not sending the mods to players: " << why << " (set send_mods = false to stop this message)" << std::endl;
+        }
+    }
     applyLiveSettings();
     std::string error;
     if (!server.start(world, static_cast<uint16_t>(config.port), config.game, config.name, error, false)) {
@@ -2132,6 +2403,7 @@ int main(int argc, char** argv) {
         std::cout << "[Server] No operators yet: join, then type 'op <your name>' here to manage the server "
                   << "from inside the game" << std::endl;
     }
+    voice::attachServer(server, voiceServer);     // voice packets: unreliable datagrams, passed on by the router
     ctx.api.serverStarted();   // on_server_start()
 
     std::signal(SIGINT, onSignal);
@@ -2997,6 +3269,8 @@ int main(int argc, char** argv) {
                 break;
             }
         }
+        // while someone logs in, more of the tick goes to reading and generating chunks (else a quarter of it)
+        world.setLoadBudgetMs(server.loadBoost() ? 40.0f : 1000.0f / config.tickRate * 0.25f);
         world.update(spawnCenter, lua);   // spawn + every player's surroundings stay loaded
         if (!world.fatalError().empty()) {    // the world generator stopped working: save and stop
             std::cerr << "[Server] " << world.fatalError() << " - saving and stopping" << std::endl;
@@ -3004,6 +3278,7 @@ int main(int argc, char** argv) {
             break;
         }
         server.update(spawnCenter, 0.0f, 0.0f, tickDt);
+        voice::tickServer(server, voiceServer, voiceKnown);   // joins and leaves, who is speaking
         world.updateFluids(tickDt);   // each fluid at its own speed (Fluids.h)
         structure::runMoveCallbacks(lua, world);   // (moves placed: mods' on_done)
         // The other dimensions with players in them: loading around those players, fluids...

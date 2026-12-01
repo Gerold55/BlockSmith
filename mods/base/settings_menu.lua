@@ -4,8 +4,7 @@
 --   Controls - click a key, then press the new one (a key or a mouse button). Escape cancels.
 --              Keys used by more than one control are outlined in red.
 --   Video    - Field of View, Render Distance, Brightness (sliders), VSync (a switch),
---              Main Hand (Left / Right), lighting options which also control BlockSmith Shaders.
---              Applied straight away.
+--              Main Hand (Left / Right). Applied straight away.
 --   Sound    - the volumes (sliders).
 --   Player   - your name (used in multiplayer and chat) and the password that protects it on
 --              servers. Click the box, type, press Enter.
@@ -17,6 +16,8 @@
 --   engine.get_keybinds()              -> { { action, label, key, key_name, default_key }, ... }
 --   engine.set_keybind(action, key)    -> true, or false + reason
 --   engine.reset_keybinds()
+--   engine.get_mod_keybinds()          -> the same for controls client mods registered (+ mod, mod_title, id)
+--   engine.set_mod_keybind(mod, id, key) -> true, or false + reason
 --   engine.get_video_settings()        -> { { id, value, min, max, step }, ... }
 --   engine.set_video_setting(id, v)    -> true, or false + reason
 --   engine.get_player_name()           -> "Steve"
@@ -40,6 +41,13 @@
 -- ---------------------------------------------------------------------------
 
 print("[UI] settings_menu.lua loaded")
+-- translations: the engine's own texts are in mods/base/lang/*.json (see lang.lua). Texts drawn
+-- as they are written here are looked up in a language file's "strings" section.
+local function tr(s)
+    if type(s) == "string" and lang and lang.gettext then return lang.gettext(s) end
+    return s
+end
+
 
 -- ===========================================================================
 -- THEME
@@ -114,6 +122,8 @@ local TABS = {
       desc = "Your name in chat and multiplayer, and the password that protects it." },
     { id = "server",   label = "Network",  title = "Network",
       desc = "Hosting a game, and network input for client mods." },
+    { id = "accessibility", label = "Accessibility", title = "Accessibility",
+      desc = "Ways to make the game easier to use: the narrator, and the language of the menus and block names." },
 }
 
 local LABELS = {
@@ -153,6 +163,7 @@ local CONTROL_SECTIONS = {
 }
 
 local function value_text(s)
+    if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
     if s.id == "vsync" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
     if s.id == "render_distance" then return s.value .. " chunks" end
@@ -162,6 +173,9 @@ local function value_text(s)
         return s.value .. "%"
     end
     if s.id:find("^volume_") then return (s.value == 0) and "Off" or (s.value .. "%") end
+    if s.id == "narrator_rate" then return (s.value == 0) and "Normal" or ((s.value > 0 and "+" or "") .. s.value) end
+    if s.id == "narrator_volume" then return s.value .. "%" end
+    if s.id == "hud_scale" then return s.value .. "%" end
     return tostring(s.value)
 end
 
@@ -177,7 +191,10 @@ local state = {
     sound = {},
     player = {},
     server = {},
+    client = {},          -- settings client mods added (engine.get_client_settings)
     editing = nil,        -- the text item being typed in (nil = none)
+    dropdown = nil,       -- the drop-down list that is open: { item, x, y, w, scroll }
+    voice_output = nil,   -- the "Voice Chat Output" item on the Sound tab
     edit_text = "",       -- what's in the box while typing
     scroll = 0,           -- first entry shown (entries are rows and section headings)
     waiting = nil,        -- action waiting for a key press
@@ -190,6 +207,20 @@ local state = {
 -- ===========================================================================
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+
+-- The categories: ours, then any a client mod made for its settings
+local function all_tabs()
+    local list, seen = {}, {}
+    for _, t in ipairs(TABS) do list[#list + 1] = t; seen[t.id] = true end
+    for _, s in ipairs(state.client or {}) do
+        if not seen[s.category] then
+            seen[s.category] = true
+            list[#list + 1] = { id = s.category, label = s.category_label or s.category, title = s.category_label or s.category,
+                                desc = "Settings added by client mods." }
+        end
+    end
+    return list
+end
 local function inside(mx, my, x, y, w, h) return mx >= x and mx < x + w and my >= y and my < y + h end
 
 local function rect(x, y, w, h, c, a)
@@ -211,6 +242,7 @@ local function outline(x, y, w, h, r, c, t)
 end
 
 local function text_width(str, scale)
+    str = tr(str)
     if ui.text_width then return ui.text_width(str, scale) end
     return #str * Theme.font.char_w * scale
 end
@@ -220,6 +252,7 @@ local function text_height(scale)
 end
 -- `y` is the TOP of the text
 local function text(str, x, y, scale, c, shadow, S)
+    str = tr(str)
     y = y + text_height(scale) * Theme.font.y_offset
     if shadow then ui.draw_text(str, x + S, y + S, scale, 0, 0, 0, (c[4] or 1) * 0.45) end
     ui.draw_text(str, x, y, scale, c[1], c[2], c[3], c[4] or 1)
@@ -230,6 +263,7 @@ local function text_mid(str, x, y, h, scale, c, shadow, S)
 end
 -- Shortened with "..." to fit a width
 local function fit(str, w, scale)
+    str = tr(str)
     if text_width(str, scale) <= w then return str end
     while #str > 1 and text_width(str .. "...", scale) > w do str = str:sub(1, -2) end
     return str .. "..."
@@ -259,6 +293,11 @@ local function icon(id, x, y, s, c)
     elseif id == "player" then        -- a head and shoulders
         box(x + 2 * u, y, s - 4 * u, 3 * u, 0, c)
         box(x + u, y + 4 * u, s - 2 * u, s - 4 * u, u, c)
+    elseif id == "accessibility" then -- a figure with open arms
+        box(x + 3 * u, y, 2 * u, 2 * u, 0, c)
+        rect(x, y + 3 * u, s, u, c)
+        rect(x + 3 * u, y + 3 * u, 2 * u, 3 * u, c)
+        rect(x + 2 * u, y + 6 * u, u, 2 * u, c); rect(x + 5 * u, y + 6 * u, u, 2 * u, c)
     elseif id == "server" then        -- stacked server units with lights
         for k = 0, 2 do
             outline(x, y + k * 3 * u, s, 2 * u + 1, 0, c, u)
@@ -274,6 +313,26 @@ end
 local function refresh()
     state.advanced = engine.get_ui_setting ~= nil and engine.get_ui_setting("settings_advanced") == "1"
     state.binds = (engine and engine.get_keybinds and engine.get_keybinds()) or {}
+    state.modbinds = (engine and engine.get_mod_keybinds and engine.get_mod_keybinds()) or {}   -- controls client mods added
+    if keybinds and keybinds.list then                                                          -- ...and game mods (keybinds.lua)
+        for _, b in ipairs(keybinds.list()) do state.modbinds[#state.modbinds + 1] = b end
+    end
+    state.client = (engine and engine.get_client_settings and engine.get_client_settings()) or {}
+    state.voice_output = nil
+    if engine and engine.get_audio_devices then
+        local dev = engine.get_audio_devices() or {}
+        local opts = { { label = "Same as game sound", value = "" } }
+        local known = false
+        for _, name in ipairs(dev.outputs or {}) do
+            opts[#opts + 1] = { label = (name:gsub("^OpenAL Soft on ", "")), value = name }
+            if name == dev.voice_output then known = true end
+        end
+        if dev.voice_output and dev.voice_output ~= "" and not known then       -- (chosen earlier, not plugged in now)
+            opts[#opts + 1] = { label = dev.voice_output .. " (not found)", value = dev.voice_output }
+        end
+        state.voice_output = { id = "voice_output", kind = "dropdown", label = "Voice Chat Output", options = opts,
+            value = dev.voice_output or "", note = "Players' voices play here. Send it to its own device and OBS can record it as a separate track." }
+    end
     state.video, state.sound = {}, {}
     for _, s in ipairs((engine and engine.get_video_settings and engine.get_video_settings()) or {}) do
         if s.id:find("^volume_") then state.sound[#state.sound + 1] = s
@@ -289,6 +348,40 @@ local function refresh()
           secret = true, value = "", hint = "Protects your name on servers",
           is_set = engine.has_player_password and engine.has_player_password() or false },
     }
+    -- The narrator (narrator.lua): the player's own settings
+    state.narr = {}
+    if narrator and narrator.settings then
+        local ns = narrator.settings()
+        if not ns.available then
+            state.narr[#state.narr + 1] = { id = "narrator_none", kind = "note",
+                label = "No speech voice was found on this computer, so the narrator can't speak." }
+        end
+        local voices = narrator.voices()
+        table.insert(voices, 1, "")
+        state.narr[#state.narr + 1] = { id = "narrator", kind = "switch", label = "Narrator", value = ns.enabled and 1 or 0 }
+        state.narr[#state.narr + 1] = { id = "narrator_mode", label = "Narrate", value = ns.mode, options = {
+            { label = "All", value = "all" }, { label = "Menus", value = "ui" },
+            { label = "Chat", value = "chat" }, { label = "Events", value = "events" } } }
+        state.narr[#state.narr + 1] = { id = "narrator_rate", label = "Speech Rate", min = -10, max = 10, step = 1, value = ns.rate }
+        state.narr[#state.narr + 1] = { id = "narrator_volume", label = "Speech Volume", min = 0, max = 100, step = 5, value = ns.volume }
+        if #voices > 1 then
+            state.narr[#state.narr + 1] = { id = "narrator_voice", kind = "cycle", label = "Voice", value = ns.voice, voices = voices }
+        end
+        state.narr[#state.narr + 1] = { id = "narrator_test", kind = "action", label = "Try the Voice", button = "Speak" }
+    end
+    -- Voice chat: the microphone is the player's to allow (a mod can't open it before)
+    state.voice = {
+        { id = "voice_mic", kind = "switch", label = "Let Mods Use My Microphone",
+          value = (engine.get_ui_setting and engine.get_ui_setting("voice_mic") == "1") and 1 or 0 },
+    }
+    state.hudsize = {
+        { id = "hud_scale", label = "HUD Size", min = 50, max = 300, step = 10,
+          value = math.floor(((hud and hud.get_user_scale and hud.get_user_scale()) or 1) * 100 + 0.5) },
+    }
+    -- a server's mods run for everyone who joins, unless this is switched off (then the game asks first)
+    state.autoMods = { id = "auto_server_mods", kind = "toggle", label = "Run a server's mods automatically",
+        value = ((engine.get_ui_setting and engine.get_ui_setting("auto_server_mods")) ~= "0") and 1 or 0,
+        note = "A server's mods and client mods are downloaded and run when you join, with no question." }
     local sv = (engine.get_server_settings and engine.get_server_settings()) or {}
     state.server = {
         { id = "motd", kind = "text", label = "Description", max = 200, allowed = "^[ -~]$", wide = true,
@@ -308,7 +401,7 @@ local function entries()
     local pending, hidden, sectionAdvanced = nil, 0, false
     local function section(title) pending = title; sectionAdvanced = ADVANCED_CONTROL_SECTIONS[title] == true and state.tab == "controls" end
     local function row(item)
-        if not state.advanced and (sectionAdvanced or ADVANCED[item.id]) then hidden = hidden + 1; return end
+        if not state.advanced and (sectionAdvanced or ADVANCED[item.id] or item.advanced) then hidden = hidden + 1; return end
         if pending then out[#out + 1] = { section = pending }; pending = nil end
         out[#out + 1] = { item = item }
     end
@@ -331,11 +424,19 @@ local function entries()
                 for _, e in ipairs(list) do used[e[1].action] = true; row(e[1]) end
             end
         end
+        -- Controls from client mods, one heading per mod (like Minecraft's mod categories)
+        local groups, order = {}, {}
+        for _, b in ipairs(state.modbinds or {}) do
+            if not groups[b.mod] then groups[b.mod] = { title = b.mod_title or b.mod }; order[#order + 1] = b.mod end
+            table.insert(groups[b.mod], b)
+        end
+        for _, mod in ipairs(order) do
+            section(groups[mod].title)
+            for _, b in ipairs(groups[mod]) do row(b) end
+        end
     elseif state.tab == "video" then
         section("Display")
-        local lighting = {
-            light_quality = true, bloom = true, filmic = true, mirrors = true,
-        }
+        local lighting = { light_quality = true, bloom = true, filmic = true, mirrors = true }
         for _, s in ipairs(state.video) do if s.id ~= "main_hand" and not lighting[s.id] then row(s) end end
         local any = false
         for _, s in ipairs(state.video) do
@@ -350,13 +451,39 @@ local function entries()
     elseif state.tab == "sound" then
         section("Volume")
         for _, s in ipairs(state.sound) do row(s) end
+        if state.voice_output then section("Voice Chat"); row(state.voice_output) end
     elseif state.tab == "player" then
         section("Profile"); row(state.player[1])
         section("Security"); row(state.player[2])
+    elseif state.tab == "accessibility" then
+        if #state.narr > 0 then
+            section("Narrator")
+            for _, n in ipairs(state.narr) do row(n) end
+        end
+        section("HUD")
+        for _, n in ipairs(state.hudsize) do row(n) end
+        section("Voice Chat")
+        for _, n in ipairs(state.voice) do row(n) end
+        section("Language")
+        for _, l in ipairs((lang and lang.list and lang.list()) or {}) do
+            row({ id = "lang:" .. l.code, kind = "lang", code = l.code, label = l.name })
+        end
     elseif state.tab == "server" then
         section("Hosting")
         for _, s in ipairs(state.server) do row(s) end
+        if state.autoMods then section("Joining servers"); row(state.autoMods) end
         if state.udp_input then section("Client mods"); row(state.udp_input) end
+    end
+    -- settings from client mods, under their own headings
+    do
+        local last                    -- (a mod's settings go under the heading that is already there, like Voice Chat)
+        for i = #out, 1, -1 do if out[i].section then last = out[i].section; break end end
+        for _, s in ipairs(state.client or {}) do
+            if s.category == state.tab then
+                if s.section ~= last then section(s.section); last = s.section end
+                row(s)
+            end
+        end
     end
     -- what's hidden: one line that shows it
     if hidden > 0 then out[#out + 1] = { more = hidden } end
@@ -365,7 +492,6 @@ end
 
 local function set_advanced(on)
     state.advanced = on
-    if not on then state.waiting = nil end
     if engine.set_ui_setting then engine.set_ui_setting("settings_advanced", on and "1" or "0") end
 end
 
@@ -373,11 +499,38 @@ end
 local function key_counts()
     local counts = {}
     for _, b in ipairs(state.binds) do counts[b.key] = (counts[b.key] or 0) + 1 end
+    for _, b in ipairs(state.modbinds or {}) do counts[b.key] = (counts[b.key] or 0) + 1 end
     return counts
+end
+
+-- Changes a control's key: the game's own, or one a client mod registered ("mod:<mod>/<id>")
+local function set_bind(action, key)
+    local gid = tostring(action):match("^gamemod:(.+)$")
+    if gid then return keybinds.set(gid, key) end
+    local mod, id = tostring(action):match("^mod:([^/]+)/(.+)$")
+    if mod then return engine.set_mod_keybind(mod, id, key) end
+    return engine.set_keybind(action, key)
 end
 
 -- Saves a setting through the right engine function
 local function set_value(item, value)
+    if item.id == "auto_server_mods" then
+        engine.set_ui_setting("auto_server_mods", (value ~= 0 and value ~= false) and "1" or "0")
+        return true
+    end
+    if item.id == "voice_output" then return engine.set_voice_output_device(value) end
+    if item.client then return engine.set_client_setting(item.id, value) end
+    if item.id == "hud_scale" then
+        if hud and hud.set_user_scale then hud.set_user_scale(value / 100) end
+        return true
+    end
+    if item.id == "voice_mic" then
+        if engine.set_ui_setting then engine.set_ui_setting("voice_mic", (value == 1 or value == true) and "1" or "0") end
+        return true
+    end
+    if item.id:find("^narrator") and narrator and narrator.player_set then
+        return narrator.player_set(item.id == "narrator" and "enabled" or item.id:sub(10), value)
+    end
     if item.id == "name" then return engine.set_player_name(value) end
     if item.id == "password" then
         if value == "" then return true end   -- empty = keep the current password
@@ -418,7 +571,7 @@ local function layout(W, H)
     -- Sidebar: title, the categories, Done at the bottom
     L.nav = {}
     local ny = L.cardY + 46 * S
-    for i, t in ipairs(TABS) do
+    for i, t in ipairs(all_tabs()) do
         L.nav[i] = { id = t.id, label = t.label, x = L.cardX + 6 * S, y = ny, w = L.sideW - 12 * S, h = Theme.nav_h * S }
         ny = ny + (Theme.nav_h + 2) * S
     end
@@ -474,15 +627,30 @@ local function widget(L, item, ry, rh)
     local right = L.listX + L.listW - 8 * S
     local ch = Theme.control_h * S
     local cy = ry + math.floor((rh - ch) / 2)
-    if state.tab == "controls" then
+    if state.tab == "controls" and not item.client then
         local w = Theme.key_w * S
         return { kind = "key", x = right - w, y = cy, w = w, h = ch }
+    end
+    if item.kind == "note" then
+        return { kind = "note", x = right, y = cy, w = 0, h = 0 }
+    end
+    if item.kind == "cycle" or item.kind == "action" then
+        local w = math.min(math.floor(150 * S), math.floor(L.listW * 0.45))
+        return { kind = item.kind, x = right - w, y = cy, w = w, h = ch }
+    end
+    if item.kind == "lang" then
+        local w = 56 * S
+        return { kind = "lang", x = right - w, y = cy, w = w, h = ch }
+    end
+    if item.kind == "dropdown" then
+        local w = math.min(math.floor(L.listW * 0.55), 280 * S)
+        return { kind = "dropdown", x = right - w, y = cy, w = w, h = ch }
     end
     if item.kind == "text" then
         local w = math.min((item.wide and Theme.wide_field_w or Theme.field_w) * S, L.listW * 0.6)
         return { kind = "field", x = right - w, y = cy, w = w, h = ch }
     end
-    if item.id == "vsync" then
+    if item.id == "vsync" or item.kind == "switch" or item.kind == "toggle" then
         local w = 26 * S
         return { kind = "switch", x = right - w, y = ry + math.floor((rh - 13 * S) / 2), w = w, h = 13 * S }
     end
@@ -491,7 +659,7 @@ local function widget(L, item, ry, rh)
         return { kind = "segments", x = right - 2 * w, y = cy, w = 2 * w, h = ch, seg = w,
                  options = { { "Left", 1 }, { "Right", 0 } } }
     end
-    -- Choices the engine lists (lighting, bloom, visual effects): buttons; unsupported ones are
+    -- Choices the engine lists (lighting, bloom): buttons; ones this computer can't run are
     -- greyed out (opt[3]) and say why when clicked
     if item.options then
         -- every choice as wide as the longest label needs (so "This computer" fits), at least 46
@@ -553,6 +721,56 @@ local function draw_field(w, item, S, fs)
     text_mid(fit(value, tw, fs), tx, w.y, w.h, fs, color, false, S)
 end
 
+-- The open drop-down: where its lines are (and which one is at the mouse)
+local function dropdown_rows(L)
+    local d = state.dropdown
+    if not d then return nil end
+    local S = L.S
+    local rh = Theme.control_h * S + 4 * S
+    local opts = d.item.options or {}
+    local maxRows = math.max(3, math.min(8, #opts))
+    local w = math.max(d.w, math.min(300 * S, L.cardW * 0.7))
+    local x = math.min(d.x + d.w - w, L.cardX + L.cardW - w - 8 * S)
+    x = math.max(x, L.cx + 4 * S)
+    local rows = math.min(maxRows, #opts)
+    local h = rows * rh + 4 * S
+    local y = d.y + d.h + 2 * S
+    if y + h > L.cardY + L.cardH then y = d.y - h - 2 * S end            -- no room below: above
+    d.scroll = clamp(d.scroll, 0, math.max(0, #opts - rows))
+    return { x = x, y = y, w = w, h = h, rh = rh, rows = rows, opts = opts, first = d.scroll }
+end
+
+local function dropdown_hit(L, mx, my)
+    local r = dropdown_rows(L)
+    if not r or not inside(mx, my, r.x, r.y, r.w, r.h) then return nil end
+    local i = r.first + math.floor((my - r.y - 2 * L.S) / r.rh) + 1
+    return r.opts[i]
+end
+
+local function draw_dropdown(L, mx, my)
+    local r = dropdown_rows(L)
+    if not r then return end
+    local S, fs = L.S, L.fs
+    box(r.x - S, r.y - S, r.w + 2 * S, r.h + 2 * S, 2 * S, { 0, 0, 0, 0.55 })
+    box(r.x, r.y, r.w, r.h, 2 * S, { 0.10, 0.11, 0.15, 1 })
+    outline(r.x, r.y, r.w, r.h, S, C.control_edge)
+    local cur = state.dropdown.item.value
+    for i = 1, r.rows do
+        local o = r.opts[r.first + i]
+        local ry = r.y + 2 * S + (i - 1) * r.rh
+        local hov = inside(mx, my, r.x, ry, r.w, r.rh)
+        if o.value == cur then box(r.x + 2 * S, ry, r.w - 4 * S, r.rh, S, { C.accent[1], C.accent[2], C.accent[3], 0.9 })
+        elseif hov then box(r.x + 2 * S, ry, r.w - 4 * S, r.rh, S, { 1, 1, 1, 0.09 }) end
+        text_mid(fit(o.label, r.w - 16 * S, fs * 0.9), r.x + 8 * S, ry, r.rh, fs * 0.9, o.value == cur and C.accent_text or C.text, false, S)
+    end
+    if #r.opts > r.rows then                                               -- more lines than fit: a thin scroll bar
+        local frac = r.rows / #r.opts
+        local th = math.max(10 * S, math.floor((r.h - 4 * S) * frac))
+        local ty = r.y + 2 * S + math.floor((r.h - 4 * S - th) * (r.first / (#r.opts - r.rows)))
+        box(r.x + r.w - 4 * S, ty, 2 * S, th, 0, { 1, 1, 1, 0.35 })
+    end
+end
+
 local function draw_list(L, mx, my)
     local S, fs = L.S, L.fs
     local shown, list, maxScroll = visible(L)
@@ -577,7 +795,19 @@ local function draw_list(L, mx, my)
             if inside(mx, my, L.listX, ry, L.listW, rh) then box(L.listX, ry, L.listW, rh, S, C.row_hover) end
             local label = item.label or LABELS[item.id] or item.id
             local wdg = widget(L, item, ry, rh)
-            text_mid(fit(label, wdg.x - L.listX - 20 * S, fs), L.listX + 8 * S, ry, rh, fs, C.text, false, S)
+            text_mid(fit(label, wdg.x - L.listX - 20 * S, fs), L.listX + 8 * S, ry, rh, fs, item.kind == "note" and C.detail or C.text, false, S)
+            if narrator and narrator.hover and inside(mx, my, L.listX, ry, L.listW, rh) and item.kind ~= "note" then
+                local said = tr(label)
+                if item.kind == "switch" or item.id == "vsync" then said = said .. ", " .. tr((item.value ~= 0) and "On" or "Off")
+                elseif item.kind == "cycle" then said = said .. ", " .. ((item.value ~= "" and item.value) or tr("Default"))
+                elseif item.kind == "action" then said = said .. ", " .. narrator.word("button")
+                elseif item.kind == "lang" then said = said .. ((lang and lang.get and lang.get() == item.code) and (", " .. tr("In use")) or "")
+                elseif item.kind == "key" or state.tab == "controls" then said = said .. ", " .. tostring(item.key_name or "")
+                elseif item.options then
+                    for _, o in ipairs(item.options) do if o.value == item.value then said = said .. ", " .. tr(o.label) end end
+                elseif item.min then said = said .. ", " .. tr(value_text(item)) end
+                narrator.hover("set:" .. tostring(item.id) .. tostring(item.code or ""), said)
+            end
 
             local hov = inside(mx, my, wdg.x, wdg.y, wdg.w, wdg.h)
             if wdg.kind == "key" then
@@ -592,6 +822,45 @@ local function draw_list(L, mx, my)
                 local col = waiting and C.waiting or (conflict and C.conflict or C.title)
                 text_mid(fit(label2, wdg.w - 8 * S, fs * 0.9), wdg.x + (wdg.w - text_width(fit(label2, wdg.w - 8 * S, fs * 0.9), fs * 0.9)) / 2,
                          wdg.y, wdg.h, fs * 0.9, col, false, S)
+            elseif wdg.kind == "cycle" or wdg.kind == "action" then
+                local rowHov = inside(mx, my, wdg.x, wdg.y, wdg.w, wdg.h)
+                box(wdg.x, wdg.y, wdg.w, wdg.h, S, { 1, 1, 1, rowHov and 0.14 or 0.06 })
+                outline(wdg.x, wdg.y, wdg.w, wdg.h, S, rowHov and C.control_hover or C.control_edge)
+                local t = wdg.kind == "cycle" and ((item.value ~= "" and item.value) or "Default") or (item.button or "")
+                t = fit(tr(t), wdg.w - 10 * S, fs * 0.85)
+                text_mid(t, wdg.x + (wdg.w - text_width(t, fs * 0.85)) / 2, wdg.y, wdg.h, fs * 0.85, C.text, false, S)
+            elseif wdg.kind == "lang" then
+                local cur = lang and lang.get and lang.get() == item.code
+                local rowHov = inside(mx, my, L.listX, ry, L.listW, rh)
+                if cur then
+                    box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.accent)
+                else
+                    box(wdg.x, wdg.y, wdg.w, wdg.h, S, rowHov and C.control_hover or C.control)
+                    outline(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control_edge)
+                end
+                local t = fit((lang and lang.t_or) and lang.t_or(cur and "language.in_use" or "language.use", cur and "In use" or "Use") or (cur and "In use" or "Use"), wdg.w - 6 * S, fs * 0.85)
+                text_mid(t, wdg.x + (wdg.w - text_width(t, fs * 0.85)) / 2, wdg.y, wdg.h, fs * 0.85,
+                         cur and C.accent_text or C.text, false, S)
+                if lang and lang.coverage then
+                    local cv = lang.coverage(item.code)
+                    if cv then
+                        local ct = cv .. "%"
+                        text_mid(ct, wdg.x - 10 * S - text_width(ct, fs * 0.8), ry, rh, fs * 0.8, C.detail, false, S)
+                    end
+                end
+            elseif wdg.kind == "dropdown" then
+                local open = state.dropdown and state.dropdown.item.id == item.id
+                box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control)
+                outline(wdg.x, wdg.y, wdg.w, wdg.h, S, (open or hov) and C.control_hover or C.control_edge)
+                local cur = tostring(item.value)
+                for _, o in ipairs(item.options or {}) do if o.value == item.value then cur = o.label end end
+                text_mid(fit(cur, wdg.w - 24 * S, fs * 0.9), wdg.x + 6 * S, wdg.y, wdg.h, fs * 0.9, C.text, false, S)
+                local ax, ay, as = wdg.x + wdg.w - 12 * S, wdg.y + math.floor(wdg.h / 2), 4 * S         -- the little arrow
+                if ui.draw_triangle then
+                    if open then ui.draw_triangle(ax - as, ay + as / 2, ax + as, ay + as / 2, ax, ay - as / 2, C.detail[1], C.detail[2], C.detail[3], 1)
+                    else ui.draw_triangle(ax - as, ay - as / 2, ax + as, ay - as / 2, ax, ay + as / 2, C.detail[1], C.detail[2], C.detail[3], 1) end
+                end
+                if item.note and inside(mx, my, L.listX, ry, L.listW, rh) then state.hover_note = item.note end
             elseif wdg.kind == "field" then
                 draw_field(wdg, item, S, fs)
             elseif wdg.kind == "switch" then
@@ -661,7 +930,7 @@ end
 -- ===========================================================================
 
 function settings_set_tab(id)
-    for _, t in ipairs(TABS) do
+    for _, t in ipairs(all_tabs()) do
         if t.id == id then
             state.tab, state.scroll, state.waiting, state.editing = id, 0, nil, nil
             return true
@@ -704,6 +973,7 @@ function render_settings(W, H)
     for _, n in ipairs(L.nav) do
         local active = state.tab == n.id
         local hov = inside(mx, my, n.x, n.y, n.w, n.h)
+        if hov and narrator and narrator.hover then narrator.hover("tab:" .. n.id, tr(n.label) .. ", " .. narrator.word("tab")) end
         if active then
             box(n.x, n.y, n.w, n.h, S, C.nav_active)
             rect(n.x, n.y + 3 * S, 2 * S, n.h - 6 * S, C.accent)
@@ -729,10 +999,14 @@ function render_settings(W, H)
         box(state.advanced and (sx + sw - 2 * S - k) or (sx + 2 * S), sy + 2 * S, k, k, 2 * S, C.knob)
     end
     draw_primary(L.done, mx, my, S, fs)
+    if narrator and narrator.hover and inside(mx, my, L.done.x, L.done.y, L.done.w, L.done.h) then
+        narrator.hover("done", tr("Done") .. ", " .. narrator.word("button"))
+    end
 
     -- Content header
     local tab
-    for _, t in ipairs(TABS) do if t.id == state.tab then tab = t end end
+    for _, t in ipairs(all_tabs()) do if t.id == state.tab then tab = t end end
+    if not tab then state.tab = "controls"; tab = TABS[1] end        -- (a category whose mod is gone)
     text(tab.title, L.cx + L.pad, L.headerY, fs * 1.1, C.title, true, S)
     local descW = L.cw - 2 * L.pad - (L.reset and (L.reset.w + 8 * S) or 0)
     local desc = tab.desc
@@ -745,6 +1019,7 @@ function render_settings(W, H)
     rect(L.cx + L.pad - 6 * S, L.dividerY, L.cw - 2 * L.pad + 12 * S, 1, C.divider)
 
     draw_list(L, mx, my)
+    draw_dropdown(L, mx, my)
     if advHover then state.hover_note = "Show every setting. Off: just the ones most players use." end
 
     -- Status line: what to do now, or what went wrong
@@ -762,6 +1037,19 @@ end
 
 function handle_settings_click(mx, my, W, H)
     local L = layout(W, H)
+
+    -- An open drop-down takes the click: choose a line, or close it
+    if state.dropdown then
+        local d = state.dropdown
+        local pick = dropdown_hit(L, mx, my)
+        state.dropdown = nil
+        if pick then
+            local ok, err = set_value(d.item, pick.value)
+            if ok == false then state.message = err end
+            refresh()
+        end
+        return true
+    end
 
     -- Clicking anywhere except the box being typed in saves what was typed
     if state.editing then
@@ -795,6 +1083,7 @@ function handle_settings_click(mx, my, W, H)
     end
     if L.reset and inside(mx, my, L.reset.x, L.reset.y, L.reset.w, L.reset.h) then
         engine.reset_keybinds()
+        if keybinds and keybinds.reset then keybinds.reset() end
         state.waiting = nil
         refresh()
         return true
@@ -809,11 +1098,34 @@ function handle_settings_click(mx, my, W, H)
         if item then
             local w = widget(L, item, v.y, v.h)
             local hit = inside(mx, my, w.x, w.y - 3 * L.S, w.w, w.h + 6 * L.S)
+            if w.kind == "note" then return true end
+            if (w.kind == "cycle" or w.kind == "action") and hit then
+                if w.kind == "action" then
+                    if narrator and narrator.say then narrator.say(narrator.tr("narrator.test"), { force = true, category = "ui", interrupt = true }) end
+                else
+                    local list, at = item.voices or { "" }, 1
+                    for i, v in ipairs(list) do if v == item.value then at = i end end
+                    narrator.player_set("voice", list[at % #list + 1])
+                    refresh()
+                    if narrator.available() then narrator.say(narrator.tr("narrator.test"), { force = true, category = "ui", interrupt = true }) end
+                end
+                return true
+            end
+            if w.kind == "lang" then
+                if inside(mx, my, L.listX, v.y, L.listW, v.h) then
+                    if lang and lang.set then lang.set(item.code) end
+                    return true
+                end
+            end
             if hit and w.kind == "field" then
                 state.editing = item
                 state.edit_text = item.secret and "" or tostring(item.value)
                 te.reset("settings")
                 te.focus("settings", state.edit_text)
+                state.waiting = nil
+                return true
+            elseif hit and w.kind == "dropdown" then
+                state.dropdown = { item = item, x = w.x, y = w.y, w = w.w, h = w.h, scroll = 0 }
                 state.waiting = nil
                 return true
             elseif hit and w.kind == "key" then
@@ -850,12 +1162,20 @@ function handle_settings_click(mx, my, W, H)
 end
 
 function handle_settings_scroll(dy)
+    if state.dropdown then
+        state.dropdown.scroll = state.dropdown.scroll - (dy > 0 and 1 or dy < 0 and -1 or 0)
+        return
+    end
     if dy > 0 then state.scroll = state.scroll - 1
     elseif dy < 0 then state.scroll = state.scroll + 1 end
     if state.scroll < 0 then state.scroll = 0 end   -- upper bound clamped while drawing
 end
 
 function handle_settings_key(key, action, mods)
+    if state.dropdown then
+        if action == ui.actions.PRESS and key == ui.keys.ESCAPE then state.dropdown = nil end
+        return true
+    end
     if state.editing then
         if action ~= ui.actions.PRESS and action ~= ui.actions.REPEAT then return true end
         if key == ui.keys.ESCAPE then
@@ -874,7 +1194,7 @@ function handle_settings_key(key, action, mods)
             state.waiting = nil            -- cancel, stay in settings
             return true
         end
-        local ok, err = engine.set_keybind(state.waiting, key)
+        local ok, err = set_bind(state.waiting, key)
         state.message = (ok == false) and err or nil
         state.waiting = nil
         refresh()
@@ -887,7 +1207,7 @@ end
 -- control is waiting for its new key, that button becomes it (middle mouse, side buttons...)
 function handle_settings_mouse(code)
     if not state.waiting then return false end
-    local ok, err = engine.set_keybind(state.waiting, code)
+    local ok, err = set_bind(state.waiting, code)
     state.message = (ok == false) and err or nil
     state.waiting = nil
     refresh()

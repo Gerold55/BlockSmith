@@ -23,6 +23,7 @@
 // Kicks from mods wait until flush() (after the network update), so a mod can never remove a
 // player while the server is still handling that player's packet.
 
+#include "ClientModSync.h"
 #include "LuaSandbox.h"
 #include "Net.h"
 #include "Dimensions.h"
@@ -54,6 +55,7 @@ public:
     GameServer* server = nullptr;
     double timeLimit = 5.0;   // seconds per event call (<= 0: none)
     bool dedicated = false;
+    cmsync::Server clientMods;     // clientmods/ for the players who join (the dedicated server only)
 
     // Who is an operator (dedicated: ops.txt). Required.
     std::function<bool(const std::string&)> isOperator;
@@ -156,6 +158,9 @@ public:
     }
     // A player's game sent its server's mods a message (engine.send_to_server)
     void modMessage(const std::string& name, const std::string& channel, const std::string& data) {
+        clientMods.enabled = dedicated;
+        if (clientMods.handle(name, channel, data, [this, &name](const std::string& ch, const std::string& text) {
+                return server && server->running() && server->sendModMessage(name, ch, text); })) return;   // clientmods:* is the engine's
         call("on_mod_message", [](sol::protected_function_result&) {}, name, channel, data);
     }
     void serverStarted() { call("on_server_start", [](sol::protected_function_result&) {}); }

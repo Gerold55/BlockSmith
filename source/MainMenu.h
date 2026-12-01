@@ -46,6 +46,13 @@ public:
     MainMenu();
     ~MainMenu();
 
+    // The words on a button (by its id: "singleplayer", "multiplayer", "settings", "credits",
+    // "quit", "language", "texturepacks", "mods"): the language support changes them with the language
+    void setButtonLabel(const std::string& id, const std::string& label);
+    // The button the mouse is on (the last updateAndBuildBuffers): its id and label, or false.
+    // (the narrator reads it out)
+    bool hoveredButton(std::string& id, std::string& label) const;
+
     void scanSubgames();
     void updateAndBuildBuffers(double mouseX, double mouseY, int screenWidth, int screenHeight);
     std::string handleMouseClick(double mouseX, double mouseY, int screenWidth, int screenHeight);

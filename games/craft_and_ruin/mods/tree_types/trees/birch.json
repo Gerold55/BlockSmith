@@ -1,0 +1,13 @@
+{
+  "name": "craft_and_ruin:birch",
+  "trunk_provider": "log_birch",
+  "foliage_provider": "leaves_birch",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "straight", "base_height": 5, "height_rand_a": 2 },
+  "foliage_placer": { "type": "blob", "radius": 2, "height": 4 },
+  "sapling": { "block": "sapling_birch", "register": false, "growth_chance": 0.25 },
+  "placement": [
+    { "biome": "birch_forest", "weight": 100 }, { "biome": "plains", "weight": 26 }, { "biome": "forest", "weight": 26 },
+    { "biome": "flower_forest", "weight": 26 }, { "biome": "meadow", "weight": 26 }, { "biome": "basalt_hills", "weight": 26 }
+  ]
+}

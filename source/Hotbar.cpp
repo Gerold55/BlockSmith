@@ -471,16 +471,19 @@ void Hotbar::resize(int count) {
     if (activeSlot >= slotCount) activeSlot = slotCount - 1;
 }
 
-void Hotbar::setSlot(int index, uint8_t blockId, int count) {
+void Hotbar::setSlot(int index, uint8_t blockId, int count, const std::string* meta) {
     if (index >= 0 && index < slotCount) {
+        const bool same = slots[index].blockId == blockId && blockId != 0 && count > 0;
         slots[index].blockId = blockId;
         slots[index].count = count;
+        if (meta) slots[index].meta = (blockId != 0 && count > 0) ? *meta : std::string();
+        else if (!same) slots[index].meta.clear();
     }
 }
 
 HotbarSlot Hotbar::getSlot(int index) const {
     if (index >= 0 && index < slotCount) return slots[index];
-    return {0, 0};
+    return HotbarSlot{};
 }
 
 void Hotbar::nextSlot() {

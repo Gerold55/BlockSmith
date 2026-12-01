@@ -1,0 +1,28 @@
+{
+  "display": {
+    "title": "Florist",
+    "description": "Pick a flower",
+    "icon": "poppy",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "flower": {
+      "trigger": "inventory_changed",
+      "conditions": {
+        "item": [
+          "poppy",
+          "dandelion",
+          "cornflower",
+          "lily_of_the_valley",
+          "rose_bush",
+          "peony",
+          "lilac",
+          "sunflower",
+          "flower_*"
+        ]
+      }
+    }
+  },
+  "parent": "craft_and_ruin:root"
+}

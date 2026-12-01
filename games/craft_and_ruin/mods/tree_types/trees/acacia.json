@@ -1,0 +1,8 @@
+{
+  "name": "craft_and_ruin:acacia",
+  "trunk_provider": "log_acacia",
+  "foliage_provider": "leaves_acacia",
+  "trunk_placer": { "type": "forking", "base_height": 5, "height_rand_a": 2, "branch_chance": 0.4 },
+  "foliage_placer": { "type": "acacia", "radius": 2 },
+  "placement": [ { "biome": "savanna", "weight": 100 } ]
+}

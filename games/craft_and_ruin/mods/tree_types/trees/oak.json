@@ -1,0 +1,13 @@
+{
+  "name": "craft_and_ruin:oak",
+  "trunk_provider": "log_oak",
+  "foliage_provider": "leaves_oak",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "straight", "base_height": 4, "height_rand_a": 2 },
+  "foliage_placer": { "type": "blob", "radius": 2, "height": 4 },
+  "sapling": { "block": "sapling_oak", "register": false, "growth_chance": 0.25 },
+  "placement": [
+    { "biome": "plains", "weight": 62 }, { "biome": "forest", "weight": 62 }, { "biome": "flower_forest", "weight": 62 },
+    { "biome": "meadow", "weight": 62 }, { "biome": "basalt_hills", "weight": 62 }, { "biome": "windswept_hills", "weight": 40 }
+  ]
+}

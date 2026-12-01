@@ -120,13 +120,48 @@ void main() {
     float far = length(ray);
     if (far < 0.001) discard;
     ray /= far;
+    // BEAM-CONE-MARCH: only the part of the view ray that is inside the cone gets samples
     int kSteps = max(u_BeamSamples, 4);
-    float stepLen = far / float(kSteps);
-    // a little noise in where the steps fall hides the banding
-    float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 apex = u_SpotPos[u_Spot];
+    vec3 axis = u_SpotDir[u_Spot];
+    float cosHalf = u_SpotCone[u_Spot].x;
+    float reach = u_SpotCone[u_Spot].z;
+    vec3 w = u_CameraPos - apex;
+    float c2 = cosHalf * cosHalf;
+    float cd = dot(ray, axis), wd = dot(w, axis);
+    float qa = cd * cd - c2;
+    float qb = 2.0 * (cd * wd - c2 * dot(ray, w));
+    float qc = wd * wd - c2 * dot(w, w);
+    // along the axis: from the lamp to its reach
+    float s0 = 0.0, s1 = far;
+    if (abs(cd) > 1e-5) {
+        float ta = (0.0 - wd) / cd, tb = (reach - wd) / cd;
+        s0 = max(s0, min(ta, tb)); s1 = min(s1, max(ta, tb));
+    } else if (wd < 0.0 || wd > reach) discard;
+    float aLo = s0, aHi = s1, bLo = 0.0, bHi = 0.0;
+    float disc = qb * qb - 4.0 * qa * qc;
+    if (abs(qa) > 1e-6) {
+        if (disc < 0.0) {
+            if (qa < 0.0) discard;                       // never inside the cone
+        } else {
+            float sq = sqrt(disc);
+            float r1 = (-qb - sq) / (2.0 * qa), r2 = (-qb + sq) / (2.0 * qa);
+            float lo = min(r1, r2), hi = max(r1, r2);
+            if (qa < 0.0) { aLo = max(s0, lo); aHi = min(s1, hi); }              // between the roots
+            else { aLo = s0; aHi = min(s1, lo); bLo = max(s0, hi); bHi = s1; }   // outside the roots
+        }
+    }
+    float lenA = max(aHi - aLo, 0.0), lenB = max(bHi - bLo, 0.0);
+    float total = lenA + lenB;
+    if (total <= 0.0001) discard;
+    float stepLen = total / float(kSteps);
+    // steady noise (interleaved gradient): no clumps, no banding
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 acc = vec3(0.0);
     for (int k = 0; k < kSteps; ++k) {
-        vec3 p = u_CameraPos + ray * ((float(k) + jitter) * stepLen);
+        float u = (float(k) + jitter) * stepLen;
+        float tt = (u < lenA) ? (aLo + u) : (bLo + (u - lenA));
+        vec3 p = u_CameraPos + ray * tt;
         if (voxOpacity(ivec3(floor(p))) > 0.9) break;   // a block in the way: nothing past it shows
         acc += spotLightAt(p, vec3(0.0), u_Spot, u_BeamTrace);
     }

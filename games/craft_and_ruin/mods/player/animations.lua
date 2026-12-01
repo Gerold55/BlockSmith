@@ -36,7 +36,7 @@ local FADE = 8              -- how fast one movement animation turns into the ne
 local skin = nil
 for _, name in ipairs(SKIN_FILES) do
     local found = engine.find_texture and engine.find_texture(name)
-    if found then skin = name; print("[Player] Skin: " .. found); break end
+    if found then skin = name; g_PlayerSkinPath = found; print("[Player] Skin: " .. found); break end
 end
 if not skin then
     print("[Player] No skin picture found (" .. table.concat(SKIN_FILES, ", ") .. "): the model will be white. "
@@ -45,7 +45,7 @@ end
 g_PlayerModel = nil
 for _, file in ipairs(MODEL_FILES) do
     local ok, m = pcall(engine.load_model, file, skin)
-    if ok and m and (not m.is_loaded or m:is_loaded()) then g_PlayerModel = m; print("[Player] Model: " .. file); break end
+    if ok and m and (not m.is_loaded or m:is_loaded()) then g_PlayerModel = m; g_PlayerModelFile = file; print("[Player] Model: " .. file); break end
 end
 if not g_PlayerModel then
     print("[Player] No player model loaded (tried " .. table.concat(MODEL_FILES, ", ")
@@ -280,4 +280,36 @@ function update_player_animation(dt, is_moving, camera_pitch)
         local pitch = math.max(-80, math.min(80, camera_pitch or 0))
         head:set_rotation(rx - pitch, ry, rz)
     end
+end
+
+
+-- ---------------------------------------------------------------------------
+-- Other players (multiplayer)
+-- ---------------------------------------------------------------------------
+-- The engine draws everyone else with the player model too, with THEIR skin, in a model of its own (a second one loaded from the
+-- same files: your own pose is never touched). get_remote_player_model() gives it, and update_remote_player_animation(model, info)
+-- poses it before each player is drawn. info = { speed (blocks a second), dt, id, name }. Replace either to change how others look.
+local remote_model, remote_tried
+function get_remote_player_model()
+    if not remote_model and not remote_tried and g_PlayerModelFile then
+        remote_tried = true
+        local ok, m = pcall(engine.load_model, g_PlayerModelFile, skin)
+        if ok and m and (not m.is_loaded or m:is_loaded()) then remote_model = m end
+    end
+    return remote_model
+end
+
+local remote_phase = {}
+function update_remote_player_animation(model, info)
+    local speed = info.speed or 0
+    local want, rate = "idle", 1
+    if speed > 0.4 then
+        if speed > 4.9 and A.sprint then want, rate = "sprint", speed / SPRINT_SPEED
+        else want, rate = "walk", math.max(0.5, math.min(1.6, speed / WALK_SPEED)) end
+    end
+    local anim = A[want] or A.idle
+    if not anim then return end
+    local id = info.id or 0
+    remote_phase[id] = (remote_phase[id] or 0) + (info.dt or 0) * rate
+    anim:apply(model, remote_phase[id] % anim:get_length(), 1)
 end

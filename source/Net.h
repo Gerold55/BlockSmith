@@ -1,5 +1,7 @@
 #pragma once
 #include "Dimensions.h"
+#include "ModSync.h"
+#include <memory>
 // Multiplayer networking (ENet, UDP; authenticated encryption for all connected-player packets).
 //
 //  GameServer - runs inside the host's game ("Host Game" in the pause menu). The host's
@@ -83,6 +85,8 @@ struct PlayerView {
     glm::vec3 color{1.0f};
     bool hasPosition = false;
     int ping = -1;                // ms, from the server every couple of seconds (-1 = not known yet)
+    std::string skin;             // their skin (PNG bytes), "" = the game's own
+    uint32_t skinVersion = 0;     // goes up each time `skin` changes (the game makes a new picture of it)
 };
 using PlayerMap = std::unordered_map<uint16_t, PlayerView>;
 
@@ -111,6 +115,10 @@ bool generateSigningKeyPair(std::string& publicKeyHex, std::string& secretKeyHex
 bool signingPublicKeyFromSecret(const std::string& secretKeyHex, std::string& publicKeyHex);
 bool validSigningKeyPair(const std::string& publicKeyHex, const std::string& secretKeyHex);
 std::string signingKeyFingerprint(const std::string& publicKeyHex);
+
+// A skin is a small PNG: this checks the signature, the size in bytes and the picture's size (8..256 pixels a side)
+constexpr size_t kMaxSkinBytes = 40000;
+bool validSkinPng(const std::string& bytes);
 
 // What a joining player proved, handed to GameServer::canJoin (see Auth.h)
 struct AuthProof {
@@ -152,7 +160,17 @@ public:
 
     bool running() const { return m_host != nullptr; }
     uint16_t port() const { return m_port; }
+    // Server-provided mods (ModSync.h): what this server runs. A joining game that can take them is
+    // offered the list first, gets the files it lacks and runs them before it is let in.
+    void setModManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_modManifest = std::move(manifest); }
+    // The same without the scripts, plus the server's definitions: for games that ask for only that
+    void setThinManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_thinManifest = std::move(manifest); }
+    // The bytes of one file of the offered mods (source "game" / "global", the manifest's path)
+    std::function<bool(const std::string& source, const std::string& path, std::string& bytes)> modFileReader;
     int playerCount() const;   // including the host
+    // True while someone is logging in or has just been let in: the world loads chunks faster for that time
+    bool loadBoost() const;
+    double m_loadBoostUntil = 0.0;      // (see loadBoost)
 
     // Call every frame while hosting (also while paused or loading).
     void update(const glm::vec3& hostPos, float hostYaw, float hostPitch, float dt);
@@ -168,6 +186,8 @@ public:
     void setInfo(const std::string& motd, int maxPlayers);
     // PNG bytes shown next to the server in other players' lists (empty = none).
     void setIcon(std::vector<uint8_t> png);
+    // What the host looks like to the joined players (a hosted game; PNG bytes, "" = the game's own)
+    void setHostSkin(std::string png);
     const std::string& motd() const { return m_motd; }
     int maxPlayers() const { return m_maxPlayers; }
 
@@ -367,6 +387,8 @@ private:
         std::string mode;             // game mode the server gave them
         bool op = false;
         std::string name;
+        std::string skin;             // their skin (PNG), as they sent it
+        double skinAt = -100.0;       // when (a new skin at most every 3 seconds)
         int viewDistance = 8;
         glm::vec3 position{0.0f};     // = sim.position (kept for reach checks, chunk loading...)
         float yaw = 0.0f, pitch = 0.0f;
@@ -398,7 +420,31 @@ private:
         int entityActs = 0, drops = 0;
         double modTokens = net::kModMessageBurst, modRefillAt = 0.0;   // (mod messages: flood limit)
         std::string dimension;            // which dimension they're in ("" = the overworld)
+        bool hasSpawnHint = false;        // where they will appear (once they have said hello): its chunks load early
+        glm::vec3 spawnHint{0.0f};
+        double joinedAt = 0.0;            // when they were let in (the server logs how fast their chunks came)
+        int chunksSentTotal = 0;
+        // Server-provided mods: stage 0 none, 1 offered (waiting for their answer), 2 sending,
+        // 3 sent (waiting for "ready": their game is loading them)
+        bool modsCapable = false;
+        bool adoptsGame = false;      // will run the server's game: needn't have it installed
+        bool wantsThin = false;       // wants only definitions and files (no scripts)
+        bool offerThin = false;       // ... and was offered that
+        bool modsDone = false;
+        int modStage = 0;
+        double modOfferAt = 0.0;
+        std::vector<std::pair<uint16_t, uint32_t>> modQueue;
+        size_t modQueuePos = 0;
+        std::string modBytes;             // the file being sent
+        size_t modOffset = 0;
+        bool modFileLoaded = false;
     };
+    void beginModOffer(Client& c);
+    void handleModNeed(Client& c, const uint8_t* data, size_t size);
+    void pumpMods(Client& c);
+    std::shared_ptr<const modsync::Manifest> m_modManifest;
+    std::shared_ptr<const modsync::Manifest> m_thinManifest;
+    const modsync::Manifest* offeredManifest(const Client& c) const { return (c.offerThin && m_thinManifest) ? m_thinManifest.get() : m_modManifest.get(); }
     World& worldOf(const Client& c) const;
     World& worldByDim(const std::string& dimension) const;
     void sendDimension(Client& c);
@@ -458,6 +504,7 @@ private:
     std::string m_signPublicKey;
     std::string m_signSecretKey;
 
+    std::string m_hostSkin;
     glm::vec3 m_hostPos{0.0f};
     float m_hostYaw = 0.0f, m_hostPitch = 0.0f;
     float m_posTimer = 0.0f;
@@ -470,6 +517,32 @@ private:
 class GameClient {
 public:
     enum class State { Idle, Connecting, Joined };
+
+    // ---- server-provided mods (ModSync.h) ----
+    // The server offers the mods it runs before it lets us in: Receiving -> Offered (the game
+    // compares, maybe asks the player) -> requestMods -> Downloading -> Downloaded (the files are
+    // checked and stored in the mirror) -> the game loads them -> modsReady -> the server lets us in.
+    enum class ModPhase { None, Receiving, Offered, Downloading, Downloaded, Done };
+    ModPhase modPhase() const { return m_modPhase; }
+    const modsync::Manifest& modOffer() const { return m_modOffer; }
+    // Where files that arrive are stored: the mirror's game mods and mods/ folders
+    void setModMirror(const std::string& gameModsRoot, const std::string& globalRoot, const std::string& gameFilesRoot) {
+        m_modMirror[0] = gameModsRoot; m_modMirror[1] = globalRoot; m_modMirror[2] = gameFilesRoot;
+    }
+    // The game the server plays (its folder name and title), from its offer
+    const std::string& modGame() const { return m_modGame; }
+    const std::string& modGameTitle() const { return m_modGameTitle; }
+    // Ask for the server's definitions and files only (no scripts) - set before connect()
+    void setWantsThin(bool on) { m_wantsThin = on; }
+    bool modThin() const { return m_modThin; }      // the server's offer is that
+    void setClientModsMirror(const std::string& root) { m_modMirror[3] = root; }
+    // Asks for these files (mod index, file index in the offer); an empty list asks for nothing
+    void requestMods(const std::vector<std::pair<uint16_t, uint32_t>>& wanted);
+    void modsReady();                              // the game runs the server's mods now
+    uint64_t modBytesNeeded() const { return m_modBytesNeeded; }
+    uint64_t modBytesGot() const { return m_modBytesGot; }
+    // After the game reloaded its mods the world object is a new one: this connection uses that
+    void rebindWorld(World& world) { m_world = &world; }
 
     struct Welcome {
         uint16_t playerId = 0;
@@ -524,6 +597,9 @@ public:
     bool takeDisconnect(std::string& reason);
 
     const net::PlayerMap& players() const { return m_views; }
+
+    // Tells the server what you look like (PNG bytes); it passes it on to everyone
+    bool sendSkin(const std::string& png);
 
     // Your ping to the server in ms (-1 when not connected), and your player id there.
     int ping() const;
@@ -632,6 +708,18 @@ private:
     ENetPeer* m_peer = nullptr;
     World* m_world = nullptr;
     State m_state = State::Idle;
+    ModPhase m_modPhase = ModPhase::None;
+    modsync::Manifest m_modOffer;
+    std::string m_modDigest;
+    uint32_t m_modExpectMods = 0, m_modExpectFiles = 0;
+    std::string m_modMirror[4];                    // 0 game mods, 1 global mods, 2 the game's own files, 3 the server's client mods
+    std::string m_modGame, m_modGameTitle;
+    bool m_wantsThin = false, m_modThin = false;
+    std::unordered_set<uint64_t> m_modWanted;      // (mod << 32 | file) still to arrive
+    std::unordered_map<uint64_t, std::string> m_modPartial;
+    uint64_t m_modBytesNeeded = 0, m_modBytesGot = 0;
+    void failMods(const std::string& why);
+    void resetMods() { m_modPhase = ModPhase::None; m_modOffer = modsync::Manifest(); m_modPartial.clear(); m_modWanted.clear(); m_modBytesNeeded = m_modBytesGot = 0; m_modThin = false; }
     std::string m_addressText;
     std::string m_name;
     std::string m_password;   // token, not the password (never sent)

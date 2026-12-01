@@ -1,0 +1,15 @@
+{
+  "display": {
+    "title": "Treehugger",
+    "description": "Watch a sapling grow into a tree",
+    "icon": "log_birch",
+    "frame": "goal",
+    "hidden": false
+  },
+  "criteria": {
+    "grown": {
+      "trigger": "tree_grown"
+    }
+  },
+  "parent": "craft_and_ruin:sapling"
+}

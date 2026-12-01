@@ -738,6 +738,28 @@ local ANCHORS = {
     bottom_right = { 1,   1,   "right",  "up" },
 }
 
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Size: everything the HUD draws grows with the window (a 720-pixel-high window draws it twice as big as a 360-pixel one,
+-- 1080 three times...), times the player's own HUD Size (Settings > Accessibility, 50% to 300%).
+-- Pieces size themselves from hud.style (scale, padding, gap, margin): those are the values for a 360-pixel-high window.
+-- ---------------------------------------------------------------------------------------------------------------------
+local user_scale = 1.0
+local function read_user_scale()
+    local v = engine.get_ui_setting and tonumber(engine.get_ui_setting("hud_scale"))
+    if v then user_scale = clamp(v / 100, 0.5, 3.0) end
+end
+read_user_scale()
+
+-- the factor for a window Hh pixels high
+function H.scale_factor(Hh)
+    return clamp(math.floor((Hh or 720) / 360 * 2 + 0.5) / 2, 1, 4) * user_scale
+end
+function H.get_user_scale() return user_scale end
+function H.set_user_scale(v)
+    user_scale = clamp(tonumber(v) or 1, 0.5, 3.0)
+    if engine.set_ui_setting then engine.set_ui_setting("hud_scale", tostring(math.floor(user_scale * 100 + 0.5))) end
+end
+
 local function draw_all(W, Hh)
     local t = now()
     local groups = {}
@@ -828,7 +850,15 @@ end
 local prev_hud = render_hud
 function render_hud(W, Hh, ...)
     if prev_hud then prev_hud(W, Hh, ...) end
-    if visible and next(pieces) and ui and ui.draw_text then draw_all(W, Hh) end
+    if visible and next(pieces) and ui and ui.draw_text then
+        -- draw with the style multiplied by the window's factor, then put it back (a mod's changes to hud.style stay)
+        local f = H.scale_factor(Hh)
+        local keep = { scale = S.scale, padding = S.padding, gap = S.gap, margin = S.margin, radius = S.radius }
+        for k, v in pairs(keep) do S[k] = v * f end
+        local ok, err = pcall(draw_all, W, Hh)
+        for k, v in pairs(keep) do S[k] = v end
+        if not ok then print("[HUD] draw: " .. tostring(err)) end
+    end
 end
 
 -- From the server (or our own server side): show, update, hide

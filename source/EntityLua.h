@@ -543,7 +543,7 @@ public:
             sol::protected_function f = (*m_lua)["entities"]["get_attack_damage"];
             if (f.valid()) {
                 luasandbox::TimeLimit limit(m_host.timeLimit, "entities.get_attack_damage");
-                auto r = f(item, player);
+                auto r = f(item, player, id);     // (id: what was hit, for enchantments' on_hit)
                 if (r.valid() && r.get_type() == sol::type::number) damage = r.get<float>();
                 else if (!r.valid()) {
                     sol::error err = r;      // (not sol::error(r): MSVC finds that ambiguous)

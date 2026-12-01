@@ -73,6 +73,13 @@ inline bool applyState(const BlockProperty& p, uint8_t& meta, const sol::table& 
             if (sh < 0) { err = "shape must be \"auto\", \"straight\", \"inner_left\", \"inner_right\", \"outer_left\" or \"outer_right\""; return false; }
             meta = static_cast<uint8_t>((meta & ~shape::kStairShapeMask) | (sh << shape::kStairShapeShift));
         }
+    } else if (shape::isLayers(p)) {
+        const sol::object layers = t["layers"];
+        if (layers.valid() && layers.get_type() == sol::type::number) {
+            const int n = layers.as<int>();
+            if (n < 1 || n > p.maxLayers) { err = "layers must be 1 to " + std::to_string(p.maxLayers); return false; }
+            meta = static_cast<uint8_t>((meta & ~15) | (n - 1));
+        }
     } else if (p.pattern == "mirror") {
         if (facing.valid() && facing.get_type() != sol::type::lua_nil) {
             const int f = facingFrom(facing, -1);
@@ -127,6 +134,9 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
             const bool left = other == shape::turnLeft(meta & shape::kStairFacing);
             t["shape"] = kind == 1 ? (left ? "outer_left" : "outer_right") : kind == 2 ? (left ? "inner_left" : "inner_right") : "straight";
             t["shape_auto"] = (meta & shape::kStairShapeMask) == 0;
+        } else if (shape::isLayers(p)) {
+            t["layers"] = shape::layerCount(p, meta);
+            t["max_layers"] = static_cast<int>(p.maxLayers);
         } else if (p.pattern == "mirror") {
             t["facing"] = facingName(meta & 3);
             t["mirror"] = true;

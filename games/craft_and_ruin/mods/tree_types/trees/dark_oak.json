@@ -1,0 +1,9 @@
+{
+  "name": "craft_and_ruin:dark_oak",
+  "trunk_provider": "log_oak",
+  "foliage_provider": "leaves_oak",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "giant", "base_height": 6, "height_rand_a": 2 },
+  "foliage_placer": { "type": "dark_oak", "radius": 3 },
+  "placement": [ { "biome": "dark_forest", "weight": 100 } ]
+}

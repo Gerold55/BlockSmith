@@ -433,12 +433,11 @@ inline sol::table installData(sol::state_view lua, bool quiet = false) {
         "to_text", [](const Region& r) { return r.toText(); });
 
     st["new"] = [](int sx, int sy, int sz) {
-        const glm::ivec3 size(sx, sy, sz);
-        if (!Region::validSize(size))
-            throw sol::error("structure.new: x/z up to 4096, y up to 256, and at most " +
-                             std::to_string(Region::kMaxCells) + " blocks");
+        if (sx <= 0 || sy <= 0 || sz <= 0 || sy > CHUNK_HEIGHT ||
+            static_cast<double>(sx) * sy * sz > static_cast<double>(Region::kMaxCells))
+            throw sol::error("structure.new: a size from 1 to " + std::to_string(Region::kMaxCells) + " blocks");
         Region r;
-        r.resize(size);
+        r.resize(glm::ivec3(sx, sy, sz));
         return r;
     };
     st["from_text"] = [](const std::string& text, sol::this_state ts) { return fromTextResult(ts, text); };
@@ -488,6 +487,32 @@ inline sol::table installData(sol::state_view lua, bool quiet = false) {
         for (size_t i = 0; i < names.size(); ++i) t[i + 1] = names[i];
         return t;
     };
+
+    // ---- Data files of the mod that is loading ----
+    // structure.read_mod_file("trees/cherry.json") -> text, or nil + why (the base mod also offers it as
+    // engine.read_mod_file). A .json, .txt or .csv file
+    // inside the folder of the mod that is being loaded (call it while your mod loads: from its
+    // init.lua or a file it loads). Data only: it is never run. Works in every Lua state, world
+    // generator threads included, so a mod can read the same data everywhere it runs.
+    {
+        st["read_mod_file"] = [](const std::string& name, sol::this_state ts) {
+            sol::state_view lv(ts);
+            auto fail = [&](const std::string& why) { return std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, why)); };
+            bool ok = !name.empty() && name.size() <= 200 && name.front() != '/' && name.front() != '\\' &&
+                      name.find("..") == std::string::npos && name.find(':') == std::string::npos && name.find('\\') == std::string::npos;
+            for (char c : name) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '/' || c == ' ')) ok = false;
+            const auto dot = name.rfind('.');
+            const std::string ext = dot == std::string::npos ? std::string() : name.substr(dot);
+            if (!ok || (ext != ".json" && ext != ".txt" && ext != ".csv"))
+                return fail("read_mod_file: a .json, .txt or .csv file inside your mod's folder, like \"data/cherry.json\"");
+            const sol::optional<std::string> modPath = lv["g_CurrentModPath"];
+            if (!modPath || modPath->empty()) return fail("read_mod_file: read files while your mod loads");
+            std::string content, why;
+            if (!readFile(std::filesystem::path(*modPath) / name, content, why)) return fail(why);
+            if (content.size() > 8u * 1024u * 1024u) return fail("read_mod_file: " + name + " is too big (8 MB at most)");
+            return std::make_tuple(sol::make_object(lv, content), sol::make_object(lv, sol::lua_nil));
+        };
+    }
 
     // ---- World generation ----
     // structure.register_on_generated(function(chunk, cx, cz, dimension) end): called for every new
@@ -566,9 +591,8 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         mx.y = std::min(mx.y, CHUNK_HEIGHT - 1);
         if (mx.y < mn.y) return false;
         const glm::ivec3 s = mx - mn + glm::ivec3(1);
-        if (!Region::validSize(s))
-            throw sol::error(std::string(what) + ": invalid or too big (x/z up to 4096, y up to 256, " +
-                             std::to_string(kMaxEdit) + " blocks at most)");
+        if (static_cast<double>(s.x) * s.y * s.z > static_cast<double>(kMaxEdit))
+            throw sol::error(std::string(what) + ": too big (" + std::to_string(kMaxEdit) + " blocks at most)");
         if (!w->regionLoaded(mn, mx)) throw sol::error(std::string(what) + ": part of the box isn't loaded");
         return true;
     };
@@ -654,7 +678,6 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         sol::state_view lv(ts);
         const fs::path file = fileOf(name, "structure.save");
         if (authority && !authority()) return std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, std::string("only where the world runs")));
-        if (!r.valid()) return std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, std::string("invalid or oversized structure")));
         std::error_code ec;
         fs::create_directories(file.parent_path(), ec);
         const fs::path tmp = file.string() + ".tmp";

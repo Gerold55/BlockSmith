@@ -29,6 +29,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         }
     }
     auto isFluidBlock = [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; };
+    // The legs are in a swimmable fluid but the chest is not: at the surface, or wading. (The check above is a block
+    // above the feet, so at the surface it already says "not in water" while the feet are still a block below it.)
+    bool legsInFluid = false;
+    if (!inWater) {
+        const uint8_t blockAtLegs = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
+        if (const FluidDef* f = FluidRegistry::get().forBlock(blockAtLegs)) legsInFluid = f->swimmable;
+    }
 
     // --- 2. HANDLE INPUT & MOVEMENT DIRECTION ---
     const bool keyForward = input.down(MoveInput::Forward);
@@ -100,6 +107,11 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
         if (keyJump && grounded) {
             velocity.y = 8.0f;
+            grounded = false;
+        } else if (keyJump && legsInFluid) {
+            // At the surface: a strong kick that climbs out of the water onto a ledge (like Minecraft), instead of
+            // sinking back because the player isn't "on the ground"
+            velocity.y = 6.5f;
             grounded = false;
         }
     }

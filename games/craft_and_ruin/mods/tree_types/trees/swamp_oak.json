@@ -1,0 +1,9 @@
+{
+  "name": "craft_and_ruin:swamp_oak",
+  "trunk_provider": "log_oak",
+  "foliage_provider": "leaves_oak",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "straight", "base_height": 4, "height_rand_a": 1 },
+  "foliage_placer": { "type": "blob", "radius": 2, "height": 4 },
+  "placement": [ { "biome": "swamp", "weight": 100 } ]
+}

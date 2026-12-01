@@ -1,0 +1,20 @@
+{
+  "display": {
+    "title": "On Top of the World",
+    "description": "Climb above y = 140",
+    "icon": "snow_block",
+    "frame": "goal",
+    "hidden": false
+  },
+  "criteria": {
+    "up": {
+      "trigger": "location",
+      "conditions": {
+        "y": {
+          "min": 140
+        }
+      }
+    }
+  },
+  "parent": "craft_and_ruin:root"
+}

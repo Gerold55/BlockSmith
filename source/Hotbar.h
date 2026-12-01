@@ -8,6 +8,7 @@
 struct HotbarSlot {
     uint8_t blockId = 0;
     int count = 0;
+    std::string meta;   // the stack's data (a tool's wear...): text without spaces
 };
 
 class Hotbar {
@@ -16,7 +17,8 @@ public:
     ~Hotbar();
 
     void resize(int count);
-    void setSlot(int index, uint8_t blockId, int count);
+    // meta null: the stack keeps its data if it is still the same item
+    void setSlot(int index, uint8_t blockId, int count, const std::string* meta = nullptr);
     HotbarSlot getSlot(int index) const;
     void nextSlot();
     void previousSlot();

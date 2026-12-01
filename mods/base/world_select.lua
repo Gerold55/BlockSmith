@@ -40,6 +40,9 @@
 
 print("[UI] world_select.lua loaded")
 
+-- translations: the engine's own texts are in mods/base/lang/*.json (see lang.lua)
+local function T(key, ...) return lang.t(key, ...) end
+
 -- ===========================================================================
 -- THEME (shared look with the Settings page)
 -- ===========================================================================
@@ -89,9 +92,11 @@ local KEY_TAB = 258
 local DOUBLE_CLICK = 0.35
 
 local MODE_INFO = {
-    survival = { label = "Survival", color = C.survival, text = "Gather what you need. Watch your health and hunger." },
-    creative = { label = "Creative", color = C.creative, text = "Every block, unlimited. Fly, and never get hurt." },
+    survival = { color = C.survival },
+    creative = { color = C.creative },
 }
+local function mode_label(id) return T("create." .. id) end
+local function mode_text(id) return T("create." .. id .. "_text") end
 
 -- ===========================================================================
 -- STATE
@@ -103,16 +108,13 @@ local state = {
     selected = nil,        -- the selected world's name
     scroll = 0,
     search = "",
-    focus = nil,           -- focused search, name, seed or superflat-layer field
+    focus = nil,           -- "search", "name" or "seed": where typing goes
     name = "New World",
     seed = "",
     game_mode = "survival",
-    mapgen_style = "normal",
-    flat_layers = {
-        { block = "grass", depth = "1" },
-        { block = "dirt", depth = "3" },
-        { block = "bedrock", depth = "1" },
-    },
+    world_type = "default",   -- "default" or "superflat"
+    flat_layers = nil,        -- the superflat layers, top first: { { block = "grass", depth = 1 }, ... }
+    flat_biome = "plains",
     message = nil,
     game = nil,
     mods = nil,            -- the Mods dialog's list
@@ -174,6 +176,7 @@ end
 local function button(b, mx, my, S, fs)
     local enabled = b.enabled ~= false
     local hov = enabled and inside(mx, my, b.x, b.y, b.w, b.h)
+    if hov and narrator and narrator.hover then narrator.hover("btn:" .. tostring(b.label), tostring(b.label) .. ", " .. narrator.word("button")) end
     local kind = b.kind or "secondary"
     local tc = C.text
     if kind == "primary" then
@@ -242,6 +245,153 @@ end
 -- DATA
 -- ===========================================================================
 
+-- Superflat worlds: the layers (from the top down) and biome are chosen on the Customize screen below
+local function block_exists(name)
+    if not engine.get_block_id then return false end
+    local id = engine.get_block_id(name)
+    return type(id) == "number" and id > 0
+end
+
+-- ===========================================================================
+-- SUPERFLAT CUSTOMIZATION (the layers, the biome and the presets of a flat world)
+-- ===========================================================================
+
+local FLAT_BIOMES = { "plains", "forest", "birch_forest", "taiga", "snowy_plains", "desert", "savanna",
+                      "jungle", "swamp", "ocean", "the_void" }
+local BIOME_NAMES = { plains = "Plains", forest = "Forest", birch_forest = "Birch Forest", taiga = "Taiga",
+                      snowy_plains = "Snowy Plains", desert = "Desert", savanna = "Savanna", jungle = "Jungle",
+                      swamp = "Swamp", ocean = "Ocean", the_void = "The Void" }
+local MAX_FLAT_LAYERS, MAX_FLAT_HEIGHT = 16, 256
+
+-- Presets, bottom layer first (the way a preset code is written). A block this game doesn't
+-- have is replaced by its fallback; a preset with a block still missing is greyed out.
+local FALLBACK = { sandstone = "sand", cobblestone = "stone", snow = "snow_block" }
+local FLAT_PRESETS2 = {
+    { id = "classic",    name = "Classic Flat",       biome = "plains",
+      layers = { { "bedrock", 1 }, { "dirt", 2 }, { "grass", 1 } } },
+    { id = "tunnelers",  name = "Tunnelers' Dream",   biome = "plains",
+      layers = { { "bedrock", 1 }, { "stone", 230 }, { "dirt", 5 }, { "grass", 1 } } },
+    { id = "water",      name = "Water World",        biome = "ocean",
+      layers = { { "bedrock", 1 }, { "stone", 52 }, { "sandstone", 8 }, { "sand", 8 }, { "water", 90 } } },
+    { id = "overworld",  name = "Overworld Survival", biome = "plains",
+      layers = { { "bedrock", 1 }, { "stone", 59 }, { "dirt", 3 }, { "grass", 1 } } },
+    { id = "snowy",      name = "Snowy Kingdom",      biome = "snowy_plains",
+      layers = { { "bedrock", 1 }, { "stone", 59 }, { "dirt", 3 }, { "grass", 1 }, { "snow", 1 } } },
+    { id = "pit",        name = "Bottomless Pit",     biome = "plains",
+      layers = { { "cobblestone", 2 }, { "dirt", 2 }, { "grass", 1 } } },
+    { id = "desert",     name = "Desert",             biome = "desert",
+      layers = { { "bedrock", 1 }, { "stone", 3 }, { "sandstone", 52 }, { "sand", 8 } } },
+    { id = "redstone",   name = "Redstone Ready",     biome = "desert",
+      layers = { { "bedrock", 1 }, { "stone", 3 }, { "sandstone", 116 } } },
+    { id = "void",       name = "The Void",           biome = "the_void",
+      layers = { { "air", 1 } } },
+}
+
+local function flat_block_ok(name)
+    return name == "air" or block_exists(name)
+end
+local function flat_block_pick(name)
+    if flat_block_ok(name) then return name end
+    local f = FALLBACK[name]
+    if f and flat_block_ok(f) then return f end
+    return nil
+end
+-- a preset as top-first layers { { block, depth } }, or nil when this game lacks a block
+local function preset_layers(p)
+    local out = {}
+    for i = #p.layers, 1, -1 do
+        local b = flat_block_pick(p.layers[i][1])
+        if not b then return nil end
+        out[#out + 1] = { block = b, depth = p.layers[i][2] }
+    end
+    return out
+end
+
+local function T2(key, default, ...)
+    if lang.has and lang.has(key) then return lang.t(key, ...) end
+    if select("#", ...) == 0 then return default end
+    local ok, out = pcall(string.format, default, ...)
+    return ok and out or default
+end
+local function block_label(name)
+    if name == "air" then return T2("flatc.air", "Air") end
+    local d = engine.get_block_description and engine.get_block_description(name)
+    if d and d ~= "" then return d end
+    return name
+end
+local function biome_label(id) return T2("flatc.b_" .. id, BIOME_NAMES[id] or id) end
+
+local function flat_total(layers)
+    local t = 0
+    for _, l in ipairs(layers) do t = t + l.depth end
+    return t
+end
+local function flat_copy(layers)
+    local out = {}
+    for i, l in ipairs(layers) do out[i] = { block = l.block, depth = l.depth } end
+    return out
+end
+local function flat_text(layers)   -- the mapgen's world option: top first, "block:depth,..."
+    local parts = {}
+    for _, l in ipairs(layers) do parts[#parts + 1] = l.block .. ":" .. l.depth end
+    return table.concat(parts, ",")
+end
+
+-- Preset codes, written bottom to top: "bedrock,2*dirt,grass;plains"
+local MC_NAMES = { grass_block = "grass", deepslate = "stone", cobbled_deepslate = "stone", snow = "snow",
+               oak_planks = "planks", water = "water", lava = "lava" }
+local function code_of(layers, biome)
+    local parts = {}
+    for i = #layers, 1, -1 do
+        local l = layers[i]
+        parts[#parts + 1] = (l.depth > 1 and (l.depth .. "*") or "") .. l.block
+    end
+    return table.concat(parts, ",") .. ";" .. biome
+end
+local function parse_code(code)
+    local layer_part, biome_part = code:match("^([^;]*);?([^;]*)")
+    if not layer_part or layer_part == "" then return nil end
+    local layers = {}
+    for raw in layer_part:gmatch("[^,]+") do
+        local entry = raw:gsub("%s", "")     -- (a loop variable can't be assigned to)
+        local n, name = entry:match("^(%d+)%*(.+)$")
+        if not n then n, name = 1, entry end
+        name = name:gsub("^minecraft:", "")
+        name = MC_NAMES[name] or name
+        n = tonumber(n)
+        if not n or n < 1 or not name:match("^[%w_:%-%.]+$") then return nil end
+        if not flat_block_ok(name) then
+            local f = FALLBACK[name]
+            if f and flat_block_ok(f) then name = f else return nil, name end
+        end
+        table.insert(layers, 1, { block = name, depth = n })   -- (the code is bottom first)
+    end
+    if #layers == 0 or #layers > MAX_FLAT_LAYERS or flat_total(layers) > MAX_FLAT_HEIGHT then return nil end
+    biome_part = (biome_part or ""):gsub("^minecraft:", "")
+    local biome = "plains"
+    for _, b in ipairs(FLAT_BIOMES) do if b == biome_part then biome = b end end
+    return layers, biome
+end
+
+local function flat_default()
+    local p = FLAT_PRESETS2[1]
+    return preset_layers(p) or { { block = "grass", depth = 1 }, { block = "dirt", depth = 2 }, { block = "bedrock", depth = 1 } }, p.biome
+end
+
+-- Every block the game has, by its name as the player sees it ("Air" first)
+local all_blocks_cache
+local function all_blocks()
+    if all_blocks_cache then return all_blocks_cache end
+    local out = {}
+    for _, name in ipairs(engine.list_blocks and engine.list_blocks() or {}) do
+        if block_exists(name) then out[#out + 1] = { name = name, label = block_label(name) } end
+    end
+    table.sort(out, function(a, b) return a.label:lower() < b.label:lower() end)
+    table.insert(out, 1, { name = "air", label = block_label("air") })
+    all_blocks_cache = out
+    return out
+end
+
 local function has_game_modes()
     return type(survival) == "table" and survival.set_mode ~= nil
 end
@@ -292,53 +442,30 @@ end
 
 local function open_create()
     state.dialog = "create"
-    state.name = "New World"
+    state.name = T("create.default_name")
     state.seed = ""
     state.focus = "name"
     te.reset("world:name")
     te.reset("world:seed")
     state.message = nil
     state.game_mode = (has_game_modes() and survival.settings and survival.settings.default_mode) or "survival"
-    state.mapgen_style = "normal"
-    state.flat_layers = {
-        { block = "grass", depth = "1" },
-        { block = "dirt", depth = "3" },
-        { block = "bedrock", depth = "1" },
-    }
-end
-
-local function serialize_flat_layers()
-    if #state.flat_layers == 0 or #state.flat_layers > 8 then
-        return nil, "Superflat needs between 1 and 8 layers."
-    end
-    local encoded, total = {}, 0
-    for i, layer in ipairs(state.flat_layers) do
-        local block = layer.block:match("^%s*(.-)%s*$")
-        local depth = tonumber(layer.depth)
-        if block == "" or not block:match("^[%w_:%-%.]+$") then
-            return nil, "Layer " .. i .. " needs a valid block name."
-        end
-        if not depth or depth < 1 or depth > 256 or depth ~= math.floor(depth) then
-            return nil, "Layer " .. i .. " depth must be a whole number from 1 to 256."
-        end
-        local id = engine.get_block_id and engine.get_block_id(block)
-        if not id or id == 0 then
-            return nil, "Unknown block in layer " .. i .. ": " .. block
-        end
-        total = total + depth
-        if total > 256 then return nil, "Superflat layers cannot exceed 256 blocks total." end
-        encoded[#encoded + 1] = block .. ":" .. depth
-    end
-    return table.concat(encoded, ","), nil
+    state.world_type = "default"
+    state.flat_layers, state.flat_biome = flat_default()
 end
 
 local function create_and_play()
-    local options = has_game_modes() and { game_mode = state.game_mode } or {}
-    options.mapgen_style = state.mapgen_style
-    if state.mapgen_style == "superflat" then
-        local layers, err = serialize_flat_layers()
-        if not layers then state.message = err; return end
-        options.mapgen_layers = layers
+    local options = has_game_modes() and { game_mode = state.game_mode } or nil
+    if state.world_type == "superflat" then
+        local layers = state.flat_layers or {}
+        if #layers == 0 then state.message = T2("flatc.empty", "Add at least one layer"); return end
+        for _, l in ipairs(layers) do
+            if not flat_block_ok(l.block) then state.message = T("create.type_no_blocks"); return end
+        end
+        -- (saved with the world: its terrain is then flat every time it's opened, whatever mods are added)
+        options = options or {}
+        options.mapgen_style = "superflat"
+        options.mapgen_layers = flat_text(layers)
+        options.mapgen_flat_biome = state.flat_biome or "plains"
     end
     local folder, err = engine.create_world(state.name, state.seed, options)
     if not folder then state.message = err; return end
@@ -412,7 +539,7 @@ local function layout(W, H)
     -- Header: title, then search and New World on the right
     L.headerH = 44 * S
     L.newBtn = { x = L.cardX + L.cardW - L.pad - 84 * S, y = L.cardY + 13 * S, w = 84 * S, h = 18 * S,
-                 label = "+ New World", kind = "primary", action = open_create }
+                 label = T("world.new"), kind = "primary", action = open_create }
     L.searchF = { x = L.newBtn.x - 8 * S - 130 * S, y = L.newBtn.y, w = 130 * S, h = 18 * S }
 
     -- Body: the list on the left, the details on the right
@@ -435,11 +562,11 @@ local function layout(W, H)
     L.thumbH = math.floor(L.thumbW * 9 / 16)
     L.thumbY = L.bodyY + dp
     local by = L.bodyY + L.bodyH - dp - 20 * S
-    L.playBtn = { x = L.thumbX, y = by - 26 * S, w = L.thumbW, h = 22 * S, label = "Play", kind = "primary",
+    L.playBtn = { x = L.thumbX, y = by - 26 * S, w = L.thumbW, h = 22 * S, label = T("world.play"), kind = "primary",
                   action = play_selected }
     local half = math.floor((L.thumbW - 6 * S) / 2)
-    L.modsBtn = { x = L.thumbX, y = by, w = half, h = 18 * S, label = "Mods", action = open_mods }
-    L.delBtn = { x = L.thumbX + half + 6 * S, y = by, w = L.thumbW - half - 6 * S, h = 18 * S, label = "Delete",
+    L.modsBtn = { x = L.thumbX, y = by, w = half, h = 18 * S, label = T("world.mods"), action = open_mods }
+    L.delBtn = { x = L.thumbX + half + 6 * S, y = by, w = L.thumbW - half - 6 * S, h = 18 * S, label = T("world.delete"),
                  text_color = C.error, action = function() state.dialog = "delete"; state.message = nil end }
 
     -- Footer
@@ -457,83 +584,157 @@ local function dialog_layout(L, W, H, w, h)
     return D
 end
 
+-- The screen's own state (nil while closed)
+local fc
+
+local function open_flatc()
+    fc = { screen = "main", layers = flat_copy(state.flat_layers), biome = state.flat_biome, sel = 1,
+           scroll = 0, message = nil, focus = nil }
+end
+local function close_flatc(apply)
+    if apply and fc then
+        state.flat_layers, state.flat_biome = flat_copy(fc.layers), fc.biome
+    end
+    fc = nil
+end
+
+local function fc_visible_blocks()
+    local q = (fc.search or ""):lower()
+    local out = {}
+    for _, b in ipairs(all_blocks()) do
+        if q == "" or b.label:lower():find(q, 1, true) or b.name:lower():find(q, 1, true) then out[#out + 1] = b end
+    end
+    return out
+end
+
+local function fc_layout(L, W, H)
+    local S = L.S
+    local D = dialog_layout(L, W, H, 420, 310)
+    local x, w = D.x + 14 * S, D.w - 28 * S
+    D.x0, D.w0 = x, w
+    D.listX, D.listY = x, D.y + 44 * S
+    D.listW = math.floor(w * 0.60)
+    D.rowH = 22 * S
+    D.btn1Y = D.y + D.h - 62 * S
+    D.btn2Y = D.y + D.h - 32 * S
+    D.listH = D.btn1Y - 8 * S - D.listY
+    D.visible = math.max(1, math.floor(D.listH / D.rowH))
+    D.sideX = D.listX + D.listW + 12 * S
+    D.sideW = x + w - D.sideX
+    if fc and fc.screen == "main" then
+        local gap = 6 * S
+        local bw = math.floor((w - 3 * gap) / 4)
+        local has = #fc.layers > 0 and fc.layers[fc.sel] ~= nil
+        D.presets = { x = x, y = D.btn1Y, w = bw, h = 20 * S, label = T2("flatc.presets", "Presets"),
+                      action = function() fc.screen = "presets"; fc.scroll = 0; fc.psel = 1; fc.focus = nil; fc.message = nil
+                          fc.code = code_of(fc.layers, fc.biome) end }
+        D.add = { x = x + (bw + gap), y = D.btn1Y, w = bw, h = 20 * S, label = T2("flatc.add", "Add Layer"),
+                  enabled = #fc.layers < MAX_FLAT_LAYERS, action = function()
+                      fc.screen = "block"; fc.mode = "add"; fc.search = ""; fc.bscroll = 0; fc.focus = nil; fc.message = nil
+                      fc.pick = "dirt"; if not flat_block_ok(fc.pick) then fc.pick = all_blocks()[2] and all_blocks()[2].name or "air" end
+                      fc.count = 1; fc.count_text = "1"
+                      for i, b in ipairs(all_blocks()) do if b.name == fc.pick then fc.bscroll = math.max(0, i - 3) end end end }
+        D.edit = { x = x + 2 * (bw + gap), y = D.btn1Y, w = bw, h = 20 * S, label = T2("flatc.edit", "Edit Layer"),
+                   enabled = has, action = function()
+                       local l = fc.layers[fc.sel]
+                       fc.screen = "block"; fc.mode = "edit"; fc.search = ""; fc.bscroll = 0; fc.focus = nil; fc.message = nil
+                       fc.pick = l.block; fc.count = l.depth; fc.count_text = tostring(l.depth)
+                       for i, b in ipairs(all_blocks()) do if b.name == l.block then fc.bscroll = math.max(0, i - 3) end end end }
+        D.remove = { x = x + 3 * (bw + gap), y = D.btn1Y, w = bw, h = 20 * S, label = T2("flatc.remove", "Remove Layer"),
+                     enabled = has, action = function()
+                         table.remove(fc.layers, fc.sel)
+                         fc.sel = math.max(1, math.min(fc.sel, #fc.layers)); fc.message = nil end }
+        local bw2 = math.floor((w - 2 * gap) / 3)
+        D.reset = { x = x, y = D.btn2Y, w = bw2, h = 20 * S, label = T2("flatc.reset", "Reset"),
+                    action = function() fc.layers, fc.biome = flat_default(); fc.sel = 1; fc.scroll = 0; fc.message = nil end }
+        D.cancel = { x = x + bw2 + gap, y = D.btn2Y, w = bw2, h = 20 * S, label = T("gui.cancel"), action = function() close_flatc(false) end }
+        D.ok = { x = x + 2 * (bw2 + gap), y = D.btn2Y, w = w - 2 * (bw2 + gap), h = 20 * S, label = T("gui.done"), kind = "primary",
+                 enabled = #fc.layers > 0, action = function() close_flatc(true) end }
+        -- biome: arrows either side of its name
+        D.biomeL = { x = D.sideX, y = D.listY + 14 * S, w = 18 * S, h = 20 * S, label = "<",
+                     action = function() fc.biome = (function() for i, b in ipairs(FLAT_BIOMES) do if b == fc.biome then return FLAT_BIOMES[(i - 2) % #FLAT_BIOMES + 1] end end return "plains" end)() end }
+        D.biomeR = { x = D.sideX + D.sideW - 18 * S, y = D.biomeL.y, w = 18 * S, h = 20 * S, label = ">",
+                     action = function() fc.biome = (function() for i, b in ipairs(FLAT_BIOMES) do if b == fc.biome then return FLAT_BIOMES[i % #FLAT_BIOMES + 1] end end return "plains" end)() end }
+    elseif fc and fc.screen == "presets" then
+        local gap = 6 * S
+        D.codeLabelY = D.btn1Y - 4 * S
+        D.codeF = { x = x, y = D.btn1Y + 8 * S, w = w, h = 18 * S }
+        D.listH = D.btn1Y - 8 * S - D.listY
+        D.listW = w
+        D.visible = math.max(1, math.floor(D.listH / D.rowH))
+        local bw2 = math.floor((w - gap) / 2)
+        D.cancel = { x = x, y = D.btn2Y, w = bw2, h = 20 * S, label = T("gui.cancel"),
+                     action = function() fc.screen = "main"; fc.focus = nil; fc.message = nil end }
+        D.ok = { x = x + bw2 + gap, y = D.btn2Y, w = w - bw2 - gap, h = 20 * S, label = T2("flatc.use_preset", "Use Preset"), kind = "primary",
+                 action = function()
+                     local layers, biome = parse_code(fc.code or "")
+                     if not layers then fc.message = T2("flatc.bad_code", "That preset code can't be read here"); return end
+                     fc.layers, fc.biome, fc.sel, fc.scroll = layers, biome, 1, 0
+                     fc.screen = "main"; fc.focus = nil; fc.message = nil end }
+    elseif fc and fc.screen == "block" then
+        local gap = 6 * S
+        D.searchF = { x = D.listX, y = D.y + 40 * S, w = D.listW, h = 18 * S }
+        D.listY = D.searchF.y + 24 * S
+        D.listH = D.btn1Y + 14 * S - D.listY
+        D.visible = math.max(1, math.floor(D.listH / D.rowH))
+        D.countLabelY = D.y + 40 * S
+        D.minus = { x = D.sideX, y = D.countLabelY + 14 * S, w = 18 * S, h = 18 * S, label = "-",
+                    action = function() fc.count = math.max(1, (fc.count or 1) - 1); fc.count_text = tostring(fc.count) end }
+        D.countF = { x = D.sideX + 22 * S, y = D.minus.y, w = D.sideW - 44 * S, h = 18 * S }
+        D.plus = { x = D.sideX + D.sideW - 18 * S, y = D.minus.y, w = 18 * S, h = 18 * S, label = "+",
+                   action = function() fc.count = (fc.count or 1) + 1; fc.count_text = tostring(fc.count) end }
+        local bw2 = math.floor((w - gap) / 2)
+        D.cancel = { x = x, y = D.btn2Y, w = bw2, h = 20 * S, label = T("gui.cancel"),
+                     action = function() fc.screen = "main"; fc.focus = nil; fc.message = nil end }
+        D.ok = { x = x + bw2 + gap, y = D.btn2Y, w = w - bw2 - gap, h = 20 * S, label = T("gui.done"), kind = "primary",
+                 action = function()
+                     local n = math.floor(tonumber(fc.count_text) or fc.count or 1)
+                     local others = flat_total(fc.layers) - ((fc.mode == "edit" and fc.layers[fc.sel]) and fc.layers[fc.sel].depth or 0)
+                     if n < 1 then n = 1 end
+                     if others + n > MAX_FLAT_HEIGHT then
+                         fc.message = T2("flatc.too_tall", "A flat world can be at most 256 blocks tall"); return
+                     end
+                     if fc.mode == "edit" and fc.layers[fc.sel] then
+                         fc.layers[fc.sel] = { block = fc.pick, depth = n }
+                     else
+                         local at = math.max(1, math.min(fc.sel, #fc.layers + 1))
+                         if #fc.layers == 0 then at = 1 end
+                         table.insert(fc.layers, at, { block = fc.pick, depth = n })
+                         fc.sel = at
+                     end
+                     fc.screen = "main"; fc.focus = nil; fc.message = nil end }
+    end
+    return D
+end
+
 local function create_layout(L, W, H)
     local S = L.S
-    local game_modes = has_game_modes()
-    local superflat = state.mapgen_style == "superflat"
-    local height
-    if superflat then
-        height = (game_modes and 288 or 228) + #state.flat_layers * 22
-    else
-        height = game_modes and 252 or 194
-    end
-    local D = dialog_layout(L, W, H, 280, height)
+    local D = dialog_layout(L, W, H, 280, (has_game_modes() and 214 or 168) + 52)
     local x, w = D.x + 16 * S, D.w - 32 * S
     D.nameLabelY = D.y + 40 * S
     D.nameF = { x = x, y = D.nameLabelY + 12 * S, w = w, h = 18 * S }
     D.seedLabelY = D.nameF.y + 26 * S
     D.seedF = { x = x, y = D.seedLabelY + 12 * S, w = w, h = 18 * S }
+    local below = D.seedF.y + 26 * S
     if has_game_modes() then
-        D.modeLabelY = D.seedF.y + 26 * S
+        D.modeLabelY = below
         D.modes = { x = x, y = D.modeLabelY + 12 * S, w = w, h = 20 * S }
         D.modeTextY = D.modes.y + 24 * S
+        below = D.modeTextY + 18 * S
     end
-    D.mapgenLabelY = D.modeTextY and (D.modeTextY + 6 * S) or (D.seedF.y + 26 * S)
-    D.mapgenButtons = {}
-    local mapgenW = (w - 4 * S) / 2
-    for i, choice in ipairs({ { "normal", "Game default" }, { "superflat", "Superflat" } }) do
-        local style, label = choice[1], choice[2]
-        D.mapgenButtons[i] = {
-            x = x + (i - 1) * (mapgenW + 4 * S), y = D.mapgenLabelY + 12 * S,
-            w = mapgenW, h = 20 * S, label = label,
-            kind = state.mapgen_style == style and "primary" or "secondary",
-            action = function()
-                state.mapgen_style = style
-                if style ~= "superflat" and state.focus and state.focus:match("^layer_") then
-                    state.focus = nil
-                end
-                state.message = nil
-            end,
-        }
-    end
-    if superflat then
-        D.layersLabelY = D.mapgenButtons[1].y + 22 * S
-        D.layerRows = {}
-        for i, layer in ipairs(state.flat_layers) do
-            local index = i
-            local y = D.layersLabelY + 12 * S + (i - 1) * 20 * S
-            local removeW, depthW = 20 * S, 42 * S
-            D.layerRows[i] = {
-                block = { x = x, y = y, w = w - depthW - removeW - 8 * S, h = 18 * S },
-                depth = { x = x + w - depthW - removeW - 4 * S, y = y, w = depthW, h = 18 * S },
-                remove = {
-                    x = x + w - removeW, y = y, w = removeW, h = 18 * S, label = "X",
-                    enabled = #state.flat_layers > 1,
-                    action = function()
-                        table.remove(state.flat_layers, index)
-                        state.focus = nil
-                        state.message = nil
-                    end,
-                },
-                value = layer,
-            }
-        end
-        local addY = D.layersLabelY + 12 * S + #state.flat_layers * 20 * S
-        D.addLayer = {
-            x = x, y = addY, w = 78 * S, h = 18 * S, label = "Add layer",
-            enabled = #state.flat_layers < 8,
-            action = function()
-                if #state.flat_layers < 8 then
-                    state.flat_layers[#state.flat_layers + 1] = { block = "dirt", depth = "1" }
-                end
-                state.message = nil
-            end,
-        }
+    D.typeLabelY = below
+    D.types = { x = x, y = D.typeLabelY + 12 * S, w = w, h = 20 * S }
+    D.typeTextY = D.types.y + 24 * S
+    if state.world_type == "superflat" then
+        local n = #(state.flat_layers or {})
+        D.custom = { x = x, y = D.typeTextY, w = w, h = 18 * S,
+                     label = T2("flatc.customize", "Customize") .. "  (" .. T2("flatc.count", "%s layers", n) .. ", " .. biome_label(state.flat_biome or "plains") .. ")",
+                     action = open_flatc }
     end
     local bw = math.floor((w - 8 * S) / 2)
-    D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = "Cancel",
+    D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = T("gui.cancel"),
                  action = function() state.dialog = nil; state.focus = nil; state.message = nil end }
-    D.ok = { x = x + bw + 8 * S, y = D.cancel.y, w = w - bw - 8 * S, h = 20 * S, label = "Create World", kind = "primary",
+    D.ok = { x = x + bw + 8 * S, y = D.cancel.y, w = w - bw - 8 * S, h = 20 * S, label = T("create.button"), kind = "primary",
              action = create_and_play }
     return D
 end
@@ -543,9 +744,9 @@ local function delete_layout(L, W, H)
     local D = dialog_layout(L, W, H, 260, 120)
     local x, w = D.x + 16 * S, D.w - 32 * S
     local bw = math.floor((w - 8 * S) / 2)
-    D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = "Cancel",
+    D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = T("gui.cancel"),
                  action = function() state.dialog = nil end }
-    D.ok = { x = x + bw + 8 * S, y = D.cancel.y, w = w - bw - 8 * S, h = 20 * S, label = "Delete Forever", kind = "danger",
+    D.ok = { x = x + bw + 8 * S, y = D.cancel.y, w = w - bw - 8 * S, h = 20 * S, label = T("delete.confirm"), kind = "danger",
              action = confirm_delete }
     return D
 end
@@ -563,9 +764,9 @@ local function mods_layout(L, W, H)
     for _, m in ipairs((state.mods and state.mods.mods) or {}) do if m.choice ~= nil then any_choice = true end end
     local x, w = D.x + 16 * S, D.w - 32 * S
     local bw = math.floor((w - 8 * S) / 2)
-    D.reset = { x = x, y = D.y + D.h - 30 * S, w = bw, h = 20 * S, label = "Use Game's Mods",
+    D.reset = { x = x, y = D.y + D.h - 30 * S, w = bw, h = 20 * S, label = T("worldmods.use_game"),
                 enabled = any_choice, action = reset_world_mods }
-    D.ok = { x = x + bw + 8 * S, y = D.reset.y, w = w - bw - 8 * S, h = 20 * S, label = "Done", kind = "primary",
+    D.ok = { x = x + bw + 8 * S, y = D.reset.y, w = w - bw - 8 * S, h = 20 * S, label = T("gui.done"), kind = "primary",
              action = function() state.dialog = nil; state.message = nil end }
     return D
 end
@@ -578,11 +779,11 @@ local function draw_mode_pill(mode, x, y, S, fs)
     local info = MODE_INFO[mode]
     if not info then return x end
     local f = fs * 0.62
-    local w = text_width(info.label, f) + 8 * S
+    local w = text_width(mode_label(mode), f) + 8 * S
     local h = 10 * S
     box(x, y, w, h, S, info.color, 0.22)
     outline(x, y, w, h, S, info.color)
-    text_center(info.label, x + w / 2, y, h, f, { info.color[1] * 0.4 + 0.6, info.color[2] * 0.4 + 0.6, info.color[3] * 0.4 + 0.6, 1 }, false, S)
+    text_center(mode_label(mode), x + w / 2, y, h, f, { info.color[1] * 0.4 + 0.6, info.color[2] * 0.4 + 0.6, info.color[3] * 0.4 + 0.6, 1 }, false, S)
     return x + w
 end
 
@@ -606,11 +807,11 @@ local function draw_main(L, W, H, mx, my, interactive)
 
     -- Header
     local count = #state.worlds
-    local gameTitle = (state.game and state.game.title and state.game.title ~= "") and state.game.title or "This game"
-    text("Singleplayer", L.cardX + L.pad, L.cardY + 9 * S, fs * 1.2, C.title, true, S)
-    text(gameTitle .. "  -  " .. count .. (count == 1 and " world" or " worlds"), L.cardX + L.pad,
+    local gameTitle = (state.game and state.game.title and state.game.title ~= "") and state.game.title or T("world.this_game")
+    text(T("world.title"), L.cardX + L.pad, L.cardY + 9 * S, fs * 1.2, C.title, true, S)
+    text(gameTitle .. "  -  " .. count .. " " .. (count == 1 and T("world.count_one") or T("world.count_many")), L.cardX + L.pad,
          L.cardY + 13 * S + text_height(fs * 1.2), fs * 0.68, C.detail, false, S)
-    field(L.searchF, state.search, state.focus == "search", "Search worlds", "world:search", S, fs * 0.85)
+    field(L.searchF, state.search, state.focus == "search", T("world.search"), "world:search", S, fs * 0.85)
     button(L.newBtn, hmx, hmy, S, fs * 0.9)
 
     -- The list
@@ -619,13 +820,13 @@ local function draw_main(L, W, H, mx, my, interactive)
     if #state.worlds == 0 then
         local cx = L.listX + L.listW / 2
         local cy = L.listY + L.listH / 2
-        text_center("No worlds yet", cx, cy - 30 * S, 14 * S, fs * 1.1, C.title, true, S)
-        text_center("Create a world to start playing.", cx, cy - 12 * S, 12 * S, fs * 0.75, C.detail, false, S)
-        L.emptyBtn = { x = cx - 55 * S, y = cy + 8 * S, w = 110 * S, h = 20 * S, label = "Create World",
+        text_center(T("world.none"), cx, cy - 30 * S, 14 * S, fs * 1.1, C.title, true, S)
+        text_center(T("world.none_hint"), cx, cy - 12 * S, 12 * S, fs * 0.75, C.detail, false, S)
+        L.emptyBtn = { x = cx - 55 * S, y = cy + 8 * S, w = 110 * S, h = 20 * S, label = T("create.button"),
                        kind = "primary", action = open_create }
         button(L.emptyBtn, hmx, hmy, S, fs)
     elseif #list == 0 then
-        text_center("No worlds match \"" .. fit(state.search, 120 * S, fs * 0.8) .. "\"",
+        text_center(T("world.no_match", fit(state.search, 120 * S, fs * 0.8)),
                     L.listX + L.listW / 2, L.listY + L.listH / 2 - 8 * S, 16 * S, fs * 0.8, C.detail, false, S)
     end
     for row = 1, L.visible do
@@ -638,6 +839,7 @@ local function draw_main(L, W, H, mx, my, interactive)
             rect(rx, ry + 4 * S, 2 * S, rh - 8 * S, C.accent)
         elseif inside(hmx, hmy, rx, ry, rw, rh) then
             box(rx, ry, rw, rh, S, C.row_hover)
+            if narrator and narrator.hover then narrator.hover("row:world:" .. tostring(w.name), w.name .. (w.game_mode and (", " .. w.game_mode) or "")) end
         end
         local th = rh - 8 * S
         local tw = math.floor(th * 16 / 9)
@@ -672,22 +874,22 @@ local function draw_main(L, W, H, mx, my, interactive)
             text(vt, L.thumbX + L.thumbW - text_width(vt, fs * 0.7), y, fs * 0.7, C.text, false, S)
             y = y + text_height(fs * 0.7) + 6 * S
         end
-        if w.game_mode and MODE_INFO[w.game_mode] then info("Mode", MODE_INFO[w.game_mode].label) end
-        info("Last played", w.played or "-")
-        info("Seed", tostring(w.seed))
+        if w.game_mode and MODE_INFO[w.game_mode] then info(T("world.mode"), mode_label(w.game_mode)) end
+        info(T("world.last_played"), w.played or "-")
+        info(T("world.seed"), tostring(w.seed))
         local n = extra_mods(w)
-        if n then info("Extra mods", n == 0 and "None" or tostring(n)) end
+        if n then info(T("world.extra_mods"), n == 0 and T("world.none_word") or tostring(n)) end
         L.playBtn.enabled = true
         button(L.playBtn, hmx, hmy, S, fs)
         button(L.modsBtn, hmx, hmy, S, fs * 0.85)
         button(L.delBtn, hmx, hmy, S, fs * 0.85)
     else
-        text_center("Select a world", L.detailX + L.detailW / 2, L.bodyY + L.bodyH / 2 - 8 * S, 16 * S, fs * 0.8, C.faint, false, S)
+        text_center(T("world.select"), L.detailX + L.detailW / 2, L.bodyY + L.bodyH / 2 - 8 * S, 16 * S, fs * 0.8, C.faint, false, S)
     end
 
     -- Footer: back, and a hint or a problem
     button(L.backBtn, hmx, hmy, S, fs * 0.85)
-    local note, color = "Double-click a world to play it.", C.faint
+    local note, color = T("world.double_click"), C.faint
     if state.message and not state.dialog then note, color = state.message, C.error end
     text_mid(fit(note, L.cardW - 2 * L.pad - 90 * S, fs * 0.68), L.backBtn.x + L.backBtn.w + 12 * S, L.footerY, L.footerH, fs * 0.68, color, false, S)
 end
@@ -696,13 +898,13 @@ local function draw_create(L, W, H, mx, my)
     local S, fs = L.S, L.fs
     local D = create_layout(L, W, H)
     card(D.x, D.y, D.w, D.h, S)
-    text("Create New World", D.x + 16 * S, D.y + 14 * S, fs * 1.1, C.title, true, S)
-    text("World Name", D.nameF.x, D.nameLabelY, fs * 0.7, C.detail, false, S)
+    text(T("create.title"), D.x + 16 * S, D.y + 14 * S, fs * 1.1, C.title, true, S)
+    text(T("create.name"), D.nameF.x, D.nameLabelY, fs * 0.7, C.detail, false, S)
     field(D.nameF, state.name, state.focus == "name", "", "world:name", S, fs)
-    text("Seed", D.seedF.x, D.seedLabelY, fs * 0.7, C.detail, false, S)
-    field(D.seedF, state.seed, state.focus == "seed", "Random", "world:seed", S, fs)
+    text(T("create.seed"), D.seedF.x, D.seedLabelY, fs * 0.7, C.detail, false, S)
+    field(D.seedF, state.seed, state.focus == "seed", T("create.random"), "world:seed", S, fs)
     if D.modes then
-        text("Game Mode", D.modes.x, D.modeLabelY, fs * 0.7, C.detail, false, S)
+        text(T("create.mode"), D.modes.x, D.modeLabelY, fs * 0.7, C.detail, false, S)
         local seg = D.modes.w / 2
         box(D.modes.x, D.modes.y, D.modes.w, D.modes.h, S, C.control)
         outline(D.modes.x, D.modes.y, D.modes.w, D.modes.h, S, C.control_edge)
@@ -715,24 +917,36 @@ local function draw_create(L, W, H, mx, my)
             elseif inside(mx, my, sx, D.modes.y, seg, D.modes.h) then
                 box(sx + 2 * S, D.modes.y + 2 * S, seg - 4 * S, D.modes.h - 4 * S, S, { 1, 1, 1, 0.08 })
             end
-            text_center(MODE_INFO[id].label, sx + seg / 2, D.modes.y, D.modes.h, fs * 0.85, sel and C.title or C.text, false, S)
+            text_center(mode_label(id), sx + seg / 2, D.modes.y, D.modes.h, fs * 0.85, sel and C.title or C.text, false, S)
         end
-        text(fit(MODE_INFO[state.game_mode].text, D.modes.w, fs * 0.66), D.modes.x, D.modeTextY, fs * 0.66, C.detail, false, S)
+        text(fit(mode_text(state.game_mode), D.modes.w, fs * 0.66), D.modes.x, D.modeTextY, fs * 0.66, C.detail, false, S)
     end
-    text("World Type", D.mapgenButtons[1].x, D.mapgenLabelY, fs * 0.7, C.detail, false, S)
-    button(D.mapgenButtons[1], mx, my, S, fs * 0.75)
-    button(D.mapgenButtons[2], mx, my, S, fs * 0.75)
-    if D.layerRows then
-        text("Superflat layers (top to bottom)", D.layerRows[1].block.x, D.layersLabelY,
-            fs * 0.68, C.detail, false, S)
-        for i, row in ipairs(D.layerRows) do
-            local blockId = "world:flat:block:" .. i
-            local depthId = "world:flat:depth:" .. i
-            field(row.block, row.value.block, state.focus == "layer_block_" .. i, "Block name", blockId, S, fs * 0.68)
-            field(row.depth, row.value.depth, state.focus == "layer_depth_" .. i, "Depth", depthId, S, fs * 0.68)
-            button(row.remove, mx, my, S, fs * 0.65)
+    -- World type: normal terrain, or a flat world (its layers are chosen here, saved with the world)
+    do
+        local can_flat = preset_layers(FLAT_PRESETS2[1]) ~= nil
+        text(T("create.type"), D.types.x, D.typeLabelY, fs * 0.7, C.detail, false, S)
+        local seg = D.types.w / 2
+        box(D.types.x, D.types.y, D.types.w, D.types.h, S, C.control)
+        outline(D.types.x, D.types.y, D.types.w, D.types.h, S, C.control_edge)
+        for i, id in ipairs({ "default", "superflat" }) do
+            local sx = D.types.x + (i - 1) * seg
+            local sel = state.world_type == id
+            local usable = id == "default" or can_flat
+            if sel then
+                box(sx + 2 * S, D.types.y + 2 * S, seg - 4 * S, D.types.h - 4 * S, S, C.accent)
+            elseif usable and inside(mx, my, sx, D.types.y, seg, D.types.h) then
+                box(sx + 2 * S, D.types.y + 2 * S, seg - 4 * S, D.types.h - 4 * S, S, { 1, 1, 1, 0.08 })
+            end
+            text_center(id == "default" and T("create.type_default") or T("create.type_superflat"), sx + seg / 2, D.types.y, D.types.h, fs * 0.85,
+                        sel and C.accent_text or (usable and C.text or C.detail), false, S)
         end
-        button(D.addLayer, mx, my, S, fs * 0.65)
+        if state.world_type == "superflat" then
+            if D.custom then button(D.custom, mx, my, S, fs * 0.85) end
+        elseif not can_flat then
+            text(fit(T("create.type_no_blocks"), D.types.w, fs * 0.66), D.types.x, D.typeTextY, fs * 0.66, C.detail, false, S)
+        else
+            text(fit(T("create.type_default_text"), D.types.w, fs * 0.66), D.types.x, D.typeTextY, fs * 0.66, C.detail, false, S)
+        end
     end
     if state.message then
         text(fit(state.message, D.w - 32 * S, fs * 0.66), D.x + 16 * S, D.cancel.y - 14 * S, fs * 0.66, C.error, false, S)
@@ -746,9 +960,9 @@ local function draw_delete(L, W, H, mx, my)
     local D = delete_layout(L, W, H)
     local w = selected_world()
     card(D.x, D.y, D.w, D.h, S)
-    text("Delete this world?", D.x + 16 * S, D.y + 14 * S, fs * 1.1, C.title, true, S)
+    text(T("delete.title"), D.x + 16 * S, D.y + 14 * S, fs * 1.1, C.title, true, S)
     text(fit("'" .. (w and w.name or "?") .. "' will be deleted forever.", D.w - 32 * S, fs * 0.8), D.x + 16 * S, D.y + 40 * S, fs * 0.8, C.text, false, S)
-    text("This can't be undone.", D.x + 16 * S, D.y + 54 * S, fs * 0.8, C.error, false, S)
+    text(T("delete.warning"), D.x + 16 * S, D.y + 54 * S, fs * 0.8, C.error, false, S)
     button(D.cancel, mx, my, S, fs)
     button(D.ok, mx, my, S, fs)
 end
@@ -759,8 +973,8 @@ local function draw_mods(L, W, H, mx, my)
     local w = selected_world()
     local list = (state.mods and state.mods.mods) or {}
     card(D.x, D.y, D.w, D.h, S)
-    text("Mods for " .. fit(w and w.name or "?", D.w - 120 * S, fs * 1.1), D.x + 16 * S, D.y + 12 * S, fs * 1.1, C.title, true, S)
-    text(state.message or "Switched-on mods run in this world. Changes apply the next time it's opened.",
+    text(T("worldmods.title", fit(w and w.name or "?", D.w - 120 * S, fs * 1.1)), D.x + 16 * S, D.y + 12 * S, fs * 1.1, C.title, true, S)
+    text(state.message or T("worldmods.note"),
          D.x + 16 * S, D.y + 14 * S + text_height(fs * 1.1) + 4 * S, fs * 0.62, state.message and C.error or C.detail, false, S)
     state.mods_scroll = clamp(state.mods_scroll, 0, math.max(0, #list - D.visible))
     for row = 1, D.visible do
@@ -780,10 +994,10 @@ local function draw_mods(L, W, H, mx, my)
         local tw = sx - rx - 20 * S
         text(fit(m.title or m.id, tw, fs * 0.9), rx + 8 * S, ry + 4 * S, fs * 0.9, locked and C.detail or C.text, false, S)
         local how
-        if m.source ~= "Global" then how = "Part of the game"
-        elseif m.required then how = "Required"
-        elseif m.choice ~= nil then how = "Set for this world"
-        else how = "The game's choice" end
+        if m.source ~= "Global" then how = T("worldmods.part_of_game")
+        elseif m.required then how = T("worldmods.required")
+        elseif m.choice ~= nil then how = T("worldmods.set_for_world")
+        else how = T("worldmods.game_choice") end
         if m.description and m.description ~= "" then how = how .. "  -  " .. m.description end
         text(fit(how, tw, fs * 0.62), rx + 8 * S, ry + rh - 4 * S - text_height(fs * 0.62), fs * 0.62, C.faint, false, S)
     end
@@ -796,6 +1010,229 @@ local function draw_mods(L, W, H, mx, my)
     end
     button(D.reset, mx, my, S, fs * 0.85)
     button(D.ok, mx, my, S, fs)
+end
+
+local function fc_scrollbar(D, count, scroll)
+    local S = D.S
+    if count <= D.visible then return end
+    local trackX = D.listX + D.listW - 3 * S
+    rect(trackX, D.listY, 2 * S, D.listH, { 1, 1, 1, 0.05 })
+    local th = math.max(16 * S, math.floor(D.listH * D.visible / count))
+    local ty = D.listY + math.floor((D.listH - th) * scroll / math.max(1, count - D.visible))
+    rect(trackX, ty, 2 * S, th, { 1, 1, 1, 0.35 })
+end
+
+local function draw_flatc(L, W, H, mx, my)
+    local S, fs = L.S, L.fs
+    local D = fc_layout(L, W, H)
+    D.S = S
+    card(D.x, D.y, D.w, D.h, S)
+    local titles = { main = T2("flatc.title", "Customize Superflat World"), presets = T2("flatc.presets_title", "Presets"),
+                     block = (fc.mode == "edit") and T2("flatc.edit", "Edit Layer") or T2("flatc.add", "Add Layer") }
+    text(titles[fc.screen], D.x + 16 * S, D.y + 12 * S, fs * 1.1, C.title, true, S)
+    local sub = fc.message
+    if fc.screen == "main" then sub = sub or T2("flatc.layers_note", "Layers, from the top down. Add Layer puts one above the selected layer.")
+    elseif fc.screen == "presets" then sub = sub or T2("flatc.presets_note", "Pick a layout, or type a preset code.")
+    else sub = sub or T2("flatc.block_note", "Choose the block and how thick the layer is.") end
+    text(fit(sub, D.w - 32 * S, fs * 0.66), D.x + 16 * S, D.y + 14 * S + text_height(fs * 1.1) + 3 * S, fs * 0.66,
+         fc.message and C.error or C.detail, false, S)
+
+    if fc.screen == "main" then
+        local layers = fc.layers
+        local total = flat_total(layers)
+        box(D.listX, D.listY, D.listW, D.listH, S, C.panel_dark)
+        fc.scroll = clamp(fc.scroll, 0, math.max(0, #layers - D.visible))
+        local above = 0
+        for i = 1, #layers do
+            local l = layers[i]
+            local top, bottom = total - 1 - above, total - above - l.depth
+            above = above + l.depth
+            local row = i - fc.scroll
+            if row >= 1 and row <= D.visible then
+                local rx, ry, rw, rh = D.listX + 3 * S, D.listY + (row - 1) * D.rowH + S, D.listW - 9 * S, D.rowH - 2 * S
+                if i == fc.sel then
+                    box(rx, ry, rw, rh, 2 * S, C.row_selected); rect(rx, ry + 3 * S, 2 * S, rh - 6 * S, C.accent)
+                elseif inside(mx, my, rx, ry, rw, rh) then box(rx, ry, rw, rh, 2 * S, C.row_hover) end
+                local right = (top == bottom) and T2("flatc.layer_n", "Layer %s", top) or T2("flatc.layers_n", "Layers %s-%s", bottom, top)
+                local rwid = text_width(right, fs * 0.75)
+                text_mid(fit(((l.depth > 1) and (l.depth .. "x ") or "") .. block_label(l.block), rw - rwid - 22 * S, fs * 0.9),
+                         rx + 9 * S, ry, rh, fs * 0.9, C.text, false, S)
+                text_mid(right, rx + rw - rwid - 6 * S, ry, rh, fs * 0.75, C.detail, false, S)
+            end
+        end
+        if #layers == 0 then
+            text_center(T2("flatc.empty", "Add at least one layer"), D.listX + D.listW / 2, D.listY, D.listH, fs * 0.8, C.detail, false, S)
+        end
+        fc_scrollbar(D, #layers, fc.scroll)
+        -- the side: biome, height
+        text(T2("flatc.biome", "Biome"), D.sideX, D.listY, fs * 0.7, C.detail, false, S)
+        button(D.biomeL, mx, my, S, fs); button(D.biomeR, mx, my, S, fs)
+        local nx = D.sideX + 22 * S
+        box(nx, D.biomeL.y, D.sideW - 44 * S, D.biomeL.h, S, C.control)
+        outline(nx, D.biomeL.y, D.sideW - 44 * S, D.biomeL.h, S, C.control_edge)
+        text_center(fit(biome_label(fc.biome), D.sideW - 50 * S, fs * 0.85), nx + (D.sideW - 44 * S) / 2, D.biomeL.y, D.biomeL.h, fs * 0.85, C.text, false, S)
+        text(T2("flatc.height", "Height: %s blocks", total), D.sideX, D.biomeL.y + 30 * S, fs * 0.8, C.text, false, S)
+        text(T2("flatc.count", "%s layers", #layers), D.sideX, D.biomeL.y + 30 * S + text_height(fs * 0.8) + 4 * S, fs * 0.8, C.detail, false, S)
+        text(fit(T2("flatc.code_note", "Code"), D.sideW, fs * 0.66), D.sideX, D.biomeL.y + 64 * S, fs * 0.66, C.faint, false, S)
+        local code = code_of(layers, fc.biome)
+        local lines = {}
+        local line = ""
+        for part in code:gmatch("[^,]+") do
+            local try = (line == "") and part or (line .. "," .. part)
+            if text_width(try, fs * 0.62) > D.sideW and line ~= "" then lines[#lines + 1] = line .. ","; line = part else line = try end
+        end
+        lines[#lines + 1] = line
+        for i, ln in ipairs(lines) do
+            if i > 6 then break end
+            text(ln, D.sideX, D.biomeL.y + 64 * S + (text_height(fs * 0.66) + 2 * S) * i, fs * 0.62, C.detail, false, S)
+        end
+        for _, b in ipairs({ D.presets, D.add, D.edit, D.remove }) do button(b, mx, my, S, fs * 0.85) end
+        button(D.reset, mx, my, S, fs); button(D.cancel, mx, my, S, fs); button(D.ok, mx, my, S, fs)
+
+    elseif fc.screen == "presets" then
+        box(D.listX, D.listY, D.listW, D.listH, S, C.panel_dark)
+        fc.scroll = clamp(fc.scroll, 0, math.max(0, #FLAT_PRESETS2 - D.visible))
+        for i = 1, D.visible do
+            local idx = i + fc.scroll
+            local p = FLAT_PRESETS2[idx]
+            if not p then break end
+            local layers = preset_layers(p)
+            local rx, ry, rw, rh = D.listX + 3 * S, D.listY + (i - 1) * D.rowH + S, D.listW - 9 * S, D.rowH - 2 * S
+            if idx == fc.psel then
+                box(rx, ry, rw, rh, 2 * S, C.row_selected); rect(rx, ry + 3 * S, 2 * S, rh - 6 * S, C.accent)
+            elseif layers and inside(mx, my, rx, ry, rw, rh) then box(rx, ry, rw, rh, 2 * S, C.row_hover) end
+            local col = layers and C.text or C.faint
+            local nm = T2("flatc.p_" .. p.id, p.name)
+            local info = layers and (flat_total(layers) .. "  -  " .. biome_label(p.biome)) or T2("flatc.p_missing", "This game lacks a block it needs")
+            local iw = text_width(info, fs * 0.7)
+            text_mid(fit(nm, rw - iw - 24 * S, fs * 0.9), rx + 9 * S, ry, rh, fs * 0.9, col, false, S)
+            text_mid(info, rx + rw - iw - 6 * S, ry, rh, fs * 0.7, C.detail, false, S)
+        end
+        fc_scrollbar(D, #FLAT_PRESETS2, fc.scroll)
+        text(T2("flatc.code", "Preset code"), D.codeF.x, D.codeLabelY - 4 * S, fs * 0.66, C.detail, false, S)
+        field(D.codeF, fc.code or "", fc.focus == "code", "", "flat:code", S, fs * 0.85)
+        button(D.cancel, mx, my, S, fs); button(D.ok, mx, my, S, fs)
+
+    elseif fc.screen == "block" then
+        field(D.searchF, fc.search or "", fc.focus == "search", T2("flatc.search", "Search"), "flat:search", S, fs * 0.9)
+        box(D.listX, D.listY, D.listW, D.listH, S, C.panel_dark)
+        local list = fc_visible_blocks()
+        fc.bscroll = clamp(fc.bscroll, 0, math.max(0, #list - D.visible))
+        for i = 1, D.visible do
+            local b = list[i + fc.bscroll]
+            if not b then break end
+            local rx, ry, rw, rh = D.listX + 3 * S, D.listY + (i - 1) * D.rowH + S, D.listW - 9 * S, D.rowH - 2 * S
+            if b.name == fc.pick then
+                box(rx, ry, rw, rh, 2 * S, C.row_selected); rect(rx, ry + 3 * S, 2 * S, rh - 6 * S, C.accent)
+            elseif inside(mx, my, rx, ry, rw, rh) then box(rx, ry, rw, rh, 2 * S, C.row_hover) end
+            local nw = text_width(b.name, fs * 0.65)
+            text_mid(fit(b.label, rw - nw - 24 * S, fs * 0.9), rx + 9 * S, ry, rh, fs * 0.9, C.text, false, S)
+            text_mid(b.name, rx + rw - nw - 6 * S, ry, rh, fs * 0.65, C.faint, false, S)
+        end
+        D.listW = D.listW  -- (scrollbar uses D.listH)
+        fc_scrollbar(D, #list, fc.bscroll)
+        text(T2("flatc.thickness", "Thickness"), D.sideX, D.countLabelY, fs * 0.7, C.detail, false, S)
+        button(D.minus, mx, my, S, fs); button(D.plus, mx, my, S, fs)
+        field(D.countF, fc.count_text or "", fc.focus == "count", "1", "flat:count", S, fs)
+        text(fit(block_label(fc.pick or "air"), D.sideW, fs * 0.85), D.sideX, D.countF.y + 30 * S, fs * 0.85, C.title, false, S)
+        button(D.cancel, mx, my, S, fs); button(D.ok, mx, my, S, fs)
+    end
+end
+
+-- true = the click was used
+local function click_flatc(L, W, H, mx, my)
+    local S = L.S
+    local D = fc_layout(L, W, H)
+    D.S = S
+    local function hit(b) if b and b.enabled ~= false and inside(mx, my, b.x, b.y, b.w, b.h) then b.action(); return true end return false end
+    if fc.screen == "main" then
+        for _, b in ipairs({ D.presets, D.add, D.edit, D.remove, D.reset, D.cancel, D.ok, D.biomeL, D.biomeR }) do
+            if hit(b) then return true end
+        end
+        if inside(mx, my, D.listX, D.listY, D.listW, D.listH) then
+            local i = math.floor((my - D.listY) / D.rowH) + 1 + fc.scroll
+            if fc.layers[i] then
+                local now = ui.get_time()
+                if fc.sel == i and fc.last_click == i and now - (fc.last_time or 0) < DOUBLE_CLICK then D.edit.action() end
+                fc.sel = i; fc.last_click, fc.last_time = i, now
+            end
+        end
+    elseif fc.screen == "presets" then
+        if hit(D.cancel) or hit(D.ok) then return true end
+        if inside(mx, my, D.codeF.x, D.codeF.y, D.codeF.w, D.codeF.h) then
+            fc.focus = "code"; te.focus("flat:code", fc.code or "", mx - (D.codeF.x + 5 * S), L.fs * 0.85); return true
+        end
+        fc.focus = nil
+        if inside(mx, my, D.listX, D.listY, D.listW, D.listH) then
+            local idx = math.floor((my - D.listY) / D.rowH) + 1 + fc.scroll
+            local p = FLAT_PRESETS2[idx]
+            local layers = p and preset_layers(p)
+            if layers then
+                local now = ui.get_time()
+                local double = fc.psel == idx and fc.plast == idx and now - (fc.ptime or 0) < DOUBLE_CLICK
+                fc.psel, fc.plast, fc.ptime = idx, idx, now
+                fc.code = code_of(layers, p.biome)
+                fc.message = nil
+                if double then D.ok.action() end
+            end
+        end
+    elseif fc.screen == "block" then
+        if hit(D.cancel) or hit(D.ok) or hit(D.minus) or hit(D.plus) then return true end
+        if inside(mx, my, D.searchF.x, D.searchF.y, D.searchF.w, D.searchF.h) then
+            fc.focus = "search"; te.focus("flat:search", fc.search or "", mx - (D.searchF.x + 5 * S), L.fs * 0.9); return true
+        end
+        if inside(mx, my, D.countF.x, D.countF.y, D.countF.w, D.countF.h) then
+            fc.focus = "count"; te.focus("flat:count", fc.count_text or "", mx - (D.countF.x + 5 * S), L.fs); return true
+        end
+        fc.focus = nil
+        if inside(mx, my, D.listX, D.listY, D.listW, D.listH) then
+            local b = fc_visible_blocks()[math.floor((my - D.listY) / D.rowH) + 1 + fc.bscroll]
+            if b then fc.pick = b.name end
+        end
+    end
+    return true
+end
+
+local function scroll_flatc(step)
+    if fc.screen == "block" then fc.bscroll = math.max(0, (fc.bscroll or 0) + step)
+    else fc.scroll = math.max(0, (fc.scroll or 0) + step) end
+end
+
+local function key_flatc(key, action, mods)
+    local press = action == ui.actions.PRESS or action == ui.actions.REPEAT
+    if not press then return true end
+    if key == ui.keys.ESCAPE then
+        if fc.focus then fc.focus = nil
+        elseif fc.screen == "main" then close_flatc(false)
+        else fc.screen = "main"; fc.message = nil end
+        return true
+    end
+    if fc.focus == "search" then
+        fc.search = te.key("flat:search", fc.search or "", key, action, mods); fc.bscroll = 0
+    elseif fc.focus == "count" then
+        fc.count_text = te.key("flat:count", fc.count_text or "", key, action, mods)
+        fc.count = tonumber(fc.count_text) or fc.count
+    elseif fc.focus == "code" then
+        fc.code = te.key("flat:code", fc.code or "", key, action, mods)
+    elseif key == ui.keys.UP or key == ui.keys.DOWN then
+        local d = (key == ui.keys.UP) and -1 or 1
+        if fc.screen == "main" and #fc.layers > 0 then
+            fc.sel = clamp(fc.sel + d, 1, #fc.layers)
+            if fc.sel <= fc.scroll then fc.scroll = fc.sel - 1 end
+        end
+    end
+    return true
+end
+
+local function char_flatc(codepoint, ch)
+    if not ch or ch == "" or codepoint < 32 or codepoint >= 127 then return fc.focus ~= nil end
+    if fc.focus == "search" then fc.search = te.insert("flat:search", fc.search or "", ch, 32); fc.bscroll = 0; return true end
+    if fc.focus == "count" then
+        if ch:match("%d") then fc.count_text = te.insert("flat:count", fc.count_text or "", ch, 3); fc.count = tonumber(fc.count_text) or fc.count end
+        return true
+    end
+    if fc.focus == "code" then fc.code = te.insert("flat:code", fc.code or "", ch, 300); return true end
+    return false
 end
 
 -- ===========================================================================
@@ -821,7 +1258,9 @@ function render_world_select(W, H)
     draw_main(L, W, H, mx, my, state.dialog == nil)
     if state.dialog then
         rect(0, 0, W, H, C.dim)
-        if state.dialog == "create" then draw_create(L, W, H, mx, my)
+        if state.dialog == "create" then
+            draw_create(L, W, H, mx, my)
+            if fc then rect(0, 0, W, H, { 0.02, 0.03, 0.05, 0.93 }); draw_flatc(L, W, H, mx, my) end
         elseif state.dialog == "delete" then draw_delete(L, W, H, mx, my)
         elseif state.dialog == "mods" then draw_mods(L, W, H, mx, my) end
     end
@@ -832,17 +1271,10 @@ local function click_button(b, mx, my)
     return false
 end
 
-local function focused_layer_field()
-    if not state.focus then return nil end
-    local part, index = state.focus:match("^layer_(%a+)_(%d+)$")
-    index = tonumber(index)
-    if (part ~= "block" and part ~= "depth") or not index or not state.flat_layers[index] then return nil end
-    return part, index
-end
-
 function handle_world_select_click(mx, my, W, H)
     local L = layout(W, H)
     local S = L.S
+    if fc then click_flatc(L, W, H, mx, my); return true end
     if state.dialog == "create" then
         local D = create_layout(L, W, H)
         if click_button(D.cancel, mx, my) or click_button(D.ok, mx, my) then return true end
@@ -852,27 +1284,12 @@ function handle_world_select_click(mx, my, W, H)
         if inside(mx, my, D.seedF.x, D.seedF.y, D.seedF.w, D.seedF.h) then
             state.focus = "seed"; te.focus("world:seed", state.seed, mx - (D.seedF.x + 5 * S), L.fs); return true
         end
-        if click_button(D.mapgenButtons[1], mx, my) or click_button(D.mapgenButtons[2], mx, my) then return true end
-        if D.layerRows then
-            for i, row in ipairs(D.layerRows) do
-                if click_button(row.remove, mx, my) then return true end
-                if inside(mx, my, row.block.x, row.block.y, row.block.w, row.block.h) then
-                    state.focus = "layer_block_" .. i
-                    te.focus("world:flat:block:" .. i, row.value.block,
-                        mx - (row.block.x + 5 * S), L.fs * 0.68)
-                    return true
-                end
-                if inside(mx, my, row.depth.x, row.depth.y, row.depth.w, row.depth.h) then
-                    state.focus = "layer_depth_" .. i
-                    te.focus("world:flat:depth:" .. i, row.value.depth,
-                        mx - (row.depth.x + 5 * S), L.fs * 0.68)
-                    return true
-                end
-            end
-            if click_button(D.addLayer, mx, my) then return true end
-        end
         if D.modes and inside(mx, my, D.modes.x, D.modes.y, D.modes.w, D.modes.h) then
             state.game_mode = (mx < D.modes.x + D.modes.w / 2) and "survival" or "creative"
+        end
+        if D.custom and click_button(D.custom, mx, my) then return true end
+        if preset_layers(FLAT_PRESETS2[1]) and inside(mx, my, D.types.x, D.types.y, D.types.w, D.types.h) then
+            state.world_type = (mx < D.types.x + D.types.w / 2) and "default" or "superflat"
         end
         return true
     elseif state.dialog == "delete" then
@@ -922,6 +1339,7 @@ end
 
 function handle_world_select_scroll(dy)
     local step = (dy > 0) and -1 or ((dy < 0) and 1 or 0)
+    if fc then scroll_flatc(step); return end
     if state.dialog == "mods" then
         state.mods_scroll = math.max(0, state.mods_scroll + step)
     elseif not state.dialog then
@@ -943,6 +1361,7 @@ end
 
 function handle_world_select_key(key, action, mods)
     local press = action == ui.actions.PRESS or action == ui.actions.REPEAT
+    if fc then return key_flatc(key, action, mods) end
     if state.dialog == "delete" then
         -- Escape cancels. Enter does nothing here on purpose: deleting needs a click.
         if press and key == ui.keys.ESCAPE then state.dialog = nil end
@@ -962,13 +1381,6 @@ function handle_world_select_key(key, action, mods)
             create_and_play()
         elseif state.focus == "name" or state.focus == "seed" then
             state[state.focus] = te.key("world:" .. state.focus, state[state.focus], key, action, mods)
-        else
-            local part, index = focused_layer_field()
-            if part then
-                local layer = state.flat_layers[index]
-                local id = "world:flat:" .. part .. ":" .. index
-                layer[part] = te.key(id, layer[part], key, action, mods)
-            end
         end
         return true
     end
@@ -994,19 +1406,11 @@ function handle_world_select_key(key, action, mods)
 end
 
 function handle_world_select_char(codepoint, ch)
+    if fc then return char_flatc(codepoint, ch) end
     if not ch or ch == "" or codepoint < 32 or codepoint >= 127 then return state.focus ~= nil end
     if state.dialog == "create" and (state.focus == "name" or state.focus == "seed") then
         state[state.focus] = te.insert("world:" .. state.focus, state[state.focus], ch, 32)
         return true
-    end
-    if state.dialog == "create" then
-        local part, index = focused_layer_field()
-        if part then
-            local layer = state.flat_layers[index]
-            local id = "world:flat:" .. part .. ":" .. index
-            layer[part] = te.insert(id, layer[part], ch, part == "block" and 64 or 3)
-            return true
-        end
     end
     if not state.dialog and state.focus == "search" then
         state.search = te.insert("world:search", state.search, ch, 32)

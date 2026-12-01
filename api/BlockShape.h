@@ -15,6 +15,8 @@
 //             Left and right are as you look from the low side toward the step (the way the
 //             stairs face): an outer left corner keeps the step's left quarter.
 //             register_block's `stairs_connect = false`: never automatic (straight unless set).
+//   "layers"  bits 0-3: the layer count minus one (register_block's `layers = { max = 8, soft = true }`); each layer is
+//             1/max of a block high. Soft: the top layer has no collision, so one layer is walked through.
 //   "door"    DoorShape.h
 //   Slabs and stairs can be waterlogged (bit 7): they hold a water source, which flows out of
 //   them like any source (not down through a solid bottom). A double slab is a full block and
@@ -59,7 +61,10 @@ inline int stairShapeFrom(const std::string& name) {
 inline bool isSlab(const BlockProperty& p) { return p.pattern == "slab"; }
 inline bool isStairs(const BlockProperty& p) { return p.pattern == "stairs"; }
 // Shapes that aren't a full block but are drawn and collided with boxes
-inline bool isPartial(const BlockProperty& p) { return isSlab(p) || isStairs(p); }
+inline bool isLayers(const BlockProperty& p) { return p.pattern == "layers"; }
+inline bool isPartial(const BlockProperty& p) { return isSlab(p) || isStairs(p) || isLayers(p); }
+// How many layers a layers block has (1..maxLayers)
+inline int layerCount(const BlockProperty& p, uint8_t meta) { return std::min<int>((meta & 15) + 1, std::max<int>(1, p.maxLayers)); }
 
 // ---- Waterlogging (slabs, stairs) ----
 constexpr uint8_t kWaterlogged = 0x80;
@@ -142,6 +147,11 @@ int stairShape(const BlockProperty& p, uint8_t meta, Get&& get, int& other) {
 // The boxes of a block (0..1 in its cell). Returns how many (0 = nothing to touch).
 template <class Get>
 int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
+    if (isLayers(p)) {
+        const float h = static_cast<float>(layerCount(p, meta)) / static_cast<float>(std::max<int>(1, p.maxLayers));
+        out[0] = { glm::vec3(0.0f), glm::vec3(1.0f, h, 1.0f) };
+        return 1;
+    }
     if (isSlab(p)) {
         const uint8_t half = meta & 3;
         if (half == kSlabDouble) { out[0] = { glm::vec3(0.0f), glm::vec3(1.0f) }; return 1; }
@@ -213,6 +223,11 @@ int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out
         return true;
     };
     const int n = boxes(p, meta, get, out);
+    if (isLayers(p) && p.layersSoft && n == 1) {      // sinks: the top layer isn't there to collide with
+        const int lc = layerCount(p, meta);
+        if (lc <= 1) return 0;
+        out[0].mx.y = static_cast<float>(lc - 1) / static_cast<float>(std::max<int>(1, p.maxLayers));
+    }
     const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
     for (int i = 0; i < n; ++i) { out[i].mn += cell; out[i].mx += cell; }
     return n;
