@@ -141,6 +141,8 @@ target_include_directories(stb INTERFACE "${CMAKE_CURRENT_LIST_DIR}/libs")
 add_executable(BlockSmith
     source/main.cpp
     api/Region.cpp
+    api/GameModeAPI.cpp
+    api/GameModeAPI.h
     source/Diagnostics.cpp
     source/Player.cpp
     source/World.cpp
@@ -150,6 +152,7 @@ add_executable(BlockSmith
     source/PauseMenu.cpp
     source/FontRenderer.cpp
     source/ParticleSystem.cpp
+
     source/Lighting.cpp
     source/Lighting.h
     source/Skybox.cpp

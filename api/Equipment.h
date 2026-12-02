@@ -76,16 +76,10 @@ inline void copyPose(AnimatedModel& from, AnimatedModel& to) {
 
 // Made by the game (main.cpp): a texture from a name, 0 when it can't be found
 inline std::function<GLuint(const std::string&)>& loader() { static std::function<GLuint(const std::string&)> f; return f; }
-// name -> GL texture (0: not found). Emptied for each new session (install): a picture is loaded again, never trusted from an older one
-inline std::unordered_map<std::string, GLuint>& textureCache() { static std::unordered_map<std::string, GLuint> c; return c; }
-inline void forgetTextures() {
-    for (auto& kv : textureCache()) if (kv.second != 0 && glIsTexture(kv.second)) glDeleteTextures(1, &kv.second);
-    textureCache().clear();
-}
 inline GLuint texture(const std::string& name) {
-    auto& cache = textureCache();
+    static std::unordered_map<std::string, GLuint> cache;
     auto it = cache.find(name);
-    if (it != cache.end() && (it->second == 0 || glIsTexture(it->second))) return it->second;
+    if (it != cache.end()) return it->second;
     GLuint id = loader() ? loader()(name) : 0;
     if (id == 0) std::cerr << "[Equipment] worn picture '" << name << "' was not found: it is found by name like any texture of your mods "
                            << "(put it in a mod's textures folder)" << std::endl;
@@ -93,32 +87,25 @@ inline GLuint texture(const std::string& name) {
     return id;
 }
 
-// Draws what `worn` says on `model` (already posed and placed by `world`): legs and feet first, then chest, gloves, head.
-// Layers that lie very close together flicker against each other ("z-fighting"), so two things keep them apart: the armour models
-// give the arms and the left side a hair more room (gen_armor_models.py), and the leggings' hip layer is not drawn at all when a
-// chestplate is worn, because the chestplate covers it completely (in Minecraft too).
+// Draws what `worn` says on `model` (already posed and placed by `world`): legs and feet first, then chest, then head
 inline void drawWorn(AnimatedModel& model, GLuint shader, const glm::mat4& world, const std::map<std::string, std::string>& worn) {
     if (worn.empty() || !model.loaded) return;
     static const char* order[] = { "legs", "feet", "chest", "glove_left", "glove_right", "head" };
     ArmorModels& am = armorModels();
     for (AnimatedModel* m : { am.outer.get(), am.inner.get() }) if (m && m->loaded) copyPose(model, *m);
-    const bool chestWorn = worn.count("chest") != 0 && texture(worn.at("chest")) != 0;
     for (const char* slot : order) {
         auto w = worn.find(slot);
         if (w == worn.end()) continue;
         const GLuint tex = texture(w->second);
         if (tex == 0) continue;
         const SlotLook& look = looks()[slot];
-        const bool legs = std::string(slot) == "legs";
-        std::set<std::string> bones = look.bones;
-        if (legs && chestWorn) bones.erase("lower_body");                       // hidden under the chestplate anyway
-        AnimatedModel* armour = (legs ? am.inner : am.outer).get();
-        if (armour && armour->loaded) armour->drawBones(shader, world, bones, tex, 0.0f);
-        else {                                                                  // no armour models: a shell of the body
+        AnimatedModel* armour = (std::string(slot) == "legs" ? am.inner : am.outer).get();
+        if (armour && armour->loaded) armour->drawBones(shader, world, look.bones, tex, 0.0f);
+        else {                                                                      // no armour models: a shell of the body
             static bool warned = false;
             if (!warned) { warned = true; std::cerr << "[Equipment] no armour models are set (engine.set_armor_models): drawing a shell of the body, "
                                                    << "which expects pictures in the SKIN's layout, not Minecraft's armour layout" << std::endl; }
-            model.drawBones(shader, world, bones, tex, look.inflate);
+            model.drawBones(shader, world, look.bones, tex, look.inflate);
         }
     }
 }
@@ -133,9 +120,7 @@ inline void drawSleeve(AnimatedModel* body, GLuint shader, const std::string& bo
         if (it == local().slots.end()) continue;
         const GLuint tex = texture(it->second);
         if (tex == 0) continue;
-        // In first person the arm points at the camera, so a shell a full pixel thick looks huge: here the armour model's arm is drawn
-        // half a pixel tighter (a negative inflate), which keeps your own hand visible inside the glove
-        if (am.outer && am.outer->loaded) { am.outer->resetPose(); am.outer->drawBone(shader, bone, m, tex, -0.5f / 16.0f); }
+        if (am.outer && am.outer->loaded) { am.outer->resetPose(); am.outer->drawBone(shader, bone, m, tex, 0.0f); }
         else if (body) body->drawBone(shader, bone, m, tex, looks()[slot].inflate);
     }
 }
@@ -144,7 +129,6 @@ inline void install(sol::table engine) {
     // A new session (the game reloads its Lua state when it joins a server): nothing is worn until the new session says so
     if (!local().slots.empty()) { local().slots.clear(); ++local().version; }
     armorModels() = ArmorModels{};
-    forgetTextures();
     engine["set_armor_models"] = [](sol::object outer, sol::optional<sol::object> inner) {
         ArmorModels& am = armorModels();
         am.outer = outer.is<std::shared_ptr<AnimatedModel>>() ? outer.as<std::shared_ptr<AnimatedModel>>() : nullptr;

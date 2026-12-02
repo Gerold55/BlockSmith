@@ -259,7 +259,7 @@ private:
                                    nullptr, OPEN_EXISTING, 0, nullptr);
             if (h == INVALID_HANDLE_VALUE) continue;
             m_h = h; m_edge = edge;
-            m_bt = path.find("00001124") != std::string::npos;                        // the Bluetooth HID service
+            m_bt = path.find("00001124") != std::string::npos || path.find("bth") != std::string::npos;
             found = true;
             break;
         }

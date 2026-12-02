@@ -85,7 +85,7 @@ struct Data {
     std::vector<Event> events;       // this frame's presses and releases
     bool uiContext = false;
     bool sprintLatch = false, sneakLatch = false;
-    double lastScan = -10.0, lastInput = -100.0;
+    double lastScan = -10.0, lastInput = -100.0, missingSince = -1.0;
     float scrollAcc = 0.0f;
     bool wasConnected = false;
     // Bedrock-style input mode: whichever device was touched last
@@ -109,21 +109,17 @@ struct Data {
     // digging feel
     double digAt = -10.0, breakAt = -10.0;
     float digProgress = 0.0f, digTough = 0.0f;
-    int preferred = -1;              // gamepad.use_device(): a joystick id (-1 = automatic)
-    std::string preferredGuid;       // gamepad.use_device("guid"): the same controller after a replug (ids change)
-    std::string layout = "auto";     // button layout for controllers the system does not map: auto | xbox | playstation | nintendo
-    bool rawMode = false;            // reading the joystick directly (not through an SDL mapping)
-    float restLt = -1.0f, restRt = -1.0f; bool restSet = false;   // where a raw trigger axis rests
+    int preferred = -1;              // gamepad.use_device(): a joystick id (-1 = the first one found)
     unsigned short outStrong = 0, outWeak = 0;   // what the motors are told right now
 };
 
 inline Data& D() { static Data d; return d; }
 
 inline void defaultBindings(Config& c) {
-    c.game = {{"a", "jump"},       {"b", "drop"},         {"x", "pick_block"},     {"y", "inventory"},
+    c.game = {{"a", "jump"},        {"b", "sneak_toggle"},   {"x", "pick_block"},    {"y", "inventory"},
               {"lb", "hotbar_prev"}, {"rb", "hotbar_next"}, {"lt", "use"},          {"rt", "attack"},
-              {"start", "pause"},  {"back", "player_list"}, {"l3", "sprint_toggle"}, {"r3", "sneak_toggle"},
-              {"up", "third_person"}, {"down", "chat"},     {"left", "hide_hud"},    {"right", "debug_info"}};
+              {"start", "pause"},  {"back", "player_list"}, {"l3", "sprint_toggle"},{"r3", "third_person"},
+              {"down", "drop"},    {"up", "chat"},          {"left", "hide_hud"},   {"right", "debug_info"}};
     c.ui = {{"a", "click"},   {"x", "right_click"}, {"b", "back"},       {"y", "inventory"},
             {"lb", "scroll_up"}, {"rb", "scroll_down"}, {"start", "back"}, {"back", "player_list"}};
 }
@@ -140,113 +136,50 @@ inline void stick(float& x, float& y, float dz) {
     x *= s; y *= s;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// Reading a controller. Two ways:
-//   * GLFW's gamepad API, when the system has a mapping for the controller (SDL's database): reliable, used when it can be.
-//   * The raw joystick, with a built-in layout (xbox / playstation / nintendo): for every controller the database does not
-//     know. No setup: pick the controller (and, if its buttons come out wrong, the layout) in Settings > Controller.
-// ---------------------------------------------------------------------------------------------------------------------
-struct Layout {
-    const char* id;
-    int btn[BUTTON_COUNT];                 // joystick button index for each Button, -1 = none
-    int lx, ly, rx, ry;                    // stick axes
-    int ltAxis, rtAxis;                    // trigger axes (-1 = none)
-    int ltBtn, rtBtn;                      // trigger buttons (when there is no axis)
-};
-//                        A  B  X  Y  LB RB BK ST GD L3 R3 U  R  D  L
-inline const Layout kLayouts[] = {
-    { "xbox",        { 0, 1, 2, 3, 4, 5, 6, 7,-1, 8, 9,-1,-1,-1,-1 }, 0, 1, 2, 3, 4, 5, -1, -1 },
-    // DirectInput PlayStation pads (DualShock 4, DualSense): Square 0, Cross 1, Circle 2, Triangle 3, L1 4, R1 5, L2 6, R2 7,
-    // Share 8, Options 9, L3 10, R3 11, PS 12. Axes: LX LY RX L2 R2 RY.
-    { "playstation", { 1, 2, 0, 3, 4, 5, 8, 9,12,10,11,-1,-1,-1,-1 }, 0, 1, 2, 5, 3, 4,  6,  7 },
-    { "nintendo",    { 0, 1, 2, 3, 4, 5, 8, 9,12,10,11,-1,-1,-1,-1 }, 0, 1, 2, 3,-1,-1,  6,  7 },
-};
-inline const Layout& layoutFor(const std::string& choice, const std::string& family) {
-    std::string want = choice;
-    if (want == "auto" || want.empty()) want = family == "playstation" ? "playstation" : family == "nintendo" ? "nintendo" : "xbox";
-    for (const Layout& l : kLayouts) if (want == l.id) return l;
-    return kLayouts[0];
-}
-
-inline bool usableJoystick(int j) {      // a controller, not a mouse or a keyboard that shows up as a joystick
-    if (!glfwJoystickPresent(j)) return false;
-    int na = 0, nb = 0;
-    glfwGetJoystickAxes(j, &na); glfwGetJoystickButtons(j, &nb);
-    return na >= 2 && nb >= 6;
-}
-
-inline int pickDevice() {
-    Data& d = D();
-    if (!d.preferredGuid.empty())
-        for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) {
-            if (!glfwJoystickPresent(j)) continue;
-            const char* gd = glfwGetJoystickGUID(j);
-            if (gd && d.preferredGuid == gd) return j;
-        }
-    if (d.preferred >= 0 && glfwJoystickPresent(d.preferred)) return d.preferred;
-    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) if (glfwJoystickIsGamepad(j)) return j;
-    for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j) if (usableJoystick(j)) return j;
-    return -1;
-}
-
-inline bool readRaw(State& s, int jid, const Layout& L) {
-    Data& d = D();
-    int na = 0, nb = 0, nh = 0;
-    const float* a = glfwGetJoystickAxes(jid, &na);
-    const unsigned char* b = glfwGetJoystickButtons(jid, &nb);
-    const unsigned char* h = glfwGetJoystickHats(jid, &nh);
-    if (!a || !b || na < 2) return false;
-    auto ax = [&](int i) { return i >= 0 && i < na ? a[i] : 0.0f; };
-    for (int i = 0; i < BUTTON_COUNT; ++i) {
-        const int k = L.btn[i];
-        s.buttons[i] = k >= 0 && k < nb && b[k] == GLFW_PRESS;
-    }
-    if (h && nh > 0) {
-        s.buttons[DUP]    = (h[0] & GLFW_HAT_UP) != 0;
-        s.buttons[DRIGHT] = (h[0] & GLFW_HAT_RIGHT) != 0;
-        s.buttons[DDOWN]  = (h[0] & GLFW_HAT_DOWN) != 0;
-        s.buttons[DLEFT]  = (h[0] & GLFW_HAT_LEFT) != 0;
-    }
-    s.lx = ax(L.lx); s.ly = ax(L.ly); s.rx = ax(L.rx); s.ry = ax(L.ry);
-    // Triggers: an axis that rests at -1 (0..1 after (a+1)/2) or at 0; the first reading says which
-    if (!d.restSet) {
-        d.restLt = L.ltAxis >= 0 && L.ltAxis < na ? a[L.ltAxis] : -1.0f;
-        d.restRt = L.rtAxis >= 0 && L.rtAxis < na ? a[L.rtAxis] : -1.0f;
-        d.restSet = true;
-    }
-    auto trig = [&](int axis, int btn, float rest) {
-        if (axis >= 0 && axis < na) {
-            const float v = (a[axis] - rest) / std::max(0.2f, 1.0f - rest);
-            return std::max(0.0f, std::min(1.0f, v));
-        }
-        return btn >= 0 && btn < nb && b[btn] == GLFW_PRESS ? 1.0f : 0.0f;
-    };
-    s.lt = trig(L.ltAxis, L.ltBtn, d.restLt);
-    s.rt = trig(L.rtAxis, L.rtBtn, d.restRt);
-    return true;
-}
-
 inline bool readReal(State& s, int& jid, std::string& name) {
     Data& d = D();
     const double now = glfwGetTime();
-    if (jid >= 0 && (!glfwJoystickPresent(jid) || pickDevice() != jid)) jid = -1;
+    if (jid >= 0) {
+        const bool prefMismatch = (D().preferred >= 0 && jid != D().preferred);
+        const bool present = glfwJoystickPresent(jid) == GLFW_TRUE;
+        const bool isPad = glfwJoystickIsGamepad(jid) == GLFW_TRUE;
+        if (prefMismatch || !present) {
+            jid = -1;
+            d.missingSince = -1.0;
+        } else if (!isPad) {
+            if (d.missingSince < 0.0) d.missingSince = now;
+            if (now - d.missingSince > 0.5) {
+                jid = -1;
+                d.missingSince = -1.0;
+            }
+        } else {
+            d.missingSince = -1.0;
+        }
+    }
     if (jid < 0) {
-        if (now - d.lastScan < 0.5) return false;   // look for a controller twice a second
+        if (now - d.lastScan < 0.5) return false;   // look for a pad twice a second
         d.lastScan = now;
-        jid = pickDevice();
+        if (d.preferred >= 0 && glfwJoystickIsGamepad(d.preferred)) jid = d.preferred;
+        else for (int j = GLFW_JOYSTICK_1; j <= GLFW_JOYSTICK_LAST; ++j)
+            if (glfwJoystickIsGamepad(j)) { jid = j; break; }
         if (jid < 0) return false;
-        const bool pad = glfwJoystickIsGamepad(jid) == GLFW_TRUE;
-        const char* n = pad ? glfwGetGamepadName(jid) : glfwGetJoystickName(jid);
+        d.missingSince = -1.0;
+        const char* n = glfwGetGamepadName(jid);
         name = n ? n : "Controller";
         const char* gd = glfwGetJoystickGUID(jid);
         d.guid = gd ? gd : "";
         d.ident = controllerid::identify(d.guid, name);      // (which controller: family, model, features)
-        d.restSet = false;
     }
-    d.rawMode = !(glfwJoystickIsGamepad(jid) == GLFW_TRUE) || d.layout != "auto";
-    if (d.rawMode) return readRaw(s, jid, layoutFor(d.layout, d.ident.family));
     GLFWgamepadstate g;
-    if (!glfwGetGamepadState(jid, &g)) return false;
+    if (!glfwGetGamepadState(jid, &g)) {
+        if (d.missingSince < 0.0) d.missingSince = now;
+        if (now - d.missingSince > 0.5) {
+            jid = -1;
+            d.missingSince = -1.0;
+        }
+        return false;
+    }
+    d.missingSince = -1.0;
     for (int i = 0; i < BUTTON_COUNT; ++i) s.buttons[i] = g.buttons[i] == GLFW_PRESS;
     s.lx = g.axes[GLFW_GAMEPAD_AXIS_LEFT_X];  s.ly = g.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];
     s.rx = g.axes[GLFW_GAMEPAD_AXIS_RIGHT_X]; s.ry = g.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
@@ -261,6 +194,18 @@ inline bool isPlayStation(const std::string& n) {
     return l.find("playstation") != std::string::npos || l.find("dualsense") != std::string::npos ||
            l.find("dualshock") != std::string::npos || l.find("ps4") != std::string::npos ||
            l.find("ps5") != std::string::npos || l.find("sony") != std::string::npos;
+}
+
+inline void refreshDualSense(double now) {
+    Data& d = D();
+    if (!d.connected || !d.cfg.enabled) {
+        if (d.ds.isOpen()) d.ds.close();
+        return;
+    }
+    const bool isDs = d.ident.kind == "ps5" || d.ident.kind == "ps5_edge" || isPlayStation(d.name);
+    if (isDs) {
+        d.ds.ensureOpen(now, 1.0);
+    }
 }
 
 inline const char* actionOf(const std::map<std::string, std::string>& m, const std::string& b) {
@@ -488,7 +433,7 @@ inline void poll(GLFWwindow* w, float dt, const std::function<void(float, float)
     State s;
     bool have = false;
     if (d.injected) { have = true; s = d.inj; }
-    else if (d.cfg.enabled && glfwGetWindowAttrib(w, GLFW_FOCUSED)) have = readReal(s, d.jid, d.name);
+    else if (d.cfg.enabled) have = readReal(s, d.jid, d.name);
     d.connected = have || d.injected;
     if (d.connected != d.wasConnected) {
         d.wasConnected = d.connected;
@@ -497,6 +442,7 @@ inline void poll(GLFWwindow* w, float dt, const std::function<void(float, float)
         d.connChanged = true;
         if (!d.connected && d.controllerMode) { d.controllerMode = false; d.modeChanged = true; }
     }
+    refreshDualSense(glfwGetTime());
     if (!have) { d.st = State(); haptics::update(dt, false); return; }
     d.st = s;
     State& cur = d.st;
@@ -620,7 +566,6 @@ inline void install(sol::table& engineTable) {
     d.injected = false;
     d.controllerMode = false; d.trigUser[0] = d.trigUser[1] = false; d.dsLightbar = d.dsLeds = false; d.dsSent = false; d.pulses.clear(); d.vibration = true; d.vibrationScale = 1.0f;
     d.sprintLatch = d.sneakLatch = false;
-    d.preferred = -1; d.preferredGuid.clear(); d.layout = "auto"; d.rawMode = false; d.restSet = false;
     d.st = d.prev = d.inj = State();
     {   // controller mappings of your own: gamecontrollerdb.txt next to the game (SDL format)
         std::ifstream f("gamecontrollerdb.txt", std::ios::binary);
@@ -872,39 +817,14 @@ inline void install(sol::table& engineTable) {
             const char* nm = glfwGetJoystickName(j); const char* gd = glfwGetJoystickGUID(j);
             e["id"] = j; e["name"] = nm ? nm : "?"; e["guid"] = gd ? gd : "";
             e["is_gamepad"] = glfwJoystickIsGamepad(j) == GLFW_TRUE;
-            e["usable"] = usableJoystick(j);       // looks like a controller (not a mouse, keyboard...)
             e["axes"] = na; e["buttons"] = nb; e["hats"] = nh;
             e["active"] = D().jid == j;
             out[n++] = e;
         }
         return out;
     };
-    // gamepad.use_device(id | guid | nil)  which controller to use (nil = automatic). A guid string finds the same
-    //   controller again after it is unplugged and plugged back in (the ids change, the guid does not).
-    t["use_device"] = [](sol::object what) {
-        Data& d = D();
-        d.preferred = -1; d.preferredGuid.clear();
-        if (what.is<int>()) d.preferred = what.as<int>();
-        else if (what.is<std::string>()) d.preferredGuid = what.as<std::string>();
-        d.jid = -1; d.lastScan = -10.0; d.restSet = false;
-    };
-    // gamepad.set_layout("auto" | "xbox" | "playstation" | "nintendo")  how the buttons of a controller the system has
-    //   no mapping for are read (auto: from what the controller is). gamepad.get_layout(), gamepad.layouts()
-    t["set_layout"] = [](const std::string& l) {
-        Data& d = D();
-        if (l != "auto" && l != "xbox" && l != "playstation" && l != "nintendo") return false;
-        d.layout = l; d.jid = -1; d.lastScan = -10.0; d.restSet = false;
-        return true;
-    };
-    t["get_layout"] = []() { return D().layout; };
-    t["layouts"] = [](sol::this_state ts) {
-        sol::state_view v(ts);
-        sol::table out = v.create_table();
-        out[1] = "auto"; out[2] = "xbox"; out[3] = "playstation"; out[4] = "nintendo";
-        return out;
-    };
-    // gamepad.is_raw() -> true while the controller is read through a built-in layout (no system mapping)
-    t["is_raw"] = []() { return D().connected && D().rawMode; };
+    // gamepad.use_device(id | nil)  which controller to use (nil = the first that is set up)
+    t["use_device"] = [](sol::optional<int> id) { D().preferred = id.value_or(-1); D().jid = -1; };
     // gamepad.raw(id) -> { name, guid, axes = {...}, buttons = {...}, hats = {...} }   what the controller says, unmapped
     //   (for learning a controller's buttons: see ControllerSettings in mods/base/controller.lua)
     t["raw"] = [](sol::this_state ts, int id) -> sol::object {
