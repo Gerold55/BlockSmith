@@ -1,0 +1,18 @@
+{
+  "display": {
+    "title": "Getting Wood",
+    "description": "Collect some logs from a tree",
+    "icon": "log_oak",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "log": {
+      "trigger": "inventory_changed",
+      "conditions": {
+        "item": "log_*"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:root"
+}

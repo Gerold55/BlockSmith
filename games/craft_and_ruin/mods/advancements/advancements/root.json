@@ -1,0 +1,14 @@
+{
+  "display": {
+    "title": "Craft & Ruin",
+    "description": "Your adventure begins",
+    "icon": "grass",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "start": {
+      "trigger": "tick"
+    }
+  }
+}

@@ -1,0 +1,2708 @@
+diff -ruN a/api/BlockShape.h b/api/BlockShape.h
+--- a/api/BlockShape.h	2026-11-30 22:21:18.359451136 +0000
++++ b/api/BlockShape.h	2026-11-30 22:21:18.386992089 +0000
+@@ -125,7 +125,7 @@
+     const bool upside = (meta & kStairUpsideDown) != 0;
+     auto stairAt = [&](int fdir, int& facing) {
+         const glm::ivec2 d = dir4(fdir);
+-        uint8_t id = 0, m = 0;
++        BlockId id = 0; uint8_t m = 0;
+         if (!get(d.x, 0, d.y, id, m) || id == 0) return false;
+         if (!isStairs(reg.getBlock(id)) || (((m & kStairUpsideDown) != 0) != upside)) return false;
+         facing = m & kStairFacing;
+@@ -212,12 +212,12 @@
+ // have none. `isFluid(id)` says whether an id is a fluid.
+ template <class W, class FluidTest>
+ int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
+-    const uint8_t id = world.getBlockAt({x, y, z});
++    const BlockId id = world.getBlockAt({x, y, z});
+     if (id == 0 || isFluid(id)) return 0;
+     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
+     if (!p.isWalkable) return 0;
+     const uint8_t meta = world.getMetadataAt({x, y, z});
+-    auto get = [&](int dx, int dy, int dz, uint8_t& nid, uint8_t& nmeta) {
++    auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nmeta) {
+         nid = world.getBlockAt({x + dx, y + dy, z + dz});
+         nmeta = world.getMetadataAt({x + dx, y + dy, z + dz});
+         return true;
+diff -ruN a/api/Fluids.cpp b/api/Fluids.cpp
+--- a/api/Fluids.cpp	2026-11-30 22:21:18.358618175 +0000
++++ b/api/Fluids.cpp	2026-11-30 22:21:18.386684932 +0000
+@@ -45,7 +45,7 @@
+ }
+ 
+ FluidRegistry::FluidRegistry() {
+-    m_byBlock.fill(-1);
++    m_byBlock.assign(256, -1);
+     // Plain water is always there (a game can change it with engine.register_fluid)
+     FluidDef water;
+     water.name = "water";
+@@ -78,7 +78,7 @@
+ void FluidRegistry::refresh() {
+     auto& blocks = BlockRegistry::getInstance();
+     m_refreshed = true;
+-    m_byBlock.fill(-1);
++    m_byBlock.assign(std::max<size_t>(256, blocks.getAllBlocks().size()), -1);
+     for (size_t i = 0; i < m_fluids.size(); ++i) {
+         FluidDef& f = m_fluids[i];
+         f.sourceId = blocks.getBlockId(f.sourceBlock);
+@@ -99,7 +99,7 @@
+     return nullptr;
+ }
+ 
+-FluidCell FluidRegistry::cell(uint8_t blockId, uint8_t meta) const {
++FluidCell FluidRegistry::cell(BlockId blockId, uint8_t meta) const {
+     FluidCell c;
+     if (blockId == 0) return c;
+     c.fluid = forBlock(blockId);
+@@ -176,7 +176,7 @@
+ 
+ bool FluidSimulator::canReplace(const glm::ivec3& p) const {
+     if (p.y < 0 || p.y >= CHUNK_HEIGHT || !m_world.isLoaded(p)) return false;   // unloaded = wall
+-    const uint8_t id = m_world.getBlockAt(p);
++    const BlockId id = m_world.getBlockAt(p);
+     if (id == 0) return true;
+     if (FluidRegistry::get().forBlock(id)) return false;
+     const auto& prop = BlockRegistry::getInstance().getBlock(id);
+@@ -232,13 +232,13 @@
+ 
+     // Changes are collected, then applied together. Two cells pouring into the same spot:
+     // the stronger wins (a reaction's block > source > falling > lower level > drying up).
+-    struct Change { uint8_t id; uint8_t meta; int strength; };
++    struct Change { BlockId id; uint8_t meta; int strength; };
+     std::unordered_map<glm::ivec3, Change, IVec3Hash> changes;
+-    auto propose = [&](const glm::ivec3& p, uint8_t id, uint8_t meta, int strength) {
++    auto propose = [&](const glm::ivec3& p, BlockId id, uint8_t meta, int strength) {
+         auto [it, inserted] = changes.emplace(p, Change{id, meta, strength});
+         if (!inserted && strength > it->second.strength) it->second = Change{id, meta, strength};
+     };
+-    const uint8_t flowingId = fluid.flowingId;
++    const BlockId flowingId = fluid.flowingId;
+     auto proposeFlowing = [&](const glm::ivec3& p, uint8_t meta) {
+         const int strength = (meta & kFallingBit) ? 50 : 10 - (meta & 0x07);
+         propose(p, flowingId, meta, strength);
+@@ -260,7 +260,7 @@
+             if (!other || other.fluid->name == fluid.name) continue;
+             const FluidReaction* r = reg.reaction(fluid.name, other.fluid->name);
+             if (!r || held) continue;
+-            uint8_t id = blocks.getBlockId(self.source ? r->sourceBecomes : r->flowingBecomes);
++            BlockId id = blocks.getBlockId(self.source ? r->sourceBecomes : r->flowingBecomes);
+             if (id == 0) id = blocks.getBlockId("stone");      // the game has no such block
+             if (id == 0) continue;
+             propose(p, id, 0, 200);
+@@ -271,7 +271,7 @@
+ 
+         // 1. Flowing: what should this cell be, given its neighbours?
+         if (!self.source) {
+-            uint8_t wantId = flowingId, wantMeta = 0;
++            BlockId wantId = flowingId; uint8_t wantMeta = 0;
+             if (isSame(cellAt({p.x, p.y + 1, p.z}))) {
+                 wantMeta = kFallingBit;                          // a fall keeps falling
+             } else {
+@@ -293,7 +293,7 @@
+                     wantMeta = static_cast<uint8_t>(best + 1);
+                 }
+             }
+-            const uint8_t curId = m_world.getBlockAt(p), curMeta = m_world.getMetadataAt(p);
++            const BlockId curId = m_world.getBlockAt(p), curMeta = m_world.getMetadataAt(p);
+             if (wantId != curId || (wantId != 0 && wantMeta != (curMeta & 0x0F))) {
+                 const int strength = wantId == 0 ? 0 : wantId == fluid.sourceId && wantMeta == 0 ? 100
+                                    : (wantMeta & kFallingBit) ? 50 : 10 - (wantMeta & 0x07);
+@@ -419,7 +419,7 @@
+         World* w = getWorld ? getWorld() : nullptr;
+         if (!w) return sol::lua_nil;
+         const glm::ivec3 p(x, y, z);
+-        const uint8_t id = w->getBlockAt(p);
++        const BlockId id = w->getBlockAt(p);
+         const FluidCell c = FluidRegistry::get().cell(id, w->getMetadataAt(p));
+         if (!c) return sol::lua_nil;
+         sol::state_view lua(s);
+diff -ruN a/api/Fluids.h b/api/Fluids.h
+--- a/api/Fluids.h	2026-11-30 22:21:18.358676845 +0000
++++ b/api/Fluids.h	2026-11-30 22:21:18.386458767 +0000
+@@ -37,8 +37,8 @@
+     float swimSpeed = 2.2f;      // movement speed while in it (blocks/s)
+ 
+     // Filled by FluidRegistry::refresh() from the block names (0 = block doesn't exist)
+-    uint8_t sourceId = 0;
+-    uint8_t flowingId = 0;
++    BlockId sourceId = 0;
++    BlockId flowingId = 0;
+ };
+ 
+ // What happens when one fluid touches another, e.g. lava next to water.
+@@ -76,8 +76,8 @@
+     void reset();
+ 
+     // The fluid a block belongs to (source or flowing block), or nullptr. Valid after refresh().
+-    const FluidDef* forBlock(uint8_t blockId) const {
+-        const int i = m_byBlock[blockId];
++    const FluidDef* forBlock(BlockId blockId) const {
++        const int i = blockId < m_byBlock.size() ? m_byBlock[blockId] : -1;
+         return i < 0 ? nullptr : &m_fluids[static_cast<size_t>(i)];
+     }
+     const FluidDef* byName(const std::string& name) const;
+@@ -85,7 +85,7 @@
+     const FluidReaction* reaction(const std::string& fluid, const std::string& touching) const;
+ 
+     // Reads a cell's fluid state from its block id and metadata.
+-    FluidCell cell(uint8_t blockId, uint8_t meta) const;
++    FluidCell cell(BlockId blockId, uint8_t meta) const;
+ 
+     // Surface height (0..1) of a fluid cell, Minecraft's heights: sources 8/9 of a block,
+     // each level lower by an even share, falling fluid as high as a source.
+@@ -95,7 +95,7 @@
+     FluidRegistry();
+     std::vector<FluidDef> m_fluids;
+     std::vector<FluidReaction> m_reactions;
+-    std::array<int, 256> m_byBlock{};
++    std::vector<int> m_byBlock = std::vector<int>(256, -1);   // block id -> fluid index
+     bool m_refreshed = false;
+ };
+ 
+diff -ruN a/api/ItemGlint.h b/api/ItemGlint.h
+--- a/api/ItemGlint.h	2026-11-30 22:21:18.359613571 +0000
++++ b/api/ItemGlint.h	2026-11-30 22:21:18.387131456 +0000
+@@ -31,7 +31,7 @@
+     float speed = 1.0f;
+     // The owner (main.cpp) says what the stack in a hotbar slot is: its meta text ("" = none)
+     std::function<std::string(int slot0)> slotMeta;
+-    std::function<std::string(uint8_t blockId)> nameOf;
++    std::function<std::string(BlockId blockId)> nameOf;
+ };
+ inline State& state() { static State s; return s; }
+ 
+@@ -58,7 +58,7 @@
+ }
+ 
+ // A hotbar slot (0-based) holding block `id`
+-inline bool forSlot(int slot0, uint8_t id) {
++inline bool forSlot(int slot0, BlockId id) {
+     State& s = state();
+     if (id == 0 || !s.nameOf) return false;
+     const std::string name = s.nameOf(id);
+@@ -66,7 +66,7 @@
+     return has(name, meta);
+ }
+ 
+-inline void install(sol::table engine, sol::state_view lua, std::function<std::string(uint8_t)> nameOf) {
++inline void install(sol::table engine, sol::state_view lua, std::function<std::string(BlockId)> nameOf) {
+     State& s = state();
+     // A new session (the game reloads its Lua state when it joins a server): forget everything of the old one.
+     // Nothing here holds a Lua reference across sessions (a reference into a freed state cannot be dropped safely).
+diff -ruN a/api/Region.cpp b/api/Region.cpp
+--- a/api/Region.cpp	2026-11-30 22:21:18.358922643 +0000
++++ b/api/Region.cpp	2026-11-30 22:21:18.386642942 +0000
+@@ -23,7 +23,7 @@
+ 
+ // Facings 0 north, 1 east, 2 south, 3 west: a quarter turn clockwise (seen from above) is +1.
+ // Standing signs: 0..15 in steps of 22.5 degrees, 0 = south, 4 = east: clockwise is -4.
+-uint8_t turnMeta(uint8_t id, uint8_t meta, int turns) {
++uint8_t turnMeta(BlockId id, uint8_t meta, int turns) {
+     if (id == 0 || turns == 0) return meta;
+     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
+     switch (facingKind(p)) {
+@@ -38,7 +38,7 @@
+     }
+ }
+ 
+-uint8_t flipMeta(uint8_t id, uint8_t meta, char axis) {
++uint8_t flipMeta(BlockId id, uint8_t meta, char axis) {
+     if (id == 0) return meta;
+     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
+     const Facing kind = facingKind(p);
+@@ -308,11 +308,12 @@
+     if (!valid()) throw std::invalid_argument("cannot serialize an invalid or oversized region");
+     auto& reg = BlockRegistry::getInstance();
+     // the blocks used, by name (air first), and the cells as runs of [palette, meta, count]
+-    std::vector<int> paletteOf(256, -1);
++    std::vector<int> paletteOf(std::max<size_t>(256, reg.getAllBlocks().size()), -1);
+     std::vector<std::string> names;
+     paletteOf[0] = 0;
+     names.push_back("air");
+-    for (uint8_t id : ids) {
++    for (BlockId id : ids) {
++        if (id >= paletteOf.size()) paletteOf.resize(static_cast<size_t>(id) + 1, -1);
+         if (paletteOf[id] < 0) { paletteOf[id] = static_cast<int>(names.size()); names.push_back(reg.getBlock(id).name); }
+     }
+     std::ostringstream o;
+@@ -364,12 +365,12 @@
+     glm::ivec3 s(static_cast<int>(sz->a[0].n), static_cast<int>(sz->a[1].n), static_cast<int>(sz->a[2].n));
+     if (!Region::validSize(s)) { why = "too big (or no size)"; return false; }
+     const JVal* pal = root.get("palette");
+-    if (!pal || pal->kind != JVal::Arr || pal->a.empty() || pal->a.size() > 256) { why = "bad palette"; return false; }
++    if (!pal || pal->kind != JVal::Arr || pal->a.empty() || pal->a.size() > 65536) { why = "bad palette"; return false; }
+     auto& reg = BlockRegistry::getInstance();
+-    std::vector<uint8_t> ids;
++    std::vector<BlockId> ids;
+     for (const auto& v : pal->a) {
+         if (v.kind != JVal::Str || v.s.size() > 128) { why = "bad palette"; return false; }
+-        const uint8_t id = v.s == "air" ? 0 : reg.getBlockId(v.s);
++        const BlockId id = v.s == "air" ? 0 : reg.getBlockId(v.s);
+         if (id == 0 && v.s != "air" && missing) missing->push_back(v.s);
+         ids.push_back(id);
+     }
+@@ -437,9 +438,9 @@
+     if (!(in >> word >> s.x >> s.y >> s.z) || word != "size") { why = "no size"; return false; }
+     if (!validSize(s)) { why = "too big (or no size)"; return false; }
+     size_t n = 0;
+-    if (!(in >> word >> n) || word != "palette" || n == 0 || n > 256) { why = "bad palette"; return false; }
++    if (!(in >> word >> n) || word != "palette" || n == 0 || n > 65536) { why = "bad palette"; return false; }
+     auto& reg = BlockRegistry::getInstance();
+-    std::vector<uint8_t> pal(n, 0);
++    std::vector<BlockId> pal(n, 0);
+     for (size_t i = 0; i < n; ++i) {
+         std::string name;
+         if (!(in >> name) || name.size() > 128) { why = "bad palette"; return false; }
+diff -ruN a/api/Region.h b/api/Region.h
+--- a/api/Region.h	2026-11-30 22:21:18.358977714 +0000
++++ b/api/Region.h	2026-11-30 22:21:18.386616631 +0000
+@@ -18,7 +18,8 @@
+ 
+ struct Region {
+     glm::ivec3 size{ 0 };
+-    std::vector<uint8_t> ids, metas;
++    std::vector<BlockId> ids;
++    std::vector<uint8_t> metas;
+     std::map<uint32_t, BlockText> texts;   // by cell index
+ 
+     // The most cells a region may have (a 160 x 160 x 160 box): enough for big builds, small
+diff -ruN a/api/StructureAPI.h b/api/StructureAPI.h
+--- a/api/StructureAPI.h	2026-11-30 22:21:18.359096816 +0000
++++ b/api/StructureAPI.h	2026-11-30 22:21:18.387275370 +0000
+@@ -66,6 +66,7 @@
+ #include "SafeReplace.h"
+ #include <sol/sol.hpp>
+ #include <algorithm>
++#include <unordered_map>
+ #include <cmath>
+ #include <filesystem>
+ #include <fstream>
+@@ -104,17 +105,17 @@
+     return glm::ivec3(static_cast<int>(std::floor(vx)), static_cast<int>(std::floor(vy)), static_cast<int>(std::floor(vz)));
+ }
+ 
+-inline uint8_t blockFrom(const std::string& name, const char* what) {
++inline BlockId blockFrom(const std::string& name, const char* what) {
+     if (name == "air" || name.empty()) return 0;
+-    const uint8_t id = BlockRegistry::getInstance().getBlockId(name);
++    const BlockId id = BlockRegistry::getInstance().getBlockId(name);
+     if (id == 0) throw sol::error(std::string(what) + ": no block called " + name);
+     return id;
+ }
+ 
+-inline std::string nameOf(uint8_t id) { return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name; }
++inline std::string nameOf(BlockId id) { return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name; }
+ 
+ // What force = false may place into: air, fluids and plants (as engine.is_replaceable)
+-inline bool replaceable(uint8_t id) {
++inline bool replaceable(BlockId id) {
+     if (id == 0) return true;
+     if (FluidRegistry::get().forBlock(id) != nullptr) return true;
+     return BlockRegistry::getInstance().getBlock(id).pattern == "plantlike";
+@@ -192,7 +193,7 @@
+     char flip = 0;                         // 0, 'x' or 'z'
+     bool centerX = false, centerY = false, centerZ = false;
+     bool air = true, force = true;
+-    std::vector<std::pair<uint8_t, uint8_t>> replacements;   // from -> to
++    std::vector<std::pair<BlockId, BlockId>> replacements;   // from -> to
+ };
+ 
+ // `random`: for rotation = "random" (nullptr: not allowed here)
+@@ -233,7 +234,7 @@
+             if (!kv.first.is<std::string>() || !kv.second.is<std::string>())
+                 throw sol::error(std::string(what) + ": replacements are { [\"from\"] = \"to\", ... }");
+             const std::string from = kv.first.as<std::string>();
+-            const uint8_t fromId = from == "air" ? 0 : BlockRegistry::getInstance().getBlockId(from);
++            const BlockId fromId = from == "air" ? 0 : BlockRegistry::getInstance().getBlockId(from);
+             if (fromId == 0 && from != "air") continue;   // (a block this game lacks: nothing to replace)
+             o.replacements.emplace_back(fromId, blockFrom(kv.second.as<std::string>(), what));
+         }
+@@ -246,12 +247,11 @@
+     Region r = o.flip ? src.flipped(o.flip) : src;
+     if (o.quarterTurns % 4 != 0) r = r.rotated(o.quarterTurns);
+     if (!o.replacements.empty()) {
+-        uint8_t map[256];
+-        for (int i = 0; i < 256; ++i) map[i] = static_cast<uint8_t>(i);
++        std::unordered_map<BlockId, BlockId> map;
+         for (const auto& [from, to] : o.replacements) map[from] = to;
+         for (size_t i = 0; i < r.ids.size(); ++i) {
+-            const uint8_t before = r.ids[i];
+-            r.ids[i] = map[before];
++            const BlockId before = r.ids[i];
++            { const auto hit = map.find(before); if (hit != map.end()) r.ids[i] = hit->second; }
+             if (r.ids[i] == 0) r.metas[i] = 0;
+             if (r.ids[i] != before) r.texts.erase(static_cast<uint32_t>(i));
+         }
+@@ -278,9 +278,9 @@
+                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
+                 if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+                 const size_t i = r.index(x, y, z);
+-                const uint8_t id = r.ids[i], meta = r.metas[i];
++                const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
+                 if (id == 0 && !o.air) continue;
+-                const uint8_t cur = w.getBlockAt(p);
++                const BlockId cur = w.getBlockAt(p);
+                 if (!o.force && !replaceable(cur)) continue;
+                 if (cur != id || w.getMetadataAt(p) != meta) {
+                     w.setBlockWithMetaAt(p, id, meta);
+@@ -306,7 +306,7 @@
+                 if (wy < 0 || wy >= CHUNK_HEIGHT) continue;
+                 const int lx = origin.x + x - x0, lz = origin.z + z - z0;
+                 const size_t i = r.index(x, y, z);
+-                const uint8_t id = r.ids[i];
++                const BlockId id = r.ids[i];
+                 if (id == 0 && !o.air) continue;
+                 if (!o.force && !replaceable(c.getLocalBlock(lx, wy, lz))) continue;
+                 c.setBlockWithMeta(lx, wy, lz, id, r.metas[i]);
+@@ -401,15 +401,15 @@
+         "count", [](const Region& r, sol::optional<std::string> block) {
+             size_t n = 0;
+             if (block) {
+-                const uint8_t id = blockFrom(*block, "structure:count");
+-                for (uint8_t v : r.ids) if (v == id) ++n;
++                const BlockId id = blockFrom(*block, "structure:count");
++                for (BlockId v : r.ids) if (v == id) ++n;
+             } else {
+-                for (uint8_t v : r.ids) if (v != 0) ++n;
++                for (BlockId v : r.ids) if (v != 0) ++n;
+             }
+             return n;
+         },
+         "replace", [](Region& r, const std::string& from, const std::string& to, sol::optional<int> meta) {
+-            const uint8_t fromId = blockFrom(from, "structure:replace"), toId = blockFrom(to, "structure:replace");
++            const BlockId fromId = blockFrom(from, "structure:replace"), toId = blockFrom(to, "structure:replace");
+             const uint8_t m = toId ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : 0;
+             size_t n = 0;
+             for (size_t i = 0; i < r.ids.size(); ++i) {
+@@ -579,7 +579,7 @@
+         if (!box(w, a, b, "structure.fill", mn, mx)) return size_t(0);
+         Region r;
+         r.resize(mx - mn + glm::ivec3(1));
+-        const uint8_t id = blockFrom(block, "structure.fill");
++        const BlockId id = blockFrom(block, "structure.fill");
+         std::fill(r.ids.begin(), r.ids.end(), id);
+         std::fill(r.metas.begin(), r.metas.end(), id ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : uint8_t(0));
+         return w->writeRegion(r, mn, true);
+@@ -588,7 +588,7 @@
+         World* w = need("structure.replace");
+         glm::ivec3 mn, mx;
+         if (!box(w, a, b, "structure.replace", mn, mx)) return size_t(0);
+-        const uint8_t fromId = blockFrom(from, "structure.replace"), toId = blockFrom(to, "structure.replace");
++        const BlockId fromId = blockFrom(from, "structure.replace"), toId = blockFrom(to, "structure.replace");
+         const uint8_t m = toId ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : 0;
+         size_t n = 0;
+         for (int x = mn.x; x <= mx.x; ++x)
+@@ -611,7 +611,7 @@
+         for (int x = mn.x; x <= mx.x; ++x)
+             for (int z = mn.z; z <= mx.z; ++z)
+                 for (int y = mn.y; y <= mx.y; ++y) {
+-                    const uint8_t id = w->getBlockAt(glm::ivec3(x, y, z));
++                    const BlockId id = w->getBlockAt(glm::ivec3(x, y, z));
+                     if (only >= 0 ? id == only : id != 0) ++n;
+                 }
+         return n;
+diff -ruN a/api/modules/introspection.cpp b/api/modules/introspection.cpp
+--- a/api/modules/introspection.cpp	2026-11-30 22:21:18.360171478 +0000
++++ b/api/modules/introspection.cpp	2026-11-30 22:21:18.387412572 +0000
+@@ -17,8 +17,12 @@
+         }
+         return out;
+     };
+-    engine["has_api"] = [engine](const std::string& name) mutable {
+-        sol::object o = engine[name];
++    // (looks engine up each time: a function stored in the engine table must not hold a reference to the table itself,
++    //  or closing the Lua state - a mod reload - crashes)
++    engine["has_api"] = [](const std::string& name, sol::this_state ts) {
++        sol::state_view lv(ts);
++        sol::table e = lv["engine"];
++        sol::object o = e[name];
+         return o.valid() && o.get_type() != sol::type::lua_nil;
+     };
+ });
+diff -ruN a/api/modules/world_query.cpp b/api/modules/world_query.cpp
+--- a/api/modules/world_query.cpp	2026-11-30 22:21:18.359984510 +0000
++++ b/api/modules/world_query.cpp	2026-11-30 22:21:18.387370402 +0000
+@@ -15,7 +15,7 @@
+ sol::object hitTable(sol::state_view lv, World& w, const glm::vec3& origin, const glm::vec3& dir, float range) {
+     const RaycastResult hit = raycastBlock(origin, dir, range, w);
+     if (!hit.hit) return sol::make_object(lv, sol::lua_nil);
+-    const uint8_t id = w.getBlockAt(hit.blockPos);
++    const BlockId id = w.getBlockAt(hit.blockPos);
+     if (id == 0) return sol::make_object(lv, sol::lua_nil);
+     sol::table t = lv.create_table();
+     t["x"] = hit.blockPos.x; t["y"] = hit.blockPos.y; t["z"] = hit.blockPos.z;
+@@ -64,7 +64,7 @@
+         for (int x = x1; x <= x2 && n < limit; ++x)
+             for (int y = y1; y <= y2 && n < limit; ++y)
+                 for (int z = z1; z <= z2 && n < limit; ++z) {
+-                    const uint8_t id = w->getBlockAt(glm::ivec3(x, y, z));
++                    const BlockId id = w->getBlockAt(glm::ivec3(x, y, z));
+                     if (any ? id != 0 : id == want) { sol::table c = lv.create_table(); c["x"] = x; c["y"] = y; c["z"] = z; out[++n] = c; }
+                 }
+         return out;
+diff -ruN a/server/ServerMain.cpp b/server/ServerMain.cpp
+--- a/server/ServerMain.cpp	2026-11-30 22:21:29.878642635 +0000
++++ b/server/ServerMain.cpp	2026-11-30 22:21:29.860231563 +0000
+@@ -1331,13 +1331,13 @@
+                                           static_cast<uint8_t>(meta & 0xFF));
+         };
+         engine["is_opaque"] = [&ctx](int x, int y, int z) {      // (see the game's engine.is_opaque)
+-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+             if (id == 0 || FluidRegistry::get().forBlock(id)) return false;
+             const auto& b = BlockRegistry::getInstance().getBlock(id);
+             return b.isWalkable && !b.isTransparent && !b.isCutout;
+         };
+         engine["is_replaceable"] = [&ctx](int x, int y, int z) {
+-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+             if (id == 0) return true;
+             const auto& prop = BlockRegistry::getInstance().getBlock(id);
+             return FluidRegistry::get().forBlock(id) != nullptr || prop.pattern == "plantlike";
+@@ -1346,7 +1346,7 @@
+             ctx.here()->setBlockAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name));
+         };
+         engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
+-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+             return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name;
+         };
+     }
+@@ -1850,7 +1850,7 @@
+             return { std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l)))), light::sky(l) >= 15 };
+         }
+         for (int yy = y + 1; yy < CHUNK_HEIGHT; ++yy) {
+-            const uint8_t id = world.getBlockAt(glm::ivec3(x, yy, z));
++            const BlockId id = world.getBlockAt(glm::ivec3(x, yy, z));
+             const auto& bp = BlockRegistry::getInstance().getBlock(id);
+             if (id != 0 && !bp.isTransparent && !bp.isCutout && bp.isWalkable) return { 0, false };   // (leaves, glass, plants let light through)
+         }
+diff -ruN a/source/Block.cpp b/source/Block.cpp
+--- a/source/Block.cpp	2026-11-30 22:21:18.333522625 +0000
++++ b/source/Block.cpp	2026-11-30 22:21:18.362980299 +0000
+@@ -33,7 +33,7 @@
+     nameToId[block.name] = block.id;
+ }
+ 
+-void BlockRegistry::registerBlockFromLua(uint8_t id, const std::string& name, glm::vec3 tint, const sol::table& options) {
++void BlockRegistry::registerBlockFromLua(BlockId id, const std::string& name, glm::vec3 tint, const sol::table& options) {
+     BlockProperty prop;
+     prop.id = id;
+     prop.name = name;
+@@ -53,7 +53,7 @@
+     registerBlock(prop);
+ }
+ 
+-const BlockProperty& BlockRegistry::getBlock(uint8_t id) const {
++const BlockProperty& BlockRegistry::getBlock(BlockId id) const {
+     if (id < blocks.size()) {
+         return blocks[id];
+     }
+@@ -76,7 +76,7 @@
+     return dummy;
+ }
+ 
+-uint8_t BlockRegistry::getBlockId(const std::string& name) const {
++BlockId BlockRegistry::getBlockId(const std::string& name) const {
+     auto it = nameToId.find(name);
+     if (it != nameToId.end()) {
+         return it->second;
+diff -ruN a/source/Block.h b/source/Block.h
+--- a/source/Block.h	2026-11-30 22:21:18.333586235 +0000
++++ b/source/Block.h	2026-11-30 22:21:18.362996287 +0000
+@@ -12,10 +12,10 @@
+     static BlockRegistry& getInstance();
+ 
+     void registerBlock(const BlockProperty& block);
+-    void registerBlockFromLua(uint8_t id, const std::string& name, glm::vec3 tint, const sol::table& options);
++    void registerBlockFromLua(BlockId id, const std::string& name, glm::vec3 tint, const sol::table& options);
+     
+-    const BlockProperty& getBlock(uint8_t id) const;
+-    uint8_t getBlockId(const std::string& name) const;
++    const BlockProperty& getBlock(BlockId id) const;
++    BlockId getBlockId(const std::string& name) const;
+ 
+     const std::vector<BlockProperty>& getAllBlocks() const { return blocks; }
+ 
+@@ -27,7 +27,7 @@
+     ~BlockRegistry() = default;
+ 
+     std::vector<BlockProperty> blocks;
+-    std::unordered_map<std::string, uint8_t> nameToId;
++    std::unordered_map<std::string, BlockId> nameToId;
+ };
+ 
+ #endif // BLOCK_H
+\ No newline at end of file
+diff -ruN a/source/BlockDefs.cpp b/source/BlockDefs.cpp
+--- a/source/BlockDefs.cpp	2026-11-30 22:21:18.340976120 +0000
++++ b/source/BlockDefs.cpp	2026-11-30 22:21:18.376290856 +0000
+@@ -11,7 +11,7 @@
+ #include <iostream>
+ 
+ namespace {
+-uint8_t g_NextBlockId = 1;   // 0 is air
++unsigned g_NextBlockId = 1;   // 0 is air; ids go up to kMaxBlockId (65535)
+ }
+ 
+ static std::vector<BlockDefRecord>& defLog() { static std::vector<BlockDefRecord> v; return v; }
+@@ -221,17 +221,17 @@
+ 
+     // Registering a name twice keeps its first id (a second id would leave blocks in the
+     // world, and anything that looked the id up earlier, pointing at the wrong block).
+-    // Ids are one byte: past 255 blocks a new one would overwrite block 0, 1, 2...
+-    const uint8_t existing = BlockRegistry::getInstance().getBlockId(name);
++    // Ids are 16 bits: past kMaxBlockId (65535) blocks there is no id left to give
++    const BlockId existing = BlockRegistry::getInstance().getBlockId(name);
+     if (existing != 0 && name != "air") {   // (air is the engine's own block 0: a game setting it up is normal)
+         std::cerr << "[Block] '" << name << "' is registered more than once - keeping id "
+                   << static_cast<int>(existing) << " and updating its settings" << std::endl;
+-    } else if (name != "air" && g_NextBlockId == 0) {
+-        std::cerr << "[Block] Too many blocks (255 max) - '" << name << "' was not registered" << std::endl;
++    } else if (name != "air" && g_NextBlockId > kMaxBlockId) {
++        std::cerr << "[Block] Too many blocks (65535 max) - '" << name << "' was not registered" << std::endl;
+         return;
+     }
+     BlockProperty block;
+-    block.id = (existing != 0 || name == "air") ? existing : g_NextBlockId++;
++    block.id = (existing != 0 || name == "air") ? existing : static_cast<BlockId>(g_NextBlockId++);
+     block.name = name;
+     block.defaultTint = glm::vec3(r, g, b);
+ 
+diff -ruN a/source/BlockModifiers.cpp b/source/BlockModifiers.cpp
+--- a/source/BlockModifiers.cpp	2026-11-30 22:21:18.333797328 +0000
++++ b/source/BlockModifiers.cpp	2026-11-30 22:21:18.363125043 +0000
+@@ -26,14 +26,14 @@
+     return out;
+ }
+ 
+-void fillIds(const std::vector<std::string>& names, std::array<bool, 256>& ids, bool* any = nullptr) {
+-    ids.fill(false);
++void fillIds(const std::vector<std::string>& names, BlockSet& ids, bool* any = nullptr) {
++    ids.clear();
+     auto& reg = BlockRegistry::getInstance();
+     bool found = false;
+     for (const auto& n : names) {
+-        if (n == "air") { ids[0] = true; found = true; continue; }
+-        const uint8_t id = reg.getBlockId(n);
+-        if (id != 0) { ids[id] = true; found = true; }
++        if (n == "air") { ids.set(0); found = true; continue; }
++        const BlockId id = reg.getBlockId(n);
++        if (id != 0) { ids.set(id); found = true; }
+     }
+     if (any) *any = found || !names.empty();
+ }
+@@ -110,13 +110,13 @@
+         a.anyWithout = !a.without.empty();
+     }
+     for (auto& l : m_lbms) fillIds(l.nodes, l.isNode);
+-    for (auto& v : m_tickByBlock) v.clear();
++    m_tickByBlock.assign(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), {});
+     m_anyTickable = false;
+     for (size_t i = 0; i < m_randomTicks.size(); ++i) {
+-        std::array<bool, 256> ids{};
++        BlockSet ids;
+         fillIds(m_randomTicks[i].nodes, ids);
+-        for (int id = 0; id < 256; ++id) {
+-            if (ids[id]) { m_tickByBlock[id].push_back(static_cast<int>(i)); m_anyTickable = true; }
++        for (size_t id = 0; id < ids.size(); ++id) {
++            if (ids[id] && id < m_tickByBlock.size()) { m_tickByBlock[id].push_back(static_cast<int>(i)); m_anyTickable = true; }
+         }
+     }
+ }
+@@ -150,17 +150,17 @@
+             for (int n = 0; n < ticks * speed; ++n) {
+                 const uint32_t r = random();
+                 const int x = r & 15, z = (r >> 4) & 15, y = section * 16 + ((r >> 8) & 15);
+-                const uint8_t id = chunk->getLocalBlock(x, y, z);
+-                for (int t : m_tickByBlock[id]) hits.push_back({t, c.first * CHUNK_WIDTH + x, y, c.second * CHUNK_WIDTH + z});
++                const BlockId id = chunk->getLocalBlock(x, y, z);
++                for (int t : tickers(id)) hits.push_back({t, c.first * CHUNK_WIDTH + x, y, c.second * CHUNK_WIDTH + z});
+             }
+         }
+     }
+     for (const Hit& h : hits) {
+         const glm::ivec3 pos(h.x, h.y, h.z);
+-        const uint8_t id = world.getBlockAt(pos);
++        const BlockId id = world.getBlockAt(pos);
+         RandomTick& t = m_randomTicks[h.tick];
+         bool still = false;
+-        for (int i : m_tickByBlock[id]) if (i == h.tick) still = true;
++        for (int i : tickers(id)) if (i == h.tick) still = true;
+         if (!still) continue;                            // changed by an earlier one this tick
+         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
+         luasandbox::TimeLimit limit(timeLimit, "random tick");
+@@ -213,9 +213,9 @@
+         m_scanChunks.assign(set.begin(), set.end());
+         m_scanNext = 0;
+         m_scanDue = due;
+-        for (auto& v : m_byBlock) v.clear();
++        m_byBlock.assign(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), {});
+         for (int i : due) {
+-            for (int id = 0; id < 256; ++id) if (m_abms[i].isNode[id]) m_byBlock[id].push_back(i);
++            for (size_t id = 0; id < m_abms[i].isNode.size() && id < m_byBlock.size(); ++id) if (m_abms[i].isNode[id]) m_byBlock[id].push_back(i);
+         }
+     }
+     // ---- carry on scanning, a few milliseconds per tick ----
+@@ -241,8 +241,9 @@
+     for (int x = 0; x < CHUNK_WIDTH; ++x) {
+         for (int z = 0; z < CHUNK_WIDTH; ++z) {
+             for (int y = lo; y <= hi; ++y) {
+-                const uint8_t id = chunk->getLocalBlock(x, y, z);
+-                const auto& wanting = m_byBlock[id];
++                const BlockId id = chunk->getLocalBlock(x, y, z);
++                static const std::vector<int> kNone;
++                const auto& wanting = id < m_byBlock.size() ? m_byBlock[id] : kNone;
+                 if (wanting.empty()) continue;
+                 for (int i : wanting) {
+                     const ABM& a = m_abms[i];
+@@ -255,7 +256,7 @@
+                             if (!dx && !dy && !dz) continue;
+                             const int ny = y + dy;
+                             if (ny < 0 || ny >= CHUNK_HEIGHT) continue;
+-                            const uint8_t n = chunk->getBlock(x + dx, ny, z + dz);
++                            const BlockId n = chunk->getBlock(x + dx, ny, z + dz);
+                             if (a.isNeighbor[n]) has = true;
+                             if (a.isWithout[n]) hasWithout = true;
+                         }
+@@ -270,7 +271,7 @@
+     // The actions run after the scan (they may change this chunk)
+     for (const Hit& h : hits) {
+         const glm::ivec3 pos(h.x, h.y, h.z);
+-        const uint8_t id = world.getBlockAt(pos);
++        const BlockId id = world.getBlockAt(pos);
+         ABM& a = m_abms[h.abm];
+         if (!a.isNode[id]) continue;                    // changed by an earlier action
+         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
+@@ -305,12 +306,12 @@
+     for (int x = 0; x < CHUNK_WIDTH; ++x)
+         for (int z = 0; z < CHUNK_WIDTH; ++z)
+             for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+-                const uint8_t id = chunk->getLocalBlock(x, y, z);
++                const BlockId id = chunk->getLocalBlock(x, y, z);
+                 for (LBM* l : run) if (l->isNode[id]) hits.push_back({l, bx + x, y, bz + z});
+             }
+     for (const Hit& h : hits) {
+         const glm::ivec3 pos(h.x, h.y, h.z);
+-        const uint8_t id = world.getBlockAt(pos);
++        const BlockId id = world.getBlockAt(pos);
+         if (!h.lbm->isNode[id]) continue;
+         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
+         luasandbox::TimeLimit limit(timeLimit, "LBM");
+diff -ruN a/source/BlockModifiers.h b/source/BlockModifiers.h
+--- a/source/BlockModifiers.h	2026-11-30 22:21:18.333858792 +0000
++++ b/source/BlockModifiers.h	2026-11-30 22:21:18.363151443 +0000
+@@ -29,6 +29,15 @@
+ #include <vector>
+ #include "World.h"
+ 
++// A set of block ids (any id up to 65535); asking about an id it has never seen is just "no"
++struct BlockSet {
++    std::vector<bool> v;
++    bool operator[](size_t i) const { return i < v.size() && v[i]; }
++    void set(size_t i) { if (i >= v.size()) v.resize(i + 1, false); v[i] = true; }
++    void clear() { v.clear(); }
++    size_t size() const { return v.size(); }
++};
++
+ class BlockModifiers {
+ public:
+     // engine.register_abm / engine.register_lbm go into `engine`
+@@ -73,7 +82,7 @@
+         sol::protected_function action;
+         float timer = 0.0f;
+         // resolved block ids (refreshed when blocks are registered later)
+-        std::array<bool, 256> isNode{}, isNeighbor{}, isWithout{};
++        BlockSet isNode, isNeighbor, isWithout;
+         bool anyNeighbor = false, anyWithout = false;
+     };
+     struct LBM {
+@@ -81,7 +90,7 @@
+         std::vector<std::string> nodes;
+         bool everyLoad = false;
+         sol::protected_function action;
+-        std::array<bool, 256> isNode{};
++        BlockSet isNode;
+     };
+     struct RandomTick {
+         std::string label;
+@@ -89,7 +98,8 @@
+         sol::protected_function action;
+     };
+     std::vector<RandomTick> m_randomTicks;
+-    std::array<std::vector<int>, 256> m_tickByBlock;    // block id -> random ticks for it
++    std::vector<std::vector<int>> m_tickByBlock;    // block id -> random ticks for it
++    const std::vector<int>& tickers(size_t id) const { static const std::vector<int> none; return id < m_tickByBlock.size() ? m_tickByBlock[id] : none; }
+     bool m_anyTickable = false;
+     double m_tickCarry = 0.0;                          // part-ticks owed (the game's tick isn't 1/20 s)
+     uint64_t m_randomTicksRun = 0;
+@@ -108,7 +118,7 @@
+     std::vector<World::ChunkCoord> m_scanChunks;
+     size_t m_scanNext = 0;
+     std::vector<int> m_scanDue;
+-    std::array<std::vector<int>, 256> m_byBlock;   // block id -> due ABMs wanting it (this scan)
++    std::vector<std::vector<int>> m_byBlock;   // block id -> due ABMs wanting it (this scan)
+ 
+     // Once-only LBMs: the chunks each has done (by name)
+     std::map<std::string, std::set<std::pair<int, int>>> m_lbmDone;
+diff -ruN a/source/BlockStateLua.h b/source/BlockStateLua.h
+--- a/source/BlockStateLua.h	2026-11-30 22:21:18.341078226 +0000
++++ b/source/BlockStateLua.h	2026-11-30 22:21:18.376344495 +0000
+@@ -112,7 +112,7 @@
+         sol::state_view lv(ts);
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return sol::make_object(lv, sol::lua_nil);
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         if (id == 0) return sol::make_object(lv, sol::lua_nil);
+         const BlockProperty& p = reg.getBlock(id);
+         const uint8_t meta = w->getMetadataAt({x, y, z});
+@@ -124,7 +124,7 @@
+         } else if (shape::isStairs(p)) {
+             t["facing"] = facingName(meta & shape::kStairFacing);
+             t["upside_down"] = (meta & shape::kStairUpsideDown) != 0;
+-            auto get = [&](int dx, int dy, int dz, uint8_t& nid, uint8_t& nm) {
++            auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nm) {
+                 nid = w->getBlockAt({x + dx, y + dy, z + dz});
+                 nm = w->getMetadataAt({x + dx, y + dy, z + dz});
+                 return true;
+@@ -151,7 +151,7 @@
+     engine["set_block_state"] = [worldNow, &reg](int x, int y, int z, sol::table state) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         if (id == 0) return false;
+         uint8_t meta = w->getMetadataAt({x, y, z});
+         std::string err;
+@@ -162,7 +162,7 @@
+     engine["place_block"] = [worldNow, &reg](int x, int y, int z, const std::string& name, sol::optional<sol::table> state) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = reg.getBlockId(name);
++        const BlockId id = reg.getBlockId(name);
+         if (id == 0 && name != "air") throw sol::error("engine.place_block: no block called " + name);
+         uint8_t meta = 0;
+         if (state) {
+@@ -175,7 +175,7 @@
+     engine["rotate_block"] = [worldNow, &reg](int x, int y, int z, sol::optional<int> turnsIn) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         if (id == 0) return false;
+         const BlockProperty& p = reg.getBlock(id);
+         uint8_t meta = w->getMetadataAt({x, y, z});
+@@ -194,19 +194,19 @@
+     engine["can_waterlog"] = [worldNow, &reg](int x, int y, int z) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         return id != 0 && shape::canWaterlog(reg.getBlock(id), w->getMetadataAt({x, y, z}));
+     };
+     engine["is_waterlogged"] = [worldNow, &reg](int x, int y, int z) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         return id != 0 && shape::isWaterlogged(reg.getBlock(id), w->getMetadataAt({x, y, z}));
+     };
+     engine["set_waterlogged"] = [worldNow, &reg](int x, int y, int z, bool on) {
+         World* w = worldNow ? worldNow() : nullptr;
+         if (!w) return false;
+-        const uint8_t id = w->getBlockAt({x, y, z});
++        const BlockId id = w->getBlockAt({x, y, z});
+         if (id == 0) return false;
+         const uint8_t meta = w->getMetadataAt({x, y, z});
+         if (!shape::canWaterlog(reg.getBlock(id), meta)) return false;
+diff -ruN a/source/CaveGenerator.cpp b/source/CaveGenerator.cpp
+--- a/source/CaveGenerator.cpp	2026-11-30 22:21:18.334141881 +0000
++++ b/source/CaveGenerator.cpp	2026-11-30 22:21:18.363425367 +0000
+@@ -143,14 +143,20 @@
+ // Which blocks can be carved
+ // ===========================================================================
+ 
++// A yes/no per block id (any id up to 65535)
++struct IdFlags {
++    std::vector<char> v;
++    bool operator[](size_t i) const { return i < v.size() && v[i]; }
++    void set(size_t i, bool on) { if (i >= v.size()) v.resize(i + 1, 0); v[i] = on ? 1 : 0; }
++};
++
+ struct BlockClasses {
+     bool ready = false;
+-    bool carvable[256] = {};
+-    bool liquid[256] = {};
+-    bool anchor[256] = {};         // tree trunks and bushes: never left hanging over a cave
+-    bool needsSupport[256] = {};   // plants and other non-solid decorations: they go when the
++    IdFlags carvable, liquid;
++    IdFlags anchor;         // tree trunks and bushes: never left hanging over a cave
++    IdFlags needsSupport;          // plants and other non-solid decorations: they go when the
+                                    // ground under them is carved away (no floating flowers)
+-    uint8_t lavaId = 0, grassId = 0, dirtId = 0;
++    BlockId lavaId = 0, grassId = 0, dirtId = 0;
+ };
+ BlockClasses g_blocks;
+ std::mutex g_blocksMutex;
+@@ -164,19 +170,19 @@
+     std::lock_guard<std::mutex> lock(g_blocksMutex);
+     if (g_blocks.ready) return;
+     auto& reg = BlockRegistry::getInstance();
+-    for (int id = 1; id < 256; ++id) {
+-        const auto& b = reg.getBlock(static_cast<uint8_t>(id));
++    for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
++        const auto& b = reg.getBlock(static_cast<BlockId>(id));
+         if (b.name.empty() || b.name == "air") continue;
+         if (containsAny(b.name, { "water", "lava" })) {
+-            g_blocks.liquid[id] = true;
++            g_blocks.liquid.set(id, true);
+             continue;
+         }
+         // Grass tufts, flowers, mushrooms, crops...: not solid, so they need ground under them
+-        g_blocks.needsSupport[id] = !b.isWalkable;
+-        g_blocks.anchor[id] = b.isWalkable && containsAny(b.name, { "log", "leaves", "trunk", "cactus" });
++        g_blocks.needsSupport.set(id, !b.isWalkable);
++        g_blocks.anchor.set(id, b.isWalkable && containsAny(b.name, { "log", "leaves", "trunk", "cactus" }));
+         // Solid terrain only - leave trees, plants, and placed building blocks alone
+-        g_blocks.carvable[id] = b.isWalkable &&
+-            !containsAny(b.name, { "log", "leaves", "planks", "wood", "bedrock", "door", "glass" });
++        g_blocks.carvable.set(id, b.isWalkable &&
++            !containsAny(b.name, { "log", "leaves", "planks", "wood", "bedrock", "door", "glass" }));
+     }
+     g_blocks.lavaId = reg.getBlockId("lava");
+     g_blocks.grassId = reg.getBlockId("grass_block");
+@@ -193,7 +199,7 @@
+     ChunkData& chunk;
+     int baseX, baseZ;
+     int maxY;
+-    std::vector<uint8_t> carved;   // what we carved there (0 = not carved), so lava and grass can
++    std::vector<BlockId> carved;   // what we carved there (0 = not carved), so lava and grass can
+                                    // be fixed up after and ground under trees put back
+     bool carvedGrass = false;
+ 
+@@ -203,7 +209,7 @@
+     static int index(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
+ 
+     void carve(int x, int y, int z) {
+-        const uint8_t id = chunk.getLocalBlock(x, y, z);
++        const BlockId id = chunk.getLocalBlock(x, y, z);
+         if (!g_blocks.carvable[id]) return;
+         if (id == g_blocks.grassId && g_blocks.grassId != 0) carvedGrass = true;
+         chunk.setBlock(x, y, z, 0);
+@@ -604,7 +610,7 @@
+         for (int z = 0; z < CHUNK_WIDTH; ++z) {
+             bool removedBelow = false;
+             for (int y = kBedrockTop + 1; y < CHUNK_HEIGHT; ++y) {
+-                const uint8_t id = chunk.getLocalBlock(x, y, z);
++                const BlockId id = chunk.getLocalBlock(x, y, z);
+                 const bool unsupported = id != 0 && g_blocks.needsSupport[id] &&
+                     chunk.getLocalBlock(x, y - 1, z) == 0 &&
+                     (t.carved[Target::index(x, y - 1, z)] || removedBelow);
+@@ -628,7 +634,7 @@
+                     // only if open to the sky through what was carved (an entrance)
+                     bool open = true;
+                     for (int yy = y + 1; yy < CHUNK_HEIGHT && open; ++yy) {
+-                        const uint8_t id = chunk.getLocalBlock(x, yy, z);
++                        const BlockId id = chunk.getLocalBlock(x, yy, z);
+                         if (id != 0) open = false;
+                     }
+                     if (open) chunk.setBlock(x, y, z, g_blocks.grassId);
+diff -ruN a/source/ChunkData.cpp b/source/ChunkData.cpp
+--- a/source/ChunkData.cpp	2026-11-30 22:21:18.344105212 +0000
++++ b/source/ChunkData.cpp	2026-11-30 22:21:18.376934258 +0000
+@@ -8,7 +8,7 @@
+     for (int i = 0; i < 6; ++i) neighbors[i] = nullptr;
+ }
+ 
+-void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
++void ChunkData::setBlock(int x, int y, int z, BlockId blockId) {
+     if (inside(x, y, z)) {
+         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));   // (another block: its text goes)
+         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));   // (and its data)
+@@ -16,7 +16,7 @@
+     }
+ }
+ 
+-void ChunkData::setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta) {
++void ChunkData::setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta) {
+     if (inside(x, y, z)) {
+         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));
+         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));
+@@ -29,7 +29,7 @@
+     if (inside(x, y, z)) metadata[x][y][z] = meta;
+ }
+ 
+-uint8_t ChunkData::getLocalBlock(int x, int y, int z) const {
++BlockId ChunkData::getLocalBlock(int x, int y, int z) const {
+     return inside(x, y, z) ? blocks[x][y][z] : 0;
+ }
+ 
+@@ -51,7 +51,7 @@
+     return nullptr;
+ }
+ 
+-uint8_t ChunkData::getBlock(int x, int y, int z) const {
++BlockId ChunkData::getBlock(int x, int y, int z) const {
+     if (y < 0 || y >= CHUNK_HEIGHT) return 0;
+     const ChunkData* c = resolve(x, z);
+     return c ? c->getLocalBlock(x, y, z) : 0;
+diff -ruN a/source/ChunkData.h b/source/ChunkData.h
+--- a/source/ChunkData.h	2026-11-30 22:21:18.344063874 +0000
++++ b/source/ChunkData.h	2026-11-30 22:21:18.376816206 +0000
+@@ -53,18 +53,18 @@
+     bool built = false;
+ 
+     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
+-    void setBlock(int x, int y, int z, uint8_t blockId);
+-    void setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta);
++    void setBlock(int x, int y, int z, BlockId blockId);
++    void setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta);
+     void setMetadata(int x, int y, int z, uint8_t meta);
+ 
+     // getBlock / getMetadata also look into neighbouring chunks when x or z is just outside
+     // this chunk (returns 0 if that neighbour isn't loaded). getLocal* never does.
+-    uint8_t getBlock(int x, int y, int z) const;
++    BlockId getBlock(int x, int y, int z) const;
+     // Whether (x, z) - possibly in a neighbouring chunk - is loaded, i.e. getBlock there
+     // means something (an unloaded chunk reads as air)
+     bool hasColumn(int x, int z) const { return resolve(x, z) != nullptr; }
+     uint8_t getMetadata(int x, int y, int z) const;
+-    uint8_t getLocalBlock(int x, int y, int z) const;
++    BlockId getLocalBlock(int x, int y, int z) const;
+     uint8_t getLocalMetadata(int x, int y, int z) const;
+ 
+     // Biome colours per column (0xRRGGBB), for blocks with biome_tint (Minecraft's grass and
+@@ -125,7 +125,7 @@
+     // Resolves an out-of-range x/z to (chunk, local x, local z). Returns nullptr if not loaded.
+     const ChunkData* resolve(int& x, int& z) const;
+ 
+-    uint8_t blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
++    BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+     uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+     uint32_t tint[kTintChannels][CHUNK_WIDTH][CHUNK_WIDTH] = {};
+     bool tintSet[kTintChannels] = {};
+diff -ruN a/source/ChunkMesh.cpp b/source/ChunkMesh.cpp
+--- a/source/ChunkMesh.cpp	2026-11-30 22:21:18.334615912 +0000
++++ b/source/ChunkMesh.cpp	2026-11-30 22:21:18.362609256 +0000
+@@ -143,7 +143,7 @@
+ }
+ 
+ // The fluid a block belongs to (water, lava, modded fluids), or nullptr. See Fluids.h.
+-inline const FluidDef* fluidOf(uint8_t id) {
++inline const FluidDef* fluidOf(BlockId id) {
+     return FluidRegistry::get().forBlock(id);
+ }
+ 
+@@ -179,7 +179,7 @@
+ // how high is its surface (0..1)? Waterlogged plants count as water sources.
+ bool fluidSurfaceAt(const ChunkData& data, const BlockRegistry& registry, const FluidDef& fluid,
+                     int x, int y, int z, float& height, bool& source) {
+-    const uint8_t id = data.getBlock(x, y, z);
++    const BlockId id = data.getBlock(x, y, z);
+     if (id == 0) return false;
+     const uint8_t meta = data.getMetadata(x, y, z);
+     if (const FluidDef* f = fluidOf(id)) {
+@@ -226,8 +226,8 @@
+ }
+ 
+ // Face culling rules preventing clipping artifacts between water and waterlogged foliage
+-bool isFaceHidden(const BlockProperty& self, uint8_t selfId, const FluidDef* renderingFluid,
+-                  const BlockProperty& nb, uint8_t nbId, bool nbWaterlogged) {
++bool isFaceHidden(const BlockProperty& self, BlockId selfId, const FluidDef* renderingFluid,
++                  const BlockProperty& nb, BlockId nbId, bool nbWaterlogged) {
+     if (isPlantLike(nb) && !nbWaterlogged) return false; // dry plants do not occlude
+ 
+     if (renderingFluid) {
+@@ -249,13 +249,13 @@
+ 
+ } // namespace
+ 
+-void ChunkMesh::buildSingleBlock(uint8_t id, const float light[4], std::vector<Vertex>& out) {
++void ChunkMesh::buildSingleBlock(BlockId id, const float light[4], std::vector<Vertex>& out) {
+     out.clear();
+     if (id == 0) return;
+     const auto& prop = BlockRegistry::getInstance().getBlock(id);
+     // Its shape: slabs as a bottom slab, stairs as a flight going up to the east (BlockShape.h)
+     shape::Box bs[shape::kMaxBoxes];
+-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
++    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+     const int nb = shape::isPartial(prop) ? shape::boxes(prop, shape::isStairs(prop) ? 1 : 0, none, bs) : 1;
+     if (!shape::isPartial(prop)) bs[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
+     for (int bi = 0; bi < nb; ++bi)
+@@ -319,7 +319,7 @@
+ 
+     // ---- Light (Light.h) ----
+     auto opaqueAt = [&](int x, int y, int z) {
+-        const uint8_t id = data.getBlock(x, y, z);
++        const BlockId id = data.getBlock(x, y, z);
+         return id != 0 && light::blockLight(id).opaque;
+     };
+     // Plants and other see-through shapes: the light of their own cell
+@@ -534,7 +534,7 @@
+             const bool onEdge = (f == 0 && mx.x >= 1.0f) || (f == 1 && mn.x <= 0.0f) || (f == 2 && mx.y >= 1.0f) ||
+                                 (f == 3 && mn.y <= 0.0f) || (f == 4 && mx.z >= 1.0f) || (f == 5 && mn.z <= 0.0f);
+             if (onEdge) {
+-                const uint8_t nid = data.getBlock(x + kFaceOffset[f][0], y + kFaceOffset[f][1], z + kFaceOffset[f][2]);
++                const BlockId nid = data.getBlock(x + kFaceOffset[f][0], y + kFaceOffset[f][1], z + kFaceOffset[f][2]);
+                 if (nid != 0 && isOpaqueSolid(registry.getBlock(nid))) continue;
+             }
+             int texFace = allTop ? 2 : f;
+@@ -632,7 +632,7 @@
+         mirror::bounds(meta, mn, mx);
+         // mirrors carrying on beside it (the frame joins up; no edges between them)
+         const int joined = mirror::joinedSides(glm::ivec3(x, y, z), facing, [&](const glm::ivec3& p, int fc) {
+-            const uint8_t id = data.getBlock(p.x, p.y, p.z);
++            const BlockId id = data.getBlock(p.x, p.y, p.z);
+             return id != 0 && registry.getBlock(id).pattern == "mirror" && (data.getMetadata(p.x, p.y, p.z) & 3) == fc;
+         });
+         const glm::ivec3 nrm = mirror::normalOf(facing);
+@@ -684,7 +684,7 @@
+         const glm::vec3 mn(prop.tankBox[0], prop.tankBox[1], prop.tankBox[2]);
+         const glm::vec3 mx(prop.tankBox[3], prop.tankBox[4], prop.tankBox[5]);
+         const uint8_t meta = data.getLocalMetadata(x, y, z);
+-        const uint8_t fluidId = prop.tankFluid.empty() ? 0 : registry.getBlockId(prop.tankFluid);
++        const BlockId fluidId = prop.tankFluid.empty() ? 0 : registry.getBlockId(prop.tankFluid);
+         const uint8_t fluid2Id = prop.tankFluid2.empty() ? 0 : registry.getBlockId(prop.tankFluid2);
+         auto bufFor = [&](const BlockProperty& liquid) -> std::vector<Vertex>& {
+             return (liquid.isTransparent && !isCutout(liquid)) ? cpuLiquidVertices : cpuOpaqueVertices;
+@@ -732,7 +732,7 @@
+     // face on that side and lined up with the world (so a stair's step continues the wall)
+     auto emitShape = [&](int x, int y, int z, const BlockProperty& prop) {
+         shape::Box bs[shape::kMaxBoxes];
+-        auto get = [&](int dx, int dy, int dz, uint8_t& id, uint8_t& m) {
++        auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+             id = data.getBlock(x + dx, y + dy, z + dz);
+             m = data.getMetadata(x + dx, y + dy, z + dz);
+             return true;
+@@ -743,7 +743,7 @@
+         for (int i = 0; i < n; ++i) emitBox(x, y, z, bs[i].mn, bs[i].mx, prop, false, false, buf, false, false, false);
+     };
+ 
+-    auto emitCube = [&](int x, int y, int z, uint8_t blockId, const BlockProperty& selfProp,
++    auto emitCube = [&](int x, int y, int z, BlockId blockId, const BlockProperty& selfProp,
+                         const BlockProperty& renderProp, const FluidDef* renderingFluid) {
+         const bool renderingWater = renderingFluid != nullptr;   // any fluid
+         const float fx = static_cast<float>(x);
+@@ -774,7 +774,7 @@
+             const int ny = y + kFaceOffset[f][1];
+             const int nz = z + kFaceOffset[f][2];
+ 
+-            const uint8_t neighborId = data.getBlock(nx, ny, nz);
++            const BlockId neighborId = data.getBlock(nx, ny, nz);
+             if (neighborId != 0) {
+                 const auto& nProp = registry.getBlock(neighborId);
+                 const uint8_t neighborMeta = data.getMetadata(nx, ny, nz);   // looks across chunk borders
+@@ -847,7 +847,7 @@
+     for (int x = 0; x < CHUNK_WIDTH; ++x) {
+         for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+             for (int z = 0; z < CHUNK_WIDTH; ++z) {
+-                const uint8_t blockId = data.getLocalBlock(x, y, z);
++                const BlockId blockId = data.getLocalBlock(x, y, z);
+                 if (blockId == 0) continue;
+ 
+                 const auto& prop = registry.getBlock(blockId);
+diff -ruN a/source/ChunkMesh.h b/source/ChunkMesh.h
+--- a/source/ChunkMesh.h	2026-11-30 22:21:18.334672819 +0000
++++ b/source/ChunkMesh.h	2026-11-30 22:21:18.363986018 +0000
+@@ -38,7 +38,7 @@
+     // One whole block on its own, as a cube from (0,0,0) to (1,1,1) in this mesh's vertex
+     // format, textured like the same block in the world, with an even light (0..1: sky, then
+     // red, green, blue block light). For blocks drawn outside chunks, e.g. falling sand.
+-    static void buildSingleBlock(uint8_t id, const float light[4], std::vector<Vertex>& out);
++    static void buildSingleBlock(BlockId id, const float light[4], std::vector<Vertex>& out);
+     // Puts vertices in a VAO/VBO with this mesh's attribute layout (made the first time)
+     static void uploadVertices(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& verts);
+ 
+diff -ruN a/source/Entities.cpp b/source/Entities.cpp
+--- a/source/Entities.cpp	2026-11-30 22:21:18.335015625 +0000
++++ b/source/Entities.cpp	2026-11-30 22:21:18.364234374 +0000
+@@ -25,7 +25,7 @@
+ // doors are their parts (BlockShape.h), the same as for players.
+ int solidBoxes(const World& world, int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
+     if (y < 0 || y >= CHUNK_HEIGHT) return 0;
+-    return shape::worldBoxes(world, x, y, z, [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
++    return shape::worldBoxes(world, x, y, z, [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
+ }
+ 
+ // How far the box [mn, mx] can move along `axis` by `d` before touching a block. Boxes it
+@@ -80,7 +80,7 @@
+ // ---- Finding the way: what a body can be in, and stand on ----
+ int bodyCells(float height) { return std::max(1, static_cast<int>(std::ceil(height - 0.01f))); }
+ 
+-bool dangerousBlock(uint8_t id) {
++bool dangerousBlock(BlockId id) {
+     if (id == 0) return false;
+     if (const FluidDef* f = FluidRegistry::get().forBlock(id)) {
+         return f->name.find("lava") != std::string::npos || !f->swimmable;
+@@ -94,7 +94,7 @@
+ bool passable(const World& world, int x, int y, int z) {
+     if (y < 0 || y >= CHUNK_HEIGHT) return false;
+     if (!world.isLoaded({x, y, z})) return false;
+-    const uint8_t id = world.getBlockAt({x, y, z});
++    const BlockId id = world.getBlockAt({x, y, z});
+     if (id == 0) return true;
+     if (dangerousBlock(id)) return false;
+     if (FluidRegistry::get().forBlock(id)) return true;
+@@ -107,7 +107,7 @@
+ }
+ 
+ bool isWaterAt(const World& world, int x, int y, int z) {
+-    const uint8_t id = world.getBlockAt({x, y, z});
++    const BlockId id = world.getBlockAt({x, y, z});
+     const FluidDef* f = FluidRegistry::get().forBlock(id);
+     return f && !dangerousBlock(id);
+ }
+@@ -535,7 +535,7 @@
+     // over the water isn't somewhere to stand - that was mobs walking on lakes.
+     if (isWaterAt(world, x, y, z)) return !isWaterAt(world, x, y + 1, z);
+     if (!world.isLoaded({x, y - 1, z})) return false;
+-    const uint8_t below = world.getBlockAt({x, y - 1, z});
++    const BlockId below = world.getBlockAt({x, y - 1, z});
+     if (below == 0 || dangerousBlock(below) || FluidRegistry::get().forBlock(below)) return false;
+     return BlockRegistry::getInstance().getBlock(below).isWalkable;
+ }
+@@ -847,7 +847,7 @@
+         cell[axis] += step[axis];
+         tMax[axis] += tDelta[axis];
+         if (cell.y < 0 || cell.y >= CHUNK_HEIGHT) continue;
+-        const uint8_t id = world.getBlockAt(cell);
++        const BlockId id = world.getBlockAt(cell);
+         if (id == 0 || FluidRegistry::get().forBlock(id)) continue;
+         if (BlockRegistry::getInstance().getBlock(id).isWalkable) return false;
+     }
+@@ -1017,7 +1017,7 @@
+             const int needH = std::max(1, static_cast<int>(std::ceil(t->height)));
+             for (int y = top; y >= bottom; --y) {
+                 if (y < rule.minY || y > rule.maxY) continue;
+-                const uint8_t below = world.getBlockAt({x, y - 1, z});
++                const BlockId below = world.getBlockAt({x, y - 1, z});
+                 if (below == 0 || FluidRegistry::get().forBlock(below)) continue;
+                 const auto& bp = reg.getBlock(below);
+                 if (!bp.isWalkable) continue;
+@@ -1025,7 +1025,7 @@
+                     std::find(rule.onBlocks.begin(), rule.onBlocks.end(), bp.name) == rule.onBlocks.end()) continue;
+                 bool room = true;
+                 for (int k = 0; k < needH && room; ++k) {
+-                    const uint8_t id = world.getBlockAt({x, y + k, z});
++                    const BlockId id = world.getBlockAt({x, y + k, z});
+                     if (id != 0 && (FluidRegistry::get().forBlock(id) || reg.getBlock(id).isWalkable)) room = false;
+                 }
+                 if (!room) continue;
+diff -ruN a/source/FirstPerson.cpp b/source/FirstPerson.cpp
+--- a/source/FirstPerson.cpp	2026-11-30 22:21:18.335188689 +0000
++++ b/source/FirstPerson.cpp	2026-11-30 22:21:18.373912056 +0000
+@@ -109,7 +109,7 @@
+ 
+ void FirstPersonView::swing() { m_swing = 0.0f; }
+ 
+-void FirstPersonView::buildMesh(uint8_t id) {
++void FirstPersonView::buildMesh(BlockId id) {
+     m_meshFor = id;
+     std::vector<Vertex> verts;
+     auto& reg = BlockRegistry::getInstance();
+@@ -145,7 +145,7 @@
+             // (BlockShape.h: a bottom slab, stairs going up away from you), the pictures lined
+             // up as in the world
+             shape::Box bs[shape::kMaxBoxes];
+-            auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
++            auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+             int nb = 1;
+             bs[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
+             if (shape::isPartial(p)) nb = shape::boxes(p, 1, none, bs);
+diff -ruN a/source/FirstPerson.h b/source/FirstPerson.h
+--- a/source/FirstPerson.h	2026-11-30 22:21:18.335235098 +0000
++++ b/source/FirstPerson.h	2026-11-30 22:21:18.364316717 +0000
+@@ -50,7 +50,7 @@
+     glm::vec3 skinColor{0.88f, 0.69f, 0.55f};    // the plain arm when the model has no arm bone
+ 
+ private:
+-    void buildMesh(uint8_t id);
++    void buildMesh(BlockId id);
+     void drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj,
+                       const glm::mat4& view = glm::mat4(1.0f));
+ 
+@@ -61,11 +61,11 @@
+     float m_lagYaw = 0.0f, m_lagPitch = 0.0f;   // where the hand is still looking (it catches up)
+     bool m_lagInit = false;
+     float m_yawLag = 0.0f, m_pitchLag = 0.0f;   // camera minus hand, this frame
+-    uint8_t m_held = 0;
++    BlockId m_held = 0;
+     int m_slot = -1;
+ 
+     // Mesh of what's in the hand (rebuilt when it changes)
+-    uint8_t m_meshFor = 255;
++    BlockId m_meshFor = 0xFFFF;
+     bool m_meshIsFlat = false;   // an item picture or a plant: a flat card instead of a cube
+     GLuint m_vao = 0, m_vbo = 0;
+     int m_vertexCount = 0;
+diff -ruN a/source/Hotbar.cpp b/source/Hotbar.cpp
+--- a/source/Hotbar.cpp	2026-11-30 22:21:18.335582084 +0000
++++ b/source/Hotbar.cpp	2026-11-30 22:21:18.363953022 +0000
+@@ -321,7 +321,7 @@
+ // Maps kFaceVerts order -> BlockProperty::faces order (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z)
+ const int kFaceToProp[6] = { 5, 4, 2, 3, 1, 0 };
+ 
+-void appendIcon(std::vector<float>& out, uint8_t blockId, float cx, float cy, float box) {
++void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box) {
+     if (blockId == 0) return;
+     const BlockProperty& prop = BlockRegistry::getInstance().getBlock(blockId);
+     if (prop.name.empty() || prop.name == "air") return;
+@@ -391,7 +391,7 @@
+     // without a depth buffer the step still ends up in front. A slab shows as a bottom slab,
+     // stairs with the step at the back (the profile on the left face).
+     shape::Box boxes[shape::kMaxBoxes];
+-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
++    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+     int boxCount = 1;
+     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
+     if (shape::isPartial(prop)) boxCount = shape::boxes(prop, 0, none, boxes);
+@@ -472,7 +472,7 @@
+     if (activeSlot >= slotCount) activeSlot = slotCount - 1;
+ }
+ 
+-void Hotbar::setSlot(int index, uint8_t blockId, int count) {
++void Hotbar::setSlot(int index, BlockId blockId, int count) {
+     if (index >= 0 && index < slotCount) {
+         slots[index].blockId = blockId;
+         slots[index].count = count;
+@@ -494,7 +494,7 @@
+     activeSlot = (activeSlot - 1 + slotCount) % slotCount;
+ }
+ 
+-uint8_t Hotbar::getActiveBlockId() const {
++BlockId Hotbar::getActiveBlockId() const {
+     if (activeSlot >= 0 && activeSlot < static_cast<int>(slots.size())) {
+         return slots[activeSlot].blockId;
+     }
+diff -ruN a/source/Hotbar.h b/source/Hotbar.h
+--- a/source/Hotbar.h	2026-11-30 22:21:18.335634198 +0000
++++ b/source/Hotbar.h	2026-11-30 22:21:18.364791966 +0000
+@@ -6,7 +6,7 @@
+ #include <string>
+ 
+ struct HotbarSlot {
+-    uint8_t blockId = 0;
++    BlockId blockId = 0;
+     int count = 0;
+ };
+ 
+@@ -16,11 +16,11 @@
+     ~Hotbar();
+ 
+     void resize(int count);
+-    void setSlot(int index, uint8_t blockId, int count);
++    void setSlot(int index, BlockId blockId, int count);
+     HotbarSlot getSlot(int index) const;
+     void nextSlot();
+     void previousSlot();
+-    uint8_t getActiveBlockId() const;
++    BlockId getActiveBlockId() const;
+ 
+     bool isCreativeOpen = false;
+     int creativeTab = 0; // 0: All Items, 1: Nature & Flora, 2: Building & Blocks
+diff -ruN a/source/Inventory.cpp b/source/Inventory.cpp
+--- a/source/Inventory.cpp	2026-11-30 22:21:18.335692764 +0000
++++ b/source/Inventory.cpp	2026-11-30 22:21:18.364748606 +0000
+@@ -411,7 +411,7 @@
+     };
+ 
+     shape::Box boxes[shape::kMaxBoxes];
+-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
++    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+     int n = 1;
+     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
+     if (shape::isPartial(block)) n = shape::boxes(block, 0, none, boxes);
+@@ -442,7 +442,7 @@
+     drawRect(x + h, y + h, h, h, 1, 0, 1, 1);
+ }
+ 
+-void drawItemIcon(uint8_t id, float x, float y, float s) {
++void drawItemIcon(BlockId id, float x, float y, float s) {
+     if (id == 0) return;
+     const auto& block = BlockRegistry::getInstance().getBlock(id);
+ 
+@@ -612,8 +612,8 @@
+ std::vector<std::string> InventorySystem::getCurrentItems() {
+     std::vector<std::string> out;
+     auto& reg = BlockRegistry::getInstance();
+-    for (int id = 1; id < 255; ++id) {
+-        const auto& b = reg.getBlock(static_cast<uint8_t>(id));
++    for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
++        const auto& b = reg.getBlock(static_cast<BlockId>(id));
+         if (!b.name.empty() && b.name != "air" && b.in_creative) out.push_back(b.name);
+     }
+     return out;
+@@ -814,7 +814,7 @@
+     ui.set_function("get_block_info", [](const std::string& name, sol::this_state ts) -> sol::object {
+         sol::state_view lv(ts);
+         auto& reg = BlockRegistry::getInstance();
+-        uint8_t id = reg.getBlockId(name);
++        BlockId id = reg.getBlockId(name);
+         if (id == 0) return sol::make_object(lv, sol::lua_nil);
+         const auto& b = reg.getBlock(id);
+         if (b.name.empty()) return sol::make_object(lv, sol::lua_nil);
+diff -ruN a/source/Light.cpp b/source/Light.cpp
+--- a/source/Light.cpp	2026-11-30 22:21:18.335825683 +0000
++++ b/source/Light.cpp	2026-11-30 22:21:18.384073441 +0000
+@@ -9,7 +9,7 @@
+ namespace light {
+ 
+ namespace {
+-BlockLight g_table[256];
++std::vector<BlockLight> g_table;   // indexed by block id, sized to the registry
+ bool g_built = false;
+ 
+ bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+@@ -36,16 +36,17 @@
+ }
+ } // namespace
+ 
+-const BlockLight& blockLight(uint8_t id) {
++const BlockLight& blockLight(BlockId id) {
+     if (!g_built) refreshBlockLights();
+-    return g_table[id];
++    static const BlockLight none{};
++    return id < g_table.size() ? g_table[id] : none;
+ }
+ 
+ void invalidateBlockLights() { g_built = false; }
+ 
+ void refreshBlockLights() {
+     auto& registry = BlockRegistry::getInstance();
+-    for (int i = 0; i < 256; ++i) g_table[i] = BlockLight{};
++    g_table.assign(std::max<size_t>(256, registry.getAllBlocks().size()), BlockLight{});
+     for (const BlockProperty& p : registry.getAllBlocks()) {
+         if (p.id == 0) continue;
+         BlockLight& l = g_table[p.id];
+@@ -289,7 +290,7 @@
+     for (int x = 0; x < CHUNK_WIDTH; ++x) {
+         for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+             for (int z = 0; z < CHUNK_WIDTH; ++z) {
+-                const uint8_t id = chunk.getLocalBlock(x, y, z);
++                const BlockId id = chunk.getLocalBlock(x, y, z);
+                 if (id == 0) continue;
+                 const BlockLight& bl = blockLight(id);
+                 if (!bl.emits()) continue;
+diff -ruN a/source/Light.h b/source/Light.h
+--- a/source/Light.h	2026-11-30 22:21:18.335874769 +0000
++++ b/source/Light.h	2026-11-30 22:21:18.373845821 +0000
+@@ -12,6 +12,7 @@
+ // (15 blocks) is recalculated, and every chunk whose light changed is redrawn.
+ // The game (client) has this on; the dedicated server doesn't need light and keeps it off.
+ 
++#include "Types.h"
+ #include <cstdint>
+ #include <unordered_set>
+ #include <vector>
+@@ -46,7 +47,7 @@
+ };
+ 
+ // The light table for every block id (rebuilt from the block registry when blocks change)
+-const BlockLight& blockLight(uint8_t id);
++const BlockLight& blockLight(BlockId id);
+ void refreshBlockLights();
+ // The blocks changed completely (the mods were loaded again): worked out afresh when next needed
+ void invalidateBlockLights();
+diff -ruN a/source/ModSync.h b/source/ModSync.h
+--- a/source/ModSync.h	2026-11-30 22:21:18.340648333 +0000
++++ b/source/ModSync.h	2026-11-30 22:21:18.384287690 +0000
+@@ -25,9 +25,9 @@
+ namespace fs = std::filesystem;
+ 
+ constexpr size_t kMaxMods       = 256;
+-constexpr size_t kMaxFiles      = 4000;                 // in all
++constexpr size_t kMaxFiles      = 20000;                // in all
+ constexpr size_t kMaxFilesPerMod = 1000;                // (one S_MOD_INFO packet lists a mod's files)
+-constexpr size_t kMaxFileBytes  = 16u * 1024 * 1024;    // one file
++constexpr size_t kMaxFileBytes  = 64u * 1024 * 1024;    // one file (the block definitions of a game with tens of thousands of blocks are big)
+ constexpr uint64_t kMaxTotalBytes = 128ull * 1024 * 1024;
+ constexpr size_t kChunkBytes    = 16 * 1024;            // what one S_MOD_DATA carries
+ 
+diff -ruN a/source/Net.cpp b/source/Net.cpp
+--- a/source/Net.cpp	2026-11-30 22:21:18.340013206 +0000
++++ b/source/Net.cpp	2026-11-30 22:21:18.362421092 +0000
+@@ -534,12 +534,12 @@
+     }
+ }
+ 
+-std::string blockName(uint8_t id) {
++std::string blockName(BlockId id) {
+     return id == 0 ? std::string() : BlockRegistry::getInstance().getBlock(id).name;
+ }
+ 
+ // "" = air. Returns false for a block this game doesn't have.
+-bool blockIdFromName(const std::string& name, uint8_t& id) {
++bool blockIdFromName(const std::string& name, BlockId& id) {
+     // "" and "air" are air (id 0 - which getBlockId also returns for unknown names)
+     if (name.empty() || name == "air") { id = 0; return true; }
+     id = BlockRegistry::getInstance().getBlockId(name);
+@@ -1736,7 +1736,7 @@
+         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
+         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + 1.0f) return false;
+         if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || !world.chunkData(chunkOf(glm::vec3(pos)))) return false;
+-        const uint8_t id = world.getBlockAt(pos);
++        const BlockId id = world.getBlockAt(pos);
+         if (id == 0 || !BlockRegistry::getInstance().getBlock(id).holdsText) return false;
+         const BlockText* old = world.getBlockTextAt(pos);
+         if (old && old->waxed) { if (why) *why = "It's waxed: it can't be changed"; return false; }
+@@ -2017,12 +2017,12 @@
+ // slack from their eyes) or not loaded, an undiggable block outside creative (silently), then
+ // spawn protection and mods (canEdit: their reason, shown to them). `id` and `meta` are what the
+ // player asks for; canEdit runs when either differs from what's stored.
+-std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, uint8_t id, uint8_t meta, float slack) {
++std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, BlockId id, uint8_t meta, float slack) {
+     const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
+     if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + slack) return kSilentRefusal;
+     const World& world = worldOf(c);
+     if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
+-    const uint8_t was = world.getBlockAt(pos);
++    const BlockId was = world.getBlockAt(pos);
+     const uint8_t wasMeta = world.getMetadataAt(pos);
+     // Outside creative, blocks that can't be dug (bedrock...) can't be broken, whatever the
+     // player's game says
+@@ -2051,12 +2051,12 @@
+         const uint8_t meta = r.u8();
+         if (!r.ok) break;
+ 
+-        uint8_t id = 0;
++        BlockId id = 0;
+         const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr &&
+                             pos.y >= 0 && pos.y < CHUNK_HEIGHT;
+         const std::string why = blockIdFromName(name, id) ? editRefusal(c, pos, id, meta, 0.0f) : std::string(kSilentRefusal);
+         if (why.empty()) {
+-            const uint8_t oldId = world.getBlockAt(pos);
++            const BlockId oldId = world.getBlockAt(pos);
+             world.setBlockWithMetaAt(pos, id, meta);
+             if (onPlayerEdit && oldId != id) onPlayerEdit(c.name, pos, oldId, id);
+             continue;
+@@ -2084,7 +2084,7 @@
+ bool GameServer::playerSetBlock(const std::string& name, const glm::ivec3& pos, const std::string& block,
+                                 std::string* why, float slack, uint8_t meta) {
+     if (why) why->clear();
+-    uint8_t id = 0;
++    BlockId id = 0;
+     if (!blockIdFromName(block, id)) return false;
+     for (auto& [cid, c] : m_clients) {
+         if (!c.joined || c.name != name) continue;
+@@ -2096,7 +2096,7 @@
+         // (unloaded or out of reach was refused above.) Already exactly this block and metadata:
+         // nothing changes, so it's no change to report - false, with no reason to show
+         World& world = worldOf(c);
+-        const uint8_t oldId = world.getBlockAt(pos);
++        const BlockId oldId = world.getBlockAt(pos);
+         const uint8_t oldMeta = world.getMetadataAt(pos);
+         if (oldId == id && oldMeta == meta) return false;
+         world.setBlockWithMetaAt(pos, id, meta);
+@@ -2222,20 +2222,23 @@
+         w.f32(m.seconds);
+         w.i32(m.region.size.x); w.i32(m.region.size.y); w.i32(m.region.size.z);
+         // the blocks by name (ids differ between games), the cells as runs
+-        std::vector<int> pal(256, -1);
+-        std::vector<uint8_t> names;
+-        for (uint8_t id : m.region.ids) if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
++        std::vector<int> pal(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), -1);
++        std::vector<BlockId> names;
++        for (BlockId id : m.region.ids) {
++            if (id >= pal.size()) pal.resize(static_cast<size_t>(id) + 1, -1);
++            if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
++        }
+         w.u16(static_cast<uint16_t>(names.size()));
+-        for (uint8_t id : names) w.str(blockName(id));
+-        std::vector<std::tuple<uint8_t, uint8_t, uint32_t>> runs;
++        for (BlockId id : names) w.str(blockName(id));
++        std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> runs;
+         for (size_t i = 0; i < m.region.ids.size();) {
+             size_t j = i + 1;
+             while (j < m.region.ids.size() && m.region.ids[j] == m.region.ids[i] && m.region.metas[j] == m.region.metas[i]) ++j;
+-            runs.emplace_back(static_cast<uint8_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
++            runs.emplace_back(static_cast<uint16_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
+             i = j;
+         }
+         w.u32(static_cast<uint32_t>(runs.size()));
+-        for (const auto& [p, meta, count] : runs) { w.u8(p); w.u8(meta); w.u32(count); }
++        for (const auto& [p, meta, count] : runs) { w.u16(p); w.u8(meta); w.u32(count); }
+         for (auto& [id, c] : m_clients) {
+             if (c.joined && c.dimension == dimension) sendTo(c.peer, w);
+         }
+@@ -3011,9 +3014,9 @@
+         if (!r.ok || !Region::validSize(size) ||
+             static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * static_cast<size_t>(size.z) > World::kMaxMoveCells) break;
+         const uint16_t n = r.u16();
+-        std::vector<uint8_t> pal;
++        std::vector<BlockId> pal;
+         for (uint16_t i = 0; i < n && r.ok; ++i) {
+-            uint8_t id = 0;
++            BlockId id = 0;
+             const std::string name = r.str();
+             if (!blockIdFromName(name, id)) id = 0;     // (a block this game lacks: not drawn)
+             pal.push_back(id);
+@@ -3023,7 +3026,8 @@
+         const uint32_t runs = r.u32();
+         size_t at = 0;
+         for (uint32_t i = 0; i < runs && r.ok; ++i) {
+-            const uint8_t p = r.u8(), meta = r.u8();
++            const uint16_t p = r.u16();
++            const uint8_t meta = r.u8();
+             const uint32_t count = r.u32();
+             if (!r.ok || p >= pal.size() || count > region.cells() - at) { r.ok = false; break; }
+             for (uint32_t k = 0; k < count; ++k, ++at) { region.ids[at] = pal[p]; region.metas[at] = pal[p] ? meta : 0; }
+@@ -3130,7 +3134,7 @@
+             const std::string name = r.str();
+             const uint8_t meta = r.u8();
+             if (!r.ok) break;
+-            uint8_t id = 0;
++            BlockId id = 0;
+             if (blockIdFromName(name, id) && id != 0) m_world->addFallingVisual(pos, id, meta);
+         }
+         break;
+@@ -3211,9 +3215,9 @@
+             const std::string name = r.str();
+             const uint8_t meta = r.u8();
+             if (!r.ok) break;
+-            uint8_t id = 0;
++            BlockId id = 0;
+             if (!blockIdFromName(name, id)) id = 0;   // block we don't have -> air
+-            const uint8_t oldId = m_world->getBlockAt(pos);
++            const BlockId oldId = m_world->getBlockAt(pos);
+             m_world->applyNetworkBlock(pos, id, meta);
+             if (effects && onBlockChanged && oldId != id && !m_world->isInMove(pos)) onBlockChanged(pos, oldId, id);
+         }
+diff -ruN a/source/Net.h b/source/Net.h
+--- a/source/Net.h	2026-11-30 22:21:18.343662787 +0000
++++ b/source/Net.h	2026-11-30 22:21:18.379854840 +0000
+@@ -36,7 +36,8 @@
+ namespace net {
+ 
+ constexpr uint16_t kDefaultPort      = 30000;
+-constexpr uint32_t kProtocolVersion  = 11;   // 7: the server decides each player's game mode
++constexpr uint32_t kProtocolVersion  = 12;   // 12: block ids are 16 bits (region palettes)
++                                            // 7: the server decides each player's game mode
+                                             // 8: passwords by per-server challenge-response (Auth.h)
+                                             // 9: dimensions (S_DIMENSION, S_PLAYER_DIM), mod messages
+                                             // 10: block text (signs: C/S_BLOCK_TEXT, chunks' TEXT section)
+@@ -241,14 +242,14 @@
+     // Called once someone has joined (e.g. to send them a welcome message). Optional.
+     std::function<void(const std::string& name)> onJoin;
+     // A player changed a block (and the server accepted it): for break/place sounds and mods
+-    std::function<void(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId)> onPlayerEdit;
++    std::function<void(const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId)> onPlayerEdit;
+     // Before a player's block change is applied: "" = allowed, anything else = refused (the
+     // player's game is sent the real block back). The text is shown to the player, except
+     // kSilentRefusal. Optional. (Mods: can_edit_block)
+     // Asked for every real change: a different block, or the same block with different metadata
+     // (a door opening, a tank filling), with what's stored now and what's asked for.
+-    std::function<std::string(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
+-                              uint8_t newId, uint8_t newMeta)> canEdit;
++    std::function<std::string(const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
++                              BlockId newId, uint8_t newMeta)> canEdit;
+     static constexpr const char* kSilentRefusal = "\x01";
+     // A player's chat line, before everyone sees it: return false to drop it; `text` may be
+     // changed. Optional. (Mods: on_player_chat)
+@@ -476,7 +477,7 @@
+     void handleAuth(Client& c, const uint8_t* data, size_t size);
+     void finishJoin(Client& c, const std::string& name, int view);
+     void handleBlocks(Client& c, const uint8_t* data, size_t size);
+-    std::string editRefusal(const Client& c, const glm::ivec3& pos, uint8_t id, uint8_t meta, float slack);
++    std::string editRefusal(const Client& c, const glm::ivec3& pos, BlockId id, uint8_t meta, float slack);
+     void handleInputs(Client& c, const uint8_t* data, size_t size);
+     void kick(Client& c, const std::string& reason);
+     void sendMessageTo(Client& c, const std::string& text, const glm::vec3& color);
+@@ -703,7 +704,7 @@
+     }
+ 
+     // A block changed by the server (another player, water...): for break/place sounds
+-    std::function<void(const glm::ivec3& pos, uint8_t oldId, uint8_t newId)> onBlockChanged;
++    std::function<void(const glm::ivec3& pos, BlockId oldId, BlockId newId)> onBlockChanged;
+ 
+ private:
+     void handlePacket(const uint8_t* data, size_t size);
+@@ -755,8 +756,6 @@
+     int m_viewDistance = 8;
+     double m_connectStarted = 0.0;
+ 
+-    uint8_t m_fromServer[256] = {};   // server block id -> our id
+-    uint8_t m_toServer[256] = {};     // our block id -> server block id
+     bool m_haveWelcome = false;
+     Welcome m_welcome;
+     bool m_ended = false;
+diff -ruN a/source/ParticleSystem.cpp b/source/ParticleSystem.cpp
+--- a/source/ParticleSystem.cpp	2026-11-30 22:21:18.337348958 +0000
++++ b/source/ParticleSystem.cpp	2026-11-30 22:21:18.366713746 +0000
+@@ -14,13 +14,13 @@
+ // Particles stop against anything you can't walk through (plants, water and air let them by)
+ bool solidAt(const World& world, const glm::vec3& p) {
+     const glm::ivec3 c(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)));
+-    const uint8_t id = world.getBlockAt(c);
++    const BlockId id = world.getBlockAt(c);
+     if (id == 0) return false;
+     const BlockProperty& b = BlockRegistry::getInstance().getBlock(id);
+     return b.isWalkable && b.pattern != "plantlike";
+ }
+ 
+-glm::vec3 blockTint(uint8_t blockId, float texLayer) {
++glm::vec3 blockTint(BlockId blockId, float texLayer) {
+     if (blockId == 0) return glm::vec3(1.0f);
+     const auto& block = BlockRegistry::getInstance().getBlock(blockId);
+     for (const auto& f : block.faces) {
+@@ -64,7 +64,7 @@
+     }
+ }
+ 
+-void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, float texLayer) {
++void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer) {
+     if (texLayer < 0.0f) return;   // block has no texture
+     ParticleSpec s;
+     s.frames = { static_cast<int>(texLayer) };
+@@ -84,7 +84,7 @@
+     }
+ }
+ 
+-void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, uint8_t blockId, float texLayer) {
++void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer) {
+     if (texLayer < 0.0f) return;
+     ParticleSpec s;
+     s.frames = { static_cast<int>(texLayer) };
+@@ -101,7 +101,7 @@
+     spawn(s);
+ }
+ 
+-void ParticleSystem::spawnFootParticles(const glm::vec3& feet, uint8_t blockId, float texLayer, int count, float speed) {
++void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed) {
+     if (texLayer < 0.0f) return;
+     ParticleSpec s;
+     s.frames = { static_cast<int>(texLayer) };
+diff -ruN a/source/ParticleSystem.h b/source/ParticleSystem.h
+--- a/source/ParticleSystem.h	2026-11-30 22:21:18.337400836 +0000
++++ b/source/ParticleSystem.h	2026-11-30 22:21:18.366734757 +0000
+@@ -1,5 +1,6 @@
+ #ifndef PARTICLESYSTEM_H
+ #define PARTICLESYSTEM_H
++#include "Types.h"
+ // Particles, Minecraft style: little pictures that fly, fall, drift, shrink or animate and
+ // vanish - block bits when digging, dust, smoke and flames, splashes and bubbles, sparks when a
+ // mob is hit, the "poof" when one dies, and anything mods make (Lua: particles.spawn /
+@@ -63,11 +64,11 @@
+     void burst(const ParticleSpec& p, int count, const glm::vec3& spread, const glm::vec3& velSpread);
+ 
+     // Minecraft's block-breaking bits: a 4x4x4 grid of pieces of the block's picture
+-    void spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, float texLayer);
++    void spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer);
+     // A few bits off the face being dug (`face` = the outward normal)
+-    void spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, uint8_t blockId, float texLayer);
++    void spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer);
+     // Bits of the block under someone's feet (sprinting, landing): `count`, kicked up at `speed`
+-    void spawnFootParticles(const glm::vec3& feet, uint8_t blockId, float texLayer, int count, float speed);
++    void spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed);
+ 
+     int addSpawner(const ParticleSpawner& s);    // id, or -1 if there are too many
+     void removeSpawner(int id);
+diff -ruN a/source/PlayerMovement.cpp b/source/PlayerMovement.cpp
+--- a/source/PlayerMovement.cpp	2026-11-30 22:21:18.337877880 +0000
++++ b/source/PlayerMovement.cpp	2026-11-30 22:21:18.366975791 +0000
+@@ -20,7 +20,7 @@
+     int headX = static_cast<int>(std::floor(position.x));
+     int headY = static_cast<int>(std::floor(position.y + 1.0f));
+     int headZ = static_cast<int>(std::floor(position.z));
+-    uint8_t blockAtHead = world.getBlockAt({headX, headY, headZ});
++    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
+     FluidRegistry::get().ensureFresh();
+     if (const FluidDef* fluid = FluidRegistry::get().forBlock(blockAtHead)) {
+         if (fluid->swimmable) {
+@@ -28,7 +28,7 @@
+             swimSpeed = fluid->swimSpeed;
+         }
+     }
+-    auto isFluidBlock = [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; };
++    auto isFluidBlock = [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; };
+ 
+     // --- 2. HANDLE INPUT & MOVEMENT DIRECTION ---
+     const bool keyForward = input.down(MoveInput::Forward);
+diff -ruN a/source/Raycast.h b/source/Raycast.h
+--- a/source/Raycast.h	2026-11-30 22:21:18.343921447 +0000
++++ b/source/Raycast.h	2026-11-30 22:21:18.376622818 +0000
+@@ -80,7 +80,7 @@
+     glm::ivec3 normal(0);
+ 
+     while (distance <= maxDistance) {
+-        uint8_t blockId = world.getBlockAt({x, y, z});
++        BlockId blockId = world.getBlockAt({x, y, z});
+         if (blockId != 0) {
+             const auto& prop = BlockRegistry::getInstance().getBlock(blockId);
+             
+@@ -92,7 +92,7 @@
+             if (prop.isSelectable && shape::isPartial(prop)) {
+                 // Slabs and stairs: the nearest of their boxes, and the face of it the ray met
+                 shape::Box bs[shape::kMaxBoxes];
+-                auto get = [&](int dx, int dy, int dz, uint8_t& id, uint8_t& m) {
++                auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+                     id = world.getBlockAt({x + dx, y + dy, z + dz});
+                     m = world.getMetadataAt({x + dx, y + dy, z + dz});
+                     return true;
+diff -ruN a/source/ServerLuaApi.h b/source/ServerLuaApi.h
+--- a/source/ServerLuaApi.h	2026-11-30 22:21:18.338266314 +0000
++++ b/source/ServerLuaApi.h	2026-11-30 22:21:18.367157364 +0000
+@@ -113,8 +113,8 @@
+         call("on_player_hit", [](sol::protected_function_result&) {}, attacker, victim, info);
+     }
+     // "" = allowed; a reason (or GameServer::kSilentRefusal) = refused
+-    std::string canEdit(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
+-                        uint8_t newId, uint8_t newMeta) {
++    std::string canEdit(const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
++                        BlockId newId, uint8_t newMeta) {
+         std::string refusal;
+         auto& reg = BlockRegistry::getInstance();
+         call("can_edit_block", [&](sol::protected_function_result& r) {
+@@ -131,7 +131,7 @@
+         return refusal;
+     }
+     // A change was made by `name` ("" = not a player): on_block_broken / on_block_placed
+-    void edited(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId, uint8_t meta = 0) {
++    void edited(const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId, uint8_t meta = 0) {
+         auto& reg = BlockRegistry::getInstance();
+         sol::object who = name.empty() ? sol::make_object(*lua, sol::lua_nil) : sol::make_object(*lua, name);
+         if (newId == 0) call("on_block_broken", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
+@@ -402,7 +402,7 @@
+         if (o.get_type() == sol::type::lua_nil || o.get_type() == sol::type::none) { out.clear(); return true; }
+         return false;   // (tables, functions...: send text, e.g. made with a serializer)
+     }
+-    static std::string blockName(BlockRegistry& reg, uint8_t id) {
++    static std::string blockName(BlockRegistry& reg, BlockId id) {
+         return id == 0 ? std::string("air") : reg.getBlock(id).name;
+     }
+     static glm::vec3 colorOf(const sol::optional<float>& r, const sol::optional<float>& g, const sol::optional<float>& b) {
+diff -ruN a/source/SignText.h b/source/SignText.h
+--- a/source/SignText.h	2026-11-30 22:21:18.338434213 +0000
++++ b/source/SignText.h	2026-11-30 22:21:18.367202096 +0000
+@@ -39,7 +39,7 @@
+                 for (const auto& [key, text] : c->allTexts()) {
+                     int lx, ly, lz;
+                     ChunkData::textPos(key, lx, ly, lz);
+-                    const uint8_t id = c->getLocalBlock(lx, ly, lz);
++                    const BlockId id = c->getLocalBlock(lx, ly, lz);
+                     const BlockProperty& p = reg.getBlock(id);
+                     if (p.pattern != "sign" && p.pattern != "wall_sign") continue;
+                     const glm::vec3 cell(cx * CHUNK_WIDTH + lx, ly, cz * CHUNK_WIDTH + lz);
+diff -ruN a/source/Types.h b/source/Types.h
+--- a/source/Types.h	2026-11-30 22:21:18.343873698 +0000
++++ b/source/Types.h	2026-11-30 22:21:18.376601685 +0000
+@@ -6,6 +6,10 @@
+ #include <cstdint>
+ #include <memory>
+ 
++// A block's id: 16 bits (0 = air), so a game can have up to 65535 kinds of block (it was 255). Saves and the network use names / u16.
++using BlockId = uint16_t;
++constexpr unsigned kMaxBlockId = 65535;
++
+ // Forward declaration for custom 3D model support
+ class AnimatedModel;
+ 
+@@ -50,7 +54,7 @@
+ 
+ // Aliased as BlockProperty or BlockType for compatibility
+ struct BlockProperty {
+-    uint8_t id = 0;
++    BlockId id = 0;
+     std::string name;
+     std::string description;   // the name players see ("Oak Log"); "" = made from `name`
+     glm::vec3 defaultTint = glm::vec3(1.0f);
+diff -ruN a/source/VoxelVolume.cpp b/source/VoxelVolume.cpp
+--- a/source/VoxelVolume.cpp	2026-11-30 22:21:18.341022263 +0000
++++ b/source/VoxelVolume.cpp	2026-11-30 22:21:18.364923907 +0000
+@@ -11,7 +11,7 @@
+ inline int floorDivV(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
+ 
+ // How much light each block stops, worked out once per registry change
+-uint8_t g_opacity[256];
++std::vector<uint8_t> g_opacity;   // indexed by block id
+ size_t g_opacityBlocks = 0;
+ 
+ void buildOpacity() {
+@@ -19,7 +19,7 @@
+     const auto& all = reg.getAllBlocks();
+     if (g_opacityBlocks == all.size()) return;
+     g_opacityBlocks = all.size();
+-    for (int i = 0; i < 256; ++i) g_opacity[i] = 0;
++    g_opacity.assign(std::max<size_t>(256, all.size()), 0);
+     for (const BlockProperty& p : all) {
+         if (p.id == 0) continue;
+         uint8_t o = 0;
+@@ -51,9 +51,9 @@
+ 
+ void VoxelVolume::invalidateOpacity() { g_opacityBlocks = static_cast<size_t>(-1); }
+ 
+-uint8_t VoxelVolume::opacityOf(uint8_t blockId) {
++uint8_t VoxelVolume::opacityOf(BlockId blockId) {
+     buildOpacity();
+-    return g_opacity[blockId];
++    return blockId < g_opacity.size() ? g_opacity[blockId] : 0;
+ }
+ 
+ // (No GL calls here: the global volume is destroyed after the window and its GL context are
+@@ -162,7 +162,7 @@
+             uint8_t* row = &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(wy) * kSize +
+                                     static_cast<size_t>(tz0 + lz) * kSize * kHeight];
+             for (int lx = 0; lx < CHUNK_WIDTH; ++lx) {
+-                const uint8_t id = data->getLocalBlock(lx, wy, lz);
++                const BlockId id = data->getLocalBlock(lx, wy, lz);
+                 uint8_t o = g_opacity[id];
+                 // a waterlogged slab or stairs: the shaders treat the cell as water too
+                 if (o == 200 && (data->getLocalMetadata(lx, wy, lz) & shape::kWaterlogged) &&
+diff -ruN a/source/VoxelVolume.h b/source/VoxelVolume.h
+--- a/source/VoxelVolume.h	2026-11-30 22:21:18.339753399 +0000
++++ b/source/VoxelVolume.h	2026-11-30 22:21:18.373177219 +0000
+@@ -44,7 +44,7 @@
+     bool ready() const { return m_tex != 0; }
+ 
+     // How much light a block stops, 0..255 (shared with tests)
+-    static uint8_t opacityOf(uint8_t blockId);
++    static uint8_t opacityOf(BlockId blockId);
+     // The blocks changed (a reload): work out how much light each stops again
+     static void invalidateOpacity();
+ 
+diff -ruN a/source/World.cpp b/source/World.cpp
+--- a/source/World.cpp	2026-11-30 22:21:18.344236047 +0000
++++ b/source/World.cpp	2026-11-30 22:21:18.384193933 +0000
+@@ -32,7 +32,7 @@
+ 
+ // Chunk save file format
+ constexpr uint32_t kChunkMagic   = 0x32435856;  // "VXC2"
+-constexpr uint16_t kChunkVersion = 1;
++constexpr uint16_t kChunkVersion = 2;       // 2: block ids are 16 bits (1: one byte; still read)
+ // Optional section after the blocks: biome colours ("TINT", then per channel: u8 channel,
+ // 256 x RGB). Older readers stop after the blocks, so files stay compatible both ways.
+ constexpr uint32_t kTintMagic    = 0x544E4954;  // "TINT"
+@@ -757,8 +757,9 @@
+ 
+ // File layout (little-endian):
+ //   u32 magic, u16 version, u16 width, u16 height
+-//   u16 paletteCount, then per entry: u8 id, u8 nameLength, name bytes
+-//   runs until the chunk is full: u16 count, u8 blockId, u8 metadata
++//   u16 paletteCount, then per entry: u16 id, u8 nameLength, name bytes
++//   runs until the chunk is full: u16 count, u16 blockId, u8 metadata
++// (version 1 had u8 ids in both places)
+ // Cells are stored y-major, then z, then x.
+ // The palette stores block NAMES, so saves still load correctly if mods
+ // are added/removed and block ids shift.
+@@ -768,22 +769,24 @@
+     // Run-length encode (id, meta) pairs
+     std::vector<uint8_t> runs;
+     runs.reserve(4096);
+-    bool used[256] = {};
++    std::vector<bool> used(std::max<size_t>(256, registry.getAllBlocks().size()), false);
+ 
+     uint16_t runLen = 0;
+-    uint8_t runId = 0, runMeta = 0;
++    BlockId runId = 0;
++    uint8_t runMeta = 0;
+     auto flush = [&]() {
+         if (runLen == 0) return;
+         put16(runs, runLen);
+-        runs.push_back(runId);
++        put16(runs, runId);
+         runs.push_back(runMeta);
+     };
+ 
+     for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+         for (int z = 0; z < CHUNK_WIDTH; ++z) {
+             for (int x = 0; x < CHUNK_WIDTH; ++x) {
+-                const uint8_t id = chunk.getLocalBlock(x, y, z);
++                const BlockId id = chunk.getLocalBlock(x, y, z);
+                 const uint8_t meta = chunk.getLocalMetadata(x, y, z);
++                if (id >= used.size()) used.resize(static_cast<size_t>(id) + 1, false);
+                 used[id] = true;
+                 if (runLen > 0 && id == runId && meta == runMeta && runLen < 0xFFFF) {
+                     ++runLen;
+@@ -806,13 +809,13 @@
+     put16(out, static_cast<uint16_t>(CHUNK_WIDTH));
+     put16(out, static_cast<uint16_t>(CHUNK_HEIGHT));
+ 
+-    std::vector<uint8_t> paletteIds;
+-    for (int id = 1; id < 256; ++id) if (used[id]) paletteIds.push_back(static_cast<uint8_t>(id));
++    std::vector<BlockId> paletteIds;
++    for (size_t id = 1; id < used.size(); ++id) if (used[id]) paletteIds.push_back(static_cast<BlockId>(id));
+     put16(out, static_cast<uint16_t>(paletteIds.size()));
+-    for (uint8_t id : paletteIds) {
++    for (BlockId id : paletteIds) {
+         std::string name = registry.getBlock(id).name;
+         if (name.size() > 255) name.resize(255);
+-        out.push_back(id);
++        put16(out, id);
+         out.push_back(static_cast<uint8_t>(name.size()));
+         out.insert(out.end(), name.begin(), name.end());
+     }
+@@ -986,20 +989,23 @@
+ 
+ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
+     if (d.size() < 12) return false;
+-    if (get32(d, 0) != kChunkMagic || get16(d, 4) != kChunkVersion) return false;
++    if (get32(d, 0) != kChunkMagic) return false;
++    const uint16_t version = get16(d, 4);
++    if (version != 1 && version != kChunkVersion) return false;     // (1: one byte per block id)
++    const bool wide = version >= 2;
+     if (get16(d, 6) != CHUNK_WIDTH || get16(d, 8) != CHUNK_HEIGHT) return false;
+ 
+     // Palette: saved id -> current id (looked up by name)
+     auto& registry = BlockRegistry::getInstance();
+-    uint8_t remap[256] = {};   // unknown blocks become air
++    std::vector<BlockId> remap(wide ? 65536 : 256, 0);   // unknown blocks become air
+     size_t p = 10;
+     const uint16_t paletteCount = get16(d, p);
+     p += 2;
+     for (uint16_t i = 0; i < paletteCount; ++i) {
+-        if (p + 2 > d.size()) return false;
+-        const uint8_t savedId = d[p];
+-        const uint8_t len = d[p + 1];
+-        p += 2;
++        if (p + (wide ? 3 : 2) > d.size()) return false;
++        const unsigned savedId = wide ? get16(d, p) : d[p];
++        const uint8_t len = d[p + (wide ? 2 : 1)];
++        p += wide ? 3 : 2;
+         if (p + len > d.size()) return false;
+         const std::string name(d.begin() + p, d.begin() + p + len);
+         p += len;
+@@ -1015,11 +1021,13 @@
+ 
+     // Runs
+     int cell = 0;
+-    while (cell < kChunkCells && p + 4 <= d.size()) {
++    const size_t runSize = wide ? 5 : 4;
++    while (cell < kChunkCells && p + runSize <= d.size()) {
+         const uint16_t count = get16(d, p);
+-        const uint8_t id = remap[d[p + 2]];
+-        const uint8_t meta = d[p + 3];
+-        p += 4;
++        const unsigned rawId = wide ? get16(d, p + 2) : d[p + 2];
++        const BlockId id = rawId < remap.size() ? remap[rawId] : 0;
++        const uint8_t meta = d[p + (wide ? 4 : 3)];
++        p += runSize;
+ 
+         for (uint16_t i = 0; i < count && cell < kChunkCells; ++i, ++cell) {
+             if (id == 0 && meta == 0) continue;   // new chunks start as air
+@@ -1184,7 +1192,7 @@
+ // Air, a fluid, or something you walk through (grass, flowers, torches - they're crushed)
+ bool World::canFallInto(const glm::ivec3& p) const {
+     if (p.y < 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) return false;   // unloaded: wait
+-    const uint8_t id = getBlockAt(p);
++    const BlockId id = getBlockAt(p);
+     if (id == 0) return true;
+     if (FluidRegistry::get().forBlock(id)) return true;
+     return !BlockRegistry::getInstance().getBlock(id).isWalkable;
+@@ -1199,7 +1207,7 @@
+     return out;
+ }
+ 
+-void World::addFallingVisual(const glm::ivec3& cell, uint8_t id, uint8_t meta) {
++void World::addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta) {
+     if (m_falling.size() >= 4096 || id == 0) return;
+     m_falling.push_back(FallingBlock{ cell.x, cell.z, static_cast<float>(cell.y), 0.0f, id, meta, true, 0.0f });
+ }
+@@ -1259,7 +1267,7 @@
+         checks.swap(m_fallChecks);
+         for (const auto& p : checks) {
+             if (p.y <= 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) continue;
+-            const uint8_t id = getBlockAt(p);
++            const BlockId id = getBlockAt(p);
+             if (id == 0 || !reg.getBlock(id).hasGravity) continue;
+             if (!canFallInto(p + glm::ivec3(0, -1, 0))) continue;
+             if (m_falling.size() >= 4096) break;
+@@ -1301,7 +1309,7 @@
+ // Block and metadata access
+ // ---------------------------------------------------------------------------
+ 
+-uint8_t World::getBlockAt(const glm::ivec3& loc) const {
++BlockId World::getBlockAt(const glm::ivec3& loc) const {
+     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return 0;
+     const ChunkData* chunk = chunkAt(loc);
+     if (!chunk) return 0;
+@@ -1309,12 +1317,12 @@
+                            positiveMod(loc.z, CHUNK_WIDTH));
+ }
+ 
+-void World::setBlockAt(const glm::ivec3& loc, uint8_t blockId) {
++void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
+     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
+     ChunkData* chunk = chunkAt(loc);
+     if (!chunk) return;
+ 
+-    const uint8_t oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
++    const BlockId oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+     chunk->setBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y,
+                     positiveMod(loc.z, CHUNK_WIDTH), blockId);
+     lightBlockChanged(loc, oldId);
+@@ -1337,11 +1345,11 @@
+                               positiveMod(loc.z, CHUNK_WIDTH));
+ }
+ 
+-void World::setBlockWithMetaAt(const glm::ivec3& loc, uint8_t blockId, uint8_t meta) {
++void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta) {
+     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
+     ChunkData* chunk = chunkAt(loc);
+     if (!chunk) return;
+-    const uint8_t oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
++    const BlockId oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+     chunk->setBlockWithMeta(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), blockId, meta);
+     lightBlockChanged(loc, oldId);
+     markBlockChanged(loc);
+@@ -1472,7 +1480,7 @@
+     chunks.erase(it);
+ }
+ 
+-void World::applyNetworkBlock(const glm::ivec3& loc, uint8_t id, uint8_t meta) {
++void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
+     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
+     // A falling block of ours (shown since the server said it started falling) has landed here:
+     // the real block takes over from the moving copy
+@@ -1491,7 +1499,7 @@
+     const int lx = positiveMod(loc.x, CHUNK_WIDTH);
+     const int lz = positiveMod(loc.z, CHUNK_WIDTH);
+     if (chunk->getLocalBlock(lx, loc.y, lz) == id && chunk->getLocalMetadata(lx, loc.y, lz) == meta) return;
+-    const uint8_t oldId = chunk->getLocalBlock(lx, loc.y, lz);
++    const BlockId oldId = chunk->getLocalBlock(lx, loc.y, lz);
+     chunk->setBlockWithMeta(lx, loc.y, lz, id, meta);
+     lightBlockChanged(loc, oldId);
+     markBlockChanged(loc);
+@@ -1521,7 +1529,7 @@
+ // First air block above the highest walkable block in this column, or -1 if none is loaded.
+ int World::groundHeightAt(int x, int z) const {
+     for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+-        const uint8_t id = getBlockAt(glm::ivec3(x, y, z));
++        const BlockId id = getBlockAt(glm::ivec3(x, y, z));
+         if (id == 0) continue;
+         if (BlockRegistry::getInstance().getBlock(id).isWalkable) {
+             return y + 1;
+@@ -1570,7 +1578,7 @@
+     markLightTouched();
+ }
+ 
+-void World::lightBlockChanged(const glm::ivec3& loc, uint8_t oldId) {
++void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
+     if (!m_light) return;
+     ChunkData* chunk = chunkAt(loc);
+     if (!chunk || !chunk->hasLight()) return;
+@@ -1658,7 +1666,7 @@
+                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
+                 if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+                 const size_t i = r.index(x, y, z);
+-                const uint8_t id = r.ids[i], meta = r.metas[i];
++                const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
+                 if (id == 0 && !withAir) continue;
+                 if (!chunkAt(p)) {
+                     if (complete) return changed;
+diff -ruN a/source/World.h b/source/World.h
+--- a/source/World.h	2026-11-30 22:21:18.344154350 +0000
++++ b/source/World.h	2026-11-30 22:21:18.376951035 +0000
+@@ -78,12 +78,12 @@
+     // A block that starts falling leaves the world and moves smoothly as one of these, then is
+     // placed where it lands. The game draws them (see main.cpp); a server tells its players
+     // when one starts (takeFallingStarts), and their games animate it too (addFallingVisual).
+-    struct FallingInfo { uint8_t id; uint8_t meta; glm::vec3 pos; };   // pos: the block's bottom corner
++    struct FallingInfo { BlockId id; uint8_t meta; glm::vec3 pos; };   // pos: the block's bottom corner
+     std::vector<FallingInfo> fallingBlocks() const;
+-    struct FallingStart { glm::ivec3 cell; uint8_t id; uint8_t meta; };
++    struct FallingStart { glm::ivec3 cell; BlockId id; uint8_t meta; };
+     std::vector<FallingStart> takeFallingStarts() { std::vector<FallingStart> out; out.swap(m_fallingStarts); return out; }
+     // (remote worlds) a block the server says started falling: shown falling, never placed
+-    void addFallingVisual(const glm::ivec3& cell, uint8_t id, uint8_t meta);
++    void addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta);
+     // Lands every block still in the air at once (before saving a world that's being closed)
+     void finishFalling();
+     // Nothing above this block up to the top of the world (rain and snow reach it)
+@@ -159,12 +159,12 @@
+     // and show this. Cleared by reset().
+     const std::string& fatalError() const { return m_fatalError; }
+ 
+-    uint8_t getBlockAt(const glm::ivec3& loc) const;
+-    void setBlockAt(const glm::ivec3& loc, uint8_t blockId);
++    BlockId getBlockAt(const glm::ivec3& loc) const;
++    void setBlockAt(const glm::ivec3& loc, BlockId blockId);
+     uint8_t getMetadataAt(const glm::ivec3& loc) const;
+     void setMetadataAt(const glm::ivec3& loc, uint8_t meta);
+     // Block and metadata in one change (one network update, one remesh).
+-    void setBlockWithMetaAt(const glm::ivec3& loc, uint8_t blockId, uint8_t meta);
++    void setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta);
+ 
+     // The chunk at a chunk coordinate, or nullptr if it isn't loaded.
+     const ChunkData* chunkData(const ChunkCoord& c) const;
+@@ -189,7 +189,7 @@
+     int groundHeightAt(int x, int z) const;
+ 
+     // ---------------- Multiplayer ----------------
+-    struct BlockChange { glm::ivec3 pos; uint8_t id; uint8_t meta; };
++    struct BlockChange { glm::ivec3 pos; BlockId id; uint8_t meta; };
+ 
+     // Remote mode (joined a server): this world never generates, loads, saves or unloads
+     // chunks itself - the server sends them. Local edits are kept as predictions and queued
+@@ -201,7 +201,7 @@
+     void insertChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk);
+     void removeChunk(int cx, int cz);
+     // Applies a block the server says changed (not queued as a local edit).
+-    void applyNetworkBlock(const glm::ivec3& loc, uint8_t id, uint8_t meta);
++    void applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta);
+ 
+     // Block text (signs: ChunkData.h's BlockText). nullptr = none, or not loaded. Setting it (or
+     // clearing it) is saved with the chunk; while recording changes (hosting, the server) the
+@@ -383,14 +383,14 @@
+     std::string m_dimension;      // "" = the overworld
+     DimensionType m_dimType;
+     void lightChunkAdded(ChunkData& chunk);
+-    void lightBlockChanged(const glm::ivec3& loc, uint8_t oldId);
++    void lightBlockChanged(const glm::ivec3& loc, BlockId oldId);
+ 
+     // Falling blocks: cells to check after a change, and blocks on their way down
+     struct FallingBlock {
+         int x, z;            // the column it falls in
+         float y;             // its bottom (whole block units: y = 10 is exactly cell 10)
+         float speed;         // blocks per second, downwards
+-        uint8_t id, meta;
++        BlockId id; uint8_t meta;
+         bool visualOnly;     // a remote world's copy: shown, never placed
+         float landedFor;     // (visual copies) seconds resting where it landed, waiting for the server
+     };
+diff -ruN a/source/main.cpp b/source/main.cpp
+--- a/source/main.cpp	2026-11-30 22:21:18.342056913 +0000
++++ b/source/main.cpp	2026-11-30 22:21:18.374029891 +0000
+@@ -236,7 +236,7 @@
+ 
+ // A block's sound (footstep, dig, dug, place - see BlockProperty), in the world at `pos`.
+ // Falls back like Luanti: no dig sound -> footstep; no dug sound -> dig, then footstep.
+-void playBlockSound(uint8_t id, const char* kind, const glm::vec3& pos, float gainScale = 1.0f) {
++void playBlockSound(BlockId id, const char* kind, const glm::vec3& pos, float gainScale = 1.0f) {
+     if (id == 0 || !g_Audio.available()) return;
+     const BlockProperty& b = BlockRegistry::getInstance().getBlock(id);
+     const BlockProperty::SoundSpec* spec = nullptr;
+@@ -308,12 +308,12 @@
+ // that), else replace what's in the selected slot - Minecraft's rules.
+ void pickBlock(sol::state& lua, World& world, const glm::ivec3& pos) {
+     if (!g_Hotbar) return;
+-    const uint8_t blockId = world.getBlockAt(pos);
++    const BlockId blockId = world.getBlockAt(pos);
+     if (blockId == 0) return;
+     auto& reg = BlockRegistry::getInstance();
+     const BlockProperty& block = reg.getBlock(blockId);
+     const std::string item = block.pick.empty() ? block.name : block.pick;
+-    const uint8_t id = reg.getBlockId(item);
++    const BlockId id = reg.getBlockId(item);
+     if (id == 0) return;                      // `pick` names something that doesn't exist
+ 
+     sol::protected_function hook = lua["on_pick_block"];
+@@ -341,7 +341,7 @@
+ 
+ bool giveHotbarItem(const std::string& name, int count) {
+     if (!g_Hotbar) return false;
+-    const uint8_t id = BlockRegistry::getInstance().getBlockId(name);
++    const BlockId id = BlockRegistry::getInstance().getBlockId(name);
+     if (id == 0) return false;
+     const int n = std::max(1, count);
+     for (int i = 0; i < g_Hotbar->slotCount; ++i) {
+@@ -1161,7 +1161,7 @@
+         for (size_t i = 0; i < meta.hotbar.size() && static_cast<int>(i) < g_Hotbar->slotCount; ++i) {
+             const auto& entry = meta.hotbar[i];
+             if (entry.first.empty()) continue;
+-            const uint8_t id = BlockRegistry::getInstance().getBlockId(entry.first);
++            const BlockId id = BlockRegistry::getInstance().getBlockId(entry.first);
+             if (id != 0) g_Hotbar->setSlot(static_cast<int>(i), id, entry.second > 0 ? entry.second : 64);
+         }
+     }
+@@ -1925,7 +1925,7 @@
+ };
+ 
+ const int TEX_SIZE = 16;
+-// Layers in the block texture array: 1024 (animated pictures take one per frame), or what the
++// Layers in the block texture array: up to 8192 (animated pictures take one per frame), or what the
+ // graphics card allows if that's fewer (OpenGL 3.3 promises at least 256)
+ int MAX_TEXTURE_LAYERS = 256;
+ GLuint g_TextureArrayID = 0;
+@@ -1961,7 +1961,7 @@
+ void initTextureArray() {
+     GLint maxLayers = 256;
+     glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxLayers);
+-    MAX_TEXTURE_LAYERS = std::clamp(static_cast<int>(maxLayers), 256, 1024);
++    MAX_TEXTURE_LAYERS = std::clamp(static_cast<int>(maxLayers), 256, 8192);
+     glGenTextures(1, &g_TextureArrayID);
+     glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
+     glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+@@ -2508,7 +2508,7 @@
+ bool g_HudHidden = false;                        // F1: no HUD, crosshair or hand (screenshots)
+ // The name of what's held (above the hotbar, for a moment after switching)
+ bool g_ShowBlockNames = true;                    // engine.set_block_name_display(false) hides it
+-uint8_t g_HeldNameFor = 0;                       // the held item whose name is showing
++BlockId g_HeldNameFor = 0;                       // the held item whose name is showing
+ int g_HeldNameSlot = -1;
+ double g_HeldNameSince = -100.0;                 // when it changed (the name fades after 2 s)                 // ...in front of the player, looking back at them (F5 twice)
+ 
+@@ -3022,15 +3022,15 @@
+         std::string blockList;
+         int blocks = 0;
+         auto& reg = BlockRegistry::getInstance();
+-        for (int id = 1; id < 256; ++id) {
+-            const auto& b = reg.getBlock(static_cast<uint8_t>(id));
++        for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
++            const auto& b = reg.getBlock(static_cast<BlockId>(id));
+             if (b.name.empty() || b.name == "air" || reg.getBlockId(b.name) != id) continue;
+             blockList += "  " + std::to_string(id) + "  " + b.name + "  (" + (b.pattern.empty() ? "cube" : b.pattern)
+                        + (b.isWalkable ? ", solid" : "") + (b.isTransparent ? ", transparent" : "")
+                        + (b.inventoryImage.empty() ? "" : ", item") + ")\n";
+             ++blocks;
+         }
+-        text += "\n\n=== Blocks (" + std::to_string(blocks) + " of 255) ===\n" + blockList;
++        text += "\n\n=== Blocks (" + std::to_string(blocks) + " of " + std::to_string(kMaxBlockId) + ") ===\n" + blockList;
+ 
+         fs::path path = (g_ExeDir.empty() ? fs::path(".") : g_ExeDir) / "lua_api.txt";
+         std::ofstream f(path);
+@@ -3737,7 +3737,7 @@
+         const float dx = x + 0.5f - g_PlayerPosition.x, dz = z + 0.5f - g_PlayerPosition.z;
+         return dx * dx + dz * dz <= static_cast<float>(r) * static_cast<float>(r);
+     };
+-    auto blockName = [](uint8_t id) -> std::string {
++    auto blockName = [](BlockId id) -> std::string {
+         return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name;
+     };
+ 
+@@ -3766,7 +3766,7 @@
+         const auto nil = std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, sol::lua_nil));
+         if (!g_WorldInstance || !near2(x, z) || !g_WorldInstance->isLoaded(glm::ivec3(x, 0, z))) return nil;
+         for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+-            const uint8_t id = g_WorldInstance->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = g_WorldInstance->getBlockAt(glm::ivec3(x, y, z));
+             if (id != 0) return std::make_tuple(sol::make_object(lv, y), sol::make_object(lv, blockName(id)));
+         }
+         return nil;
+@@ -3781,7 +3781,7 @@
+         if (it != cache.end()) return std::make_tuple(it->second.r, it->second.g, it->second.b);
+         glm::vec3 c(0.5f);
+         auto& reg = BlockRegistry::getInstance();
+-        const uint8_t id = reg.getBlockId(name);
++        const BlockId id = reg.getBlockId(name);
+         if (id != 0) {
+             const BlockProperty& b = reg.getBlock(id);
+             int layer = b.faces[2].baseLayer;
+@@ -3919,7 +3919,7 @@
+     return {};
+ }
+ 
+-uint8_t getBlockIdLua(const std::string& name) {
++BlockId getBlockIdLua(const std::string& name) {
+     return BlockRegistry::getInstance().getBlockId(name);
+ }
+ 
+@@ -3933,7 +3933,7 @@
+ // A player broke the block at pos: air - or, for a waterlogged slab or stairs, the water it
+ // held (a source) (BlockShape.h)
+ void clearBrokenBlock(World& world, const glm::ivec3& pos) {
+-    const uint8_t id = world.getBlockAt(pos);
++    const BlockId id = world.getBlockAt(pos);
+     if (id != 0 && shape::isWaterlogged(BlockRegistry::getInstance().getBlock(id), world.getMetadataAt(pos))) {
+         FluidRegistry::get().ensureFresh();
+         const FluidDef* water = FluidRegistry::get().byName("water");
+@@ -3967,7 +3967,7 @@
+         tMax[a] = dir[a] != 0 ? edge * tDelta[a] : 1e30f;
+     }
+     for (float t = 0.0f; t <= maxDist;) {
+-        const uint8_t id = world.getBlockAt(cell);
++        const BlockId id = world.getBlockAt(cell);
+         if (id != 0) {
+             const auto& prop = BlockRegistry::getInstance().getBlock(id);
+             if (FluidRegistry::get().forBlock(id)) { out.hit = true; out.pos = cell; return out; }
+@@ -3987,7 +3987,7 @@
+     const int by = static_cast<int>(std::floor(eye.y));
+ 
+     auto isWaterAt = [&](int y) {
+-        const uint8_t id = world.getBlockAt(glm::ivec3(bx, y, bz));
++        const BlockId id = world.getBlockAt(glm::ivec3(bx, y, bz));
+         return id != 0 && isWaterBlockName(BlockRegistry::getInstance().getBlock(id).name);
+     };
+ 
+@@ -4010,7 +4010,7 @@
+     static int cachedLayer = -2;
+     static size_t cachedSources = 0;
+     auto& reg = BlockRegistry::getInstance();
+-    const uint8_t id = reg.getBlockId("water");
++    const BlockId id = reg.getBlockId("water");
+     if (id == 0) return WaterColors{ g_Underwater.shallowColor, g_Underwater.deepColor };
+     const BlockProperty& w = reg.getBlock(id);
+     int layer = w.faces[2].baseLayer;
+@@ -4060,7 +4060,7 @@
+ 
+ void HeldLight::update(const World& w) {
+     if (!g_LightingSystem) return;
+-    uint8_t held = 0;
++    BlockId held = 0;
+     if (g_LightSettings.heldLight && g_Hotbar && w.lighting()) held = g_Hotbar->getActiveBlockId();
+     const light::BlockLight& bl = light::blockLight(held);
+     if (!bl.emits()) {
+@@ -4095,7 +4095,7 @@
+ }
+ int particleSprite(const char* what) { return particleTexture(std::string("particle_") + what + ".png"); }
+ // The picture a block's bits show: its side (or any face it has)
+-int blockParticleLayer(uint8_t id) {
++int blockParticleLayer(BlockId id) {
+     if (id == 0) return -1;
+     const auto& prop = BlockRegistry::getInstance().getBlock(id);
+     for (int f : { 4, 0, 2, 1, 5, 3 }) if (prop.faces[f].baseLayer >= 0) return prop.faces[f].baseLayer;
+@@ -4171,7 +4171,7 @@
+             if (l >= 0) s.frames.push_back(l);
+         }
+     } else if (sol::optional<std::string> block = def["block"]) {
+-        const uint8_t id = BlockRegistry::getInstance().getBlockId(*block);
++        const BlockId id = BlockRegistry::getInstance().getBlockId(*block);
+         const int l = blockParticleLayer(id);
+         if (l >= 0) {
+             s.frames.push_back(l);
+@@ -4203,12 +4203,12 @@
+     if (g_AmbientEffects.empty() || dt <= 0.0f) return;
+     auto& reg = BlockRegistry::getInstance();
+     const size_t blocks = reg.getAllBlocks().size();
+-    if (g_AmbientResolvedFor != blocks || g_AmbientByBlock.size() != 256) {
++    if (g_AmbientResolvedFor != blocks || g_AmbientByBlock.size() != std::max<size_t>(256, blocks)) {
+         g_AmbientResolvedFor = blocks;
+-        g_AmbientByBlock.assign(256, {});
++        g_AmbientByBlock.assign(std::max<size_t>(256, blocks), {});
+         for (size_t i = 0; i < g_AmbientEffects.size(); ++i) {
+             for (const auto& n : g_AmbientEffects[i].names) {
+-                const uint8_t id = reg.getBlockId(n);
++                const BlockId id = reg.getBlockId(n);
+                 if (id != 0) g_AmbientByBlock[id].push_back(static_cast<int>(i));
+             }
+         }
+@@ -4227,7 +4227,7 @@
+     for (int i = 0; i < samples && calls < 64; ++i) {
+         const glm::ivec3 p(c.x + d(rng), c.y + d(rng), c.z + d(rng));
+         if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+-        const uint8_t id = world.getBlockAt(p);
++        const BlockId id = world.getBlockAt(p);
+         if (id == 0 || g_AmbientByBlock[id].empty()) continue;
+         const std::string& name = reg.getBlock(id).name;
+         for (int e : g_AmbientByBlock[id]) {
+@@ -5299,7 +5299,7 @@
+     if (!g_ServerMods.active || !g_ServerMods.thin) return;
+     std::string blob;
+     const fs::path file = g_ServerMods.gameRoot.parent_path() / "_defs" / "defs.txt";
+-    if (!modsync::readFile(file, blob, 8u * 1024 * 1024) || blob.size() < 8 || blob.compare(0, 4, "BSD1") != 0) {
++    if (!modsync::readFile(file, blob, modsync::kMaxFileBytes) || blob.size() < 8 || blob.compare(0, 4, "BSD1") != 0) {
+         std::cerr << "[Server definitions] missing or not valid: " << file.string() << std::endl;
+         return;
+     }
+@@ -7152,7 +7152,7 @@
+             stbi_image_free(px);
+             return t;
+         };
+-        itemglint::install(engineTable, lua, [](uint8_t id) { return BlockRegistry::getInstance().getBlock(id).name; });
++        itemglint::install(engineTable, lua, [](BlockId id) { return BlockRegistry::getInstance().getBlock(id).name; });
+         // Block text (signs): reading and setting where the world runs; this game's player's own
+         // edits go to the server when joined, else through the same checks here
+         blockstate::install(engineTable, []() { return apiWorld(); });   // BlockStateLua.h
+@@ -7163,7 +7163,7 @@
+                 if (g_Client.active()) return false;
+                 World* w = apiWorld();
+                 if (!w) return false;
+-                const uint8_t id = w->getBlockAt(pos);
++                const BlockId id = w->getBlockAt(pos);
+                 if (id == 0 || !BlockRegistry::getInstance().getBlock(id).holdsText) return false;
+                 const BlockText* old = w->getBlockTextAt(pos);
+                 if (old && old->waxed) return false;
+@@ -7370,7 +7370,7 @@
+         engineTable["set_block_name_display"] = [](bool on) { g_ShowBlockNames = on; };
+         engineTable["get_block_description"] = [](const std::string& name) -> std::string {
+             auto& reg = BlockRegistry::getInstance();
+-            const uint8_t id = reg.getBlockId(name);
++            const BlockId id = reg.getBlockId(name);
+             return id == 0 ? std::string() : blockDisplayName(reg.getBlock(id));
+         };
+         engineTable["is_hud_visible"] = []() { return !g_HudHidden; };
+@@ -7402,13 +7402,13 @@
+ 
+         engineTable["set_block"] = [](int x, int y, int z, const std::string& blockName) {
+             if (apiWorld()) {
+-                uint8_t id = BlockRegistry::getInstance().getBlockId(blockName);
++                BlockId id = BlockRegistry::getInstance().getBlockId(blockName);
+                 apiWorld()->setBlockAt(glm::ivec3(x, y, z), id);
+             }
+         };
+         engineTable["get_block_name"] = [](int x, int y, int z) -> std::string {
+             if (apiWorld()) {
+-                uint8_t id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
++                BlockId id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
+                 if (id == 0) return "air";
+                 return BlockRegistry::getInstance().getBlock(id).name;
+             }
+@@ -7445,7 +7445,7 @@
+         // engine.set_block_meta(x, y, z, name, meta): block and metadata in one change
+         engineTable["set_block_meta"] = [](int x, int y, int z, const std::string& blockName, int meta) {
+             if (!apiWorld()) return;
+-            const uint8_t id = BlockRegistry::getInstance().getBlockId(blockName);
++            const BlockId id = BlockRegistry::getInstance().getBlockId(blockName);
+             apiWorld()->setBlockWithMetaAt(glm::ivec3(x, y, z), id, static_cast<uint8_t>(meta & 0xFF));
+         };
+         // engine.register_fluid, register_fluid_reaction, get_fluid, is_fluid_source,
+@@ -7456,14 +7456,14 @@
+         // not air, water, plants, leaves or glass. (Grass under one turns to dirt.)
+         engineTable["is_opaque"] = [](int x, int y, int z) {
+             if (!apiWorld()) return false;
+-            const uint8_t id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
+             if (id == 0 || FluidRegistry::get().forBlock(id)) return false;
+             const auto& b = BlockRegistry::getInstance().getBlock(id);
+             return b.isWalkable && !b.isTransparent && !b.isCutout;
+         };
+         engineTable["is_replaceable"] = [](int x, int y, int z) {
+             if (!apiWorld()) return false;
+-            const uint8_t id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
++            const BlockId id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
+             if (id == 0) return true;
+             const auto& prop = BlockRegistry::getInstance().getBlock(id);
+             return FluidRegistry::get().forBlock(id) != nullptr || prop.pattern == "plantlike";
+@@ -7775,7 +7775,7 @@
+         //   in_creative }) - change a block another mod registered (like Luanti's override_item)
+         engineTable["override_block"] = [](const std::string& name, sol::table props) {
+             auto& reg = BlockRegistry::getInstance();
+-            const uint8_t id = reg.getBlockId(name);
++            const BlockId id = reg.getBlockId(name);
+             if (id == 0) return false;
+             BlockProperty b = reg.getBlock(id);
+             applyDigProperties(b, props);
+@@ -7796,8 +7796,8 @@
+             sol::table t = lv.create_table();
+             auto& reg = BlockRegistry::getInstance();
+             int n = 1;
+-            for (int id = 1; id < 256; ++id) {
+-                const auto& b = reg.getBlock(static_cast<uint8_t>(id));
++            for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
++                const auto& b = reg.getBlock(static_cast<BlockId>(id));
+                 if (!b.name.empty() && b.name != "air" && reg.getBlockId(b.name) == id) t[n++] = b.name;
+             }
+             return t;
+@@ -7807,7 +7807,7 @@
+         engineTable["get_block_def"] = [](const std::string& name, sol::this_state ts) -> sol::object {
+             sol::state_view lv(ts);
+             auto& reg = BlockRegistry::getInstance();
+-            const uint8_t id = reg.getBlockId(name);
++            const BlockId id = reg.getBlockId(name);
+             if (id == 0) return sol::make_object(lv, sol::lua_nil);
+             const BlockProperty& b = reg.getBlock(id);
+             sol::table t = lv.create_table();
+@@ -8527,7 +8527,7 @@
+                                       const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dim) {
+                 g_ServerApi.playerHit(attacker, victim, item, aPos, vPos, dim);
+             };
+-            g_Server.canEdit = [](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
++            g_Server.canEdit = [](const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+                                   uint8_t newId, uint8_t newMeta) {
+                 return g_ServerApi.canEdit(name, pos, oldId, oldMeta, newId, newMeta);
+             };
+@@ -9300,7 +9300,7 @@
+         // Other players building (and, when hosting, players editing our world): their
+         // break/place sounds where it happened. Fluids flowing make no sound.
+         {
+-            auto editSound = [](const glm::ivec3& pos, uint8_t oldId, uint8_t newId) {
++            auto editSound = [](const glm::ivec3& pos, BlockId oldId, BlockId newId) {
+                 FluidRegistry::get().ensureFresh();
+                 if (FluidRegistry::get().forBlock(oldId) || FluidRegistry::get().forBlock(newId)) return;
+                 // someone else broke it: its bits fly too
+@@ -9314,7 +9314,7 @@
+             g_Client.onBlockChanged = editSound;
+             // Hosting: other players' edits also reach on_block_broken / on_block_placed here,
+             // since the host decides the world (leaf decay and the like)
+-            g_Server.onPlayerEdit = [editSound](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId) {
++            g_Server.onPlayerEdit = [editSound](const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId) {
+                 editSound(pos, oldId, newId);
+                 if (FluidRegistry::get().forBlock(oldId) || FluidRegistry::get().forBlock(newId)) return;
+                 g_ServerApi.edited(name, pos, oldId, newId);   // on_block_broken / on_block_placed (with the player)
+@@ -10061,7 +10061,7 @@
+                         const glm::ivec3 under(static_cast<int>(std::floor(player.position.x)),
+                                                static_cast<int>(std::floor(player.position.y - 0.2f)),
+                                                static_cast<int>(std::floor(player.position.z)));
+-                        const uint8_t ground = world.getBlockAt(under);
++                        const BlockId ground = world.getBlockAt(under);
+                         if (player.isGrounded && ground != 0) {
+                             const glm::vec2 moved(player.position.x - stepFrom.x, player.position.z - stepFrom.z);
+                             stepDistance += glm::length(moved);
+@@ -10095,7 +10095,7 @@
+                         static bool feetWasWet = false;
+                         static float bubbleOwed = 0.0f;
+                         auto wetAt = [&](const glm::vec3& p) {
+-                            const uint8_t id = world.getBlockAt(glm::ivec3(glm::floor(p)));
++                            const BlockId id = world.getBlockAt(glm::ivec3(glm::floor(p)));
+                             return id != 0 && isWaterBlockName(BlockRegistry::getInstance().getBlock(id).name);
+                         };
+                         const bool feetWet = wetAt(player.position + glm::vec3(0.0f, 0.1f, 0.0f));
+@@ -10190,7 +10190,7 @@
+             bool rightPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || gamepad::mouseDown(1);
+ 
+             if (g_CurrentGameState == GameState::PLAYING && isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen)) {
+-                uint8_t activeBlockId = g_Hotbar->getActiveBlockId();
++                BlockId activeBlockId = g_Hotbar->getActiveBlockId();
+                 std::string activeItemName = (activeBlockId != 0) ? BlockRegistry::getInstance().getBlock(activeBlockId).name : "air";
+ 
+                 // Mods get clicks first (e.g. the survival death screen):
+@@ -10345,10 +10345,10 @@
+                 }
+ 
+                 auto& reg = BlockRegistry::getInstance();
+-                auto spawnBreakParticles = [&](const glm::ivec3& pos, uint8_t id) {
++                auto spawnBreakParticles = [&](const glm::ivec3& pos, BlockId id) {
+                     particles.spawnBreakParticles(glm::vec3(pos), id, static_cast<float>(blockParticleLayer(id)));
+                 };
+-                const uint8_t heldId = g_Hotbar->getActiveBlockId();
++                const BlockId heldId = g_Hotbar->getActiveBlockId();
+                 const BlockProperty* held = heldId != 0 ? &reg.getBlock(heldId) : nullptr;
+                 auto rightTool = [&](const BlockProperty& block) {
+                     const std::string want = blockTool(block);
+@@ -10380,7 +10380,7 @@
+                     auto r = hook(pos.x, pos.y, pos.z, name, static_cast<int>(meta), playerName());
+                     if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] on_block_broken: " << err.what() << std::endl; }
+                 };
+-                auto survivalDig = [&](const glm::ivec3& pos, uint8_t id) {
++                auto survivalDig = [&](const glm::ivec3& pos, BlockId id) {
+                     const BlockProperty block = reg.getBlock(id);
+                     const uint8_t brokenMeta = world.getMetadataAt(pos);
+                     bool handled = false;
+@@ -10415,7 +10415,7 @@
+                     const std::vector<glm::ivec3> queued = std::move(g_DigQueue);
+                     g_DigQueue.clear();
+                     for (const glm::ivec3& qp : queued) {
+-                        const uint8_t qid = world.getBlockAt(qp);
++                        const BlockId qid = world.getBlockAt(qp);
+                         if (qid == 0) continue;
+                         const BlockProperty& qprop = reg.getBlock(qid);
+                         if (!qprop.isSelectable) continue;
+@@ -10436,7 +10436,7 @@
+                 bool digging = false;
+                 if (leftPress && !clickUsed && rayResult.hit) {
+                     const glm::ivec3 hitPos(rayResult.blockPos.x, rayResult.blockPos.y, rayResult.blockPos.z);
+-                    const uint8_t targetBlockId = world.getBlockAt(hitPos);
++                    const BlockId targetBlockId = world.getBlockAt(hitPos);
+                     if (targetBlockId != 0) {
+                         const auto& targetProp = reg.getBlock(targetBlockId);
+                         if (targetProp.isSelectable) {
+@@ -10518,7 +10518,7 @@
+                         if (rayResult.hit) {
+                             const glm::ivec3 u(rayResult.blockPos);
+                             const glm::ivec3 a = u + glm::ivec3(glm::round(glm::vec3(rayResult.faceNormal)));
+-                            const uint8_t uid = world.getBlockAt(u);
++                            const BlockId uid = world.getBlockAt(u);
+                             pointed["under"] = lua.create_table_with("x", u.x, "y", u.y, "z", u.z,
+                                 "name", uid ? BlockRegistry::getInstance().getBlock(uid).name : std::string("air"));
+                             pointed["above"] = lua.create_table_with("x", a.x, "y", a.y, "z", a.z);
+@@ -10528,7 +10528,7 @@
+                             glm::distance(glm::vec3(fluid.pos) + 0.5f, rayOrigin) <
+                             glm::distance(glm::vec3(rayResult.blockPos) + 0.5f, rayOrigin));
+                         if (fluidFirst) {
+-                            const uint8_t fid = world.getBlockAt(fluid.pos);
++                            const BlockId fid = world.getBlockAt(fluid.pos);
+                             const FluidCell fc = FluidRegistry::get().cell(fid, world.getMetadataAt(fluid.pos));
+                             if (fc) {
+                                 pointed["fluid"] = lua.create_table_with("x", fluid.pos.x, "y", fluid.pos.y, "z", fluid.pos.z,
+@@ -10551,7 +10551,7 @@
+ 
+                 if (rightUse && !clickUsed && rayResult.hit && !itemUsed) {
+                     const glm::ivec3 hitPos(rayResult.blockPos.x, rayResult.blockPos.y, rayResult.blockPos.z);
+-                    uint8_t targetBlockId = world.getBlockAt(hitPos);
++                    BlockId targetBlockId = world.getBlockAt(hitPos);
+                     if (targetBlockId != 0) {
+                         const auto& targetProp = BlockRegistry::getInstance().getBlock(targetBlockId);
+                         // A hoe (tool_type "hoe", or "hoe" in its name): on_use_hoe(x, y, z, block) ->
+@@ -10583,7 +10583,7 @@
+                             if (handled) g_FirstPerson.swing();   // opened a door, a workbench...
+ 
+                             if (!handled) {
+-                                uint8_t selectedBlock = g_Hotbar->getActiveBlockId();
++                                BlockId selectedBlock = g_Hotbar->getActiveBlockId();
+                                 // Items (anything with an inventory picture: sticks, tools, buckets)
+                                 // are never put down as blocks
+                                 if (selectedBlock != 0 && !BlockRegistry::getInstance().getBlock(selectedBlock).inventoryImage.empty()) {
+@@ -10677,7 +10677,7 @@
+                                     // door you reached past, or any other block)
+                                     bool cellFree = replaceTarget || mergeSlab;
+                                     if (!cellFree) {
+-                                        const uint8_t existing = world.getBlockAt(cell);
++                                        const BlockId existing = world.getBlockAt(cell);
+                                         const auto& ep = BlockRegistry::getInstance().getBlock(existing);
+                                         cellFree = existing == 0 || FluidRegistry::get().forBlock(existing) != nullptr
+                                                 || ep.pattern == "plantlike"
+@@ -10741,7 +10741,7 @@
+                 float dist = 4.0f;
+                 for (float d = 0.25f; d <= 4.0f; d += 0.25f) {
+                     const glm::vec3 p = eye + away * d;
+-                    const uint8_t id = world.getBlockAt(glm::ivec3(static_cast<int>(std::floor(p.x)),
++                    const BlockId id = world.getBlockAt(glm::ivec3(static_cast<int>(std::floor(p.x)),
+                                                                    static_cast<int>(std::floor(p.y)),
+                                                                    static_cast<int>(std::floor(p.z))));
+                     if (id != 0 && BlockRegistry::getInstance().getBlock(id).isWalkable) {
+@@ -11202,7 +11202,7 @@
+                     for (const EntityView& v : entityViews) {
+                         const bool item = v.type == EntityManager::kItemType;
+                         if (!item && g_EntityVisuals.count(v.type) && g_EntityVisuals[v.type].model) continue;
+-                        uint8_t id = item ? breg.getBlockId(v.item) : breg.getBlockId("stone");
++                        BlockId id = item ? breg.getBlockId(v.item) : breg.getBlockId("stone");
+                         if (id == 0 && !item) id = 1;
+                         if (id == 0) continue;
+                         const glm::ivec3 cell(glm::floor(v.pos + glm::vec3(0.0f, 0.3f, 0.0f)));
+@@ -11581,10 +11581,10 @@
+                     mirrorCells.clear();
+                     auto& mreg = BlockRegistry::getInstance();
+                     for (const glm::ivec4& mc : nearMirrors) {
+-                        const uint8_t id = world.getBlockAt(glm::ivec3(mc));
++                        const BlockId id = world.getBlockAt(glm::ivec3(mc));
+                         if (id == 0 || mreg.getBlock(id).pattern != "mirror") continue;   // (gone since it was meshed)
+                         const int joined = mirror::joinedSides(glm::ivec3(mc), mc.w & 3, [&](const glm::ivec3& p, int fc) {
+-                            const uint8_t nid = world.getBlockAt(p);
++                            const BlockId nid = world.getBlockAt(p);
+                             return nid != 0 && mreg.getBlock(nid).pattern == "mirror" && (world.getMetadataAt(p) & 3) == fc;
+                         });
+                         const BlockProperty& mp = mreg.getBlock(id);
+@@ -11794,7 +11794,7 @@
+                     // The outline fits the block's shape: a full cube, or a door's panel (DoorShape.h)
+                     glm::vec3 selMin(0.0f), selMax(1.0f);
+                     {
+-                        const uint8_t selId = world.getBlockAt(rayResult.blockPos);
++                        const BlockId selId = world.getBlockAt(rayResult.blockPos);
+                         const std::string& selPattern = selId ? BlockRegistry::getInstance().getBlock(selId).pattern : std::string();
+                         if (selId != 0 && selPattern == "door") {
+                             door::box(world.getMetadataAt(rayResult.blockPos), selMin, selMax);
+@@ -11808,7 +11808,7 @@
+                         } else if (selId != 0 && shape::isPartial(BlockRegistry::getInstance().getBlock(selId))) {
+                             // slabs and stairs: the box around their parts (BlockShape.h)
+                             const glm::ivec3 sp = rayResult.blockPos;
+-                            auto get = [&](int dx, int dy, int dz, uint8_t& id, uint8_t& m) {
++                            auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+                                 id = world.getBlockAt({sp.x + dx, sp.y + dy, sp.z + dz});
+                                 m = world.getMetadataAt({sp.x + dx, sp.y + dy, sp.z + dz});
+                                 return true;
+@@ -12090,7 +12090,7 @@
+                     };
+                     glUseProgram(fontProgram);
+                     if (g_Hotbar) {
+-                        const uint8_t held = g_Hotbar->getActiveBlockId();
++                        const BlockId held = g_Hotbar->getActiveBlockId();
+                         if (held != g_HeldNameFor || g_Hotbar->activeSlot != g_HeldNameSlot) {
+                             g_HeldNameFor = held;
+                             g_HeldNameSlot = g_Hotbar->activeSlot;
+@@ -12249,7 +12249,7 @@
+                     // What the crosshair is on, straight from the world's block data
+                     if (rayResult.hit) {
+                         const glm::ivec3 b(rayResult.blockPos.x, rayResult.blockPos.y, rayResult.blockPos.z);
+-                        const uint8_t id = world.getBlockAt(b);
++                        const BlockId id = world.getBlockAt(b);
+                         const uint8_t meta = world.getMetadataAt(b);
+                         const BlockProperty& prop = BlockRegistry::getInstance().getBlock(id);
+                         char buf[200];
+@@ -12296,7 +12296,7 @@
+                         for (float t = 0.0f; t <= 6.0f; t += 0.05f, pnt = rayOrigin + rayDir * t) {
+                             const glm::ivec3 c(static_cast<int>(std::floor(pnt.x)), static_cast<int>(std::floor(pnt.y)),
+                                                static_cast<int>(std::floor(pnt.z)));
+-                            const uint8_t rid = world.getBlockAt(c);
++                            const BlockId rid = world.getBlockAt(c);
+                             if (rid == 0) continue;
+                             const auto& rp = BlockRegistry::getInstance().getBlock(rid);
+                             char rbuf[200];
+@@ -12312,7 +12312,7 @@
+                     {
+                         const FluidRayHit fl = raycastFluid(rayOrigin, rayDir, 6.0f, world);
+                         if (fl.hit) {
+-                            const uint8_t fid = world.getBlockAt(fl.pos);
++                            const BlockId fid = world.getBlockAt(fl.pos);
+                             const uint8_t fmeta = world.getMetadataAt(fl.pos);
+                             const FluidCell fc = FluidRegistry::get().cell(fid, fmeta);
+                             const std::string state = !fc ? "?" : fc.source ? "source" : fc.falling ? "falling"

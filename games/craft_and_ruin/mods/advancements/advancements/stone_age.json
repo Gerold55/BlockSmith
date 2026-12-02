@@ -1,0 +1,18 @@
+{
+  "display": {
+    "title": "Stone Age",
+    "description": "Mine some stone",
+    "icon": "stone",
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "stone": {
+      "trigger": "inventory_changed",
+      "conditions": {
+        "item": "stone"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:benched"
+}

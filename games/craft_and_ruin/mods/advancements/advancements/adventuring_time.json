@@ -1,0 +1,128 @@
+{
+  "display": {
+    "title": "Adventuring Time",
+    "description": "Discover every kind of land",
+    "icon": "sunflower",
+    "frame": "challenge",
+    "hidden": false
+  },
+  "criteria": {
+    "plains": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "plains"
+      }
+    },
+    "forest": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "forest"
+      }
+    },
+    "birch_forest": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "birch_forest"
+      }
+    },
+    "dark_forest": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "dark_forest"
+      }
+    },
+    "flower_forest": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "flower_forest"
+      }
+    },
+    "taiga": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "taiga"
+      }
+    },
+    "snowy_plains": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "snowy_plains"
+      }
+    },
+    "snowy_taiga": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "snowy_taiga"
+      }
+    },
+    "mountains": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "mountains"
+      }
+    },
+    "savanna": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "savanna"
+      }
+    },
+    "desert": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "desert"
+      }
+    },
+    "badlands": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "badlands"
+      }
+    },
+    "jungle": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "jungle"
+      }
+    },
+    "swamp": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "swamp"
+      }
+    },
+    "basalt_hills": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "basalt_hills"
+      }
+    },
+    "beach": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "beach"
+      }
+    },
+    "ocean": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "ocean"
+      }
+    },
+    "meadow": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "meadow"
+      }
+    }
+  },
+  "parent": "craft_and_ruin:root",
+  "rewards": {
+    "items": [
+      {
+        "item": "bread",
+        "count": 8
+      }
+    ]
+  }
+}
