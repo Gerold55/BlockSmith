@@ -154,7 +154,8 @@ end
 
 function on_chat_command(cmd, player, is_operator, reply)
     reply = reply or function(t) chat.send(t) end
-    local name, args = cmd:match("^(%S+)%s*(.*)$")
+    local name, args = tostring(cmd or ""):match("^(%S+)%s*(.*)$")
+    print("[ChatDiag] cmd=" .. tostring(cmd) .. " name=" .. tostring(name))
     if not name then return false end
 
     if name == "time" then

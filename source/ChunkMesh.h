@@ -38,7 +38,8 @@ public:
     // One whole block on its own, as a cube from (0,0,0) to (1,1,1) in this mesh's vertex
     // format, textured like the same block in the world, with an even light (0..1: sky, then
     // red, green, blue block light). For blocks drawn outside chunks, e.g. falling sand.
-    static void buildSingleBlock(uint8_t id, const float light[4], std::vector<Vertex>& out);
+    static void buildSingleBlock(BlockId id, const float light[4], std::vector<Vertex>& out);
+
     // Puts vertices in a VAO/VBO with this mesh's attribute layout (made the first time)
     static void uploadVertices(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& verts);
 
@@ -54,6 +55,9 @@ public:
     // Mirrors in this chunk (MirrorShape.h): x, y, z inside the chunk, and the block's metadata.
     // Updated with the mesh (when it reaches the GPU).
     std::vector<glm::ivec4> mirrors;
+    // Blocks drawn from a model file/JSON (register_block `model`): x, y, z inside the chunk, and metadata.
+    // The chunk mesh leaves them out; the world renderer draws their models.
+    std::vector<glm::ivec4> modelBlocks;
 
     bool meshReadyForUpload = false;   // built on the CPU, not yet on the GPU
     bool everUploaded = false;         // has reached the GPU at least once
@@ -64,4 +68,5 @@ private:
     std::vector<Vertex> cpuLiquidVertices;
     std::vector<Vertex> cpuTintVertices;
     std::vector<glm::ivec4> cpuMirrors;
+    std::vector<glm::ivec4> cpuModelBlocks;
 };

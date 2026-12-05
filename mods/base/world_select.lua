@@ -453,6 +453,8 @@ local function open_create()
     state.flat_layers, state.flat_biome = flat_default()
 end
 
+local drop_pending   -- (defined below, with the Mods helpers)
+
 local function create_and_play()
     local options = has_game_modes() and { game_mode = state.game_mode } or nil
     if state.world_type == "superflat" then
@@ -467,8 +469,17 @@ local function create_and_play()
         options.mapgen_layers = flat_text(layers)
         options.mapgen_flat_biome = state.flat_biome or "plains"
     end
+    -- mods chosen in the dialog: carried over to the real world (the one made for choosing is deleted first, so its name is free)
+    local choices = {}
+    if state.pending and engine.get_world_mods then
+        for _, m in ipairs((engine.get_world_mods(state.pending) or {}).mods or {}) do
+            if m.choice ~= nil then choices[#choices + 1] = { id = m.id, on = m.choice } end
+        end
+        drop_pending()
+    end
     local folder, err = engine.create_world(state.name, state.seed, options)
     if not folder then state.message = err; return end
+    for _, c in ipairs(choices) do engine.set_world_mod(folder, c.id, c.on) end
     state.dialog = nil
     state.focus = nil
     refresh_worlds()
@@ -487,9 +498,56 @@ local function confirm_delete()
     refresh_worlds()
 end
 
-local function refresh_mods()
+-- The world the Mods dialog edits: the selected one - or, from the Create World dialog, a world made just for choosing its
+-- mods before it is played (state.pending: its folder; it is replaced by the real one when you press Create)
+local function mods_world_name()
+    if state.mods_pending and state.pending then return state.pending end
     local w = selected_world()
-    state.mods = (w and engine.get_world_mods and engine.get_world_mods(w.name)) or { mods = {} }
+    return w and w.name
+end
+
+local function refresh_mods()
+    local n = mods_world_name()
+    state.mods = (n and engine.get_world_mods and engine.get_world_mods(n)) or { mods = {} }
+end
+
+local function close_mods()
+    state.dialog = state.mods_pending and "create" or nil
+    state.mods_pending = nil
+    state.message = nil
+end
+
+-- Create World > Mods: the folder is made now so the choices have somewhere to be kept
+local function create_options()
+    local options = has_game_modes() and { game_mode = state.game_mode } or nil
+    return options
+end
+local function open_create_mods()
+    if not engine.get_world_mods then return end
+    if not state.pending then
+        local folder, err = engine.create_world(state.name ~= "" and state.name or T("create.default_name"), state.seed, create_options())
+        if not folder then state.message = err; return end
+        state.pending = folder
+    end
+    state.mods_pending = true
+    state.dialog = "mods"
+    state.mods_scroll = 0
+    state.message = nil
+    refresh_mods()
+end
+local function pending_changes()
+    local n = 0
+    if state.pending and engine.get_world_mods then
+        local info = engine.get_world_mods(state.pending)
+        for _, m in ipairs((info and info.mods) or {}) do if m.choice ~= nil then n = n + 1 end end
+    end
+    return n
+end
+-- Leaves Create World without creating: the world made for the mod choices goes again
+drop_pending = function()
+    if state.pending and engine.delete_world then engine.delete_world(state.pending) end
+    state.pending = nil
+    refresh_worlds()
 end
 
 local function open_mods()
@@ -502,21 +560,21 @@ end
 
 -- On for this world, or off: the same as the game's choice clears the world's own
 local function toggle_world_mod(m)
-    local w = selected_world()
-    if not w or m.required or m.source ~= "Global" then return end
+    local wn = mods_world_name()
+    if not wn or m.required or m.source ~= "Global" then return end
     local want = not m.enabled
     local choice = nil                     -- nil: follow the game's choice
     if want ~= m.default then choice = want end
-    local ok, err = engine.set_world_mod(w.name, m.id, choice)
+    local ok, err = engine.set_world_mod(wn, m.id, choice)
     if ok == false then state.message = err end
     refresh_mods()
 end
 
 local function reset_world_mods()
-    local w = selected_world()
-    if not w or not state.mods then return end
+    local wn = mods_world_name()
+    if not wn or not state.mods then return end
     for _, m in ipairs(state.mods.mods or {}) do
-        if m.choice ~= nil then engine.set_world_mod(w.name, m.id, nil) end
+        if m.choice ~= nil then engine.set_world_mod(wn, m.id, nil) end
     end
     refresh_mods()
 end
@@ -709,7 +767,7 @@ end
 
 local function create_layout(L, W, H)
     local S = L.S
-    local D = dialog_layout(L, W, H, 280, (has_game_modes() and 214 or 168) + 52)
+    local D = dialog_layout(L, W, H, 280, (has_game_modes() and 214 or 168) + 52 + 26)
     local x, w = D.x + 16 * S, D.w - 32 * S
     D.nameLabelY = D.y + 40 * S
     D.nameF = { x = x, y = D.nameLabelY + 12 * S, w = w, h = 18 * S }
@@ -733,7 +791,12 @@ local function create_layout(L, W, H)
     end
     local bw = math.floor((w - 8 * S) / 2)
     D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = T("gui.cancel"),
-                 action = function() state.dialog = nil; state.focus = nil; state.message = nil end }
+                 action = function() drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil end }
+    if engine.get_world_mods then
+        local n = pending_changes()
+        D.modsBtn = { x = x, y = D.cancel.y - 26 * S, w = w, h = 18 * S,
+                      label = T2("create.mods", "Mods...") .. (n > 0 and ("  (" .. n .. ")") or ""), action = open_create_mods }
+    end
     D.ok = { x = x + bw + 8 * S, y = D.cancel.y, w = w - bw - 8 * S, h = 20 * S, label = T("create.button"), kind = "primary",
              action = create_and_play }
     return D
@@ -767,7 +830,7 @@ local function mods_layout(L, W, H)
     D.reset = { x = x, y = D.y + D.h - 30 * S, w = bw, h = 20 * S, label = T("worldmods.use_game"),
                 enabled = any_choice, action = reset_world_mods }
     D.ok = { x = x + bw + 8 * S, y = D.reset.y, w = w - bw - 8 * S, h = 20 * S, label = T("gui.done"), kind = "primary",
-             action = function() state.dialog = nil; state.message = nil end }
+             action = close_mods }
     return D
 end
 
@@ -951,6 +1014,7 @@ local function draw_create(L, W, H, mx, my)
     if state.message then
         text(fit(state.message, D.w - 32 * S, fs * 0.66), D.x + 16 * S, D.cancel.y - 14 * S, fs * 0.66, C.error, false, S)
     end
+    if D.modsBtn then button(D.modsBtn, mx, my, S, fs * 0.85) end
     button(D.cancel, mx, my, S, fs)
     button(D.ok, mx, my, S, fs)
 end
@@ -970,7 +1034,7 @@ end
 local function draw_mods(L, W, H, mx, my)
     local S, fs = L.S, L.fs
     local D = mods_layout(L, W, H)
-    local w = selected_world()
+    local w = state.mods_pending and { name = state.name } or selected_world()
     local list = (state.mods and state.mods.mods) or {}
     card(D.x, D.y, D.w, D.h, S)
     text(T("worldmods.title", fit(w and w.name or "?", D.w - 120 * S, fs * 1.1)), D.x + 16 * S, D.y + 12 * S, fs * 1.1, C.title, true, S)
@@ -1278,6 +1342,7 @@ function handle_world_select_click(mx, my, W, H)
     if state.dialog == "create" then
         local D = create_layout(L, W, H)
         if click_button(D.cancel, mx, my) or click_button(D.ok, mx, my) then return true end
+        if D.modsBtn and click_button(D.modsBtn, mx, my) then return true end
         if inside(mx, my, D.nameF.x, D.nameF.y, D.nameF.w, D.nameF.h) then
             state.focus = "name"; te.focus("world:name", state.name, mx - (D.nameF.x + 5 * S), L.fs); return true
         end
@@ -1368,13 +1433,13 @@ function handle_world_select_key(key, action, mods)
         return true
     end
     if state.dialog == "mods" then
-        if press and (key == ui.keys.ESCAPE or key == ui.keys.ENTER) then state.dialog = nil; state.message = nil end
+        if press and (key == ui.keys.ESCAPE or key == ui.keys.ENTER) then close_mods() end
         return true
     end
     if state.dialog == "create" then
         if not press then return true end
         if key == ui.keys.ESCAPE then
-            state.dialog = nil; state.focus = nil; state.message = nil
+            drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil
         elseif key == KEY_TAB then
             state.focus = (state.focus == "name") and "seed" or "name"
         elseif key == ui.keys.ENTER or key == ui.keys.KP_ENTER then

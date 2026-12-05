@@ -12,6 +12,7 @@
 // (15 blocks) is recalculated, and every chunk whose light changed is redrawn.
 // The game (client) has this on; the dedicated server doesn't need light and keeps it off.
 
+#include "Types.h"
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
@@ -46,7 +47,7 @@ struct BlockLight {
 };
 
 // The light table for every block id (rebuilt from the block registry when blocks change)
-const BlockLight& blockLight(uint8_t id);
+const BlockLight& blockLight(BlockId id);
 void refreshBlockLights();
 // The blocks changed completely (the mods were loaded again): worked out afresh when next needed
 void invalidateBlockLights();

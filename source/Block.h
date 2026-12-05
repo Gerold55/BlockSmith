@@ -12,10 +12,15 @@ public:
     static BlockRegistry& getInstance();
 
     void registerBlock(const BlockProperty& block);
-    void registerBlockFromLua(uint8_t id, const std::string& name, glm::vec3 tint, const sol::table& options);
+    void registerBlockFromLua(BlockId id, const std::string& name, glm::vec3 tint, const sol::table& options);
+
     
-    const BlockProperty& getBlock(uint8_t id) const;
-    uint8_t getBlockId(const std::string& name) const;
+    const BlockProperty& getBlock(BlockId id) const;
+
+    BlockId getBlockId(const std::string& name) const;
+    // A model block's measured box (ModelBlockBox.h): set once the model is loaded, unless the block has its own selection_box
+    void setAutoSelectionBox(BlockId id, const glm::vec3& mn, const glm::vec3& mx);
+
 
     const std::vector<BlockProperty>& getAllBlocks() const { return blocks; }
 
@@ -27,7 +32,8 @@ private:
     ~BlockRegistry() = default;
 
     std::vector<BlockProperty> blocks;
-    std::unordered_map<std::string, uint8_t> nameToId;
+    std::unordered_map<std::string, BlockId> nameToId;
+
 };
 
 #endif // BLOCK_H

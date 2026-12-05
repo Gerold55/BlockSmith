@@ -28,6 +28,7 @@
 //   the face it was put against). Its `top` and `bottom` pictures are its ends, turned with it.
 
 #include "Block.h"
+#include "ModelBlockBox.h"
 #include "DoorShape.h"
 #include <cmath>
 #include <cstdint>
@@ -40,7 +41,7 @@ namespace shape {
 struct Box { glm::vec3 mn, mx; };
 constexpr int kMaxBoxes = 4;
 
-enum Rotation : uint8_t { kRotNone = 0, kRotAxis = 3 };
+enum Rotation : uint8_t { kRotNone = 0, kRotAxis = 3, kRotFacing = 4, kRotFacingAll = 5 };
 
 // slab metadata
 constexpr uint8_t kSlabBottom = 0, kSlabTop = 1, kSlabDouble = 2;
@@ -125,7 +126,7 @@ int stairShape(const BlockProperty& p, uint8_t meta, Get&& get, int& other) {
     const bool upside = (meta & kStairUpsideDown) != 0;
     auto stairAt = [&](int fdir, int& facing) {
         const glm::ivec2 d = dir4(fdir);
-        uint8_t id = 0, m = 0;
+        BlockId id = 0; uint8_t m = 0;
         if (!get(d.x, 0, d.y, id, m) || id == 0) return false;
         if (!isStairs(reg.getBlock(id)) || (((m & kStairUpsideDown) != 0) != upside)) return false;
         facing = m & kStairFacing;
@@ -192,6 +193,12 @@ int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
         door::box(meta, out[0].mn, out[0].mx);
         return 1;
     }
+    if (p.collideBox && p.hasSelectionBox) {              // a model block that fills only part of its cell (a bed)
+        glm::vec3 mn, mx;
+        modelblock::box(p, meta, mn, mx);
+        out[0] = { mn, mx };
+        return 1;
+    }
     out[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     return 1;
 }
@@ -212,12 +219,12 @@ bool bounds(const BlockProperty& p, uint8_t meta, Get&& get, glm::vec3& mn, glm:
 // have none. `isFluid(id)` says whether an id is a fluid.
 template <class W, class FluidTest>
 int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
-    const uint8_t id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
     if (id == 0 || isFluid(id)) return 0;
     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
     if (!p.isWalkable) return 0;
     const uint8_t meta = world.getMetadataAt({x, y, z});
-    auto get = [&](int dx, int dy, int dz, uint8_t& nid, uint8_t& nmeta) {
+    auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nmeta) {
         nid = world.getBlockAt({x + dx, y + dy, z + dz});
         nmeta = world.getMetadataAt({x + dx, y + dy, z + dz});
         return true;
@@ -246,6 +253,16 @@ inline glm::mat3 rotationMatrix(uint8_t mode, uint8_t meta) {
         case 2: r = rot(90.0f, { 1, 0, 0 }); break;    // along Z
         default: break;
         }
+    } else if (mode == kRotFacing || mode == kRotFacingAll) {
+        // the block's own front is its -Z face; the metadata says where it points (0 north, 1 east, 2 south, 3 west, 4 up, 5 down)
+        switch (meta & 7) {
+        case 1: r = rot(-90.0f, { 0, 1, 0 }); break;
+        case 2: r = rot(180.0f, { 0, 1, 0 }); break;
+        case 3: r = rot(90.0f, { 0, 1, 0 }); break;
+        case 4: if (mode == kRotFacingAll) r = rot(90.0f, { 1, 0, 0 }); break;
+        case 5: if (mode == kRotFacingAll) r = rot(-90.0f, { 1, 0, 0 }); break;
+        default: break;
+        }
     }
     // exact quarter turns (no 0.99999 from the sines)
     for (int c = 0; c < 3; ++c)
@@ -254,6 +271,8 @@ inline glm::mat3 rotationMatrix(uint8_t mode, uint8_t meta) {
 }
 
 inline bool isTurned(uint8_t mode, uint8_t meta) {
+    if (mode == kRotFacing) return (meta & 3) != 0;
+    if (mode == kRotFacingAll) return (meta & 7) != 0 && (meta & 7) < 6;
     return mode == kRotAxis && (meta & 3) != 0;
 }
 

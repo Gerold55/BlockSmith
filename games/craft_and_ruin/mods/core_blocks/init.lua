@@ -9,36 +9,36 @@ engine.register_block("air", 0.0, 0.0, 0.0, nil, nil, {
 
 -- Standard Opaque Blocks
 engine.register_block("stone", 1.0, 1.0, 1.0, "cw_stone.png", nil, {
+    description = "Stone",
     hardness = 1.5,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1 },
-    description = "Stone",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("cobble", 1.0, 1.0, 1.0, "cw_cobblestone.png", nil, {
+    description = "Cobble",
     hardness = 2.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 0,
     groups = { cobble = 1, stone = 1 },
-    description = "Cobble",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("stonebricks", 1.0, 1.0, 1.0, "stone_brick.png", nil, {
+    description = "Stone Bricks",
     hardness = 1.5,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1 },
-    description = "Stone Bricks",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -46,82 +46,82 @@ engine.register_block("stonebricks", 1.0, 1.0, 1.0, "stone_brick.png", nil, {
 
 --Ores
 engine.register_block("ore_coal", 1.0, 1.0, 1.0, "coal_ore.png", nil, {
+    description = "Coal Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 0,
     groups = { ore = 1, stone = 1 },
-    description = "Coal Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("ore_iron", 1.0, 1.0, 1.0, "iron_ore.png", nil, {
+    description = "Iron Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 1,
     groups = { ore = 1, stone = 1 },
-    description = "Iron Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("ore_gold", 1.0, 1.0, 1.0, "gold_ore.png", nil, {
+    description = "Gold Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 2,
     groups = { ore = 1, stone = 1 },
-    description = "Gold Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("ore_diamond", 1.0, 1.0, 1.0, "diamond_ore.png", nil, {
+    description = "Diamond Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 2,
     groups = { ore = 1, stone = 1 },
-    description = "Diamond Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("ore_copper", 1.0, 1.0, 1.0, "copper_ore.png", nil, {
+    description = "Copper Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 1,
     groups = { ore = 1, stone = 1 },
-    description = "Copper Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("ore_emerald", 1.0, 1.0, 1.0, "emerald_ore.png", nil, {
+    description = "Emerald Ore",
     hardness = 3.0,
     tool = "pickaxe",
     needs_tool = true,
     harvest_level = 2,
     groups = { ore = 1, stone = 1 },
-    description = "Emerald Ore",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("dirt", 1.0, 1.0, 1.0, "cw_dirt.png", nil, {
+    description = "Dirt",
     hardness = 0.5,
     tool = "shovel",
     groups = { dirt = 1, soil = 1 },
-    description = "Dirt",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -135,10 +135,10 @@ engine.register_block("grass", 120, 200, 85, {
 }, {
     sides  = "cw_grass_side_overlay.png"
 }, {
+    description = "Grass Block",
     hardness = 0.6,
     tool = "shovel",
     groups = { dirt = 1, grass = 1, soil = 1 },
-    description = "Grass Block",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -159,11 +159,11 @@ engine.register_block("log_oak", 1.0, 1.0, 1.0, {
     bottom = "cw_oak_log_top.png",
     sides  = "cw_oak_log.png"
 }, nil, {
+    description = "Oak Log",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, log = 1, wood = 1 },
     rotation = "axis",           -- lies along the face it is put against
-    description = "Oak Log",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -171,9 +171,9 @@ engine.register_block("log_oak", 1.0, 1.0, 1.0, {
 
 -- Oak Leaves
 engine.register_block("leaves_oak", 75, 180, 30, "cw_oak_leaves.png", nil, {
+    description = "Oak Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
-    description = "Oak Leaves",
     transparent = true,
     cutout      = true,
     walkable    = true,
@@ -187,11 +187,11 @@ engine.register_block("log_birch", 1.0, 1.0, 1.0, {
     bottom = "cw_birch_log_top.png",
     sides  = "cw_birch_log.png"
 }, nil, {
+    description = "Birch Log",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, log = 1, wood = 1 },
     rotation = "axis",           -- lies along the face it is put against
-    description = "Birch Log",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -199,9 +199,9 @@ engine.register_block("log_birch", 1.0, 1.0, 1.0, {
 
 -- Birch Leaves (Golden Autumn Tint)
 engine.register_block("leaves_birch", 1.0, 0.85, 0.1, "cw_birch_leaves.png", nil, {
+    description = "Birch Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
-    description = "Birch Leaves",
     transparent = true,
     cutout      = true,
     walkable    = true,
@@ -212,40 +212,40 @@ engine.register_block("leaves_birch", 1.0, 0.85, 0.1, "cw_birch_leaves.png", nil
 -- --- Planks (crafted from logs: 1 log = 4 planks in the survival inventory) ---
 -- Wood sounds, axe digging and hardness 2 come automatically from the name ("planks").
 engine.register_block("planks_oak", 1.0, 1.0, 1.0, "planks_oak.png", nil, {
+    description = "Oak Planks",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, planks = 1, wood = 1 },
-    description = "Oak Planks",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("planks_birch", 1.0, 1.0, 1.0, "planks_birch.png", nil, {
+    description = "Birch Planks",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, planks = 1, wood = 1 },
-    description = "Birch Planks",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("planks_spruce", 1.0, 1.0, 1.0, "cw_spruce_planks.png", nil, {
+    description = "Spruce Planks",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, planks = 1, wood = 1 },
-    description = "Spruce Planks",
     transparent = false,
     walkable = true,
     behavior = "solid"
 })
 
 engine.register_block("planks_jungle", 1.0, 1.0, 1.0, "planks_jungle.png", nil, {
+    description = "Jungle Planks",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, planks = 1, wood = 1 },
-    description = "Jungle Planks",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -254,9 +254,9 @@ engine.register_block("planks_jungle", 1.0, 1.0, 1.0, "planks_jungle.png", nil, 
 -- --- Stick (an item: shown as a picture, never placed) ---
 -- Crafted from 2 planks; leaves sometimes drop them (leafdecay mod).
 engine.register_block("stick", 1.0, 1.0, 1.0, "stick.png", nil, {
+    description = "Stick",
     hardness = 0.0,
     groups = { flammable = 5, stick = 1 },
-    description = "Stick",
     transparent = true,
     walkable = false,
     inventory_image = "stick.png",
@@ -264,9 +264,9 @@ engine.register_block("stick", 1.0, 1.0, 1.0, "stick.png", nil, {
 
 -- --- Saplings (leaves sometimes drop them; plant them like flowers) ---
 engine.register_block("sapling_oak", 1.0, 1.0, 1.0, "sapling_oak.png", nil, {
+    description = "Oak Sapling",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1, sapling = 1 },
-    description = "Oak Sapling",
     transparent = true, 
     walkable = false, 
     selectable = true, 
@@ -274,9 +274,9 @@ engine.register_block("sapling_oak", 1.0, 1.0, 1.0, "sapling_oak.png", nil, {
     tint = false
 })
 engine.register_block("sapling_birch", 1.0, 1.0, 1.0, "sapling_birch.png", nil, {
+    description = "Birch Sapling",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1, sapling = 1 },
-    description = "Birch Sapling",
     transparent = true, 
     walkable = false, 
     selectable = true, 
@@ -291,8 +291,8 @@ engine.register_block("workbench", 1.0, 1.0, 1.0, {
     bottom = "planks_oak.png",
     sides  = "workbench_side.png"
 }, nil, {
-    groups = { flammable = 5, wood = 1, workbench = 1 },
     description = "Workbench",
+    groups = { flammable = 5, wood = 1, workbench = 1 },
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -312,8 +312,8 @@ engine.register_block("water", 0.2, 0.4, 0.9, {
     bottom = "ws_water_source_animated.png",
     sides = "ws_water_source_animated.png"
 }, nil, {
-    groups = { liquid = 1, water = 1 },
     description = "Water",
+    groups = { liquid = 1, water = 1 },
     transparent = true,
     walkable = false,
     selectable = false,
@@ -327,8 +327,8 @@ engine.register_block("flowing_water", 0.2, 0.4, 0.9, {
     bottom = "ws_water_flowing_animated.png",
     sides = "ws_water_flowing_animated.png"
 }, nil, {
-    groups = { liquid = 1, water = 1 },
     description = "Flowing Water",
+    groups = { liquid = 1, water = 1 },
     transparent = true,
     walkable = false,
     selectable = false,
@@ -339,9 +339,9 @@ engine.register_block("flowing_water", 0.2, 0.4, 0.9, {
 
 -- Register Cattail Stem (Bottom/Middle part in water)
 engine.register_block("cattail", 0.2, 0.6, 0.2, "cw_cattail_bottom.png", nil, {
+    description = "Cattail",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1 },
-    description = "Cattail",
     transparent = true,
     walkable = false,
     pattern = "plantlike",
@@ -350,9 +350,9 @@ engine.register_block("cattail", 0.2, 0.6, 0.2, "cw_cattail_bottom.png", nil, {
 
 -- Register Cattail Top (Brown fluffy head)
 engine.register_block("cattail_top", 0.4, 0.2, 0.1, "cw_cattail_top.png", nil, {
+    description = "Cattail",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1 },
-    description = "Cattail",
     transparent = true,
     walkable = false,
     pattern = "plantlike"
@@ -360,19 +360,19 @@ engine.register_block("cattail_top", 0.4, 0.2, 0.1, "cw_cattail_top.png", nil, {
 
 -- Register Bedrock (Unbreakable bottom layer)
 engine.register_block("bedrock", 0.2, 0.2, 0.2, "cw_bedrock.png", nil, {
+    description = "Bedrock",
     hardness = -1.0,
     groups = { unbreakable = 1 },
-    description = "Bedrock",
     walkable = true,
     selectable = false
 })
 
 -- Register Sand (Desert / Beach surface layer)
 engine.register_block("sand", 0.85, 0.82, 0.65, "cw_sand.png", nil, {
+    description = "Sand",
     hardness = 0.5,
     tool = "shovel",
     groups = { falling = 1, sand = 1 },
-    description = "Sand",
     walkable = true,
     tint = false,
     gravity = true
@@ -380,10 +380,10 @@ engine.register_block("sand", 0.85, 0.82, 0.65, "cw_sand.png", nil, {
 
 -- Register Gravel (Rough underground / cave patch blocks)
 engine.register_block("gravel", 0.5, 0.5, 0.5, "cw_gravel.png", nil, {
+    description = "Gravel",
     hardness = 0.6,
     tool = "shovel",
     groups = { falling = 1, gravel = 1 },
-    description = "Gravel",
     walkable = true,
     tint = false,
     gravity = true
@@ -393,9 +393,9 @@ engine.register_block("gravel", 0.5, 0.5, 0.5, "cw_gravel.png", nil, {
 
 -- Short Grass (Cross-plane plantlike pattern with biome tinting)
 engine.register_block("short_grass", 120, 200, 85, "cw_grass.png", nil, {
+    description = "Short Grass",
     hardness = 0.0,
     groups = { flammable = 60, grass = 1, plant = 1, replaceable = 1 },
-    description = "Short Grass",
     transparent = true,
     walkable = false,
     selectable = true,
@@ -409,9 +409,9 @@ engine.register_block("reed", 0.8, 0.9, 0.8, {
     bottom = "cw_reeds.png",
     sides  = "cw_reeds.png"
 }, nil, {
+    description = "Reeds",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1 },
-    description = "Reeds",
     transparent = true,
     walkable = false,
     selectable = true,
@@ -425,9 +425,9 @@ engine.register_block("reed_top", 0.8, 0.9, 0.8, {
     bottom = "cw_reeds.png",
     sides  = "cw_reeds_top.png"
 }, nil, {
+    description = "Reeds",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1 },
-    description = "Reeds",
     transparent = true,
     walkable = false,
     selectable = true,
@@ -442,9 +442,9 @@ engine.register_block("cactus", 0.3, 0.7, 0.3, {
     bottom = "cw_cactus_bottom.png",
     sides  = "cw_cactus_side.png"
 }, nil, {
+    description = "Cactus",
     hardness = 0.4,
     groups = { cactus = 1, plant = 1 },
-    description = "Cactus",
     transparent = false,
     walkable = true,
     selectable = true,

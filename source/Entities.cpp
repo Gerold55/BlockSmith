@@ -25,7 +25,7 @@ namespace {
 // doors are their parts (BlockShape.h), the same as for players.
 int solidBoxes(const World& world, int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
     if (y < 0 || y >= CHUNK_HEIGHT) return 0;
-    return shape::worldBoxes(world, x, y, z, [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
+    return shape::worldBoxes(world, x, y, z, [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
 }
 
 // How far the box [mn, mx] can move along `axis` by `d` before touching a block. Boxes it
@@ -80,7 +80,7 @@ bool boxFree(const World& world, const glm::vec3& mn, const glm::vec3& mx) {
 // ---- Finding the way: what a body can be in, and stand on ----
 int bodyCells(float height) { return std::max(1, static_cast<int>(std::ceil(height - 0.01f))); }
 
-bool dangerousBlock(uint8_t id) {
+bool dangerousBlock(BlockId id) {
     if (id == 0) return false;
     if (const FluidDef* f = FluidRegistry::get().forBlock(id)) {
         return f->name.find("lava") != std::string::npos || !f->swimmable;
@@ -94,7 +94,7 @@ bool dangerousBlock(uint8_t id) {
 bool passable(const World& world, int x, int y, int z) {
     if (y < 0 || y >= CHUNK_HEIGHT) return false;
     if (!world.isLoaded({x, y, z})) return false;
-    const uint8_t id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
     if (id == 0) return true;
     if (dangerousBlock(id)) return false;
     if (FluidRegistry::get().forBlock(id)) return true;
@@ -107,7 +107,7 @@ bool columnClear(const World& world, int x, int y, int z, int cells) {
 }
 
 bool isWaterAt(const World& world, int x, int y, int z) {
-    const uint8_t id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
     const FluidDef* f = FluidRegistry::get().forBlock(id);
     return f && !dangerousBlock(id);
 }
@@ -535,7 +535,7 @@ bool EntityManager::standable(const World& world, const EntityType& t, int x, in
     // over the water isn't somewhere to stand - that was mobs walking on lakes.
     if (isWaterAt(world, x, y, z)) return !isWaterAt(world, x, y + 1, z);
     if (!world.isLoaded({x, y - 1, z})) return false;
-    const uint8_t below = world.getBlockAt({x, y - 1, z});
+    const BlockId below = world.getBlockAt({x, y - 1, z});
     if (below == 0 || dangerousBlock(below) || FluidRegistry::get().forBlock(below)) return false;
     return BlockRegistry::getInstance().getBlock(below).isWalkable;
 }
@@ -847,7 +847,7 @@ bool EntityManager::lineOfSight(const World& world, const glm::vec3& a, const gl
         cell[axis] += step[axis];
         tMax[axis] += tDelta[axis];
         if (cell.y < 0 || cell.y >= CHUNK_HEIGHT) continue;
-        const uint8_t id = world.getBlockAt(cell);
+        const BlockId id = world.getBlockAt(cell);
         if (id == 0 || FluidRegistry::get().forBlock(id)) continue;
         if (BlockRegistry::getInstance().getBlock(id).isWalkable) return false;
     }
@@ -1017,7 +1017,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
             const int needH = std::max(1, static_cast<int>(std::ceil(t->height)));
             for (int y = top; y >= bottom; --y) {
                 if (y < rule.minY || y > rule.maxY) continue;
-                const uint8_t below = world.getBlockAt({x, y - 1, z});
+                const BlockId below = world.getBlockAt({x, y - 1, z});
                 if (below == 0 || FluidRegistry::get().forBlock(below)) continue;
                 const auto& bp = reg.getBlock(below);
                 if (!bp.isWalkable) continue;
@@ -1025,7 +1025,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                     std::find(rule.onBlocks.begin(), rule.onBlocks.end(), bp.name) == rule.onBlocks.end()) continue;
                 bool room = true;
                 for (int k = 0; k < needH && room; ++k) {
-                    const uint8_t id = world.getBlockAt({x, y + k, z});
+                    const BlockId id = world.getBlockAt({x, y + k, z});
                     if (id != 0 && (FluidRegistry::get().forBlock(id) || reg.getBlock(id).isWalkable)) room = false;
                 }
                 if (!room) continue;

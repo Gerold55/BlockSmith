@@ -1,4 +1,5 @@
 #include "Block.h"
+#include "LuaJson.h"
 #include <sol/sol.hpp>
 
 BlockRegistry& BlockRegistry::getInstance() {
@@ -33,7 +34,7 @@ void BlockRegistry::registerBlock(const BlockProperty& block) {
     nameToId[block.name] = block.id;
 }
 
-void BlockRegistry::registerBlockFromLua(uint8_t id, const std::string& name, glm::vec3 tint, const sol::table& options) {
+void BlockRegistry::registerBlockFromLua(BlockId id, const std::string& name, glm::vec3 tint, const sol::table& options) {
     BlockProperty prop;
     prop.id = id;
     prop.name = name;
@@ -47,13 +48,23 @@ void BlockRegistry::registerBlockFromLua(uint8_t id, const std::string& name, gl
         if (options["gravity"].is<bool>())        prop.hasGravity    = options["gravity"].get<bool>();
         if (options["in_creative"].is<bool>())    prop.in_creative   = options["in_creative"].get<bool>();
         if (options["pattern"].is<std::string>()) prop.pattern       = options["pattern"].get<std::string>();
+        if (options["model"].is<std::string>())   prop.modelPath     = options["model"].get<std::string>();
+        else if (options["model"].is<sol::table>()) prop.modelPath = "inline:" + luajson::toJson(options["model"]).dump();
     }
 
     // Must come after every field is set, because registerBlock stores a copy.
     registerBlock(prop);
 }
 
-const BlockProperty& BlockRegistry::getBlock(uint8_t id) const {
+void BlockRegistry::setAutoSelectionBox(BlockId id, const glm::vec3& mn, const glm::vec3& mx) {
+    if (id == 0 || id >= blocks.size() || blocks[id].hasSelectionBox) return;
+    blocks[id].hasSelectionBox = true;
+    blocks[id].selMin = mn;
+    blocks[id].selMax = mx;
+}
+
+const BlockProperty& BlockRegistry::getBlock(BlockId id) const {
+
     if (id < blocks.size()) {
         return blocks[id];
     }
@@ -76,7 +87,8 @@ const BlockProperty& BlockRegistry::getBlock(uint8_t id) const {
     return dummy;
 }
 
-uint8_t BlockRegistry::getBlockId(const std::string& name) const {
+BlockId BlockRegistry::getBlockId(const std::string& name) const {
+
     auto it = nameToId.find(name);
     if (it != nameToId.end()) {
         return it->second;

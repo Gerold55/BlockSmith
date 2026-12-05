@@ -39,7 +39,7 @@ public:
                 for (const auto& [key, text] : c->allTexts()) {
                     int lx, ly, lz;
                     ChunkData::textPos(key, lx, ly, lz);
-                    const uint8_t id = c->getLocalBlock(lx, ly, lz);
+                    const BlockId id = c->getLocalBlock(lx, ly, lz);
                     const BlockProperty& p = reg.getBlock(id);
                     if (p.pattern != "sign" && p.pattern != "wall_sign") continue;
                     const glm::vec3 cell(cx * CHUNK_WIDTH + lx, ly, cz * CHUNK_WIDTH + lz);

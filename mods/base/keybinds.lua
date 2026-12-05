@@ -33,8 +33,9 @@ function K.register(id, def, fn)
     if type(def) ~= "table" or type(def.default) ~= "number" then error("keybinds.register needs { label = ..., default = a key }", 2) end
     if type(fn) ~= "function" then error("keybinds.register needs a function(action, mods)", 2) end
     if not binds[id] then order[#order + 1] = id end
+    local mod_id = (engine and engine.get_current_modname and engine.get_current_modname()) or nil
     local b = { id = id, label = tostring(def.label or id), default = math.floor(def.default),
-                category = tostring(def.category or "Mods"), fn = fn }
+                category = tostring(def.category or "Mods"), source_mod = mod_id, fn = fn }
     binds[id] = b
     return { key = function() return current(b) end,
              name = function() return engine.key_name and engine.key_name(current(b)) or tostring(current(b)) end }
@@ -50,7 +51,7 @@ function K.list()
         local key = current(b)
         out[#out + 1] = { action = "gamemod:" .. id, id = id, label = b.label, key = key,
                           key_name = engine.key_name and engine.key_name(key) or tostring(key), default_key = b.default,
-                          mod = b.category, mod_title = b.category }
+                          mod = b.category, mod_title = b.category, source_mod = b.source_mod }
     end
     return out
 end

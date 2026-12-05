@@ -3,6 +3,8 @@
 #endif
 #include "BlockShape.h"
 #include "Hotbar.h"
+#include "ItemGlint.h"
+#include "ModelItem.h"
 #include "Block.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -320,10 +322,12 @@ const float kFaceShading[6] = { 0.6f, 0.8f, 1.0f, 0.5f, 0.8f, 0.6f };
 // Maps kFaceVerts order -> BlockProperty::faces order (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z)
 const int kFaceToProp[6] = { 5, 4, 2, 3, 1, 0 };
 
-void appendIcon(std::vector<float>& out, uint8_t blockId, float cx, float cy, float box) {
+void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box) {
+
     if (blockId == 0) return;
     const BlockProperty& prop = BlockRegistry::getInstance().getBlock(blockId);
     if (prop.name.empty() || prop.name == "air") return;
+    if (!prop.modelPath.empty() && prop.inventoryImage.empty()) return;   // a model block: drawn from its model (render3DIcons)
 
     const float scale = box * kIconScale + kIconGrowPx;
     const glm::vec3 tint = prop.defaultTint;
@@ -390,7 +394,8 @@ void appendIcon(std::vector<float>& out, uint8_t blockId, float cx, float cy, fl
     // without a depth buffer the step still ends up in front. A slab shows as a bottom slab,
     // stairs with the step at the back (the profile on the left face).
     shape::Box boxes[shape::kMaxBoxes];
-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
+    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+
     int boxCount = 1;
     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     if (shape::isPartial(prop)) boxCount = shape::boxes(prop, 0, none, boxes);
@@ -471,7 +476,7 @@ void Hotbar::resize(int count) {
     if (activeSlot >= slotCount) activeSlot = slotCount - 1;
 }
 
-void Hotbar::setSlot(int index, uint8_t blockId, int count, const std::string* meta) {
+void Hotbar::setSlot(int index, BlockId blockId, int count, const std::string* meta) {
     if (index >= 0 && index < slotCount) {
         const bool same = slots[index].blockId == blockId && blockId != 0 && count > 0;
         slots[index].blockId = blockId;
@@ -496,7 +501,8 @@ void Hotbar::previousSlot() {
     activeSlot = (activeSlot - 1 + slotCount) % slotCount;
 }
 
-uint8_t Hotbar::getActiveBlockId() const {
+BlockId Hotbar::getActiveBlockId() const {
+
     if (activeSlot >= 0 && activeSlot < static_cast<int>(slots.size())) {
         return slots[activeSlot].blockId;
     }
@@ -517,11 +523,33 @@ void Hotbar::updateBuffers(int screenWidth, int screenHeight) {
     const float H = static_cast<float>(screenHeight);
     const BarLayout bar = computeBar(*this, W, H);
 
-    std::vector<float> iconVerts;
+    std::vector<float> iconVerts, glintVerts;
 
     for (int i = 0; i < slotCount; ++i) {
         const glm::vec2 c = slotCenter(bar, i);
-        appendIcon(iconVerts, slots[i].blockId, c.x, c.y, bar.box);
+        const bool shimmer = slots[i].blockId != 0 && itemglint::forSlot(i, slots[i].blockId);
+        appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box);
+    }
+
+    // the shimmering ones: their own buffer, drawn with the glint switched on (render3DIcons)
+    glintVertexCount = static_cast<unsigned int>(glintVerts.size() / 13);
+    if (glintVAO == 0) glGenVertexArrays(1, &glintVAO);
+    if (glintVBO == 0) glGenBuffers(1, &glintVBO);
+    if (glintVertexCount > 0) {
+        glBindVertexArray(glintVAO);
+        glBindBuffer(GL_ARRAY_BUFFER, glintVBO);
+        glBufferData(GL_ARRAY_BUFFER, glintVerts.size() * sizeof(float), glintVerts.data(), GL_DYNAMIC_DRAW);
+        const GLsizei gs = 13 * sizeof(float);
+        for (int j = 0; j < 8; ++j) glEnableVertexAttribArray(j);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, gs, (void*)0);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, gs, (void*)(3 * sizeof(float)));
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, gs, (void*)(6 * sizeof(float)));
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, gs, (void*)(8 * sizeof(float)));
+        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, gs, (void*)(9 * sizeof(float)));
+        glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, gs, (void*)(10 * sizeof(float)));
+        glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, gs, (void*)(11 * sizeof(float)));
+        glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, gs, (void*)(12 * sizeof(float)));
+        glBindVertexArray(0);
     }
 
     iconVertexCount = static_cast<unsigned int>(iconVerts.size() / 13);
@@ -616,14 +644,28 @@ void Hotbar::renderSlots(GLuint /*uiShader*/, GLuint /*texturedUIShader*/) {
 }
 
 void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
-    if (iconVAO == 0 || iconVertexCount == 0) return;
-
     GLint vp[4];
     glGetIntegerv(GL_VIEWPORT, vp);
     const float width = static_cast<float>(vp[2]);
     const float height = static_cast<float>(vp[3]);
-
     const glm::mat4 orthoProj = glm::ortho(0.0f, width, height, 0.0f, -100.0f, 100.0f);
+
+    // Model blocks: their model, turned like the cubes (after the flat icons below, so it's called at the end)
+    struct ModelIcons {
+        Hotbar& hb; float W, H; glm::mat4 ortho;
+        ~ModelIcons() {
+            const BarLayout bar = computeBar(hb, W, H);
+            for (int i = 0; i < hb.slotCount; ++i) {
+                const BlockId id = hb.slots[i].blockId;
+                if (id == 0 || BlockRegistry::getInstance().getBlock(id).modelPath.empty() ||
+                    !BlockRegistry::getInstance().getBlock(id).inventoryImage.empty()) continue;
+                const glm::vec2 c = slotCenter(bar, i);
+                modelitem::drawIcon(id, c.x, c.y, bar.box * 0.62f, ortho);
+            }
+        }
+    } modelIcons{ *this, width, height, orthoProj };
+
+    if ((iconVAO == 0 || iconVertexCount == 0) && glintVertexCount == 0) return;
     const glm::mat4 identity(1.0f);
 
     // Icons only contain their front faces (see appendIcon), so no depth test is needed.
@@ -652,9 +694,18 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
     glUniformMatrix4fv(glGetUniformLocation(voxelShader, "view"), 1, GL_FALSE, glm::value_ptr(identity));
     glUniformMatrix4fv(glGetUniformLocation(voxelShader, "projection"), 1, GL_FALSE, glm::value_ptr(orthoProj));
 
-    glBindVertexArray(iconVAO);
-    glDrawArrays(GL_TRIANGLES, 0, iconVertexCount);
-    glBindVertexArray(0);
+    if (iconVAO != 0 && iconVertexCount > 0) {
+        glBindVertexArray(iconVAO);
+        glDrawArrays(GL_TRIANGLES, 0, iconVertexCount);
+        glBindVertexArray(0);
+    }
+    if (glintVAO != 0 && glintVertexCount > 0) {
+        itemglint::setUniforms(voxelShader, true);
+        glBindVertexArray(glintVAO);
+        glDrawArrays(GL_TRIANGLES, 0, glintVertexCount);
+        glBindVertexArray(0);
+        itemglint::setUniforms(voxelShader, false);
+    }
 
     if (isGuiLoc != -1) glUniform1i(isGuiLoc, 0);
     if (unlitLoc != -1) glUniform1i(unlitLoc, 0);

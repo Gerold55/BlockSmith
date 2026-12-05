@@ -79,6 +79,20 @@ local function ping_bars(ping)
     return 1
 end
 
+-- A player's face from their skin: the head front (8,8)-(16,16) and the hat layer (40,8)-(48,16) of a 64 wide skin
+local function draw_face(name, x, y, size)
+    if not ui.skin_image or not ui.draw_image then return false end
+    local path, w, h = ui.skin_image(name)
+    if not path or not w or w < 8 then return false end
+    local k = w / 64
+    local function part(px, py)
+        return { u0 = px / 64, v0 = py * k / h, u1 = (px + 8) / 64, v1 = (py + 8) * k / h }
+    end
+    ui.draw_image(path, x, y, size, size, part(8, 8))
+    ui.draw_image(path, x - size * 0.06, y - size * 0.06, size * 1.12, size * 1.12, part(40, 8))
+    return true
+end
+
 local function draw_bars(x, y, h, ping, S)
     local bars = ping_bars(ping)
     local color = C.bar_off
@@ -119,7 +133,8 @@ function render_player_list(W, H)
             nameW = math.max(nameW, text_width(p.name .. (p.host and " (host)" or ""), fs))
         end
         local barsW = 10 * S * k
-        local colW = nameW + barsW + pad * 4
+        local faceW = rowH - S
+        local colW = nameW + barsW + faceW + pad * 5
         local fitRows = math.floor((H * Theme.max_height - Theme.top * S - headerH - pad) / rowH)
         local rowsPerCol = math.max(1, math.min(Theme.rows_per_column, fitRows))
         local cols = math.max(1, math.min(Theme.max_columns, math.ceil(#players / rowsPerCol)))
@@ -171,9 +186,12 @@ function render_player_list(W, H)
             text("...and " .. hidden .. " more", rx + pad, ty, fs, C.detail, S)
         else
             local p = players[i]
-            text(p.name, rx + pad, ty, fs, p.you and C.you or C.name, S)
+            local faceS = rowH - 2 * S
+            local nx = rx + pad
+            if draw_face(p.name, rx + pad, ry + S * 0.5, faceS) then nx = rx + pad * 2 + faceS end
+            text(p.name, nx, ty, fs, p.you and C.you or C.name, S)
             if p.host then
-                text(" (host)", rx + pad + text_width(p.name, fs), ty, fs, C.host_tag, S)
+                text(" (host)", nx + text_width(p.name, fs), ty, fs, C.host_tag, S)
             end
             draw_bars(rx + colW - barsW - pad, ry + 2 * S * k, rowH - 5 * S * k, p.ping, S)
         end

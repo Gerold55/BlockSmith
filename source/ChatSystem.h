@@ -22,6 +22,9 @@ public:
 
     // ---- Opening / input (called from the GLFW callbacks in main.cpp) ----
     void openChat(GLFWwindow* window, int triggerKey);
+    // Up with the chat closed: opens it with the last thing you sent, ready to send again
+    void openWithLastSent(GLFWwindow* window);
+    bool hasHistory();
     void closeChat(GLFWwindow* window);
     void toggleChat(GLFWwindow* window);
     void handleCharInput(unsigned int codepoint);
@@ -101,6 +104,9 @@ private:
     void deleteBack();
     void deleteForward();
     void recallHistory(int direction);
+    void loadHistory();
+    void saveHistory() const;
+    bool m_historyLoaded = false;
     void sendCurrentInput(GLFWwindow* window);
     void executeCommand(const std::string& cmd);
     void showHelp(const std::string& topic);

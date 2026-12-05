@@ -4,6 +4,7 @@
 //
 // Events (globals a mod may define; chain them like any hook):
 //   on_player_join(name, info)          info = { operator, mode, new_account }
+//   on_player_hit(attacker, victim, info)   a player hit another (checked); info = { item, distance, dimension, attacker_pos, victim_pos }
 //   on_player_leave(name, x, y, z)
 //   on_player_chat(name, text) -> false to drop the line, or a string to replace it
 //   can_edit_block(name, x, y, z, old_block, new_block, old_meta, new_meta) -> false[, reason] to
@@ -24,6 +25,7 @@
 // player while the server is still handling that player's packet.
 
 #include "ClientModSync.h"
+#include "BlockCallbacks.h"
 #include "LuaSandbox.h"
 #include "Net.h"
 #include "Dimensions.h"
@@ -76,6 +78,9 @@ public:
     std::function<void(const std::string&, const std::string&)> rememberMode;
     // engine.get_server_info() fields
     std::function<void(sol::table&)> fillServerInfo;
+    // Hurt a player (their game decides: the survival mod's damage) / give them a push
+    std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
+    std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
 
     // ---- Events ----
     void playerJoined(const std::string& name, bool newAccount = false) {
@@ -95,11 +100,30 @@ public:
         }, name, text);
         return keep;
     }
+    // A player hit another player (the server checked it: same dimension, in reach, not too fast): on_player_hit(attacker,
+    // victim, info), info = { item, distance, dimension, attacker_pos = {x,y,z}, victim_pos = {x,y,z} }. Without that function,
+    // nothing happens: what a hit does (damage, knockback, teams, protection) is the game's rules (lualib/pvp.lua is one).
+    void playerHit(const std::string& attacker, const std::string& victim, const std::string& item,
+                   const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dimension) {
+        if (!lua) return;
+        sol::state_view lv(*lua);
+        sol::table info = lv.create_table();
+        info["item"] = item;
+        info["dimension"] = dimension;
+        info["distance"] = glm::distance(aPos, vPos);
+        info["attacker_pos"] = lv.create_table_with("x", aPos.x, "y", aPos.y, "z", aPos.z);
+        info["victim_pos"] = lv.create_table_with("x", vPos.x, "y", vPos.y, "z", vPos.z);
+        call("on_player_hit", [](sol::protected_function_result&) {}, attacker, victim, info);
+    }
     // "" = allowed; a reason (or GameServer::kSilentRefusal) = refused
-    std::string canEdit(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                        uint8_t newId, uint8_t newMeta) {
+    std::string canEdit(const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+
+                        BlockId newId, uint8_t newMeta) {
+
         std::string refusal;
         auto& reg = BlockRegistry::getInstance();
+        // the block's own can_dig(pos, player): false refuses a break
+        if (newId == 0 && oldId != 0 && lua && !blockcb::canDig(*lua, pos, blockName(reg, oldId), name)) return GameServer::kSilentRefusal;
         call("can_edit_block", [&](sol::protected_function_result& r) {
             if (r.return_count() < 1) return;
             const sol::object v = r.get<sol::object>(0);
@@ -114,13 +138,23 @@ public:
         return refusal;
     }
     // A change was made by `name` ("" = not a player): on_block_broken / on_block_placed
-    void edited(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId, uint8_t meta = 0) {
+    void edited(const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId, uint8_t meta = 0) {
+
         auto& reg = BlockRegistry::getInstance();
         sol::object who = name.empty() ? sol::make_object(*lua, sol::lua_nil) : sol::make_object(*lua, name);
+        // The block's own callbacks (BlockCallbacks.h). The server learns of a change after it is made, so on_destruct
+        // runs together with after_destruct here (a block that must veto a dig uses can_dig, which canEdit asks first).
+        if (newId == 0) {
+            blockcb::onDestruct(*lua, pos, blockName(reg, oldId));
+            blockcb::afterDestruct(*lua, pos, blockName(reg, oldId), static_cast<int>(meta));
+        }
         if (newId == 0) call("on_block_broken", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
                              blockName(reg, oldId), static_cast<int>(meta), who);
-        else call("on_block_placed", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
-                  blockName(reg, newId), who);
+        else {
+            blockcb::onPlaced(*lua, pos, blockName(reg, newId), static_cast<int>(meta), name, !name.empty());
+            call("on_block_placed", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
+                 blockName(reg, newId), who);
+        }
     }
     // A joined player used `item` on the block at pos (C_HARVEST): on_player_harvest
     void harvest(const std::string& name, const std::string& item, const glm::ivec3& pos) {
@@ -201,6 +235,25 @@ public:
 
     // ---- engine.* functions ----
     void addFunctions(sol::table engine) {
+        // engine.damage_player(name, amount [, reason]) -> true if it was passed on: the player's game applies it
+        // (the survival mod: armour, invulnerability, death screen). push_player(name, vx, vy, vz): knockback.
+        engine["damage_player"] = [this](const std::string& name, float amount, sol::optional<std::string> reason) {
+            if (!damagePlayer || !std::isfinite(amount) || amount <= 0.0f) return false;
+            damagePlayer(name, std::min(amount, 1000.0f), reason ? *reason : std::string("was hurt"));
+            return true;
+        };
+        engine["push_player"] = [this](const std::string& name, float x, float y, float z) {
+            if (!pushPlayer || !std::isfinite(x + y + z)) return false;
+            return pushPlayer(name, glm::vec3(std::clamp(x, -40.0f, 40.0f), std::clamp(y, -40.0f, 40.0f), std::clamp(z, -40.0f, 40.0f)));
+        };
+        // engine.set_pvp{ reach = 4.5, min_interval = 0.25 }: how far a player can hit (blocks) and the least time between
+        // one player's hits (seconds). Whether a hit does anything is on_player_hit's business.
+        engine["set_pvp"] = [this](sol::table t) {
+            if (!server) return false;
+            if (sol::optional<float> r = t["reach"]) if (std::isfinite(*r)) server->pvpReach = std::clamp(*r, 1.0f, 8.0f);
+            if (sol::optional<double> m = t["min_interval"]) if (std::isfinite(*m)) server->pvpMinInterval = std::clamp(*m, 0.0, 5.0);
+            return true;
+        };
         engine["get_online_players"] = [this](sol::this_state ts) {
             sol::state_view lv(ts);
             sol::table out = lv.create_table();
@@ -369,7 +422,8 @@ private:
         if (o.get_type() == sol::type::lua_nil || o.get_type() == sol::type::none) { out.clear(); return true; }
         return false;   // (tables, functions...: send text, e.g. made with a serializer)
     }
-    static std::string blockName(BlockRegistry& reg, uint8_t id) {
+    static std::string blockName(BlockRegistry& reg, BlockId id) {
+
         return id == 0 ? std::string("air") : reg.getBlock(id).name;
     }
     static glm::vec3 colorOf(const sol::optional<float>& r, const sol::optional<float>& g, const sol::optional<float>& b) {

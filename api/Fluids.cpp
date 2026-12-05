@@ -45,7 +45,7 @@ FluidRegistry& FluidRegistry::get() {
 }
 
 FluidRegistry::FluidRegistry() {
-    m_byBlock.fill(-1);
+    m_byBlock.assign(256, -1);
     // Plain water is always there (a game can change it with engine.register_fluid)
     FluidDef water;
     water.name = "water";
@@ -78,7 +78,7 @@ void FluidRegistry::registerReaction(FluidReaction r) {
 void FluidRegistry::refresh() {
     auto& blocks = BlockRegistry::getInstance();
     m_refreshed = true;
-    m_byBlock.fill(-1);
+    m_byBlock.assign(std::max<size_t>(256, blocks.getAllBlocks().size()), -1);
     for (size_t i = 0; i < m_fluids.size(); ++i) {
         FluidDef& f = m_fluids[i];
         f.sourceId = blocks.getBlockId(f.sourceBlock);
@@ -99,7 +99,7 @@ const FluidReaction* FluidRegistry::reaction(const std::string& fluid, const std
     return nullptr;
 }
 
-FluidCell FluidRegistry::cell(uint8_t blockId, uint8_t meta) const {
+FluidCell FluidRegistry::cell(BlockId blockId, uint8_t meta) const {
     FluidCell c;
     if (blockId == 0) return c;
     c.fluid = forBlock(blockId);
@@ -176,7 +176,7 @@ void FluidSimulator::update(float dt) {
 
 bool FluidSimulator::canReplace(const glm::ivec3& p) const {
     if (p.y < 0 || p.y >= CHUNK_HEIGHT || !m_world.isLoaded(p)) return false;   // unloaded = wall
-    const uint8_t id = m_world.getBlockAt(p);
+    const BlockId id = m_world.getBlockAt(p);
     if (id == 0) return true;
     if (FluidRegistry::get().forBlock(id)) return false;
     const auto& prop = BlockRegistry::getInstance().getBlock(id);
@@ -232,13 +232,13 @@ void FluidSimulator::step(const FluidDef& fluid) {
 
     // Changes are collected, then applied together. Two cells pouring into the same spot:
     // the stronger wins (a reaction's block > source > falling > lower level > drying up).
-    struct Change { uint8_t id; uint8_t meta; int strength; };
+    struct Change { BlockId id; uint8_t meta; int strength; };
     std::unordered_map<glm::ivec3, Change, IVec3Hash> changes;
-    auto propose = [&](const glm::ivec3& p, uint8_t id, uint8_t meta, int strength) {
+    auto propose = [&](const glm::ivec3& p, BlockId id, uint8_t meta, int strength) {
         auto [it, inserted] = changes.emplace(p, Change{id, meta, strength});
         if (!inserted && strength > it->second.strength) it->second = Change{id, meta, strength};
     };
-    const uint8_t flowingId = fluid.flowingId;
+    const BlockId flowingId = fluid.flowingId;
     auto proposeFlowing = [&](const glm::ivec3& p, uint8_t meta) {
         const int strength = (meta & kFallingBit) ? 50 : 10 - (meta & 0x07);
         propose(p, flowingId, meta, strength);
@@ -260,7 +260,7 @@ void FluidSimulator::step(const FluidDef& fluid) {
             if (!other || other.fluid->name == fluid.name) continue;
             const FluidReaction* r = reg.reaction(fluid.name, other.fluid->name);
             if (!r || held) continue;
-            uint8_t id = blocks.getBlockId(self.source ? r->sourceBecomes : r->flowingBecomes);
+            BlockId id = blocks.getBlockId(self.source ? r->sourceBecomes : r->flowingBecomes);
             if (id == 0) id = blocks.getBlockId("stone");      // the game has no such block
             if (id == 0) continue;
             propose(p, id, 0, 200);
@@ -271,7 +271,7 @@ void FluidSimulator::step(const FluidDef& fluid) {
 
         // 1. Flowing: what should this cell be, given its neighbours?
         if (!self.source) {
-            uint8_t wantId = flowingId, wantMeta = 0;
+            BlockId wantId = flowingId; uint8_t wantMeta = 0;
             if (isSame(cellAt({p.x, p.y + 1, p.z}))) {
                 wantMeta = kFallingBit;                          // a fall keeps falling
             } else {
@@ -293,7 +293,7 @@ void FluidSimulator::step(const FluidDef& fluid) {
                     wantMeta = static_cast<uint8_t>(best + 1);
                 }
             }
-            const uint8_t curId = m_world.getBlockAt(p), curMeta = m_world.getMetadataAt(p);
+            const BlockId curId = m_world.getBlockAt(p), curMeta = m_world.getMetadataAt(p);
             if (wantId != curId || (wantId != 0 && wantMeta != (curMeta & 0x0F))) {
                 const int strength = wantId == 0 ? 0 : wantId == fluid.sourceId && wantMeta == 0 ? 100
                                    : (wantMeta & kFallingBit) ? 50 : 10 - (wantMeta & 0x07);
@@ -419,7 +419,7 @@ void addFluidLuaApi(sol::state& /*lua*/, sol::table engine, std::function<World*
         World* w = getWorld ? getWorld() : nullptr;
         if (!w) return sol::lua_nil;
         const glm::ivec3 p(x, y, z);
-        const uint8_t id = w->getBlockAt(p);
+        const BlockId id = w->getBlockAt(p);
         const FluidCell c = FluidRegistry::get().cell(id, w->getMetadataAt(p));
         if (!c) return sol::lua_nil;
         sol::state_view lua(s);

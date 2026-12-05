@@ -22,6 +22,22 @@
 --       cold_variant = nil,                            -- weather to show instead where it's cold
 --   })
 --
+--   More ways to register (all optional keys of weather.register):
+--       requires = function(x, z) return ... end,     -- can this weather happen here? (the cycle skips it where false)
+--       variants = { { when = function(x, z) return ... end, use = "snow" }, ... },  -- another weather shown here instead
+--       on_start = function(previous) end,  on_end = function(next) end,   -- the weather began / ended
+--       on_tick  = function(dt) end,                                        -- every update while it lasts
+--   weather.register_variant("rain", function(x, z) return desert(x, z) end, "dust")   -- add a variant to a weather
+--   weather.register_alias("storm", "thunder")                           -- another name for a weather
+--
+--   WEATHER GLASS and other blocks that react to the weather:
+--       weather.register_reaction("glass", {
+--           blocks = { default = "glass", rain = "glass_wet", thunder = "glass_wet", snow = "glass_frosted", blizzard = "glass_frosted" },
+--           exposed_only = true,          -- only blocks with open sky above change (a roof of glass, not a window indoors)
+--           radius = 24, interval = 2,    -- around the player; seconds between checks
+--       })
+--   and on the block side: a block with weather = "pass" in its definition lets rain and snow fall through it.
+--
 --   weather.set("rain" [, fade_seconds [, duration_seconds]])   -- start a weather now
 --   weather.get()                       -- current weather name
 --   weather.list()                      -- every registered name
@@ -63,10 +79,22 @@ function weather.register(name, def)
     def.chance = def.chance or 0
     def.duration = def.duration or { 300, 900 }
     def.fade = def.fade or 12
+    def.variants = def.variants or {}
     if not types[name] then order[#order + 1] = name end
     types[name] = def
 end
 
+function weather.register_variant(name, when, use)
+    local def = types[name]
+    if not def then return false end
+    def.variants[#def.variants + 1] = { when = when, use = use }
+    return true
+end
+function weather.register_alias(alias, name)
+    if types[alias] or not types[name] then return false end
+    types[alias] = types[name]
+    return true
+end
 function weather.get() return current end
 function weather.get_def(name) return types[name] end
 function weather.list() local l = {} for i, n in ipairs(order) do l[i] = n end return l end
@@ -147,14 +175,22 @@ weather.register("blizzard", {
 -- Clear most of the time; after bad weather it usually clears up again.
 local function pick_next()
     if current ~= "clear" and types.clear and math.random() < 0.8 then return "clear" end
+    local px, pz
+    if engine.get_player_position then local x, _, z = engine.get_player_position() px, pz = x, z end
+    local function allowed(n)
+        local req = types[n].requires
+        if not req then return true end
+        local ok, res = pcall(req, px, pz)
+        return not ok or res ~= false
+    end
     local total = 0
     for _, n in ipairs(order) do
-        if n ~= current then total = total + (types[n].chance or 0) end
+        if n ~= current and types[n].name == n and allowed(n) then total = total + (types[n].chance or 0) end
     end
     if total <= 0 then return "clear" end
     local r = math.random() * total
     for _, n in ipairs(order) do
-        if n ~= current then
+        if n ~= current and types[n].name == n and allowed(n) then
             r = r - (types[n].chance or 0)
             if r <= 0 then return n end
         end
@@ -253,6 +289,11 @@ local function show(name, fade)
     if engine.get_player_position then px, _, pz = engine.get_player_position() end
     if def.cold_variant and types[def.cold_variant] and weather.is_cold(px, pz) then
         def = types[def.cold_variant]
+    else
+        for _, v in ipairs(def.variants or {}) do
+            local ok, res = pcall(v.when, px, pz)
+            if ok and res and types[v.use] then def = types[v.use] break end
+        end
     end
     if def.name == shown_name and vis_to then return end
     -- start from exactly what's on screen right now (even mid-fade)
@@ -282,6 +323,8 @@ local function on_weather_value(value)
     show(name, started and tonumber(fade) or 0)
     started = true
     if old ~= name then
+        if old and types[old] and types[old].on_end then pcall(types[old].on_end, name) end
+        if types[name].on_start then pcall(types[name].on_start, old) end
         for _, fn in ipairs(change_callbacks) do
             local ok, err = pcall(fn, old, name)
             if not ok then print("[Weather] on_change callback failed: " .. tostring(err)) end
@@ -345,6 +388,50 @@ local function lightning(dt)
 end
 
 -- ---------------------------------------------------------------------------
+-- Blocks that react to the weather (weather glass: wet when it rains, frosted in a blizzard...)
+-- ---------------------------------------------------------------------------
+local reactions = {}
+function weather.register_reaction(id, def)
+    def.id = id
+    def.radius = math.min(def.radius or 24, 25)
+    def.interval = def.interval or 2
+    def.timer = 0
+    reactions[id] = def
+end
+
+local function react_once(def)
+    local px, py, pz
+    if engine.get_player_position then px, py, pz = engine.get_player_position() end
+    if not px or not current then return end
+    local wanted = def.blocks[shown_name or current] or def.blocks[current] or def.blocks.default
+    local r = def.radius
+    local x1, y1, z1 = math.floor(px) - r, math.floor(py) - 5, math.floor(pz) - r
+    local x2, y2, z2 = math.floor(px) + r, math.floor(py) + 5, math.floor(pz) + r
+    local names = {}
+    for _, b in pairs(def.blocks) do names[b] = true end
+    for name in pairs(names) do
+        local found = engine.find_blocks(x1, y1, z1, x2, y2, z2, name, 512)
+        for _, p in ipairs(found or {}) do
+            local want = wanted
+            if def.exposed_only and engine.is_outdoors and not engine.is_outdoors(p.x, p.y + 1, p.z) then want = def.blocks.default end
+            if want and want ~= name then engine.set_block(p.x, p.y, p.z, want) end
+        end
+    end
+end
+
+function weather._react(dt)
+    if not next(reactions) or not engine.is_authority() or not engine.find_blocks then return end
+    for _, def in pairs(reactions) do
+        def.timer = def.timer + dt
+        if def.timer >= def.interval then
+            def.timer = 0
+            local ok, err = pcall(react_once, def)
+            if not ok then print("[Weather] reaction " .. def.id .. ": " .. tostring(err)) end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Hooks (each keeps any other mod's version working)
 -- ---------------------------------------------------------------------------
 local previous_shared = on_shared_changed
@@ -366,6 +453,9 @@ function on_update(dt)
             if remaining <= 0 then weather.set(pick_next()) end
         end
     end
+
+    if current and types[current] and types[current].on_tick then pcall(types[current].on_tick, dt) end
+    weather._react(dt)
 
     if is_server then return end
     -- Walking into a cold place turns rain into snow (checked every 2 s)

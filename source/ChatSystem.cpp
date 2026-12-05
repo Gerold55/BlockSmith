@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -210,6 +211,7 @@ void ChatSystem::acceptSuggestion() {
 
 void ChatSystem::openChat(GLFWwindow* window, int triggerKey) {
     if (isOpen) return;
+    loadHistory();
     isOpen = true;
     currentInput.clear();
     m_cursor = 0;
@@ -359,6 +361,7 @@ void ChatSystem::handleCharInput(unsigned int codepoint) {
 }
 
 void ChatSystem::insertText(const std::string& text) {
+    m_historyIndex = -1;                  // typing leaves history browsing
     for (char ch : text) {
         if (currentInput.size() >= kMaxInputLength) break;
         currentInput.insert(currentInput.begin() + static_cast<std::ptrdiff_t>(m_cursor), ch);
@@ -372,6 +375,7 @@ void ChatSystem::insertText(const std::string& text) {
 
 void ChatSystem::deleteBack() {
     if (m_cursor == 0) return;
+    m_historyIndex = -1;
     currentInput.erase(m_cursor - 1, 1);
     --m_cursor;
     m_suggestSel = 0;
@@ -430,7 +434,7 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     case GLFW_KEY_UP:
     case GLFW_KEY_DOWN: {
         // While suggestions are showing, Up/Down move the highlight. Otherwise they browse history.
-        if (!m_sugg.empty()) {
+        if (!m_sugg.empty() && m_historyIndex < 0) {
             // every suggestion, not just the ones showing: the list scrolls to keep it in view
             const int n = static_cast<int>(m_sugg.size());
             const int step = (key == GLFW_KEY_UP) ? -1 : 1;
@@ -511,7 +515,41 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     }
 }
 
+void ChatSystem::loadHistory() {
+    if (m_historyLoaded) return;
+    m_historyLoaded = true;
+    std::ifstream in("chat_history.txt");
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        if (line.empty()) continue;
+        if (line.size() > kMaxInputLength) line.resize(kMaxInputLength);
+        m_sentHistory.push_back(line);
+    }
+    while (m_sentHistory.size() > kSentHistoryMax) m_sentHistory.pop_front();
+}
+
+void ChatSystem::saveHistory() const {
+    std::ofstream out("chat_history.txt", std::ios::trunc);
+    for (const std::string& l : m_sentHistory) out << l << "\n";
+}
+
+bool ChatSystem::hasHistory() {
+    loadHistory();
+    return !m_sentHistory.empty();
+}
+
+void ChatSystem::openWithLastSent(GLFWwindow* window) {
+    if (isOpen) return;
+    loadHistory();
+    if (m_sentHistory.empty()) return;
+    openChat(window, GLFW_KEY_UP);
+    suppressNextChar = false;
+    recallHistory(+1);
+}
+
 void ChatSystem::recallHistory(int direction) {
+    loadHistory();
     if (m_sentHistory.empty()) return;
 
     const int last = static_cast<int>(m_sentHistory.size()) - 1;
@@ -535,6 +573,7 @@ void ChatSystem::sendCurrentInput(GLFWwindow* window) {
         if (m_sentHistory.empty() || m_sentHistory.back() != text) {
             m_sentHistory.push_back(text);
             while (m_sentHistory.size() > kSentHistoryMax) m_sentHistory.pop_front();
+            saveHistory();
         }
 
         if (text[0] == '/') {

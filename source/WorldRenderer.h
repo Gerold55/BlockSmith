@@ -50,6 +50,8 @@ public:
 
     // Mirrors (MirrorShape.h) in the meshes within `radius` blocks of pos: x, y, z in the world
     // and the block's metadata
+    // Model blocks (register_block `model`) in chunks within `radius` of pos: world x, y, z and metadata
+    void collectModelBlocks(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const;
     void collectMirrors(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const;
 
     size_t meshCount() const { return m_meshes.size(); }

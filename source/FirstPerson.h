@@ -19,7 +19,7 @@ public:
     // slot, `speed` = how fast the player walks (blocks/s, horizontal) and `onGround` for the
     // walking bob, `yaw` / `pitch` = where the camera looks (degrees; the hand trails behind it
     // when you turn).
-    void update(float dt, uint8_t held, int slot, float speed, bool onGround, float yaw, float pitch);
+    void update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch);
     void swing();                       // dig / place / use: a swing (restarts if one is going)
     bool swinging() const { return m_swing >= 0.0f; }
     float swingProgress() const { return m_swing; }   // 0..1 while swinging, -1 when not
@@ -38,6 +38,7 @@ public:
                            const glm::mat4& modelWorld, bool leftHanded);
 
     // Lua settings
+    bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
     bool showInThirdPerson = true;               // engine.set_third_person_item(false) hides it
     std::vector<std::string> rightHandBones = { "lower_arm_right", "right_hand", "hand_right", "forearm_right",
@@ -49,7 +50,7 @@ public:
     glm::vec3 skinColor{0.88f, 0.69f, 0.55f};    // the plain arm when the model has no arm bone
 
 private:
-    void buildMesh(uint8_t id);
+    void buildMesh(BlockId id);
     void drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj,
                       const glm::mat4& view = glm::mat4(1.0f));
 
@@ -60,11 +61,11 @@ private:
     float m_lagYaw = 0.0f, m_lagPitch = 0.0f;   // where the hand is still looking (it catches up)
     bool m_lagInit = false;
     float m_yawLag = 0.0f, m_pitchLag = 0.0f;   // camera minus hand, this frame
-    uint8_t m_held = 0;
+    BlockId m_held = 0;
     int m_slot = -1;
 
     // Mesh of what's in the hand (rebuilt when it changes)
-    uint8_t m_meshFor = 255;
+    BlockId m_meshFor = 0xFFFF;
     bool m_meshIsFlat = false;   // an item picture or a plant: a flat card instead of a cube
     GLuint m_vao = 0, m_vbo = 0;
     int m_vertexCount = 0;

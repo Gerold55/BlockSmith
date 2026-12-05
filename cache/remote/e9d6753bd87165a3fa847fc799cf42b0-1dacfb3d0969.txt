@@ -1,0 +1,17 @@
+# BlockNet Portal
+
+Welcome to the **BlockSmith** network home page. Every page is hosted as its own file on GitHub and loaded on demand by **BlockNet**.
+
+---
+
+## Pages
+- News & Updates -> https://raw.githubusercontent.com/Gerold55/blocksmith-web/main/news.json
+- Modding & Lua API -> https://raw.githubusercontent.com/Gerold55/blocksmith-web/main/guides/modding.md
+- Server Directory -> https://raw.githubusercontent.com/Gerold55/blocksmith-web/main/servers.json
+
+---
+
+## Quick Tips
+- Paste any `github.com/.../blob/...` or `raw.githubusercontent.com/...` URL into the address bar and press **Go**.
+- Click **Bookmarks** -> **+ Bookmark Page** to save pages you visit often.
+- Click **Save** to store an offline Markdown copy in `/downloads` inside **Files**.

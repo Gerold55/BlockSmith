@@ -722,6 +722,20 @@ local function connecting_layout(L, W, H)
     return D
 end
 
+local function disconnected_layout(L, W, H)
+    local S = L.S
+    local D = dialog_box(L, W, H, 320, 150)
+    D.close = { x = D.x + (D.w - 100 * S) / 2, y = D.y + D.h - 32 * S, w = 100 * S, h = 20 * S }
+    return two_buttons(D, S,
+        { label = "Back to server list", action = function() state.dialog = nil; state.message = nil; if engine.cancel_join then engine.cancel_join() end end },
+        { label = "Reconnect", kind = "primary", action = function()
+            local address = state.disconnect_address
+            state.dialog = nil
+            if engine.cancel_join then engine.cancel_join() end
+            join(address)
+        end })
+end
+
 local function identity_changed_layout(L, W, H)
     local S = L.S
     local D = dialog_box(L, W, H, 320, 176)
@@ -1135,6 +1149,34 @@ local function draw_identity_changed(L, W, H, mx, my)
     button(D.close, mx, my, S, fs)
 end
 
+local function draw_disconnected(L, W, H, mx, my)
+    local S, fs = L.S, L.fs
+    local D = disconnected_layout(L, W, H)
+    card(D.x, D.y, D.w, D.h, S)
+    local reason = state.disconnect_reason
+    if not reason or reason == "" then reason = "The connection to the server ended." end
+    local low = reason:lower()
+    local stopped = low:find("shutting down", 1, true) or low:find("closed", 1, true) or low:find("stopped", 1, true) or low:find("restart", 1, true)
+    text_center(stopped and "Server closed" or "Disconnected", D.x + D.w / 2, D.y + 12 * S, 16 * S, fs * 1.05,
+                stopped and C.title or C.error, true, S)
+    local y = D.y + 38 * S
+    local line, lines = "", {}
+    for word in reason:gmatch("%S+") do
+        local try = (line == "") and word or (line .. " " .. word)
+        if text_width(try, fs * 0.8) > D.iw and line ~= "" then lines[#lines + 1] = line; line = word else line = try end
+    end
+    if line ~= "" then lines[#lines + 1] = line end
+    for i = 1, math.min(4, #lines) do
+        text_center(fit(lines[i], D.iw, fs * 0.8), D.x + D.w / 2, y, 12 * S, fs * 0.8, C.text, false, S)
+        y = y + 13 * S
+    end
+    if state.disconnect_address and state.disconnect_address ~= "" then
+        text_center(fit(state.disconnect_address, D.iw, fs * 0.66), D.x + D.w / 2, D.y + D.h - 50 * S, 10 * S, fs * 0.66, C.faint, false, S)
+    end
+    button(D.left, mx, my, S, fs)
+    button(D.right, mx, my, S, fs)
+end
+
 -- ===========================================================================
 -- ENTRY POINTS (called from C++)
 -- ===========================================================================
@@ -1149,6 +1191,11 @@ function on_multiplayer_opened()
     local status = engine.get_connection_status and engine.get_connection_status() or {}
     if status.state == "connecting" then
         state.dialog = "connecting"
+    elseif status.disconnected then
+        state.dialog = "disconnected"
+        state.disconnect_reason = status.error
+        state.disconnect_address = status.address
+        state.message = nil
     elseif status.identity_changed then
         state.dialog = "identity_changed"
     else
@@ -1186,6 +1233,7 @@ function render_multiplayer(W, H)
         if state.dialog == "edit" or state.dialog == "direct" then draw_edit(L, W, H, mx, my)
         elseif state.dialog == "delete" then draw_delete(L, W, H, mx, my)
         elseif state.dialog == "identity_changed" then draw_identity_changed(L, W, H, mx, my)
+        elseif state.dialog == "disconnected" then draw_disconnected(L, W, H, mx, my)
         elseif state.dialog == "connecting" then draw_connecting(L, W, H, mx, my) end
     end
 end
@@ -1222,6 +1270,10 @@ function handle_multiplayer_click(mx, my, W, H)
         return true
     elseif state.dialog == "identity_changed" then
         click_button(identity_changed_layout(L, W, H).close, mx, my)
+        return true
+    elseif state.dialog == "disconnected" then
+        local D = disconnected_layout(L, W, H)
+        if not click_button(D.left, mx, my) then click_button(D.right, mx, my) end
         return true
     end
 
@@ -1309,6 +1361,9 @@ function handle_multiplayer_key(key, action, mods)
         return true
     elseif state.dialog == "identity_changed" then
         if key == ui.keys.ESCAPE or enter then state.dialog = nil end
+        return true
+    elseif state.dialog == "disconnected" then
+        if key == ui.keys.ESCAPE or enter then state.dialog = nil; state.message = nil; if engine.cancel_join then engine.cancel_join() end end
         return true
     end
     if state.dialog == "delete" then

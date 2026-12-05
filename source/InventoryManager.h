@@ -7,7 +7,7 @@
 #include <cstdint>
 
 struct ItemStack {
-    uint8_t blockId = 0;
+    BlockId blockId = 0;
     int count = 0;
 
     bool isEmpty() const { return blockId == 0 || count <= 0; }

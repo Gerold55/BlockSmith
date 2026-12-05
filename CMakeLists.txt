@@ -19,7 +19,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 
-# source/main.cpp has thousands of sol2 bindings; MSVC needs /bigobj for that many sections
+# source/main.cpp and source/EngineLua.cpp have thousands of sol2 bindings; MSVC needs /bigobj for that many sections
 if (MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/bigobj>)
 endif()
@@ -138,9 +138,15 @@ add_library(unofficial::stb ALIAS stb)
 
 target_include_directories(stb INTERFACE "${CMAKE_CURRENT_LIST_DIR}/libs")
 
+# Engine modules: every api/modules/*.cpp registers its own Lua functions (api/ModApi.h)
+file(GLOB BLOCKSMITH_API_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/api/modules/*.cpp")
+
 add_executable(BlockSmith
     source/main.cpp
+    source/EngineLua.cpp
     api/Region.cpp
+    api/ModApi.cpp
+    ${BLOCKSMITH_API_MODULES}
     source/Diagnostics.cpp
     source/Player.cpp
     source/World.cpp
@@ -329,6 +335,10 @@ add_custom_target(blocksmith_buildinfo ALL
 add_executable(BlockSmithServer
     server/ServerMain.cpp
     api/Region.cpp
+    api/ModApi.cpp                       # engine.register_api / has_api / model helpers (the modules that need no window)
+    api/modules/mod_apis.cpp
+    api/modules/introspection.cpp
+    api/modules/model_api.cpp
     source/Diagnostics.cpp
     source/ChunkGenerator.cpp
     api/Fluids.cpp

@@ -23,7 +23,7 @@ Facing facingKind(const BlockProperty& p) {
 
 // Facings 0 north, 1 east, 2 south, 3 west: a quarter turn clockwise (seen from above) is +1.
 // Standing signs: 0..15 in steps of 22.5 degrees, 0 = south, 4 = east: clockwise is -4.
-uint8_t turnMeta(uint8_t id, uint8_t meta, int turns) {
+uint8_t turnMeta(BlockId id, uint8_t meta, int turns) {
     if (id == 0 || turns == 0) return meta;
     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
     switch (facingKind(p)) {
@@ -38,7 +38,7 @@ uint8_t turnMeta(uint8_t id, uint8_t meta, int turns) {
     }
 }
 
-uint8_t flipMeta(uint8_t id, uint8_t meta, char axis) {
+uint8_t flipMeta(BlockId id, uint8_t meta, char axis) {
     if (id == 0) return meta;
     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
     const Facing kind = facingKind(p);
@@ -308,11 +308,12 @@ std::string Region::toText() const {
     if (!valid()) throw std::invalid_argument("cannot serialize an invalid or oversized region");
     auto& reg = BlockRegistry::getInstance();
     // the blocks used, by name (air first), and the cells as runs of [palette, meta, count]
-    std::vector<int> paletteOf(256, -1);
+    std::vector<int> paletteOf(std::max<size_t>(256, reg.getAllBlocks().size()), -1);
     std::vector<std::string> names;
     paletteOf[0] = 0;
     names.push_back("air");
-    for (uint8_t id : ids) {
+    for (BlockId id : ids) {
+        if (id >= paletteOf.size()) paletteOf.resize(static_cast<size_t>(id) + 1, -1);
         if (paletteOf[id] < 0) { paletteOf[id] = static_cast<int>(names.size()); names.push_back(reg.getBlock(id).name); }
     }
     std::ostringstream o;
@@ -364,12 +365,12 @@ static bool fromJson(const std::string& text, Region& out, std::string& why, std
     glm::ivec3 s(static_cast<int>(sz->a[0].n), static_cast<int>(sz->a[1].n), static_cast<int>(sz->a[2].n));
     if (!Region::validSize(s)) { why = "too big (or no size)"; return false; }
     const JVal* pal = root.get("palette");
-    if (!pal || pal->kind != JVal::Arr || pal->a.empty() || pal->a.size() > 256) { why = "bad palette"; return false; }
+    if (!pal || pal->kind != JVal::Arr || pal->a.empty() || pal->a.size() > 65536) { why = "bad palette"; return false; }
     auto& reg = BlockRegistry::getInstance();
-    std::vector<uint8_t> ids;
+    std::vector<BlockId> ids;
     for (const auto& v : pal->a) {
         if (v.kind != JVal::Str || v.s.size() > 128) { why = "bad palette"; return false; }
-        const uint8_t id = v.s == "air" ? 0 : reg.getBlockId(v.s);
+        const BlockId id = v.s == "air" ? 0 : reg.getBlockId(v.s);
         if (id == 0 && v.s != "air" && missing) missing->push_back(v.s);
         ids.push_back(id);
     }
@@ -389,7 +390,7 @@ static bool fromJson(const std::string& text, Region& out, std::string& why, std
         }
         const double pi = run.a[0].n, mi = run.a[1].n, ci = run.a[2].n;
         if (pi < 0 || pi >= ids.size() || mi < 0 || mi > 255 || ci < 1 || ci > static_cast<double>(r.cells() - at)) { why = "bad cell run"; return false; }
-        const uint8_t id = ids[static_cast<size_t>(pi)];
+        const BlockId id = ids[static_cast<size_t>(pi)];
         for (size_t k = 0; k < static_cast<size_t>(ci); ++k, ++at) { r.ids[at] = id; r.metas[at] = id ? static_cast<uint8_t>(mi) : 0; }
     }
     if (at != r.cells()) { why = "too few cells"; return false; }
@@ -437,9 +438,9 @@ bool Region::fromText(const std::string& text, Region& out, std::string& why, st
     if (!(in >> word >> s.x >> s.y >> s.z) || word != "size") { why = "no size"; return false; }
     if (!validSize(s)) { why = "too big (or no size)"; return false; }
     size_t n = 0;
-    if (!(in >> word >> n) || word != "palette" || n == 0 || n > 256) { why = "bad palette"; return false; }
+    if (!(in >> word >> n) || word != "palette" || n == 0 || n > 65536) { why = "bad palette"; return false; }
     auto& reg = BlockRegistry::getInstance();
-    std::vector<uint8_t> pal(n, 0);
+    std::vector<BlockId> pal(n, 0);
     for (size_t i = 0; i < n; ++i) {
         std::string name;
         if (!(in >> name) || name.size() > 128) { why = "bad palette"; return false; }

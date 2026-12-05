@@ -66,6 +66,7 @@
 #include "SafeReplace.h"
 #include <sol/sol.hpp>
 #include <algorithm>
+#include <unordered_map>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -104,17 +105,17 @@ inline glm::ivec3 posFrom(const sol::object& o, const char* what) {
     return glm::ivec3(static_cast<int>(std::floor(vx)), static_cast<int>(std::floor(vy)), static_cast<int>(std::floor(vz)));
 }
 
-inline uint8_t blockFrom(const std::string& name, const char* what) {
+inline BlockId blockFrom(const std::string& name, const char* what) {
     if (name == "air" || name.empty()) return 0;
-    const uint8_t id = BlockRegistry::getInstance().getBlockId(name);
+    const BlockId id = BlockRegistry::getInstance().getBlockId(name);
     if (id == 0) throw sol::error(std::string(what) + ": no block called " + name);
     return id;
 }
 
-inline std::string nameOf(uint8_t id) { return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name; }
+inline std::string nameOf(BlockId id) { return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name; }
 
 // What force = false may place into: air, fluids and plants (as engine.is_replaceable)
-inline bool replaceable(uint8_t id) {
+inline bool replaceable(BlockId id) {
     if (id == 0) return true;
     if (FluidRegistry::get().forBlock(id) != nullptr) return true;
     return BlockRegistry::getInstance().getBlock(id).pattern == "plantlike";
@@ -192,7 +193,7 @@ struct PlaceOptions {
     char flip = 0;                         // 0, 'x' or 'z'
     bool centerX = false, centerY = false, centerZ = false;
     bool air = true, force = true;
-    std::vector<std::pair<uint8_t, uint8_t>> replacements;   // from -> to
+    std::vector<std::pair<BlockId, BlockId>> replacements;   // from -> to
 };
 
 // `random`: for rotation = "random" (nullptr: not allowed here)
@@ -233,7 +234,7 @@ inline PlaceOptions placeOptions(const sol::optional<sol::table>& opts, const ch
             if (!kv.first.is<std::string>() || !kv.second.is<std::string>())
                 throw sol::error(std::string(what) + ": replacements are { [\"from\"] = \"to\", ... }");
             const std::string from = kv.first.as<std::string>();
-            const uint8_t fromId = from == "air" ? 0 : BlockRegistry::getInstance().getBlockId(from);
+            const BlockId fromId = from == "air" ? 0 : BlockRegistry::getInstance().getBlockId(from);
             if (fromId == 0 && from != "air") continue;   // (a block this game lacks: nothing to replace)
             o.replacements.emplace_back(fromId, blockFrom(kv.second.as<std::string>(), what));
         }
@@ -246,12 +247,11 @@ inline Region prepared(const Region& src, const PlaceOptions& o) {
     Region r = o.flip ? src.flipped(o.flip) : src;
     if (o.quarterTurns % 4 != 0) r = r.rotated(o.quarterTurns);
     if (!o.replacements.empty()) {
-        uint8_t map[256];
-        for (int i = 0; i < 256; ++i) map[i] = static_cast<uint8_t>(i);
+        std::unordered_map<BlockId, BlockId> map;
         for (const auto& [from, to] : o.replacements) map[from] = to;
         for (size_t i = 0; i < r.ids.size(); ++i) {
-            const uint8_t before = r.ids[i];
-            r.ids[i] = map[before];
+            const BlockId before = r.ids[i];
+            { const auto hit = map.find(before); if (hit != map.end()) r.ids[i] = hit->second; }
             if (r.ids[i] == 0) r.metas[i] = 0;
             if (r.ids[i] != before) r.texts.erase(static_cast<uint32_t>(i));
         }
@@ -278,9 +278,9 @@ inline size_t placeInWorld(World& w, const Region& r, const glm::ivec3& origin, 
                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
                 if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
                 const size_t i = r.index(x, y, z);
-                const uint8_t id = r.ids[i], meta = r.metas[i];
+                const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
                 if (id == 0 && !o.air) continue;
-                const uint8_t cur = w.getBlockAt(p);
+                const BlockId cur = w.getBlockAt(p);
                 if (!o.force && !replaceable(cur)) continue;
                 if (cur != id || w.getMetadataAt(p) != meta) {
                     w.setBlockWithMetaAt(p, id, meta);
@@ -306,7 +306,7 @@ inline size_t placeInChunk(ChunkData& c, int cx, int cz, const Region& r, const 
                 if (wy < 0 || wy >= CHUNK_HEIGHT) continue;
                 const int lx = origin.x + x - x0, lz = origin.z + z - z0;
                 const size_t i = r.index(x, y, z);
-                const uint8_t id = r.ids[i];
+                const BlockId id = r.ids[i];
                 if (id == 0 && !o.air) continue;
                 if (!o.force && !replaceable(c.getLocalBlock(lx, wy, lz))) continue;
                 c.setBlockWithMeta(lx, wy, lz, id, r.metas[i]);
@@ -401,15 +401,15 @@ inline sol::table installData(sol::state_view lua, bool quiet = false) {
         "count", [](const Region& r, sol::optional<std::string> block) {
             size_t n = 0;
             if (block) {
-                const uint8_t id = blockFrom(*block, "structure:count");
-                for (uint8_t v : r.ids) if (v == id) ++n;
+                const BlockId id = blockFrom(*block, "structure:count");
+                for (BlockId v : r.ids) if (v == id) ++n;
             } else {
-                for (uint8_t v : r.ids) if (v != 0) ++n;
+                for (BlockId v : r.ids) if (v != 0) ++n;
             }
             return n;
         },
         "replace", [](Region& r, const std::string& from, const std::string& to, sol::optional<int> meta) {
-            const uint8_t fromId = blockFrom(from, "structure:replace"), toId = blockFrom(to, "structure:replace");
+            const BlockId fromId = blockFrom(from, "structure:replace"), toId = blockFrom(to, "structure:replace");
             const uint8_t m = toId ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : 0;
             size_t n = 0;
             for (size_t i = 0; i < r.ids.size(); ++i) {
@@ -603,7 +603,7 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         if (!box(w, a, b, "structure.fill", mn, mx)) return size_t(0);
         Region r;
         r.resize(mx - mn + glm::ivec3(1));
-        const uint8_t id = blockFrom(block, "structure.fill");
+        const BlockId id = blockFrom(block, "structure.fill");
         std::fill(r.ids.begin(), r.ids.end(), id);
         std::fill(r.metas.begin(), r.metas.end(), id ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : uint8_t(0));
         return w->writeRegion(r, mn, true);
@@ -612,7 +612,7 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         World* w = need("structure.replace");
         glm::ivec3 mn, mx;
         if (!box(w, a, b, "structure.replace", mn, mx)) return size_t(0);
-        const uint8_t fromId = blockFrom(from, "structure.replace"), toId = blockFrom(to, "structure.replace");
+        const BlockId fromId = blockFrom(from, "structure.replace"), toId = blockFrom(to, "structure.replace");
         const uint8_t m = toId ? static_cast<uint8_t>(std::clamp(meta.value_or(0), 0, 255)) : 0;
         size_t n = 0;
         for (int x = mn.x; x <= mx.x; ++x)
@@ -635,7 +635,7 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         for (int x = mn.x; x <= mx.x; ++x)
             for (int z = mn.z; z <= mx.z; ++z)
                 for (int y = mn.y; y <= mx.y; ++y) {
-                    const uint8_t id = w->getBlockAt(glm::ivec3(x, y, z));
+                    const BlockId id = w->getBlockAt(glm::ivec3(x, y, z));
                     if (only >= 0 ? id == only : id != 0) ++n;
                 }
         return n;

@@ -1,15 +1,17 @@
 -- settings_menu.lua - Settings screen (title screen "Settings", or pause menu "Options...")
 -- ---------------------------------------------------------------------------
 -- A card in the middle of the screen: categories down the left, their settings on the right.
---   Controls - click a key, then press the new one (a key or a mouse button). Escape cancels.
---              Keys used by more than one control are outlined in red.
---   Video    - Field of View, Render Distance, Brightness (sliders), VSync (a switch),
---              Main Hand (Left / Right). Applied straight away.
---   Sound    - the volumes (sliders).
---   Player   - your name (used in multiplayer and chat) and the password that protects it on
---              servers. Click the box, type, press Enter.
---   Server   - what other players see in their server list when you host: the description
---              (MOTD), max players and port.
+--   Controls      - click a key, then press the new one (a key or a mouse button). Escape cancels.
+--                   Keys used by more than one control are outlined in red.
+--   Controller    - gamepad settings when a controller is connected.
+--   Video         - Field of View, Render Distance, Brightness (sliders), VSync (a switch),
+--                   Main Hand (Left / Right). Applied straight away.
+--   Sound         - the volumes (sliders) and voice chat output device.
+--   Player        - your name (used in multiplayer and chat) and the password that protects it on
+--                   servers. Click the box, type, press Enter.
+--   Network       - what other players see in their server list when you host: the description
+--                   (MOTD), max players and port, plus server mod auto-download and network input.
+--   Accessibility - narrator, HUD size, microphone permission, and menu/block language.
 -- Everything is saved to settings.txt automatically. Everything here is editable.
 --
 -- Engine functions used:
@@ -112,18 +114,20 @@ local Theme = {
 local C = Theme.colors
 
 local TABS = {
-    { id = "controls", label = "Controls", title = "Controls",
+    { id = "controls",      label = "Controls",      title = "Controls",
       desc = "Click a key, then press the new one. Red keys are used more than once." },
-    { id = "video",    label = "Video",    title = "Video",
+    { id = "controller",    label = "Controller",    title = "Controller",
+      desc = "Which button does what, the sticks, vibration." },
+    { id = "video",         label = "Video",         title = "Video",
       desc = "How the world looks. Changes apply straight away." },
-    { id = "sound",    label = "Sound",    title = "Sound",
+    { id = "sound",         label = "Sound",         title = "Sound",
       desc = "How loud each kind of sound is." },
-    { id = "player",   label = "Player",   title = "Player",
+    { id = "player",        label = "Player",        title = "Player",
       desc = "Your name in chat and multiplayer, and the password that protects it." },
-    { id = "server",   label = "Network",  title = "Network",
+    { id = "server",        label = "Network",       title = "Network",
       desc = "Hosting a game, and network input for client mods." },
     { id = "accessibility", label = "Accessibility", title = "Accessibility",
-      desc = "Ways to make the game easier to use: the narrator, and the language of the menus and block names." },
+      desc = "Ways to make the game easier to use: the narrator, HUD and voice options, and the language of the menus and block names." },
 }
 
 local LABELS = {
@@ -136,6 +140,7 @@ local LABELS = {
     bloom           = "Bloom",
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
+    water_reflections = "Water Reflections",
     udp_input       = "Network input (client mods)",
     volume_master   = "Master Volume",
     volume_music    = "Music",
@@ -146,11 +151,11 @@ local LABELS = {
 -- Settings most players never need, shown only with "Advanced" on (the switch in the sidebar,
 -- remembered in settings.txt). The rest is what everyone uses.
 local ADVANCED = {
-    vsync = true, bloom = true, filmic = true, mirrors = true,     -- Video
+    vsync = true, bloom = true, filmic = true, mirrors = true, water_reflections = true,     -- Video
     volume_ambient = true,                                         -- Sound
     port = true, udp_input = true,                                 -- Network
 }
-local ADVANCED_CONTROL_SECTIONS = { Hotbar = true, Other = true }
+local ADVANCED_CONTROL_SECTIONS = { Hotbar = true }          -- (mods' own controls are always shown)
 
 -- Which section each control is listed under (in this order)
 local CONTROL_SECTIONS = {
@@ -159,10 +164,11 @@ local CONTROL_SECTIONS = {
     { "Chat & Multiplayer", { chat = 1, command = 2, player_list = 3 } },
     { "View", { third_person = 1, hide_hud = 2, debug_info = 3 } },
     { "Hotbar", nil },          -- hotbar1..9
-    { "Other", false },         -- anything else (controls mods add)
+    { "Mod Controls", false },  -- anything else (controls mods add, engine.register_keybind)
 }
 
 local function value_text(s)
+    if s.gp and s.suffix then return tostring(s.value) .. s.suffix end
     if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
     if s.id == "vsync" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
@@ -187,6 +193,7 @@ local state = {
     tab = "controls",
     advanced = false,     -- showing advanced settings too
     binds = {},
+    modbinds = {},
     video = {},
     sound = {},
     player = {},
@@ -211,7 +218,13 @@ local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 -- The categories: ours, then any a client mod made for its settings
 local function all_tabs()
     local list, seen = {}, {}
-    for _, t in ipairs(TABS) do list[#list + 1] = t; seen[t.id] = true end
+    for _, t in ipairs(TABS) do
+        -- (the Controller tab is only there while a controller is plugged in)
+        if t.id ~= "controller" or (ControllerSettings and ControllerSettings.present()) then
+            list[#list + 1] = t
+        end
+        seen[t.id] = true
+    end
     for _, s in ipairs(state.client or {}) do
         if not seen[s.category] then
             seen[s.category] = true
@@ -280,6 +293,10 @@ local function icon(id, x, y, s, c)
         outline(x, y + u, s, s - 2 * u, u, c, u)
         rect(x + 2 * u, y + s - 4 * u, s - 4 * u, u, c)
         rect(x + 2 * u, y + 3 * u, u, u, c); rect(x + 4 * u, y + 3 * u, u, u, c); rect(x + 6 * u, y + 3 * u, u, u, c)
+    elseif id == "controller" then    -- a gamepad: body, d-pad, two buttons
+        box(x, y + 2 * u, s, s - 4 * u, 2 * u, c)
+        rect(x + 2 * u, y + 3 * u, u, 3 * u, { 0, 0, 0, 0.55 }); rect(x + u, y + 4 * u, 3 * u, u, { 0, 0, 0, 0.55 })
+        rect(x + s - 4 * u, y + 3 * u, u, u, { 0, 0, 0, 0.55 }); rect(x + s - 3 * u, y + 5 * u, u, u, { 0, 0, 0, 0.55 })
     elseif id == "video" then         -- a screen on a stand
         outline(x, y, s, s - 3 * u, u, c, u)
         rect(x + 3 * u, y + s - 2 * u, s - 6 * u, u, c)
@@ -312,10 +329,30 @@ end
 
 local function refresh()
     state.advanced = engine.get_ui_setting ~= nil and engine.get_ui_setting("settings_advanced") == "1"
+    local disabled_mods = {}
+    if engine and engine.get_mods then
+        for _, m in ipairs(engine.get_mods() or {}) do
+            if m and m.id and m.enabled == false then
+                disabled_mods[m.id] = true
+            end
+        end
+    end
+    local function is_mod_disabled(entry)
+        if not entry then return false end
+        if entry.mod and disabled_mods["client:" .. tostring(entry.mod)] then return true end
+        if entry.source_mod and disabled_mods[tostring(entry.source_mod)] then return true end
+        if entry.id and disabled_mods[tostring(entry.id)] then return true end
+        return false
+    end
     state.binds = (engine and engine.get_keybinds and engine.get_keybinds()) or {}
-    state.modbinds = (engine and engine.get_mod_keybinds and engine.get_mod_keybinds()) or {}   -- controls client mods added
+    state.modbinds = {}
+    for _, b in ipairs((engine and engine.get_mod_keybinds and engine.get_mod_keybinds()) or {}) do   -- controls client mods added
+        if not is_mod_disabled(b) then state.modbinds[#state.modbinds + 1] = b end
+    end
     if keybinds and keybinds.list then                                                          -- ...and game mods (keybinds.lua)
-        for _, b in ipairs(keybinds.list()) do state.modbinds[#state.modbinds + 1] = b end
+        for _, b in ipairs(keybinds.list()) do
+            if not is_mod_disabled(b) then state.modbinds[#state.modbinds + 1] = b end
+        end
     end
     state.client = (engine and engine.get_client_settings and engine.get_client_settings()) or {}
     state.voice_output = nil
@@ -424,7 +461,7 @@ local function entries()
                 for _, e in ipairs(list) do used[e[1].action] = true; row(e[1]) end
             end
         end
-        -- Controls from client mods, one heading per mod (like Minecraft's mod categories)
+        -- Controls from client/game mods, one heading per mod
         local groups, order = {}, {}
         for _, b in ipairs(state.modbinds or {}) do
             if not groups[b.mod] then groups[b.mod] = { title = b.mod_title or b.mod }; order[#order + 1] = b.mod end
@@ -434,9 +471,16 @@ local function entries()
             section(groups[mod].title)
             for _, b in ipairs(groups[mod]) do row(b) end
         end
+    elseif state.tab == "controller" then
+        if ControllerSettings then
+            for _, sec in ipairs(ControllerSettings.sections()) do
+                section(sec.title)
+                for _, it in ipairs(sec.items) do row(it) end
+            end
+        end
     elseif state.tab == "video" then
         section("Display")
-        local lighting = { light_quality = true, bloom = true, filmic = true, mirrors = true }
+        local lighting = { light_quality = true, bloom = true, filmic = true, mirrors = true, water_reflections = true }
         for _, s in ipairs(state.video) do if s.id ~= "main_hand" and not lighting[s.id] then row(s) end end
         local any = false
         for _, s in ipairs(state.video) do
@@ -503,12 +547,12 @@ local function key_counts()
     return counts
 end
 
--- Changes a control's key: the game's own, or one a client mod registered ("mod:<mod>/<id>")
+-- Changes a control's key: the game's own, or one a client/game mod registered
 local function set_bind(action, key)
     local gid = tostring(action):match("^gamemod:(.+)$")
-    if gid then return keybinds.set(gid, key) end
+    if gid and keybinds and keybinds.set then return keybinds.set(gid, key) end
     local mod, id = tostring(action):match("^mod:([^/]+)/(.+)$")
-    if mod then return engine.set_mod_keybind(mod, id, key) end
+    if mod and engine.set_mod_keybind then return engine.set_mod_keybind(mod, id, key) end
     return engine.set_keybind(action, key)
 end
 
@@ -519,6 +563,7 @@ local function set_value(item, value)
         return true
     end
     if item.id == "voice_output" then return engine.set_voice_output_device(value) end
+    if item.gp and ControllerSettings then return ControllerSettings.set(item, value) end
     if item.client then return engine.set_client_setting(item.id, value) end
     if item.id == "hud_scale" then
         if hud and hud.set_user_scale then hud.set_user_scale(value / 100) end
@@ -586,7 +631,7 @@ local function layout(W, H)
     L.headerY = L.cardY + 12 * S
     L.dividerY = L.cardY + 44 * S
     L.reset = nil
-    if state.tab == "controls" then
+    if state.tab == "controls" or state.tab == "controller" then
         local w = 78 * S
         L.reset = { x = L.cx + L.cw - L.pad - w, y = L.cardY + 14 * S, w = w, h = 18 * S, label = "Reset All" }
     end
@@ -630,6 +675,10 @@ local function widget(L, item, ry, rh)
     if state.tab == "controls" and not item.client then
         local w = Theme.key_w * S
         return { kind = "key", x = right - w, y = cy, w = w, h = ch }
+    end
+    if item.kind == "gp_bind" then
+        local w = math.min(math.floor(96 * S), math.floor(L.listW * 0.35))
+        return { kind = "gp_bind", x = right - w, y = cy, w = w, h = ch }
     end
     if item.kind == "note" then
         return { kind = "note", x = right, y = cy, w = 0, h = 0 }
@@ -773,6 +822,9 @@ end
 
 local function draw_list(L, mx, my)
     local S, fs = L.S, L.fs
+    if state.tab == "controller" and ControllerSettings and ControllerSettings.tick then
+        ControllerSettings.tick()
+    end
     local shown, list, maxScroll = visible(L)
     local counts = key_counts()
     state.hover_note = nil            -- (set again below while over a row with a note)
@@ -802,6 +854,7 @@ local function draw_list(L, mx, my)
                 elseif item.kind == "cycle" then said = said .. ", " .. ((item.value ~= "" and item.value) or tr("Default"))
                 elseif item.kind == "action" then said = said .. ", " .. narrator.word("button")
                 elseif item.kind == "lang" then said = said .. ((lang and lang.get and lang.get() == item.code) and (", " .. tr("In use")) or "")
+                elseif item.kind == "gp_bind" then said = said .. ", " .. tostring(item.value or "")
                 elseif item.kind == "key" or state.tab == "controls" then said = said .. ", " .. tostring(item.key_name or "")
                 elseif item.options then
                     for _, o in ipairs(item.options) do if o.value == item.value then said = said .. ", " .. tr(o.label) end end
@@ -821,6 +874,18 @@ local function draw_list(L, mx, my)
                 local label2 = waiting and "Press a key..." or (item.key_name or "?")
                 local col = waiting and C.waiting or (conflict and C.conflict or C.title)
                 text_mid(fit(label2, wdg.w - 8 * S, fs * 0.9), wdg.x + (wdg.w - text_width(fit(label2, wdg.w - 8 * S, fs * 0.9), fs * 0.9)) / 2,
+                         wdg.y, wdg.h, fs * 0.9, col, false, S)
+            elseif wdg.kind == "gp_bind" then
+                local waiting = item.listening == true
+                box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control)
+                rect(wdg.x + S, wdg.y + wdg.h - S, wdg.w - 2 * S, S, { 0, 0, 0, 0.35 })
+                local edge = waiting and C.waiting or (hov and C.control_hover or C.control_edge)
+                if waiting then edge = { C.waiting[1], C.waiting[2], C.waiting[3], 0.55 + 0.45 * math.abs(math.sin(ui.get_time() * 4)) } end
+                outline(wdg.x, wdg.y, wdg.w, wdg.h, S, edge)
+                local label2 = tostring(item.value or "Unbound")
+                local col = waiting and C.waiting or C.title
+                text_mid(fit(label2, wdg.w - 8 * S, fs * 0.9),
+                         wdg.x + (wdg.w - text_width(fit(label2, wdg.w - 8 * S, fs * 0.9), fs * 0.9)) / 2,
                          wdg.y, wdg.h, fs * 0.9, col, false, S)
             elseif wdg.kind == "cycle" or wdg.kind == "action" then
                 local rowHov = inside(mx, my, wdg.x, wdg.y, wdg.w, wdg.h)
@@ -930,9 +995,13 @@ end
 -- ===========================================================================
 
 function settings_set_tab(id)
+    if id == "language" then id = "accessibility" end
     for _, t in ipairs(all_tabs()) do
         if t.id == id then
             state.tab, state.scroll, state.waiting, state.editing = id, 0, nil, nil
+            if id ~= "controller" and ControllerSettings and ControllerSettings.cancel_rebind then
+                ControllerSettings.cancel_rebind()
+            end
             return true
         end
     end
@@ -945,6 +1014,9 @@ function on_settings_opened()
     state.message = nil
     state.editing = nil
     state.dragging = nil
+    if ControllerSettings and ControllerSettings.cancel_rebind then
+        ControllerSettings.cancel_rebind()
+    end
     refresh()
 end
 
@@ -1023,9 +1095,11 @@ function render_settings(W, H)
     if advHover then state.hover_note = "Show every setting. Off: just the ones most players use." end
 
     -- Status line: what to do now, or what went wrong
+    local gpListening = state.tab == "controller" and ControllerSettings and ControllerSettings.is_listening and ControllerSettings.is_listening()
     local note, color = nil, C.detail
     if state.message then note, color = state.message, C.error
     elseif state.hover_note then note, color = state.hover_note, C.detail
+    elseif gpListening then note, color = "Press a controller button to bind. Click again to cancel.", C.waiting
     elseif state.waiting then note, color = "Press a key or mouse button for this control. Escape cancels.", C.waiting
     elseif state.editing then note, color = "Type, then press Enter. Escape cancels.", C.waiting
     elseif state.tab == "server" then note = "Description colours: {gold}text  {#ff8800}text  {b}bold{/b}  {n} starts a 2nd line"
@@ -1078,12 +1152,19 @@ function handle_settings_click(mx, my, W, H)
     end
     if inside(mx, my, L.done.x, L.done.y, L.done.w, L.done.h) then
         state.waiting = nil
+        if ControllerSettings and ControllerSettings.cancel_rebind then
+            ControllerSettings.cancel_rebind()
+        end
         engine.close_settings()
         return true
     end
     if L.reset and inside(mx, my, L.reset.x, L.reset.y, L.reset.w, L.reset.h) then
-        engine.reset_keybinds()
-        if keybinds and keybinds.reset then keybinds.reset() end
+        if state.tab == "controller" and ControllerSettings then
+            ControllerSettings.reset()
+        else
+            engine.reset_keybinds()
+            if keybinds and keybinds.reset then keybinds.reset() end
+        end
         state.waiting = nil
         refresh()
         return true
@@ -1130,6 +1211,16 @@ function handle_settings_click(mx, my, W, H)
                 return true
             elseif hit and w.kind == "key" then
                 state.waiting = (state.waiting == item.action) and nil or item.action   -- click again to cancel
+                return true
+            elseif hit and w.kind == "gp_bind" then
+                if ControllerSettings then
+                    if item.listening and ControllerSettings.cancel_rebind then
+                        ControllerSettings.cancel_rebind()
+                    elseif ControllerSettings.start_rebind then
+                        ControllerSettings.start_rebind(item.action)
+                    end
+                end
+                state.waiting = nil
                 return true
             elseif hit and w.kind == "switch" then
                 local ok, err = set_value(item, (item.value ~= 0) and 0 or 1)

@@ -26,14 +26,14 @@ std::vector<std::string> nameList(const sol::object& o) {
     return out;
 }
 
-void fillIds(const std::vector<std::string>& names, std::array<bool, 256>& ids, bool* any = nullptr) {
-    ids.fill(false);
+void fillIds(const std::vector<std::string>& names, BlockSet& ids, bool* any = nullptr) {
+    ids.clear();
     auto& reg = BlockRegistry::getInstance();
     bool found = false;
     for (const auto& n : names) {
-        if (n == "air") { ids[0] = true; found = true; continue; }
-        const uint8_t id = reg.getBlockId(n);
-        if (id != 0) { ids[id] = true; found = true; }
+        if (n == "air") { ids.set(0); found = true; continue; }
+        const BlockId id = reg.getBlockId(n);
+        if (id != 0) { ids.set(id); found = true; }
     }
     if (any) *any = found || !names.empty();
 }
@@ -110,13 +110,13 @@ void BlockModifiers::resolve() {
         a.anyWithout = !a.without.empty();
     }
     for (auto& l : m_lbms) fillIds(l.nodes, l.isNode);
-    for (auto& v : m_tickByBlock) v.clear();
+    m_tickByBlock.assign(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), {});
     m_anyTickable = false;
     for (size_t i = 0; i < m_randomTicks.size(); ++i) {
-        std::array<bool, 256> ids{};
+        BlockSet ids;
         fillIds(m_randomTicks[i].nodes, ids);
-        for (int id = 0; id < 256; ++id) {
-            if (ids[id]) { m_tickByBlock[id].push_back(static_cast<int>(i)); m_anyTickable = true; }
+        for (size_t id = 0; id < ids.size(); ++id) {
+            if (ids[id] && id < m_tickByBlock.size()) { m_tickByBlock[id].push_back(static_cast<int>(i)); m_anyTickable = true; }
         }
     }
 }
@@ -150,17 +150,17 @@ void BlockModifiers::randomTicks(float dt, World& world, const std::vector<glm::
             for (int n = 0; n < ticks * speed; ++n) {
                 const uint32_t r = random();
                 const int x = r & 15, z = (r >> 4) & 15, y = section * 16 + ((r >> 8) & 15);
-                const uint8_t id = chunk->getLocalBlock(x, y, z);
-                for (int t : m_tickByBlock[id]) hits.push_back({t, c.first * CHUNK_WIDTH + x, y, c.second * CHUNK_WIDTH + z});
+                const BlockId id = chunk->getLocalBlock(x, y, z);
+                for (int t : tickers(id)) hits.push_back({t, c.first * CHUNK_WIDTH + x, y, c.second * CHUNK_WIDTH + z});
             }
         }
     }
     for (const Hit& h : hits) {
         const glm::ivec3 pos(h.x, h.y, h.z);
-        const uint8_t id = world.getBlockAt(pos);
+        const BlockId id = world.getBlockAt(pos);
         RandomTick& t = m_randomTicks[h.tick];
         bool still = false;
-        for (int i : m_tickByBlock[id]) if (i == h.tick) still = true;
+        for (int i : tickers(id)) if (i == h.tick) still = true;
         if (!still) continue;                            // changed by an earlier one this tick
         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
         luasandbox::TimeLimit limit(timeLimit, "random tick");
@@ -213,9 +213,9 @@ void BlockModifiers::update(float dt, World& world, const std::vector<glm::vec3>
         m_scanChunks.assign(set.begin(), set.end());
         m_scanNext = 0;
         m_scanDue = due;
-        for (auto& v : m_byBlock) v.clear();
+        m_byBlock.assign(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), {});
         for (int i : due) {
-            for (int id = 0; id < 256; ++id) if (m_abms[i].isNode[id]) m_byBlock[id].push_back(i);
+            for (size_t id = 0; id < m_abms[i].isNode.size() && id < m_byBlock.size(); ++id) if (m_abms[i].isNode[id]) m_byBlock[id].push_back(i);
         }
     }
     // ---- carry on scanning, a few milliseconds per tick ----
@@ -241,8 +241,9 @@ void BlockModifiers::scanChunk(World& world, const World::ChunkCoord& c, const s
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
             for (int y = lo; y <= hi; ++y) {
-                const uint8_t id = chunk->getLocalBlock(x, y, z);
-                const auto& wanting = m_byBlock[id];
+                const BlockId id = chunk->getLocalBlock(x, y, z);
+                static const std::vector<int> kNone;
+                const auto& wanting = id < m_byBlock.size() ? m_byBlock[id] : kNone;
                 if (wanting.empty()) continue;
                 for (int i : wanting) {
                     const ABM& a = m_abms[i];
@@ -255,7 +256,7 @@ void BlockModifiers::scanChunk(World& world, const World::ChunkCoord& c, const s
                             if (!dx && !dy && !dz) continue;
                             const int ny = y + dy;
                             if (ny < 0 || ny >= CHUNK_HEIGHT) continue;
-                            const uint8_t n = chunk->getBlock(x + dx, ny, z + dz);
+                            const BlockId n = chunk->getBlock(x + dx, ny, z + dz);
                             if (a.isNeighbor[n]) has = true;
                             if (a.isWithout[n]) hasWithout = true;
                         }
@@ -270,7 +271,7 @@ void BlockModifiers::scanChunk(World& world, const World::ChunkCoord& c, const s
     // The actions run after the scan (they may change this chunk)
     for (const Hit& h : hits) {
         const glm::ivec3 pos(h.x, h.y, h.z);
-        const uint8_t id = world.getBlockAt(pos);
+        const BlockId id = world.getBlockAt(pos);
         ABM& a = m_abms[h.abm];
         if (!a.isNode[id]) continue;                    // changed by an earlier action
         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
@@ -305,12 +306,12 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
     for (int x = 0; x < CHUNK_WIDTH; ++x)
         for (int z = 0; z < CHUNK_WIDTH; ++z)
             for (int y = 0; y < CHUNK_HEIGHT; ++y) {
-                const uint8_t id = chunk->getLocalBlock(x, y, z);
+                const BlockId id = chunk->getLocalBlock(x, y, z);
                 for (LBM* l : run) if (l->isNode[id]) hits.push_back({l, bx + x, y, bz + z});
             }
     for (const Hit& h : hits) {
         const glm::ivec3 pos(h.x, h.y, h.z);
-        const uint8_t id = world.getBlockAt(pos);
+        const BlockId id = world.getBlockAt(pos);
         if (!h.lbm->isNode[id]) continue;
         const std::string& name = id == 0 ? std::string("air") : reg.getBlock(id).name;
         luasandbox::TimeLimit limit(timeLimit, "LBM");

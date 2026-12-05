@@ -30,6 +30,7 @@ end
 loadScript("lang.lua")          -- language support (translations)
 loadScript("narrator.lua")      -- narrator: text to speech for menus, chat and events
 loadScript("keybinds.lua")      -- keybinds: controls game mods add to Settings > Controls
+loadScript("controller.lua")  -- game controller: settings, button setup, pointer
 loadScript("loading.lua")       -- the loading screen (world, progress bar, tips)
 loadScript("main_menu.lua")    -- the title screen (the engine draws the panorama; this decides the rest)
 loadScript("fog.lua")           -- fog settings
@@ -47,6 +48,7 @@ loadScript("language_menu.lua")  -- language picker
 loadScript("settings_menu.lua") -- settings (controls, video)
 loadScript("world_select.lua")  -- world selection
 loadScript("multiplayer.lua")  
+loadScript("legacy_prompt.lua")   -- the question for older servers without encryption
 loadScript("pause_menu.lua")  
 loadScript("player_list.lua")  
 loadScript("server_manager.lua")  

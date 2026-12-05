@@ -11,7 +11,7 @@ namespace {
 inline int floorDivV(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
 
 // How much light each block stops, worked out once per registry change
-uint8_t g_opacity[256];
+std::vector<uint8_t> g_opacity;   // indexed by block id
 size_t g_opacityBlocks = 0;
 
 void buildOpacity() {
@@ -19,7 +19,7 @@ void buildOpacity() {
     const auto& all = reg.getAllBlocks();
     if (g_opacityBlocks == all.size()) return;
     g_opacityBlocks = all.size();
-    for (int i = 0; i < 256; ++i) g_opacity[i] = 0;
+    g_opacity.assign(std::max<size_t>(256, all.size()), 0);
     for (const BlockProperty& p : all) {
         if (p.id == 0) continue;
         uint8_t o = 0;
@@ -51,9 +51,9 @@ void buildOpacity() {
 
 void VoxelVolume::invalidateOpacity() { g_opacityBlocks = static_cast<size_t>(-1); }
 
-uint8_t VoxelVolume::opacityOf(uint8_t blockId) {
+uint8_t VoxelVolume::opacityOf(BlockId blockId) {
     buildOpacity();
-    return g_opacity[blockId];
+    return blockId < g_opacity.size() ? g_opacity[blockId] : 0;
 }
 
 // (No GL calls here: the global volume is destroyed after the window and its GL context are
@@ -162,7 +162,7 @@ void VoxelVolume::fillColumn(const World& world, int ccx, int ccz) {
             uint8_t* row = &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(wy) * kSize +
                                     static_cast<size_t>(tz0 + lz) * kSize * kHeight];
             for (int lx = 0; lx < CHUNK_WIDTH; ++lx) {
-                const uint8_t id = data->getLocalBlock(lx, wy, lz);
+                const BlockId id = data->getLocalBlock(lx, wy, lz);
                 uint8_t o = g_opacity[id];
                 // a waterlogged slab or stairs: the shaders treat the cell as water too
                 if (o == 200 && (data->getLocalMetadata(lx, wy, lz) & shape::kWaterlogged) &&

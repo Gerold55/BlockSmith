@@ -5,7 +5,7 @@
 --   doors.register("door_oak", {
 --       top = "cw_oak_door_top.png",          -- upper half picture
 --       bottom = "cw_oak_door_bottom.png",    -- lower half picture
---       inventory_image = "door_oak_item.png",
+--       inventory_image = "doors_item_wood.png",
 --       hardness = 3, tool = "axe",           -- survival digging (optional)
 --       sound_open = "default_wood_dig",      -- optional
 --       sound_close = "default_wood_dig",
@@ -40,6 +40,12 @@ function doors.register(name, def)
         tool = def.tool or "axe",
         in_creative = def.in_creative ~= false,
     })
+    -- Two parts of one block: the engine places both, and breaking either removes the other
+    -- (engine.register_multiblock, Multiblock.h). The halves differ by metadata bit 8.
+    engine.register_multiblock(name, { place = false, parts = {   -- (placed below: double doors need a hinge)
+        { block = name, meta_mask = UPPER, meta_value = 0 },
+        { block = name, up = 1, meta_mask = UPPER, meta_value = UPPER },
+    } })
 end
 
 -- Facing from where the player is looking: 0 north (-Z), 1 east (+X), 2 south (+Z), 3 west (-X)
@@ -90,7 +96,7 @@ function doors.set_open(x, y, z, open)
     return true
 end
 
--- Place a door with its lower half at (x, y, z)
+-- Place a door with its lower half at (x, y, z); the engine puts both halves down or neither
 local function place(name, x, y, z)
     if not free(x, y, z) or not free(x, y + 1, z) then return false end
     local facing = player_facing()
@@ -103,8 +109,8 @@ local function place(name, x, y, z)
         local lm = engine.get_metadata(lx, y, lz)
         if lm % 4 == facing and not has(lm, HINGE_RIGHT) then meta = meta + HINGE_RIGHT end
     end
-    engine.set_block_meta(x, y, z, name, meta)
-    engine.set_block_meta(x, y + 1, z, name, meta + UPPER)
+    local ok = engine.place_multiblock(name, x, y, z, facing, meta - facing)
+    if not ok then return false end
     play(registered[name], "close", x, y, z)
     return true
 end
@@ -137,15 +143,7 @@ function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
     return false
 end
 
--- Breaking one half removes the other (only the half you broke drops the door)
-local previous_broken = on_block_broken
-function on_block_broken(x, y, z, block, meta)
-    if registered[block] then
-        local py = has(meta, UPPER) and y - 1 or y + 1
-        if engine.get_block_name(x, py, z) == block then engine.set_block(x, py, z, "air") end
-    end
-    if previous_broken then return previous_broken(x, y, z, block, meta) end
-end
+-- (Breaking one half removes the other: the engine does that, see register above.)
 
 -- ---------------------------------------------------------------------------
 -- Craft & Ruin's doors
@@ -153,7 +151,7 @@ end
 doors.register("door_oak", {
     top = "cw_oak_door_top.png",
     bottom = "cw_oak_door_bottom.png",
-    inventory_image = "door_oak_item.png",
+    inventory_image = "doors_item_wood.png",
 })
 
 -- 6 oak planks at a workbench -> 3 doors. Added on the first update, once every mod has

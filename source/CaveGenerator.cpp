@@ -143,14 +143,20 @@ float cheeseField(float x, float y, float z, uint32_t seed, float size) {
 // Which blocks can be carved
 // ===========================================================================
 
+// A yes/no per block id (any id up to 65535)
+struct IdFlags {
+    std::vector<char> v;
+    bool operator[](size_t i) const { return i < v.size() && v[i]; }
+    void set(size_t i, bool on) { if (i >= v.size()) v.resize(i + 1, 0); v[i] = on ? 1 : 0; }
+};
+
 struct BlockClasses {
     bool ready = false;
-    bool carvable[256] = {};
-    bool liquid[256] = {};
-    bool anchor[256] = {};         // tree trunks and bushes: never left hanging over a cave
-    bool needsSupport[256] = {};   // plants and other non-solid decorations: they go when the
+    IdFlags carvable, liquid;
+    IdFlags anchor;         // tree trunks and bushes: never left hanging over a cave
+    IdFlags needsSupport;          // plants and other non-solid decorations: they go when the
                                    // ground under them is carved away (no floating flowers)
-    uint8_t lavaId = 0, grassId = 0, dirtId = 0;
+    BlockId lavaId = 0, grassId = 0, dirtId = 0;
 };
 BlockClasses g_blocks;
 std::mutex g_blocksMutex;
@@ -164,19 +170,19 @@ void classifyBlocks() {
     std::lock_guard<std::mutex> lock(g_blocksMutex);
     if (g_blocks.ready) return;
     auto& reg = BlockRegistry::getInstance();
-    for (int id = 1; id < 256; ++id) {
-        const auto& b = reg.getBlock(static_cast<uint8_t>(id));
+    for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
+        const auto& b = reg.getBlock(static_cast<BlockId>(id));
         if (b.name.empty() || b.name == "air") continue;
         if (containsAny(b.name, { "water", "lava" })) {
-            g_blocks.liquid[id] = true;
+            g_blocks.liquid.set(id, true);
             continue;
         }
         // Grass tufts, flowers, mushrooms, crops...: not solid, so they need ground under them
-        g_blocks.needsSupport[id] = !b.isWalkable;
-        g_blocks.anchor[id] = b.isWalkable && containsAny(b.name, { "log", "leaves", "trunk", "cactus" });
+        g_blocks.needsSupport.set(id, !b.isWalkable);
+        g_blocks.anchor.set(id, b.isWalkable && containsAny(b.name, { "log", "leaves", "trunk", "cactus" }));
         // Solid terrain only - leave trees, plants, and placed building blocks alone
-        g_blocks.carvable[id] = b.isWalkable &&
-            !containsAny(b.name, { "log", "leaves", "planks", "wood", "bedrock", "door", "glass" });
+        g_blocks.carvable.set(id, b.isWalkable &&
+            !containsAny(b.name, { "log", "leaves", "planks", "wood", "bedrock", "door", "glass" }));
     }
     g_blocks.lavaId = reg.getBlockId("lava");
     g_blocks.grassId = reg.getBlockId("grass_block");
@@ -193,7 +199,7 @@ struct Target {
     ChunkData& chunk;
     int baseX, baseZ;
     int maxY;
-    std::vector<uint8_t> carved;   // what we carved there (0 = not carved), so lava and grass can
+    std::vector<BlockId> carved;   // what we carved there (0 = not carved), so lava and grass can
                                    // be fixed up after and ground under trees put back
     bool carvedGrass = false;
 
@@ -203,7 +209,7 @@ struct Target {
     static int index(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
 
     void carve(int x, int y, int z) {
-        const uint8_t id = chunk.getLocalBlock(x, y, z);
+        const BlockId id = chunk.getLocalBlock(x, y, z);
         if (!g_blocks.carvable[id]) return;
         if (id == g_blocks.grassId && g_blocks.grassId != 0) carvedGrass = true;
         chunk.setBlock(x, y, z, 0);
@@ -604,7 +610,7 @@ void CaveGenerator::carveChunk(ChunkData& chunk, int chunkX, int chunkZ) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
             bool removedBelow = false;
             for (int y = kBedrockTop + 1; y < CHUNK_HEIGHT; ++y) {
-                const uint8_t id = chunk.getLocalBlock(x, y, z);
+                const BlockId id = chunk.getLocalBlock(x, y, z);
                 const bool unsupported = id != 0 && g_blocks.needsSupport[id] &&
                     chunk.getLocalBlock(x, y - 1, z) == 0 &&
                     (t.carved[Target::index(x, y - 1, z)] || removedBelow);
@@ -628,7 +634,7 @@ void CaveGenerator::carveChunk(ChunkData& chunk, int chunkX, int chunkZ) {
                     // only if open to the sky through what was carved (an entrance)
                     bool open = true;
                     for (int yy = y + 1; yy < CHUNK_HEIGHT && open; ++yy) {
-                        const uint8_t id = chunk.getLocalBlock(x, yy, z);
+                        const BlockId id = chunk.getLocalBlock(x, yy, z);
                         if (id != 0) open = false;
                     }
                     if (open) chunk.setBlock(x, y, z, g_blocks.grassId);

@@ -12,11 +12,12 @@
 #include <cctype>
 #include <cstring>
 #include <set>
+#include <map>
+#include <iterator>
 
 using json = nlohmann::json;
 
 namespace {
-
 // Euler angles in degrees, applied X first, then Y, then Z.
 // Bedrock rotations -> the engine's. Blockbench reads a Bedrock rotation (x, y, z) as (-x, -y, z)
 // in its own space; the engine draws Bedrock models mirrored left-right back to what Blockbench
@@ -67,6 +68,11 @@ void computeFlatNormals(std::vector<ModelVertex>& tris) {
 Mesh::Mesh(const std::vector<ModelVertex>& vertices) {
     vertexCount = static_cast<int>(vertices.size());
     if (vertexCount == 0) return;
+    {   // the middle of its box: a worn shell pushes each corner away from it, so the corners stay joined
+        glm::vec3 lo = vertices[0].position, hi = lo;
+        for (const ModelVertex& v : vertices) { lo = glm::min(lo, v.position); hi = glm::max(hi, v.position); }
+        center = (lo + hi) * 0.5f;
+    }
 
     glGenVertexArrays(1, &VAO);
     glGenBuffers(1, &VBO);
@@ -151,23 +157,61 @@ std::shared_ptr<Bone> AnimatedModel::getBone(const std::string& name) {
     return it != boneMap.end() ? it->second : nullptr;
 }
 
+// What a draw of some bones changes (worn armour): another picture, only some bones, and where the mesh-centre uniform is
+struct DrawOpts {
+    GLuint tex = 0;                              // 0 = each mesh's own picture
+    GLint centerLoc = -1;                        // the shader's u_MeshCenter (-1: not growing)
+    const std::set<std::string>* only = nullptr; // null = every bone
+};
+
 // `bound`: the texture bound now (meshes using another of the model's textures switch it)
 static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<Bone>& bone, GLint modelLoc,
-                              const glm::mat4& parentMatrix, GLuint& bound) {
+                              const glm::mat4& parentMatrix, GLuint& bound, const DrawOpts* opts = nullptr) {
     const glm::mat4 globalMatrix = parentMatrix * bone->getLocalTransform();
 
-    if (!bone->meshes.empty()) {
+    if (!bone->meshes.empty() && (!opts || !opts->only || opts->only->count(bone->name))) {
         glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(globalMatrix));
         for (const auto& m : bone->meshes) {
-            GLuint tex = model.textureFor(m->textureIndex);
+            GLuint tex = (opts && opts->tex) ? opts->tex : model.textureFor(m->textureIndex);
             if (tex == 0) tex = whiteTexture();
             if (tex != bound) { glBindTexture(GL_TEXTURE_2D, tex); bound = tex; }
+            if (opts && opts->centerLoc >= 0) glUniform3fv(opts->centerLoc, 1, glm::value_ptr(m->center));
             m->draw();
         }
     }
     for (const auto& child : bone->children) {
-        drawBoneRecursive(model, child, modelLoc, globalMatrix, bound);
+        drawBoneRecursive(model, child, modelLoc, globalMatrix, bound, opts);
     }
+}
+
+// Some of the bones, in the pose they have now, with another picture and every part `inflate` blocks bigger (worn armour)
+void AnimatedModel::drawBones(GLuint shaderProgram, const glm::mat4& worldTransform, const std::set<std::string>& names,
+                              GLuint tex, float inflate) const {
+    if (!loaded || tex == 0 || names.empty()) return;
+    glUseProgram(shaderProgram);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    const GLint texLoc = glGetUniformLocation(shaderProgram, "texture_diffuse1");
+    if (texLoc >= 0) glUniform1i(texLoc, 0);
+    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
+    const GLint inflateLoc = glGetUniformLocation(shaderProgram, "u_Inflate");
+    if (inflateLoc >= 0) glUniform1f(inflateLoc, inflate);
+    DrawOpts opts;
+    opts.tex = tex;
+    opts.only = &names;
+    opts.centerLoc = inflateLoc >= 0 ? glGetUniformLocation(shaderProgram, "u_MeshCenter") : -1;
+    glm::mat4 root = glm::scale(worldTransform, glm::vec3(scale));
+    const bool mirror = !isB3D;      // (as draw(): Bedrock models store X mirrored)
+    GLint frontWas = GL_CCW;
+    glGetIntegerv(GL_FRONT_FACE, &frontWas);
+    if (mirror) {
+        root = glm::scale(root, glm::vec3(-1.0f, 1.0f, 1.0f));
+        glFrontFace(frontWas == GL_CW ? GL_CCW : GL_CW);
+    }
+    GLuint bound = tex;
+    for (const auto& rootBone : rootBones) drawBoneRecursive(*this, rootBone, modelLoc, root, bound, &opts);
+    if (mirror) glFrontFace(static_cast<GLenum>(frontWas));
+    if (inflateLoc >= 0) glUniform1f(inflateLoc, 0.0f);
 }
 
 void AnimatedModel::draw(GLuint shaderProgram, const glm::mat4& worldTransform) const {
@@ -322,17 +366,155 @@ void appendCube(const json& cube, float texW, float texH, bool boneMirror, std::
 
 } // namespace
 
+// Tolerant JSON for hand-written models: comments, trailing commas and a BOM are fine (Blockbench never writes
+// them, but people typing a model into a mod do)
+static std::string cleanModelText(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    size_t i = 0;
+    if (in.size() >= 3 && (unsigned char)in[0] == 0xEF && (unsigned char)in[1] == 0xBB && (unsigned char)in[2] == 0xBF) i = 3;
+    bool str = false;
+    for (; i < in.size(); ++i) {
+        const char c = in[i];
+        if (str) {
+            out += c;
+            if (c == '\\' && i + 1 < in.size()) out += in[++i];
+            else if (c == '"') str = false;
+            continue;
+        }
+        if (c == '"') { str = true; out += c; continue; }
+        if (c == '/' && i + 1 < in.size() && in[i + 1] == '/') { while (i < in.size() && in[i] != '\n') ++i; out += '\n'; continue; }
+        if (c == '/' && i + 1 < in.size() && in[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < in.size() && !(in[i] == '*' && in[i + 1] == '/')) ++i;
+            ++i;
+            continue;
+        }
+        if (c == ',') {                                   // a comma before } or ] is dropped
+            size_t k = i + 1;
+            while (k < in.size() && std::isspace(static_cast<unsigned char>(in[k]))) ++k;
+            if (k < in.size() && (in[k] == '}' || in[k] == ']')) continue;
+        }
+        out += c;
+    }
+    return out;
+}
+
+static std::string readWholeFile(const std::string& path, bool& ok) {
+    std::ifstream f(path, std::ios::binary);
+    ok = f.is_open();
+    if (!ok) return {};
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+// A Minecraft (Java) block model - { "textures": {...}, "elements": [ {from, to, faces} ] } - as the Blockbench
+// project the .bbmodel loader reads, so a plain block model works as a .json (or a table in a mod's code)
+static json javaBlockModelToBB(const json& j) {
+    json bb;
+    bb["meta"] = { { "model_format", "java_block" } };
+    int tw = 16, th = 16;
+    if (j.contains("texture_size") && j["texture_size"].is_array() && j["texture_size"].size() >= 2) {
+        tw = j["texture_size"][0].get<int>();
+        th = j["texture_size"][1].get<int>();
+    }
+    bb["resolution"] = { { "width", tw }, { "height", th } };
+    json texs = json::array();
+    std::map<std::string, std::string> raw;
+    if (j.contains("textures") && j["textures"].is_object())
+        for (auto it = j["textures"].begin(); it != j["textures"].end(); ++it)
+            if (it->is_string()) raw[it.key()] = it->get<std::string>();
+    for (auto& [key, val] : raw) {
+        std::string v = val;
+        for (int hop = 0; hop < 8 && !v.empty() && v[0] == '#'; ++hop) {       // "#0" names another key
+            const auto r = raw.find(v.substr(1));
+            if (r == raw.end()) break;
+            v = r->second;
+        }
+        if (key == "particle") continue;
+        const size_t slash = v.find_last_of("/:");
+        std::string name = slash == std::string::npos ? v : v.substr(slash + 1);
+        if (name.size() < 4 || name.substr(name.size() - 4) != ".png") name += ".png";
+        texs.push_back({ { "id", key }, { "name", name } });
+    }
+    bb["textures"] = texs;
+    json els = json::array();
+    if (j.contains("elements") && j["elements"].is_array()) {
+        for (const json& e : j["elements"]) {
+            if (!e.is_object() || !e.contains("from") || !e.contains("to")) continue;
+            json c = e;
+            c["type"] = "cube";
+            if (e.contains("rotation") && e["rotation"].is_object()) {      // { origin, axis, angle } -> Blockbench's
+                const json& r = e["rotation"];
+                json rot = json::array({ 0, 0, 0 });
+                const std::string axis = r.value("axis", std::string("y"));
+                const double angle = r.value("angle", 0.0);
+                rot[axis == "x" ? 0 : axis == "z" ? 2 : 1] = angle;
+                c["rotation"] = rot;
+                if (r.contains("origin")) c["origin"] = r["origin"];
+            }
+            // Faces without a uv get the part of the picture the cube's size gives them (as Minecraft does)
+            if (c.contains("faces") && c["faces"].is_object()) {
+                const double fx = e["from"][0].get<double>(), fy = e["from"][1].get<double>(), fz = e["from"][2].get<double>();
+                const double sx = e["to"][0].get<double>() - fx, sy = e["to"][1].get<double>() - fy, sz = e["to"][2].get<double>() - fz;
+                for (auto it = c["faces"].begin(); it != c["faces"].end(); ++it) {
+                    if (!it->is_object() || it->contains("uv")) continue;
+                    const std::string n = it.key();
+                    if (n == "up" || n == "down")        (*it)["uv"] = json::array({ fx, fz, fx + sx, fz + sz });
+                    else if (n == "north" || n == "south") (*it)["uv"] = json::array({ fx, 16 - fy - sy, fx + sx, 16 - fy });
+                    else                                 (*it)["uv"] = json::array({ fz, 16 - fy - sy, fz + sz, 16 - fy });
+                }
+            }
+            els.push_back(c);
+        }
+    }
+    bb["elements"] = els;
+    return bb;
+}
+
 void AnimatedModel::loadFromJson(const std::string& filepath) {
-    m_hierarchyState = 0;   // bones may be added: work the hierarchy check out again
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
+    bool ok = false;
+    const std::string text = readWholeFile(filepath, ok);
+    if (!ok) {
         std::cerr << "[Model Error] Failed to open JSON model file: " << filepath << std::endl;
         return;
     }
+    loadFromJsonText(text, filepath);
+}
 
+// `label`: what the messages call this model (a file, or "block <name>" for a model written in a mod's code)
+void AnimatedModel::loadFromJsonText(const std::string& text, const std::string& filepath) {
+    m_hierarchyState = 0;   // bones may be added: work the hierarchy check out again
     try {
-        json j;
-        file >> j;
+        json j = json::parse(cleanModelText(text), nullptr, true, true);
+        if (!j.is_object()) { std::cerr << "[Model Error] " << filepath << ": a model is a JSON object" << std::endl; return; }
+
+        // No Bedrock geometry but "elements": a Blockbench project or a Minecraft block model
+        if (j.contains("elements") && j["elements"].is_array() && !j.contains("minecraft:geometry")) {
+            bool geo = false;
+            for (auto it = j.begin(); it != j.end(); ++it) if (it.key().rfind("geometry.", 0) == 0) geo = true;
+            if (!geo) {
+                loadFromBBModelText((j.contains("meta") || j.contains("outliner")) ? j.dump() : javaBlockModelToBB(j).dump(), filepath);
+                return;
+            }
+        }
+        // Shorthands: { "bones": [...] } and { "cubes": [...] } with no geometry wrapper
+        if (!j.contains("minecraft:geometry") && j.contains("cubes") && j["cubes"].is_array() && !j.contains("bones")) {
+            json bone = { { "name", "main" }, { "cubes", j["cubes"] } };
+            j["bones"] = json::array({ bone });
+        }
+        if (!j.contains("minecraft:geometry") && j.contains("bones") && j["bones"].is_array()) {
+            json desc = json::object();
+            desc["texture_width"] = j.value("texture_width", j.value("texturewidth", 64.0f));
+            desc["texture_height"] = j.value("texture_height", j.value("textureheight", 64.0f));
+            json g0 = json::object();
+            g0["description"] = desc;
+            g0["bones"] = j["bones"];
+            json wrapped = json::object();
+            wrapped["minecraft:geometry"] = json::array();
+            wrapped["minecraft:geometry"].push_back(g0);
+            j = wrapped;
+        }
+        if (j.contains("minecraft:geometry") && j["minecraft:geometry"].is_object()) j["minecraft:geometry"] = json::array({ j["minecraft:geometry"] });
 
         // Find the geometry and texture size (new and old Bedrock formats)
         json geom;
@@ -660,15 +842,19 @@ std::vector<BBGroup> bbGroups(const json& j) {
 } // namespace
 
 void AnimatedModel::loadFromBBModel(const std::string& filepath) {
-    m_hierarchyState = 0;
-    std::ifstream file(filepath, std::ios::binary);
-    if (!file.is_open()) {
+    bool ok = false;
+    const std::string text = readWholeFile(filepath, ok);
+    if (!ok) {
         std::cerr << "[Model Error] Failed to open Blockbench model: " << filepath << std::endl;
         return;
     }
+    loadFromBBModelText(text, filepath);
+}
+
+void AnimatedModel::loadFromBBModelText(const std::string& text, const std::string& filepath) {
+    m_hierarchyState = 0;
     try {
-        json j;
-        file >> j;
+        json j = json::parse(cleanModelText(text), nullptr, true, true);
         if (!j.is_object() || !j.contains("elements") || !j["elements"].is_array()) {
             std::cerr << "[Model Error] " << filepath << " isn't a Blockbench model (no \"elements\")" << std::endl;
             return;
@@ -1101,7 +1287,7 @@ bool AnimatedModel::boneMatrix(const std::string& name, const glm::mat4& world, 
     return false;
 }
 
-bool AnimatedModel::drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world) {
+bool AnimatedModel::drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world, GLuint tex, float inflate) {
     if (!loaded) return false;
     auto bone = getBone(name);
     if (!bone) return false;
@@ -1141,7 +1327,17 @@ bool AnimatedModel::drawBone(GLuint shaderProgram, const std::string& name, cons
     // positions, so the subtree keeps its shape.
     const glm::mat4 root = glm::translate(glm::scale(world, glm::vec3(scale)), -(bone->pivot + bone->restPosition));
     GLuint bound = texture != 0 ? texture : whiteTexture();
-    drawBoneRecursive(*this, bone, modelLoc, root, bound);
+    DrawOpts opts;
+    GLint inflateLoc = -1;
+    if (tex != 0) {                         // worn armour on this arm: its picture, a little bigger
+        opts.tex = tex; opts.centerLoc = -1;
+        inflateLoc = glGetUniformLocation(shaderProgram, "u_Inflate");
+        if (inflateLoc >= 0 && inflate != 0.0f) { glUniform1f(inflateLoc, inflate); opts.centerLoc = glGetUniformLocation(shaderProgram, "u_MeshCenter"); }
+        glBindTexture(GL_TEXTURE_2D, tex);
+        bound = tex;
+    }
+    drawBoneRecursive(*this, bone, modelLoc, root, bound, tex != 0 ? &opts : nullptr);
+    if (inflateLoc >= 0) glUniform1f(inflateLoc, 0.0f);
 
     for (const Saved& sv : saved) { sv.b->rotation = sv.r; sv.b->position = sv.p; sv.b->animScale = sv.s; }
     return true;

@@ -143,7 +143,8 @@ void uploadBuffer(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& verts) {
 }
 
 // The fluid a block belongs to (water, lava, modded fluids), or nullptr. See Fluids.h.
-inline const FluidDef* fluidOf(uint8_t id) {
+inline const FluidDef* fluidOf(BlockId id) {
+
     return FluidRegistry::get().forBlock(id);
 }
 
@@ -179,7 +180,8 @@ inline bool isOpaqueSolid(const BlockProperty& p) {
 // how high is its surface (0..1)? Waterlogged plants count as water sources.
 bool fluidSurfaceAt(const ChunkData& data, const BlockRegistry& registry, const FluidDef& fluid,
                     int x, int y, int z, float& height, bool& source) {
-    const uint8_t id = data.getBlock(x, y, z);
+    const BlockId id = data.getBlock(x, y, z);
+
     if (id == 0) return false;
     const uint8_t meta = data.getMetadata(x, y, z);
     if (const FluidDef* f = fluidOf(id)) {
@@ -226,8 +228,10 @@ float fluidCornerHeight(const ChunkData& data, const BlockRegistry& registry, co
 }
 
 // Face culling rules preventing clipping artifacts between water and waterlogged foliage
-bool isFaceHidden(const BlockProperty& self, uint8_t selfId, const FluidDef* renderingFluid,
-                  const BlockProperty& nb, uint8_t nbId, bool nbWaterlogged) {
+bool isFaceHidden(const BlockProperty& self, BlockId selfId, const FluidDef* renderingFluid,
+
+                  const BlockProperty& nb, BlockId nbId, bool nbWaterlogged) {
+
     if (isPlantLike(nb) && !nbWaterlogged) return false; // dry plants do not occlude
 
     if (renderingFluid) {
@@ -249,13 +253,16 @@ bool isFaceHidden(const BlockProperty& self, uint8_t selfId, const FluidDef* ren
 
 } // namespace
 
-void ChunkMesh::buildSingleBlock(uint8_t id, const float light[4], std::vector<Vertex>& out) {
+void ChunkMesh::buildSingleBlock(BlockId id, const float light[4], std::vector<Vertex>& out) {
+
     out.clear();
     if (id == 0) return;
     const auto& prop = BlockRegistry::getInstance().getBlock(id);
+    if (!prop.modelPath.empty()) return;
     // Its shape: slabs as a bottom slab, stairs as a flight going up to the east (BlockShape.h)
     shape::Box bs[shape::kMaxBoxes];
-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
+    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+
     const int nb = shape::isPartial(prop) ? shape::boxes(prop, shape::isStairs(prop) ? 1 : 0, none, bs) : 1;
     if (!shape::isPartial(prop)) bs[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     for (int bi = 0; bi < nb; ++bi)
@@ -312,6 +319,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     cpuLiquidVertices.clear();
     cpuTintVertices.clear();
     cpuMirrors.clear();
+    cpuModelBlocks.clear();
 
     auto& registry = BlockRegistry::getInstance();
     FluidRegistry::get().refresh();   // block ids by name: never stale
@@ -319,7 +327,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
 
     // ---- Light (Light.h) ----
     auto opaqueAt = [&](int x, int y, int z) {
-        const uint8_t id = data.getBlock(x, y, z);
+        const BlockId id = data.getBlock(x, y, z);
+
         return id != 0 && light::blockLight(id).opaque;
     };
     // Plants and other see-through shapes: the light of their own cell
@@ -534,13 +543,15 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             const bool onEdge = (f == 0 && mx.x >= 1.0f) || (f == 1 && mn.x <= 0.0f) || (f == 2 && mx.y >= 1.0f) ||
                                 (f == 3 && mn.y <= 0.0f) || (f == 4 && mx.z >= 1.0f) || (f == 5 && mn.z <= 0.0f);
             if (onEdge) {
-                const uint8_t nid = data.getBlock(x + kFaceOffset[f][0], y + kFaceOffset[f][1], z + kFaceOffset[f][2]);
+                const BlockId nid = data.getBlock(x + kFaceOffset[f][0], y + kFaceOffset[f][1], z + kFaceOffset[f][2]);
+
                 if (nid != 0 && isOpaqueSolid(registry.getBlock(nid))) continue;
             }
             int texFace = allTop ? 2 : f;
             if (texProp.faces[texFace].baseLayer < 0) {
                 for (int g : { 2, 4, 0, 1, 5, 3 }) if (texProp.faces[g].baseLayer >= 0) { texFace = g; break; }
             }
+            if (!texProp.modelPath.empty()) continue;
             const auto& fp = texProp.faces[texFace];
             if (fp.baseLayer < 0) continue;
             const FaceStyle style{ texProp.defaultTint.r, texProp.defaultTint.g, texProp.defaultTint.b,
@@ -632,7 +643,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
         mirror::bounds(meta, mn, mx);
         // mirrors carrying on beside it (the frame joins up; no edges between them)
         const int joined = mirror::joinedSides(glm::ivec3(x, y, z), facing, [&](const glm::ivec3& p, int fc) {
-            const uint8_t id = data.getBlock(p.x, p.y, p.z);
+            const BlockId id = data.getBlock(p.x, p.y, p.z);
+
             return id != 0 && registry.getBlock(id).pattern == "mirror" && (data.getMetadata(p.x, p.y, p.z) & 3) == fc;
         });
         const glm::ivec3 nrm = mirror::normalOf(facing);
@@ -684,8 +696,9 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
         const glm::vec3 mn(prop.tankBox[0], prop.tankBox[1], prop.tankBox[2]);
         const glm::vec3 mx(prop.tankBox[3], prop.tankBox[4], prop.tankBox[5]);
         const uint8_t meta = data.getLocalMetadata(x, y, z);
-        const uint8_t fluidId = prop.tankFluid.empty() ? 0 : registry.getBlockId(prop.tankFluid);
-        const uint8_t fluid2Id = prop.tankFluid2.empty() ? 0 : registry.getBlockId(prop.tankFluid2);
+        const BlockId fluidId = prop.tankFluid.empty() ? 0 : registry.getBlockId(prop.tankFluid);
+
+        const BlockId fluid2Id = prop.tankFluid2.empty() ? 0 : registry.getBlockId(prop.tankFluid2);
         auto bufFor = [&](const BlockProperty& liquid) -> std::vector<Vertex>& {
             return (liquid.isTransparent && !isCutout(liquid)) ? cpuLiquidVertices : cpuOpaqueVertices;
         };
@@ -732,7 +745,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     // face on that side and lined up with the world (so a stair's step continues the wall)
     auto emitShape = [&](int x, int y, int z, const BlockProperty& prop) {
         shape::Box bs[shape::kMaxBoxes];
-        auto get = [&](int dx, int dy, int dz, uint8_t& id, uint8_t& m) {
+        auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+
             id = data.getBlock(x + dx, y + dy, z + dz);
             m = data.getMetadata(x + dx, y + dy, z + dz);
             return true;
@@ -743,7 +757,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
         for (int i = 0; i < n; ++i) emitBox(x, y, z, bs[i].mn, bs[i].mx, prop, false, false, buf, false, false, false);
     };
 
-    auto emitCube = [&](int x, int y, int z, uint8_t blockId, const BlockProperty& selfProp,
+    auto emitCube = [&](int x, int y, int z, BlockId blockId, const BlockProperty& selfProp,
+
                         const BlockProperty& renderProp, const FluidDef* renderingFluid) {
         const bool renderingWater = renderingFluid != nullptr;   // any fluid
         const float fx = static_cast<float>(x);
@@ -774,7 +789,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             const int ny = y + kFaceOffset[f][1];
             const int nz = z + kFaceOffset[f][2];
 
-            const uint8_t neighborId = data.getBlock(nx, ny, nz);
+            const BlockId neighborId = data.getBlock(nx, ny, nz);
+
             if (neighborId != 0) {
                 const auto& nProp = registry.getBlock(neighborId);
                 const uint8_t neighborMeta = data.getMetadata(nx, ny, nz);   // looks across chunk borders
@@ -847,12 +863,17 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int y = 0; y < CHUNK_HEIGHT; ++y) {
             for (int z = 0; z < CHUNK_WIDTH; ++z) {
-                const uint8_t blockId = data.getLocalBlock(x, y, z);
+                const BlockId blockId = data.getLocalBlock(x, y, z);
+
                 if (blockId == 0) continue;
 
                 const auto& prop = registry.getBlock(blockId);
                 const bool waterlogged = holdsWater(prop, data.getLocalMetadata(x, y, z));
 
+                if (!prop.modelPath.empty()) {   // a model block: no cube here, the model is drawn on its own
+                    cpuModelBlocks.push_back(glm::ivec4(x, y, z, data.getLocalMetadata(x, y, z)));
+                    continue;
+                }
                 if (prop.pattern == "door") {
                     emitDoor(x, y, z, prop);
                     continue;
@@ -914,6 +935,8 @@ void ChunkMesh::uploadMesh() {
     std::vector<Vertex>().swap(cpuTintVertices);
     mirrors.swap(cpuMirrors);
     cpuMirrors.clear();
+    modelBlocks.swap(cpuModelBlocks);
+    cpuModelBlocks.clear();
 
     meshReadyForUpload = false;
     everUploaded = true;

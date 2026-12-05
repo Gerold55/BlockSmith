@@ -20,7 +20,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     int headX = static_cast<int>(std::floor(position.x));
     int headY = static_cast<int>(std::floor(position.y + 1.0f));
     int headZ = static_cast<int>(std::floor(position.z));
-    uint8_t blockAtHead = world.getBlockAt({headX, headY, headZ});
+    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
     FluidRegistry::get().ensureFresh();
     if (const FluidDef* fluid = FluidRegistry::get().forBlock(blockAtHead)) {
         if (fluid->swimmable) {
@@ -28,12 +28,12 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             swimSpeed = fluid->swimSpeed;
         }
     }
-    auto isFluidBlock = [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; };
+    auto isFluidBlock = [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; };
     // The legs are in a swimmable fluid but the chest is not: at the surface, or wading. (The check above is a block
     // above the feet, so at the surface it already says "not in water" while the feet are still a block below it.)
     bool legsInFluid = false;
     if (!inWater) {
-        const uint8_t blockAtLegs = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
+        const BlockId blockAtLegs = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
         if (const FluidDef* f = FluidRegistry::get().forBlock(blockAtLegs)) legsInFluid = f->swimmable;
     }
 

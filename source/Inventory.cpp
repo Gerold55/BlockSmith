@@ -3,6 +3,10 @@
 #endif
 #include "BlockShape.h"
 #include "Inventory.h"
+#include "ItemGlint.h"
+#include "ModelItem.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <chrono>
 #include "Block.h"
 #include "Hotbar.h"
 #include "FontRenderer.h"
@@ -131,10 +135,25 @@ GLuint getIconProgram() {
         in vec3 vUVL;
         uniform sampler2DArray uTex;
         uniform vec4 uTint;
+        uniform int uGlint;
+        uniform vec3 uGlintColor;
+        uniform float uGlintStrength;
+        uniform float uGlintSpeed;
+        uniform float uGlintTime;
         out vec4 FragColor;
         void main() {
             vec4 c = texture(uTex, vUVL) * uTint;
             if (c.a < 0.1) discard;
+            if (uGlint == 1) {     // the enchantment glint (ItemGlint.h)
+                float t = uGlintTime * uGlintSpeed;
+                vec2 uv = vUVL.xy;
+                vec2 a = vec2(uv.x * 0.87 + uv.y * 0.5, uv.y * 0.87 - uv.x * 0.5) * 2.6 + vec2(t * 0.45, t * 0.12);
+                vec2 b = vec2(uv.x * 0.6 - uv.y * 0.8, uv.y * 0.6 + uv.x * 0.8) * 1.9 - vec2(t * 0.20, t * 0.38);
+                float sa = 0.5 + 0.5 * sin(a.x * 6.2831 + 0.9 * sin(a.y * 6.2831));
+                float sb = 0.5 + 0.5 * sin(b.x * 6.2831 + 0.9 * sin(b.y * 6.2831));
+                float streak = pow(max(sa, sb), 4.0);
+                c.rgb += uGlintColor * uGlintStrength * (0.35 + 1.1 * streak) * c.a;
+            }
             FragColor = c;
         })";
 
@@ -287,6 +306,8 @@ void drawRectOutline(float x, float y, float w, float h, float t, float r, float
     drawRect(x + w - t, y + t, t, h - 2 * t, r, g, b, a);
 }
 
+bool s_iconGlint = false;   // the icon being drawn shimmers (ui.draw_block_icon)
+
 void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float b) {
     flushBatch();                 // rectangles drawn before stay underneath
     const float sw = s_ctx.W, sh = s_ctx.H;
@@ -326,6 +347,15 @@ void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float 
     glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
     glUniform1i(glGetUniformLocation(prog, "uTex"), 0);
     glUniform4f(glGetUniformLocation(prog, "uTint"), r, g, b, 1.0f);
+    glUniform1i(glGetUniformLocation(prog, "uGlint"), s_iconGlint ? 1 : 0);
+    if (s_iconGlint) {
+        const itemglint::State& gs = itemglint::state();
+        static const auto t0 = std::chrono::steady_clock::now();
+        glUniform3f(glGetUniformLocation(prog, "uGlintColor"), gs.color[0], gs.color[1], gs.color[2]);
+        glUniform1f(glGetUniformLocation(prog, "uGlintStrength"), gs.strength);
+        glUniform1f(glGetUniformLocation(prog, "uGlintSpeed"), gs.speed);
+        glUniform1f(glGetUniformLocation(prog, "uGlintTime"), std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count());
+    }
 
     glBindVertexArray(vao);
     glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -383,7 +413,8 @@ void drawCubeIcon(const BlockProperty& block, float x, float y, float s) {
     };
 
     shape::Box boxes[shape::kMaxBoxes];
-    auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
+    auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+
     int n = 1;
     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     if (shape::isPartial(block)) n = shape::boxes(block, 0, none, boxes);
@@ -414,9 +445,18 @@ void drawMissing(float x, float y, float s) {
     drawRect(x + h, y + h, h, h, 1, 0, 1, 1);
 }
 
-void drawItemIcon(uint8_t id, float x, float y, float s) {
+void drawItemIcon(BlockId id, float x, float y, float s) {
+
     if (id == 0) return;
     const auto& block = BlockRegistry::getInstance().getBlock(id);
+
+    // a model block: its model, turned like the cubes (unless it has an inventory_image)
+    if (!block.modelPath.empty() && block.inventoryLayer < 0) {
+        flushBatch();   // the rectangles drawn before (slot backgrounds) stay underneath the model
+        GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+        const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(vp[2]), static_cast<float>(vp[3]), 0.0f, -100.0f, 100.0f);
+        if (modelitem::drawIcon(id, x + s * 0.5f, y + s * 0.5f, s * 0.62f, ortho)) return;
+    }
 
     // inventory_image: flat picture, drawn as-is (no tint)
     if (block.inventoryLayer >= 0) {
@@ -584,8 +624,8 @@ bool InventorySystem::isCreativeOpen() const {
 std::vector<std::string> InventorySystem::getCurrentItems() {
     std::vector<std::string> out;
     auto& reg = BlockRegistry::getInstance();
-    for (int id = 1; id < 255; ++id) {
-        const auto& b = reg.getBlock(static_cast<uint8_t>(id));
+    for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
+        const auto& b = reg.getBlock(static_cast<BlockId>(id));
         if (!b.name.empty() && b.name != "air" && b.in_creative) out.push_back(b.name);
     }
     return out;
@@ -761,9 +801,16 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
     });
 
     // ui.draw_block_icon(name, x, y, size) - 3D cube or flat sprite, picked automatically
-    ui.set_function("draw_block_icon", [](const std::string& name, float x, float y, float size) {
+    ui.set_function("draw_block_icon", [](const std::string& name, float x, float y, float size, sol::object glint) {
         if (!s_ctx.active || name.empty()) return;
+        // glint: true / false, or the stack's meta text (then the game's glint rules decide), or nothing (the item's own setting)
+        bool shimmer = false;
+        if (glint.is<bool>()) shimmer = glint.as<bool>() || itemglint::has(name, std::string());
+        else if (glint.is<std::string>()) shimmer = itemglint::has(name, glint.as<std::string>());
+        else shimmer = itemglint::has(name, std::string());
+        s_iconGlint = shimmer;
         drawItemIcon(BlockRegistry::getInstance().getBlockId(name), x, y, size);
+        s_iconGlint = false;
     });
 
     // ui.get_all_blocks() -> { "stone", "dirt", ... }  (only blocks with in_creative = true)
@@ -779,7 +826,8 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
     ui.set_function("get_block_info", [](const std::string& name, sol::this_state ts) -> sol::object {
         sol::state_view lv(ts);
         auto& reg = BlockRegistry::getInstance();
-        uint8_t id = reg.getBlockId(name);
+        BlockId id = reg.getBlockId(name);
+
         if (id == 0) return sol::make_object(lv, sol::lua_nil);
         const auto& b = reg.getBlock(id);
         if (b.name.empty()) return sol::make_object(lv, sol::lua_nil);

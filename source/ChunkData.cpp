@@ -8,7 +8,7 @@ ChunkData::ChunkData() {
     for (int i = 0; i < 6; ++i) neighbors[i] = nullptr;
 }
 
-void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
+void ChunkData::setBlock(int x, int y, int z, BlockId blockId) {
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));   // (another block: its text goes)
         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));   // (and its data)
@@ -16,7 +16,7 @@ void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
     }
 }
 
-void ChunkData::setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta) {
+void ChunkData::setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta) {
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));
         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));
@@ -29,7 +29,7 @@ void ChunkData::setMetadata(int x, int y, int z, uint8_t meta) {
     if (inside(x, y, z)) metadata[x][y][z] = meta;
 }
 
-uint8_t ChunkData::getLocalBlock(int x, int y, int z) const {
+BlockId ChunkData::getLocalBlock(int x, int y, int z) const {
     return inside(x, y, z) ? blocks[x][y][z] : 0;
 }
 
@@ -51,7 +51,7 @@ const ChunkData* ChunkData::resolve(int& x, int& z) const {
     return nullptr;
 }
 
-uint8_t ChunkData::getBlock(int x, int y, int z) const {
+BlockId ChunkData::getBlock(int x, int y, int z) const {
     if (y < 0 || y >= CHUNK_HEIGHT) return 0;
     const ChunkData* c = resolve(x, z);
     return c ? c->getLocalBlock(x, y, z) : 0;

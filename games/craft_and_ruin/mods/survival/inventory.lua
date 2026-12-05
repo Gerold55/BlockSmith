@@ -108,7 +108,8 @@ local equip_callbacks = {}
 
 function survival.register_equipment(item, slot, def)
     def = def or {}
-    equip_defs[item] = { slot = slot, armor = def.armor or 0 }
+    local slots = type(slot) == "table" and slot or nil          -- { "glove_left", "glove_right" }: fits either
+    equip_defs[item] = { slot = slots and slots[1] or slot, slots = slots, armor = def.armor or 0 }
 end
 function survival.on_equip(fn) equip_callbacks[#equip_callbacks + 1] = fn end
 function inv.get_equipment(slot) local e = equipment[slot] return e and e.name or nil end
@@ -124,7 +125,18 @@ end
 
 local function fits_equipment(slot, item)
     local d = equip_defs[item]
-    return d ~= nil and d.slot == slot
+    if d == nil then return false end
+    if d.slots then
+        for _, s in ipairs(d.slots) do if s == slot then return true end end
+        return false
+    end
+    return d.slot == slot
+end
+
+-- What an item is worn as: { slot, slots, armor } or nil (for tooltips and other mods)
+function survival.get_equipment_def(item)
+    local d = equip_defs[item]
+    return d and { slot = d.slot, slots = d.slots, armor = d.armor } or nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -767,22 +779,18 @@ function render_inventory(W, H)
         elseif over then ui.draw_rect(r.x, r.y, r.size, r.size, 1, 1, 1, 0.25) end   -- highlight
     end
 
-    -- Name of what's under the pointer (or what the slot is for)
+    -- What is under the pointer: a Minecraft-style tooltip (survival/tooltip.lua): name, enchantments, what it does
     if hover and not held then
-        local label
-        if hover.kind == "output" then label = result and result.output
-        elseif hover.kind == "bin" then label = nil
-        else
+        local stack
+        if hover.kind == "output" then stack = result and { name = result.output, count = result.count }
+        elseif hover.kind ~= "bin" then
             local s = get_slot(hover.id)
-            label = s and s.name or (hover.kind == "equipment" and hover.id:sub(3))
+            stack = s and { name = s.name, count = s.count, slot = hover.id }
         end
-        if label then
-            label = label:gsub("_", " ")
-            local scale = L.s * 0.3
-            local w = ui.text_width(label, scale) + 12
-            ui.draw_rect(mx + 14, my - 8, w, ui.text_height(scale) + 12, 0.1, 0.05, 0.15, 0.92)
-            ui.draw_text(label, mx + 20, my - 2, scale, 1, 1, 1)
-        end
+        local lines
+        if stack then lines = survival.get_tooltip(stack)
+        elseif hover.kind == "equipment" then lines = { { text = survival.slot_label(hover.id:sub(3)), color = { 1, 1, 1 } } } end
+        if lines then survival.draw_tooltip(lines, mx, my, W, H, L.s) end
     end
     if held then
         local left = held.count

@@ -7,7 +7,7 @@ BlockSmith is a voxel engine. Everything that makes it a *game* is written in Lu
 | Part | Read it when | What's in it |
 |---|---|---|
 | [Part 1: Learn](#part-1-learn) | you're new to BlockSmith modding | how mods run, a first mod step by step, hooks and chaining, blocks and metadata, multiplayer, debugging, client mods, the Lua API |
-| [Part 2: Cookbook](#part-2-cookbook) | you want to make something specific | 28 complete mods to copy: blocks, ores, lamps, food, tools, armour, items, commands, HUD, screens, weather, mobs, terrain, timers, signs, lights, mirrors, moving builds, animated blocks, a client mod |
+| [Part 2: Cookbook](#part-2-cookbook) | you want to make something specific | 31 complete mods to copy: blocks, ores, lamps, food, tools, armour, items, commands, HUD, screens, weather, weather glass, mobs, terrain, timers, signs, lights, mirrors, moving builds, animated blocks, model blocks, a client mod |
 | [Part 3: Reference](#part-3-reference) | you need the details of a function | every table and function, the hooks, and an A–Z function index |
 
 **New to Lua?** You need only the basics: variables (`local x = 5`), tables (`{ a = 1 }`), `if`, `for` and `function`. The free book [*Programming in Lua*](https://www.lua.org/pil/contents.html) covers them in its first chapters. BlockSmith uses Lua 5.4.
@@ -63,6 +63,9 @@ BlockSmith is a voxel engine. Everything that makes it a *game* is written in Lu
    - [C26. Mirrors](#c26-mirrors)
    - [C27. Moving a build](#c27-moving-a-build)
    - [C28. Animated blocks and items](#c28-animated-blocks-and-items)
+   - [C29. A placeable model: a block drawn from a file](#c29-a-placeable-model-a-block-drawn-from-a-file)
+   - [C30. Weather glass](#c30-weather-glass)
+   - [C31. A button with a timer](#c31-a-button-with-a-timer)
 3. [Part 3: Reference](#part-3-reference)
    - [Function index](#function-index): every function and hook, A to Z per table
    - [1. Folders](#1-folders)
@@ -143,6 +146,7 @@ Like Luanti, each world has its own mod list, and a game sets the defaults for i
   - `base`, and any mod whose `mod.conf` says `required = true`, always runs.
 - **No restart.** Opening a world whose mods (or game) differ from the ones loaded reloads everything behind the loading screen, then opens the world. All mods start again from scratch, exactly as at startup: the Lua state, blocks, items, textures, sounds and entities are made anew, so a mod needs nothing special to support it. Worlds save blocks by name, so a world opened with a mod missing just shows air where its blocks were.
 - Upgrading from an older BlockSmith: the first time a game's list is needed it starts from `mods/mod_settings.txt` (every mod on unless switched off there), so existing worlds keep the mods they had.
+- **Before the world exists:** the **Create New World** dialog has a **Mods...** button. It opens the same Mods screen for the world you are about to make, so the world starts with exactly the mods you chose (the button shows how many you changed). Cancel the dialog and nothing is kept. (The engine makes a throw-away world folder to hold the choices, copies them to the real world when you press **Create**, and deletes the throw-away one.)
 - Client mods (`clientmods/`) are separate: they're yours, not the world's (see [L10](#l10-client-mods-scripts-for-your-own-game)).
 
 ## L2. Your first mod, step by step
@@ -271,9 +275,9 @@ engine.register_block("apple", 1, 1, 1, "apple.png", nil, { inventory_image = "a
 
 **Names and ids.**
 - You always refer to blocks by **name**, such as `"stone"` or `"ruby_block"`.
-- Inside, each block also gets an **id** from 1 to 255 (`"air"` is 0). `engine.get_block_id(name)` returns it, or 0 if there's no such block.
+- Inside, each block also gets an **id** from 1 up to 65,535 (`"air"` is 0). `engine.get_block_id(name)` returns it, or 0 if there's no such block.
 - Worlds are saved by name, and multiplayer sends names, so ids can change between runs without breaking anything. Never save an id; save the name.
-- Use ids only where speed matters, mainly in `generate_chunk`.
+- Use ids only where speed matters, mainly in `generate_chunk`. (Ids are 16 bits: a game can have far more than 255 blocks. Pictures are the limit: up to 8192 texture layers, fewer on old graphics cards, and an animated picture uses one per frame.)
 
 **Metadata.** Every block in the world also has one extra number from 0 to 255, its *metadata*. The block decides what it means:
 
@@ -651,6 +655,61 @@ action, then validate the request on the authority. For example, `engine.request
 asks the server to process a harvest; `engine.send_to_server(channel, data)` delivers data to
 the server mods, where `on_mod_message` receives it. Treat every message as untrusted input:
 check the player, range, rate, item and current world state before changing anything.
+
+### APIs that mods offer each other
+
+Luanti mods share code through globals named after the mod. BlockSmith also has named APIs, so another mod can ask "is it there?" without poking at globals:
+
+```lua
+-- the mod that provides it
+engine.register_api("mymod", {
+    do_thing = function(x) return x * 2 end,
+}, "what it is, for engine.api_doc")
+
+-- a mod that uses it
+local api = engine.get_api("mymod")        -- nil if mymod isn't loaded
+if api then print(api.do_thing(21)) end
+```
+
+<a id="fn-engine-register_api"></a><a id="fn-engine-get_api"></a><a id="fn-engine-list_apis"></a><a id="fn-engine-api_doc"></a><a id="fn-engine-has_api"></a><a id="fn-engine-api_version"></a><a id="fn-engine-api_modules"></a>
+| function | |
+|---|---|
+| `engine.register_api(name, table [, doc])` | publishes a table under a name (true). It's listed in `lua_api.txt` and can't be replaced by accident |
+| `engine.get_api(name)` | the table, or nil |
+| `engine.list_apis()` | the names, as a list |
+| `engine.api_doc(name)` | the description a function or API was given (nil/empty if none) |
+| `engine.has_api(name)` | true if `engine.<name>` exists or a mod registered an API by that name: `if engine.has_api("dig_block") then ... end` |
+| `engine.api_version` | `"2"`: the version of the module system |
+| `engine.api_modules()` | `{ module_name = { "function", ... } }`: what each engine module added |
+
+Declare the providing mod in `mod.conf` (`depends = mymod`) so it loads first.
+
+### Adding functions to the engine (C++), one file at a time
+
+Engine functions don't have to go in `EngineLua.cpp` or `main.cpp`. Each feature is a file in `api/modules/`, and CMake picks up every `.cpp` there by itself (re-run CMake after adding one; Visual Studio: right-click `CMakeLists.txt` > Configure). One line is enough:
+
+```cpp
+// api/modules/add_two.cpp
+#include "ModApi.h"
+MODAPI_FUNCTION(add_two, "engine.add_two(a, b) -> a + b", [](double a, double b) { return a + b; });
+```
+
+The text is the function's documentation: it appears in `lua_api.txt`, `engine.api_doc("add_two")` returns it and `engine.has_api("add_two")` is true. For more than one function, or per-frame work, use `MODAPI_MODULE(name, [](sol::table& engine, modapi::Host& host) { ... })`; `modapi::describe("fn", "doc")` documents each function and `modapi::addFrameHook(fn)` runs code every frame. `MODAPI_FUNCTION_HOST` is the one-line form for a function that needs the `Host` (the world, the player, the Lua state). `api/modules/_template.cpp.txt` has all three forms, ready to copy.
+
+Engine modules that ship today:
+
+| File | Adds |
+|---|---|
+| `block_timers.cpp` | [node timers](#node-timers) |
+| `world_query.cpp` | <a id="fn-engine-get_pointed_block"></a><a id="fn-engine-raycast"></a><a id="fn-engine-find_blocks"></a>`engine.get_pointed_block([range])` -> `{ x, y, z, nx, ny, nz, name, meta, distance }` or nil (what the crosshair is on); `engine.raycast(ox, oy, oz, dx, dy, dz [, range])` (the same for any ray); `engine.find_blocks(x1, y1, z1, x2, y2, z2, name [, max])` -> `{ {x,y,z}, ... }` in a box of at most 32,768 blocks (`name` may be `"air"` or `"*"` = anything but air) |
+| `player_actions.cpp` | `engine.dig_block(x, y, z)` (dug next frame the way the player digs: drops, tool wear, hunger, sound), <a id="fn-engine-get_held_item"></a>`engine.get_held_item()` -> `{ name, count, slot }` or nil |
+| `keybinds.cpp` | <a id="fn-engine-is_keybind_down"></a>`engine.register_keybind` and `engine.is_keybind_down(id)` (Settings > Controls > Other) |
+| `json_model_adapter.cpp`, `model_api.cpp` | [`engine.model_adapt`](#model-adapt) and friends |
+| `mod_apis.cpp`, `introspection.cpp` | the mod-to-mod APIs above, `engine.has_api`, `engine.api_modules` |
+
+The dedicated server loads the same modules, so a server mod can use them too (the ones that need a window or a drawn world do nothing there).
+
+**Where the engine's source is.** `source/EngineCore.h` holds the engine's shared state and helpers (as `inline` definitions, so two files can share them), `source/main.cpp` is the window, the sessions (loading and reloading mods) and the main loop, `source/EngineLua.cpp` is the `engine.*`, `ui.*`, `sky.*`, `sound.*` ... API (`registerEngineLua`), `source/BlockCallbacks.h` runs [block callbacks](#block-callbacks), `source/LuaJson.h` turns Lua tables into the JSON that models written in code are made from, and `api/ModApi.h` + `api/modules/*.cpp` are the modules above.
 
 ### Reading signatures and return values
 
@@ -1531,7 +1590,12 @@ Right-click a laptop block and its screen fills yours: a wallpaper, desktop icon
 ```lua
 -- mods/laptop/init.lua
 local kit = require("ui_kit")
-engine.register_block("laptop", 1, 1, 1, "laptop.png", nil, { hardness = 1 })
+engine.register_block("laptop", 1, 1, 1, "laptop.png", nil, {
+    hardness = 1,
+    model = "models/laptop.json",   -- drawn from the Blockbench model: no entity, no cube ([model blocks](#model-blocks))
+    rotation = "facing",            -- turns to face the player who places it
+    on_rightclick = function(pos) open_laptop(pos.x, pos.y, pos.z) return true end,
+})
 
 local apps = {
     { id = "notes", name = "Notes", icon = "laptop_notes.png", w = 10, h = 8 },
@@ -2042,6 +2106,81 @@ engine.register_block("mymod:coin", 1, 1, 1, "mymod_coin.png", nil, {
 
 That's all: the engine plays them wherever they're drawn. To slow a frame down (the crystal resting dim between pulses), put it in the strip more than once. See [Animated pictures](#animated-pictures).
 
+## C29. A placeable model: a block drawn from a file
+
+A laptop made in Blockbench becomes a **block** you place like any other: it has its own shape, it turns to face you, you can right-click it, and no entity is involved.
+
+1. In Blockbench make the model (Bedrock Entity, or a Minecraft block model). Keep the origin in the middle of the floor, and the front towards north. Save it as `mods/laptop/models/laptop.json`, and the picture as `mods/laptop/textures/laptop.png`.
+2. Register the block:
+
+```lua
+-- mods/laptop/init.lua
+engine.register_block("laptop", 1, 1, 1, "laptop.png", nil, {
+    description = "Laptop",
+    model = "models/laptop.json",
+    rotation = "facing",                       -- the front turns towards the player
+    on_rightclick = function(pos, node, clicker, itemstack, pointed)
+        chat.send(clicker .. " opened the laptop at " .. pos.x .. "," .. pos.y .. "," .. pos.z)
+        return true                            -- handled: nothing is placed against it
+    end,
+    on_destruct = function(pos) print("laptop removed") end,
+})
+```
+
+3. Give yourself one (`/give laptop`, or the creative inventory) and place it. The black outline fits the model, not the whole cell.
+
+- A model written straight in the code works the same: `model = { bones = { ... } }` ([models in code](#models-in-code)).
+- If the exporter left odd things in the file, clean it first: `model = engine.model_adapt("models/laptop.json", { unflip_bones = "keyboard" })` ([`engine.model_adapt`](#model-adapt)).
+- To walk through it, add `walkable = false`. To choose the aim box yourself, add `selection_box = { 0.05, 0, 0.1, 0.95, 0.7, 0.9 }`.
+- Put it somewhere without a mod: `engine.set_block(x, y, z, "laptop")` (it faces north; `engine.set_block_meta(x, y, z, "laptop", 1)` turns it east).
+- The full laptop with a working desktop is [C21](#c21-a-laptop-with-its-own-desktop-windows).
+
+## C30. Weather glass
+
+Window panes that get wet in the rain and frosted in a blizzard, and a grate that rain falls through.
+
+```lua
+-- mods/weather_glass/init.lua
+if not weather then return end
+
+engine.register_block("pane",         0.8, 0.9, 1.0,  "glass.png",         nil, { transparent = true, description = "Glass Pane" })
+engine.register_block("pane_wet",     0.6, 0.7, 0.9,  "glass_wet.png",     nil, { transparent = true, in_creative = false })
+engine.register_block("pane_frosted", 0.9, 0.95, 1.0, "glass_frosted.png", nil, { transparent = true, in_creative = false })
+engine.register_block("grate", 0.4, 0.4, 0.4, "grate.png", nil, { weather = "pass", description = "Grate" })
+
+weather.register_reaction("pane", {
+    blocks = { default = "pane", rain = "pane_wet", thunder = "pane_wet", snow = "pane_frosted", blizzard = "pane_frosted" },
+    exposed_only = true,       -- only glass with open sky above it changes
+})
+```
+
+Try it with `/weather rain`, then `/weather snow`. A pane under a roof stays clear; the grate lets the rain through to the floor below it. Drop `exposed_only` to change every pane near you.
+
+## C31. A button with a timer
+
+A button that stays pressed for two seconds, using block callbacks and a node timer.
+
+```lua
+engine.register_block("push_button", 0.8, 0.2, 0.2, "button.png", nil, {
+    description = "Push Button",
+    on_rightclick = function(pos, node, clicker, itemstack, pointed)
+        engine.set_block(pos.x, pos.y, pos.z, "push_button_on")
+        engine.start_block_timer(pos.x, pos.y, pos.z, 2)        -- push_button_on's on_timer runs in 2 seconds
+        return true
+    end,
+})
+engine.register_block("push_button_on", 0.2, 0.8, 0.2, "button_on.png", nil, {
+    in_creative = false,
+    pick = "push_button",                                       -- pick block gives the normal button
+    on_timer = function(pos, elapsed)
+        engine.set_block(pos.x, pos.y, pos.z, "push_button")
+        return false                                            -- don't run again
+    end,
+})
+```
+
+Timers aren't saved: after a reload a pressed button would stay pressed, so add an [LBM](#abm) that swaps `push_button_on` back to `push_button` when its chunk loads.
+
 ---
 
 # Part 3: Reference
@@ -2054,9 +2193,9 @@ Type in the search box (in `MODDING.html`) or use your browser's find (Ctrl+F) t
 
 Every function and hook, by table, each linking to where it's explained. `lua_api.txt` (written by the engine at startup) lists what your build has.
 
-**engine** (140)
+**engine** (190)
 
-[`engine.add_model`](#fn-engine-add_model) · [`engine.add_player_velocity`](#fn-engine-add_player_velocity) · [`engine.allow_firewall`](#fn-engine-allow_firewall) · [`engine.back_to_title`](#fn-engine-back_to_title) · [`engine.cancel_join`](#fn-engine-cancel_join) · [`engine.close_settings`](#fn-engine-close_settings) · [`engine.create_server_profile`](#fn-engine-create_server_profile) · [`engine.create_world`](#fn-engine-create_world) · [`engine.delete_server_profile`](#fn-engine-delete_server_profile) · [`engine.delete_world`](#fn-engine-delete_world) · [`engine.draw_text`](#fn-engine-draw_text) · [`engine.find_texture`](#fn-engine-find_texture) · [`engine.get_active_world`](#fn-engine-get_active_world) · [`engine.get_block_def`](#fn-engine-get_block_def) · [`engine.get_block_description`](#fn-engine-get_block_description) · [`engine.set_block_name_display`](#fn-engine-set_block_name_display) · [`engine.get_block_id`](#fn-engine-get_block_id) · [`engine.get_block_name`](#fn-engine-get_block_name) · [`engine.get_block_text`](#fn-engine-get_block_text) · [`engine.set_block_text`](#fn-engine-set_block_text) · [`engine.edit_block_text`](#fn-engine-edit_block_text) · [`engine.get_connection_status`](#fn-engine-get_connection_status) · [`engine.get_dig_progress`](#fn-engine-get_dig_progress) · [`engine.get_fluid`](#fn-engine-get_fluid) · [`engine.get_game_info`](#fn-engine-get_game_info) · [`engine.get_keybinds`](#fn-engine-get_keybinds) · [`engine.get_lan_games`](#fn-engine-get_lan_games) · [`engine.get_light`](#fn-engine-get_light) · [`engine.get_light_level`](#fn-engine-get_light_level) · [`engine.get_metadata`](#fn-engine-get_metadata) · [`engine.get_network_info`](#fn-engine-get_network_info) · [`engine.get_online_players`](#fn-engine-get_online_players) · [`engine.get_player_info`](#fn-engine-get_player_info) · [`engine.get_player_list`](#fn-engine-get_player_list) · [`engine.get_player_mode`](#fn-engine-get_player_mode) · [`engine.get_player_name`](#fn-engine-get_player_name) · [`engine.get_player_position`](#fn-engine-get_player_position) · [`engine.get_player_state`](#fn-engine-get_player_state) · [`engine.get_server_game_mode`](#fn-engine-get_server_game_mode) · [`engine.get_server_info`](#fn-engine-get_server_info) · [`engine.get_server_profile`](#fn-engine-get_server_profile) · [`engine.get_server_settings`](#fn-engine-get_server_settings) · [`engine.get_server_status`](#fn-engine-get_server_status) · [`engine.get_shared`](#fn-engine-get_shared) · [`engine.get_storage`](#fn-engine-get_storage) · [`engine.get_swing`](#fn-engine-get_swing) · [`engine.get_texture_pack`](#fn-engine-get_texture_pack) · [`engine.get_video_settings`](#fn-engine-get_video_settings) · [`engine.get_ui_setting`](#fn-engine-get_ui_setting) · [`engine.set_ui_setting`](#fn-engine-set_ui_setting) · [`engine.get_worlds`](#fn-engine-get_worlds) · [`engine.give_item`](#fn-engine-give_item) · [`engine.has_player_password`](#fn-engine-has_player_password) · [`engine.has_server_build`](#fn-engine-has_server_build) · [`engine.has_server_icon`](#fn-engine-has_server_icon) · [`engine.host_game`](#fn-engine-host_game) · [`engine.is_authority`](#fn-engine-is_authority) · [`engine.is_creative`](#fn-engine-is_creative) · [`engine.is_fluid_source`](#fn-engine-is_fluid_source) · [`engine.is_flying`](#fn-engine-is_flying) · [`engine.is_in_game`](#fn-engine-is_in_game) · [`engine.is_inventory_open`](#fn-engine-is_inventory_open) · [`engine.is_left_handed`](#fn-engine-is_left_handed) · [`engine.is_opaque`](#fn-engine-is_opaque) · [`engine.is_operator`](#fn-engine-is_operator) · [`engine.is_player_operator`](#fn-engine-is_player_operator) · [`engine.is_outdoors`](#fn-engine-is_outdoors) · [`engine.is_paused`](#fn-engine-is_paused) · [`engine.is_replaceable`](#fn-engine-is_replaceable) · [`engine.is_scanning_lan`](#fn-engine-is_scanning_lan) · [`engine.is_server`](#fn-engine-is_server) · [`engine.is_third_person`](#fn-engine-is_third_person) · [`engine.get_camera_mode`](#fn-engine-get_camera_mode) · [`engine.set_camera_mode`](#fn-engine-set_camera_mode) · [`engine.set_player_look`](#fn-engine-set_player_look) · [`engine.get_player_look`](#fn-engine-get_player_look) · [`engine.set_hud_visible`](#fn-engine-set_hud_visible) · [`engine.is_hud_visible`](#fn-engine-is_hud_visible) · [`engine.is_world_generator`](#fn-engine-is_world_generator) · [`engine.join_server`](#fn-engine-join_server) · [`engine.key_name`](#fn-engine-key_name) · [`engine.kick_player`](#fn-engine-kick_player) · [`engine.list_blocks`](#fn-engine-list_blocks) · [`engine.list_fluids`](#fn-engine-list_fluids) · [`engine.list_games`](#fn-engine-list_games) · [`engine.list_mods`](#fn-engine-list_mods) · [`engine.list_mods_for_game`](#fn-engine-list_mods_for_game) · [`engine.get_world_mods`](#fn-engine-get_world_mods) · [`engine.set_world_mod`](#fn-engine-set_world_mod) · [`engine.list_server_profiles`](#fn-engine-list_server_profiles) · [`engine.list_servers`](#fn-engine-list_servers) · [`engine.list_texture_packs`](#fn-engine-list_texture_packs) · [`engine.list_worlds`](#fn-engine-list_worlds) · [`engine.load_animations`](#fn-engine-load_animations) · [`engine.message_player`](#fn-engine-message_player) · [`engine.player_set_block`](#fn-engine-player_set_block) · [`engine.load_model`](#fn-engine-load_model) · [`engine.move_model`](#fn-engine-move_model) · [`engine.open_mods_folder`](#fn-engine-open_mods_folder) · [`engine.open_server_profile_folder`](#fn-engine-open_server_profile_folder) · [`engine.open_settings`](#fn-engine-open_settings) · [`engine.open_texture_packs_folder`](#fn-engine-open_texture_packs_folder) · [`engine.override_block`](#fn-engine-override_block) · [`engine.pause`](#fn-engine-pause) · [`engine.ping_server`](#fn-engine-ping_server) · [`engine.play_world`](#fn-engine-play_world) · [`engine.quit`](#fn-engine-quit) · [`engine.quit_to_menu`](#fn-engine-quit_to_menu) · [`engine.reload_mods`](#fn-engine-reload_mods) · [`engine.register_abm`](#fn-engine-register_abm) · [`engine.register_random_tick`](#fn-engine-register_random_tick) · [`engine.drop_item`](#fn-engine-drop_item) · [`engine.register_block`](#fn-engine-register_block) · [`engine.register_lbm`](#fn-engine-register_lbm) · [`engine.register_fluid`](#fn-engine-register_fluid) · [`engine.register_fluid_reaction`](#fn-engine-register_fluid_reaction) · [`engine.register_item_use`](#fn-engine-register_item_use) · [`engine.remove_model`](#fn-engine-remove_model) · [`engine.request_harvest`](#fn-engine-request_harvest) · [`engine.reset_keybinds`](#fn-engine-reset_keybinds) · [`engine.respawn_player`](#fn-engine-respawn_player) · [`engine.resume`](#fn-engine-resume) · [`engine.save_server_profile`](#fn-engine-save_server_profile) · [`engine.save_servers`](#fn-engine-save_servers) · [`engine.save_world`](#fn-engine-save_world) · [`engine.send_chat`](#fn-engine-send_chat) · [`engine.send_to_all`](#fn-engine-send_to_all) · [`engine.send_to_player`](#fn-engine-send_to_player) · [`engine.send_to_server`](#fn-engine-send_to_server) · [`engine.set_player_dimension`](#fn-engine-set_player_dimension) · [`engine.get_player_dimension`](#fn-engine-get_player_dimension) · [`engine.set_active_world`](#fn-engine-set_active_world) · [`engine.set_ambient_occlusion`](#fn-engine-set_ambient_occlusion) · [`engine.set_block`](#fn-engine-set_block) · [`engine.set_block_meta`](#fn-engine-set_block_meta) · [`engine.set_creative`](#fn-engine-set_creative) · [`engine.set_dig_crack_texture`](#fn-engine-set_dig_crack_texture) · [`engine.set_first_person_arm`](#fn-engine-set_first_person_arm) · [`engine.set_first_person_hand`](#fn-engine-set_first_person_hand) · [`engine.set_third_person_item`](#fn-engine-set_third_person_item) · [`engine.set_fly_allowed`](#fn-engine-set_fly_allowed) · [`engine.set_flying`](#fn-engine-set_flying) · [`engine.set_footstep_distance`](#fn-engine-set_footstep_distance) · [`engine.set_fov`](#fn-engine-set_fov) · [`engine.set_inventory_open`](#fn-engine-set_inventory_open) · [`engine.set_keybind`](#fn-engine-set_keybind) · [`engine.set_mod_enabled`](#fn-engine-set_mod_enabled) · [`engine.set_model_visible`](#fn-engine-set_model_visible) · [`engine.set_moon_texture`](#fn-engine-set_moon_texture) · [`engine.set_place_repeat`](#fn-engine-set_place_repeat) · [`engine.set_player_controls`](#fn-engine-set_player_controls) · [`engine.set_player_name`](#fn-engine-set_player_name) · [`engine.set_player_mode`](#fn-engine-set_player_mode) · [`engine.set_player_password`](#fn-engine-set_player_password) · [`engine.set_player_position`](#fn-engine-set_player_position) · [`engine.set_server_setting`](#fn-engine-set_server_setting) · [`engine.set_shared`](#fn-engine-set_shared) · [`engine.set_smooth_lighting`](#fn-engine-set_smooth_lighting) · [`engine.set_storage`](#fn-engine-set_storage) · [`engine.set_sun_texture`](#fn-engine-set_sun_texture) · [`engine.set_texture_pack`](#fn-engine-set_texture_pack) · [`engine.set_video_setting`](#fn-engine-set_video_setting) · [`engine.start_game`](#fn-engine-start_game) · [`engine.start_server_profile`](#fn-engine-start_server_profile) · [`engine.stop_hosting`](#fn-engine-stop_hosting) · [`engine.stop_server_profile`](#fn-engine-stop_server_profile) · [`engine.swing_hand`](#fn-engine-swing_hand) · [`engine.take_world_error`](#fn-engine-take_world_error) · [`engine.teleport_player`](#fn-engine-teleport_player) · [`engine.write_api_reference`](#fn-engine-write_api_reference)
+[`engine.adapt_json_model`](#fn-engine-adapt_json_model) · [`engine.add_model`](#fn-engine-add_model) · [`engine.add_player_velocity`](#fn-engine-add_player_velocity) · [`engine.allow_firewall`](#fn-engine-allow_firewall) · [`engine.api_doc`](#fn-engine-api_doc) · [`engine.api_modules`](#fn-engine-api_modules) · [`engine.back_to_title`](#fn-engine-back_to_title) · [`engine.call_block_callback`](#fn-engine-call_block_callback) · [`engine.cancel_join`](#fn-engine-cancel_join) · [`engine.close_settings`](#fn-engine-close_settings) · [`engine.create_server_profile`](#fn-engine-create_server_profile) · [`engine.create_world`](#fn-engine-create_world) · [`engine.delete_server_profile`](#fn-engine-delete_server_profile) · [`engine.delete_world`](#fn-engine-delete_world) · [`engine.draw_text`](#fn-engine-draw_text) · [`engine.drop_item`](#fn-engine-drop_item) · [`engine.edit_block_text`](#fn-engine-edit_block_text) · [`engine.find_blocks`](#fn-engine-find_blocks) · [`engine.find_texture`](#fn-engine-find_texture) · [`engine.get_active_world`](#fn-engine-get_active_world) · [`engine.get_api`](#fn-engine-get_api) · [`engine.get_block_def`](#fn-engine-get_block_def) · [`engine.get_block_description`](#fn-engine-get_block_description) · [`engine.get_block_id`](#fn-engine-get_block_id) · [`engine.get_block_name`](#fn-engine-get_block_name) · [`engine.get_block_text`](#fn-engine-get_block_text) · [`engine.get_block_timer`](#fn-engine-get_block_timer) · [`engine.get_camera_mode`](#fn-engine-get_camera_mode) · [`engine.get_connection_status`](#fn-engine-get_connection_status) · [`engine.get_dig_progress`](#fn-engine-get_dig_progress) · [`engine.get_fluid`](#fn-engine-get_fluid) · [`engine.get_game_info`](#fn-engine-get_game_info) · [`engine.get_held_item`](#fn-engine-get_held_item) · [`engine.get_keybinds`](#fn-engine-get_keybinds) · [`engine.get_lan_games`](#fn-engine-get_lan_games) · [`engine.get_light`](#fn-engine-get_light) · [`engine.get_light_level`](#fn-engine-get_light_level) · [`engine.get_metadata`](#fn-engine-get_metadata) · [`engine.get_network_info`](#fn-engine-get_network_info) · [`engine.get_online_players`](#fn-engine-get_online_players) · [`engine.get_player_dimension`](#fn-engine-get_player_dimension) · [`engine.get_player_info`](#fn-engine-get_player_info) · [`engine.get_player_list`](#fn-engine-get_player_list) · [`engine.get_player_look`](#fn-engine-get_player_look) · [`engine.get_player_mode`](#fn-engine-get_player_mode) · [`engine.get_player_name`](#fn-engine-get_player_name) · [`engine.get_player_position`](#fn-engine-get_player_position) · [`engine.get_player_state`](#fn-engine-get_player_state) · [`engine.get_pointed_block`](#fn-engine-get_pointed_block) · [`engine.get_server_game_mode`](#fn-engine-get_server_game_mode) · [`engine.get_server_info`](#fn-engine-get_server_info) · [`engine.get_server_profile`](#fn-engine-get_server_profile) · [`engine.get_server_settings`](#fn-engine-get_server_settings) · [`engine.get_server_status`](#fn-engine-get_server_status) · [`engine.get_shared`](#fn-engine-get_shared) · [`engine.get_storage`](#fn-engine-get_storage) · [`engine.get_swing`](#fn-engine-get_swing) · [`engine.get_texture_pack`](#fn-engine-get_texture_pack) · [`engine.get_ui_setting`](#fn-engine-get_ui_setting) · [`engine.get_video_settings`](#fn-engine-get_video_settings) · [`engine.get_world_mods`](#fn-engine-get_world_mods) · [`engine.get_worlds`](#fn-engine-get_worlds) · [`engine.give_item`](#fn-engine-give_item) · [`engine.has_api`](#fn-engine-has_api) · [`engine.has_player_password`](#fn-engine-has_player_password) · [`engine.has_server_build`](#fn-engine-has_server_build) · [`engine.has_server_icon`](#fn-engine-has_server_icon) · [`engine.host_game`](#fn-engine-host_game) · [`engine.is_authority`](#fn-engine-is_authority) · [`engine.is_creative`](#fn-engine-is_creative) · [`engine.is_fluid_source`](#fn-engine-is_fluid_source) · [`engine.is_flying`](#fn-engine-is_flying) · [`engine.is_hud_visible`](#fn-engine-is_hud_visible) · [`engine.is_in_game`](#fn-engine-is_in_game) · [`engine.is_inventory_open`](#fn-engine-is_inventory_open) · [`engine.is_keybind_down`](#fn-engine-is_keybind_down) · [`engine.is_left_handed`](#fn-engine-is_left_handed) · [`engine.is_opaque`](#fn-engine-is_opaque) · [`engine.is_operator`](#fn-engine-is_operator) · [`engine.is_outdoors`](#fn-engine-is_outdoors) · [`engine.is_paused`](#fn-engine-is_paused) · [`engine.is_player_operator`](#fn-engine-is_player_operator) · [`engine.is_replaceable`](#fn-engine-is_replaceable) · [`engine.is_scanning_lan`](#fn-engine-is_scanning_lan) · [`engine.is_server`](#fn-engine-is_server) · [`engine.is_third_person`](#fn-engine-is_third_person) · [`engine.is_world_generator`](#fn-engine-is_world_generator) · [`engine.join_server`](#fn-engine-join_server) · [`engine.key_name`](#fn-engine-key_name) · [`engine.kick_player`](#fn-engine-kick_player) · [`engine.list_apis`](#fn-engine-list_apis) · [`engine.list_blocks`](#fn-engine-list_blocks) · [`engine.list_fluids`](#fn-engine-list_fluids) · [`engine.list_games`](#fn-engine-list_games) · [`engine.list_mods`](#fn-engine-list_mods) · [`engine.list_mods_for_game`](#fn-engine-list_mods_for_game) · [`engine.list_server_profiles`](#fn-engine-list_server_profiles) · [`engine.list_servers`](#fn-engine-list_servers) · [`engine.list_texture_packs`](#fn-engine-list_texture_packs) · [`engine.list_worlds`](#fn-engine-list_worlds) · [`engine.load_animations`](#fn-engine-load_animations) · [`engine.load_model`](#fn-engine-load_model) · [`engine.message_player`](#fn-engine-message_player) · [`engine.model_adapt`](#fn-engine-model_adapt) · [`engine.model_adapt_file`](#fn-engine-model_adapt_file) · [`engine.move_model`](#fn-engine-move_model) · [`engine.open_mods_folder`](#fn-engine-open_mods_folder) · [`engine.open_server_profile_folder`](#fn-engine-open_server_profile_folder) · [`engine.open_settings`](#fn-engine-open_settings) · [`engine.open_texture_packs_folder`](#fn-engine-open_texture_packs_folder) · [`engine.override_block`](#fn-engine-override_block) · [`engine.pause`](#fn-engine-pause) · [`engine.ping_server`](#fn-engine-ping_server) · [`engine.play_world`](#fn-engine-play_world) · [`engine.player_set_block`](#fn-engine-player_set_block) · [`engine.quit`](#fn-engine-quit) · [`engine.quit_to_menu`](#fn-engine-quit_to_menu) · [`engine.raycast`](#fn-engine-raycast) · [`engine.register_abm`](#fn-engine-register_abm) · [`engine.register_api`](#fn-engine-register_api) · [`engine.register_block`](#fn-engine-register_block) · [`engine.register_fluid`](#fn-engine-register_fluid) · [`engine.register_fluid_reaction`](#fn-engine-register_fluid_reaction) · [`engine.register_item_use`](#fn-engine-register_item_use) · [`engine.register_lbm`](#fn-engine-register_lbm) · [`engine.register_model`](#fn-engine-register_model) · [`engine.register_random_tick`](#fn-engine-register_random_tick) · [`engine.reload_mods`](#fn-engine-reload_mods) · [`engine.remove_model`](#fn-engine-remove_model) · [`engine.request_harvest`](#fn-engine-request_harvest) · [`engine.reset_keybinds`](#fn-engine-reset_keybinds) · [`engine.respawn_player`](#fn-engine-respawn_player) · [`engine.resume`](#fn-engine-resume) · [`engine.save_server_profile`](#fn-engine-save_server_profile) · [`engine.save_servers`](#fn-engine-save_servers) · [`engine.save_world`](#fn-engine-save_world) · [`engine.send_chat`](#fn-engine-send_chat) · [`engine.send_to_all`](#fn-engine-send_to_all) · [`engine.send_to_player`](#fn-engine-send_to_player) · [`engine.send_to_server`](#fn-engine-send_to_server) · [`engine.set_active_world`](#fn-engine-set_active_world) · [`engine.set_ambient_occlusion`](#fn-engine-set_ambient_occlusion) · [`engine.set_block`](#fn-engine-set_block) · [`engine.set_block_meta`](#fn-engine-set_block_meta) · [`engine.set_block_name_display`](#fn-engine-set_block_name_display) · [`engine.set_block_text`](#fn-engine-set_block_text) · [`engine.set_camera_mode`](#fn-engine-set_camera_mode) · [`engine.set_creative`](#fn-engine-set_creative) · [`engine.set_dig_crack_texture`](#fn-engine-set_dig_crack_texture) · [`engine.set_first_person_arm`](#fn-engine-set_first_person_arm) · [`engine.set_first_person_hand`](#fn-engine-set_first_person_hand) · [`engine.set_fly_allowed`](#fn-engine-set_fly_allowed) · [`engine.set_flying`](#fn-engine-set_flying) · [`engine.set_footstep_distance`](#fn-engine-set_footstep_distance) · [`engine.set_fov`](#fn-engine-set_fov) · [`engine.set_hud_visible`](#fn-engine-set_hud_visible) · [`engine.set_inventory_open`](#fn-engine-set_inventory_open) · [`engine.set_keybind`](#fn-engine-set_keybind) · [`engine.set_mod_enabled`](#fn-engine-set_mod_enabled) · [`engine.set_model_visible`](#fn-engine-set_model_visible) · [`engine.set_moon_texture`](#fn-engine-set_moon_texture) · [`engine.set_place_repeat`](#fn-engine-set_place_repeat) · [`engine.set_player_controls`](#fn-engine-set_player_controls) · [`engine.set_player_dimension`](#fn-engine-set_player_dimension) · [`engine.set_player_look`](#fn-engine-set_player_look) · [`engine.set_player_mode`](#fn-engine-set_player_mode) · [`engine.set_player_name`](#fn-engine-set_player_name) · [`engine.set_player_password`](#fn-engine-set_player_password) · [`engine.set_player_position`](#fn-engine-set_player_position) · [`engine.set_server_setting`](#fn-engine-set_server_setting) · [`engine.set_shared`](#fn-engine-set_shared) · [`engine.set_smooth_lighting`](#fn-engine-set_smooth_lighting) · [`engine.set_storage`](#fn-engine-set_storage) · [`engine.set_sun_texture`](#fn-engine-set_sun_texture) · [`engine.set_texture_pack`](#fn-engine-set_texture_pack) · [`engine.set_third_person_item`](#fn-engine-set_third_person_item) · [`engine.set_ui_setting`](#fn-engine-set_ui_setting) · [`engine.set_video_setting`](#fn-engine-set_video_setting) · [`engine.set_world_mod`](#fn-engine-set_world_mod) · [`engine.start_block_timer`](#fn-engine-start_block_timer) · [`engine.start_game`](#fn-engine-start_game) · [`engine.start_server_profile`](#fn-engine-start_server_profile) · [`engine.stop_block_timer`](#fn-engine-stop_block_timer) · [`engine.stop_hosting`](#fn-engine-stop_hosting) · [`engine.stop_server_profile`](#fn-engine-stop_server_profile) · [`engine.swing_hand`](#fn-engine-swing_hand) · [`engine.take_world_error`](#fn-engine-take_world_error) · [`engine.teleport_player`](#fn-engine-teleport_player) · [`engine.translate_block_model`](#fn-engine-translate_block_model) · [`engine.write_api_reference`](#fn-engine-write_api_reference)
 
 [`engine.register_biome`](#fn-engine-register_biome) · [`engine.set_mapgen_style`](#fn-engine-set_mapgen_style)
 
@@ -2143,8 +2282,8 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 **Hooks (functions you define)** (42)  
 [`can_edit_block`](#fn-hooks-can_edit_block) · [`can_edit_text`](#fn-hooks-can_edit_text) · [`generate_chunk`](#fn-hooks-generate_chunk) · [`get_dig_time`](#fn-hooks-get_dig_time) · [`get_foliage_color`](#fn-hooks-get_foliage_color) · [`get_grass_color`](#fn-hooks-get_grass_color) · [`get_water_color`](#fn-hooks-get_water_color) · [`handle_inventory_click`](#fn-hooks-handle_inventory_click) · [`handle_inventory_key`](#fn-hooks-handle_inventory_key) · [`handle_inventory_scroll`](#fn-hooks-handle_inventory_scroll) · [`handle_pause_click`](#fn-hooks-handle_pause_click) · [`handle_settings_mouse`](#fn-hooks-handle_settings_mouse) · [`on_block_broken`](#fn-hooks-on_block_broken) · [`on_block_placed`](#fn-hooks-on_block_placed) · [`on_char_input`](#fn-hooks-on_char_input) · [`can_pick_up_item`](#fn-hooks-can_pick_up_item) · [`on_chat_command`](#fn-hooks-on_chat_command) · [`on_player_drop`](#fn-hooks-on_player_drop) · [`on_chat_complete`](#fn-hooks-on_chat_complete) · [`on_dig_block`](#fn-hooks-on_dig_block) · [`on_dimension_change`](#fn-hooks-on_dimension_change) · [`on_player_change_dimension`](#fn-hooks-on_player_change_dimension) · [`on_game_mode`](#fn-hooks-on_game_mode) · [`on_hotbar_full`](#fn-hooks-on_hotbar_full) · [`on_mod_message`](#fn-hooks-on_mod_message) · [`on_pick_block`](#fn-hooks-on_pick_block) · [`on_player_chat`](#fn-hooks-on_player_chat) · [`on_player_click`](#fn-hooks-on_player_click) · [`on_player_death`](#fn-hooks-on_player_death) · [`on_player_harvest`](#fn-hooks-on_player_harvest) · [`on_player_join`](#fn-hooks-on_player_join) · [`on_player_leave`](#fn-hooks-on_player_leave) · [`on_right_click_block`](#fn-hooks-on_right_click_block) · [`on_scroll_input`](#fn-hooks-on_scroll_input) · [`on_server_message`](#fn-hooks-on_server_message) · [`on_server_start`](#fn-hooks-on_server_start) · [`on_server_stop`](#fn-hooks-on_server_stop) · [`on_shared_changed`](#fn-hooks-on_shared_changed) · [`on_update`](#fn-hooks-on_update) · [`on_use_hoe`](#fn-hooks-on_use_hoe) · [`on_use_scythe`](#fn-hooks-on_use_scythe) · [`render_creative_inventory`](#fn-hooks-render_creative_inventory) · [`render_hud`](#fn-hooks-render_hud) · [`render_inventory`](#fn-hooks-render_inventory) · [`render_mods`](#fn-hooks-render_mods) · [`render_multiplayer`](#fn-hooks-render_multiplayer) · [`render_pause_menu`](#fn-hooks-render_pause_menu) · [`render_player_list`](#fn-hooks-render_player_list) · [`render_settings`](#fn-hooks-render_settings) · [`render_texture_packs`](#fn-hooks-render_texture_packs) · [`render_world_select`](#fn-hooks-render_world_select) · [`set_world_seed`](#fn-hooks-set_world_seed) · [`toggle_main_inventory`](#fn-hooks-toggle_main_inventory) · [`update_player_animation`](#fn-hooks-update_player_animation)
 
-**weather (mods/weather)** (11)  
-[`weather.get`](#fn-weather-get) · [`weather.get_def`](#fn-weather-get_def) · [`weather.is_cold`](#fn-weather-is_cold) · [`weather.is_cycling`](#fn-weather-is_cycling) · [`weather.list`](#fn-weather-list) · [`weather.on_change`](#fn-weather-on_change) · [`weather.on_lightning`](#fn-weather-on_lightning) · [`weather.register`](#fn-weather-register) · [`weather.set`](#fn-weather-set) · [`weather.set_cycle`](#fn-weather-set_cycle) · [`weather.time_left`](#fn-weather-time_left)
+**weather (mods/weather)** (14)  
+[`weather.get`](#fn-weather-get) · [`weather.get_def`](#fn-weather-get_def) · [`weather.is_cold`](#fn-weather-is_cold) · [`weather.is_cycling`](#fn-weather-is_cycling) · [`weather.list`](#fn-weather-list) · [`weather.on_change`](#fn-weather-on_change) · [`weather.on_lightning`](#fn-weather-on_lightning) · [`weather.register`](#fn-weather-register) · [`weather.register_alias`](#fn-weather-register_alias) · [`weather.register_reaction`](#fn-weather-register_reaction) · [`weather.register_variant`](#fn-weather-register_variant) · [`weather.set`](#fn-weather-set) · [`weather.set_cycle`](#fn-weather-set_cycle) · [`weather.time_left`](#fn-weather-time_left)
 
 **survival (mods/survival)** (21)  
 [`survival.damage`](#fn-survival-damage) · [`survival.feed`](#fn-survival-feed) · [`survival.get_air`](#fn-survival-get_air) · [`survival.get_armor`](#fn-survival-get_armor) · [`survival.get_food`](#fn-survival-get_food) · [`survival.get_hp`](#fn-survival-get_hp) · [`survival.get_mode`](#fn-survival-get_mode) · [`survival.heal`](#fn-survival-heal) · [`survival.is_dead`](#fn-survival-is_dead) · [`survival.on_damage`](#fn-survival-on_damage) · [`survival.on_death`](#fn-survival-on_death) · [`survival.on_equip`](#fn-survival-on_equip) · [`survival.on_respawn`](#fn-survival-on_respawn) · [`survival.register_craft`](#fn-survival-register_craft) · [`survival.register_equipment`](#fn-survival-register_equipment) · [`survival.register_food`](#fn-survival-register_food) · [`survival.register_workbench`](#fn-survival-register_workbench) · [`survival.respawn`](#fn-survival-respawn) · [`survival.set_armor`](#fn-survival-set_armor) · [`survival.set_mode`](#fn-survival-set_mode) · [`survival.settings`](#fn-survival-settings)
@@ -2296,7 +2435,11 @@ engine.register_block(name, r, g, b, texture [, overlay [, properties]])
 | `transparent` | false | see-through; drawn blended (glass, water) |
 | `cutout` | false | see-through pixels cut out, no blending (leaves) |
 | `pattern` | `"cube"` | `"plantlike"` = two crossed pictures (flowers, grass); `"slab"`, `"stairs"` ([slabs and stairs](#slabs-and-stairs)); `"door"`, `"sign"`, `"wall_sign"` |
-| `rotation` | none | `"axis"`: a log, lying along the face it's put against ([logs](#turned-blocks)) |
+| `rotation` | none | `"axis"`: a log, lying along the face it's put against ([logs](#turned-blocks)). `"facing"`: the block's front turns towards the player who places it (metadata 0 north, 1 east, 2 south, 3 west) - model blocks turn their model with it. `"facing_all"`: the same, and looking down/up at it places it facing down (4) / up (5) |
+| `model` | none | draws the block from a model instead of a cube: a file, a registered name, or a table written in the code ([model blocks](#model-blocks)) |
+| `selection_box` | whole cell (a model block: measured from the model) | the part of the cell you can aim at and that the outline is drawn around: `{ x1, y1, z1, x2, y2, z2 }` inside the cell (0 to 1), or Luanti's `{ type = "fixed", fixed = { -0.25, -0.5, ... } }`; `false` = the whole cell |
+| `weather` | `"block"` | `"pass"`: rain and snow fall through it (a grate, a glass roof with holes); `weather_pass = true` is the same ([weather glass](#weather-glass)) |
+| `on_place`, `on_rightclick`, `on_punch`, `can_dig`, `on_dig`, `on_construct`, `after_place_node`, `on_destruct`, `after_destruct`, `on_blast`, `on_timer` | none | Luanti-style callbacks written in the definition ([block callbacks](#block-callbacks)) |
 | `mirror` | false | a mirror: a thin panel on the wall whose front reflects the room, players included. The picture is its frame. `true`, or a table `{ tint, clarity, glass }` ([mirrors](#mirrors)) |
 | `waterloggable` | true | slabs and stairs can hold water; `false` stops it |
 | `stairs_connect` | true | stairs join into corners with the stairs around them; `false`: always straight unless a shape is set ([corners](#stair-corners)) |
@@ -2309,7 +2452,7 @@ engine.register_block(name, r, g, b, texture [, overlay [, properties]])
 | `pick` | the block itself | what [pick block](#pick-block) gives for this block, e.g. `"wheat_seeds"` for a crop, or `"ruby_lamp"` for a lit lamp |
 
 **Rules:**
-- Up to 255 blocks.
+- Up to 65,535 blocks (see the picture limit in [L4](#l4-blocks-items-names-and-metadata)).
 - Registering the same name twice keeps its first id and updates its settings. The console says so.
 - Worlds save blocks by **name**, so the order you register them in doesn't matter.
 
@@ -2369,6 +2512,90 @@ Build with that and corners take care of themselves. To choose one yourself (a s
 | `engine.set_waterlogged(x, y, z, bool)` | true if it changed |
 
 They work where the world runs and in a player's game (a joined player's changes go to the server like any edit). A player placing a block sets its state for you; use these for world generation, structures and tools (a wrench that turns blocks: `engine.rotate_block`).
+
+<a id="model-blocks"></a>### Model blocks: a block drawn from a model
+
+Any block can be drawn from a model file instead of a cube: a Blockbench/Bedrock `.json`, a `.bbmodel`, a `.b3d`, or a Minecraft block model. **No entity is needed**: the model *is* the block, so it can be placed, saved, dug, picked and made by `engine.set_block` like any other.
+
+```lua
+engine.register_block("laptop", 1, 1, 1, "laptop.png", nil, {
+    description = "Laptop",
+    model = "models/laptop.json",    -- a file in your mod's folder (or its models/ folder)
+    rotation = "facing",             -- the laptop's front turns towards the player who places it
+    on_rightclick = function(pos, node, clicker, itemstack, pointed)
+        open_my_screen(pos.x, pos.y, pos.z)
+        return true
+    end,
+})
+```
+
+`model` can be:
+
+| `model = ...` | What it is |
+|---|---|
+| `"models/laptop.json"` | a file, looked for in your mod's folder and its `models/` folder |
+| `"my_model"` | a name made with `engine.register_model("my_model", ...)` ([models written in code](#models-in-code)) |
+| `{ bones = { ... } }` or `{ elements = { ... } }` | the model written out right there in the block's definition |
+
+How it behaves:
+
+- **No cube around it.** The model replaces the block's cube; nothing solid is drawn behind it. It is drawn for every such block in the loaded chunks: placed by hand, placed by a mod, generated, or saved in the world.
+- **Size and position.** Bedrock, Blockbench and Minecraft block files are in blocks already (16 pixels = 1 block). The model's origin is the middle of the cell's floor, and its front is **north** (-z) as in Blockbench. `.b3d` meshes are scaled by their own units. A model bigger than one cell overlaps its neighbours: it is only drawn, not clipped.
+- **Picture.** The block's texture (`"laptop.png"` above) is the model's picture, as for an entity. Textures inside a `.bbmodel` or named in a Minecraft block model are used as that file says.
+- **Turning.** With `rotation = "facing"` the model turns by quarter turns to face the player (metadata 0-3). Set it yourself with `engine.set_block_meta(x, y, z, "laptop", 1)`. Without `rotation` it always faces north.
+- **What you aim at.** The crosshair, the black outline and digging use a box **measured from the model** (the cubes' extent), turned with the block. Write `selection_box = { ... }` to choose it yourself, or `selection_box = false` for the whole cell.
+- **Walking into it.** Players and mobs still collide with the whole cell. Set `walkable = false` to walk through it.
+- **Several models.** One model is loaded per block name, however many are placed. Blocks with the same file do not share a pose.
+- A model that can't be found or read is reported once in the console (`[Model] block 'x': model not found...`) and the block draws nothing.
+
+If a Bedrock file has odd bones (a bone that lists itself as its own parent, a missing pivot, UVs off the pixel grid) the loader copes, but you can also clean it first with [`engine.model_adapt`](#model-adapt).
+
+<a id="block-callbacks"></a>### Block callbacks (Luanti style)
+
+Write what a block does **in its definition**, like `minetest.register_node`. The functions get plain data: `pos = { x, y, z }`, `node = { name, param2 }` (`param2` is the block's metadata), players by **name**, `itemstack = { name, count }`, and `pointed = { type = "node", under = pos, above = pos }`.
+
+```lua
+engine.register_block("red_button", 0.9, 0.2, 0.2, "button.png", nil, {
+    on_construct  = function(pos) engine.start_block_timer(pos.x, pos.y, pos.z, 0) end,
+    on_rightclick = function(pos, node, clicker, itemstack, pointed)
+        chat.send(clicker .. " pressed it", 1, 1, 0.4)
+        engine.start_block_timer(pos.x, pos.y, pos.z, 2)    -- on_timer runs in 2 seconds
+        return true                                         -- handled: nothing is placed against it
+    end,
+    on_timer = function(pos, elapsed) chat.send("it popped back up") return false end,
+    can_dig  = function(pos, player) return player == "Admin" end,   -- false = refuse (the server asks too)
+})
+```
+
+| Callback | When it runs | Return value |
+|---|---|---|
+| `on_place(itemstack, placer, pointed)` | a player is about to place it, before the normal placing | `true`: you placed it yourself, the engine does nothing more |
+| `on_construct(pos)` | the block appeared by any route (a player, `engine.set_block`) | |
+| `after_place_node(pos, placer, itemstack)` | right after a player placed it | |
+| `on_rightclick(pos, node, clicker, itemstack, pointed)` | right-click on the block (Sneak with an item in hand places instead) | `true`: handled, nothing is placed |
+| `on_punch(pos, node, puncher)` | the player starts digging it (left click) | |
+| `can_dig(pos, player)` | before it is dug; a server asks too | `false`: it can't be dug |
+| `on_dig(pos, node, digger)` | survival digging, before the drops | `true`: you gave the drops yourself |
+| `on_destruct(pos)` | about to be removed | |
+| `after_destruct(pos, oldnode)` | it is gone | |
+| `on_blast(pos)` | an explosion reaches it ([explosions](#26-explosions)) | `true`: it survives |
+| `on_timer(pos, elapsed)` | its [node timer](#node-timers) ran out | `true`: run again after the same wait |
+
+- `engine.registered_blocks[name]` is the definition table of every block (like `minetest.registered_nodes`).
+- <a id="fn-engine-call_block_callback"></a>`engine.call_block_callback("on_blast", x, y, z, blockname)` runs one yourself, for example from a tool.
+- The old global hooks (`on_block_placed`, `on_right_click_block`, `on_block_broken`, `can_edit_block`) still work and run **after** the block's own callback, so existing mods keep working.
+- **Where they run.** `on_rightclick`, `on_place`, `on_punch` and `on_timer` run where the world is played: singleplayer and a LAN host (and on a dedicated server through the server events). `can_dig` is asked on the server for joined players. `on_destruct`/`after_destruct` run on the server after the change. Check `engine.is_authority()` before changing the world from a callback.
+
+<a id="node-timers"></a>### Node timers
+
+<a id="fn-engine-start_block_timer"></a><a id="fn-engine-stop_block_timer"></a><a id="fn-engine-get_block_timer"></a>
+| function | |
+|---|---|
+| `engine.start_block_timer(x, y, z, seconds)` | (re)starts the block's timer; its `on_timer(pos, elapsed)` runs when it ends. `seconds <= 0` stops it |
+| `engine.stop_block_timer(x, y, z)` | |
+| `engine.get_block_timer(x, y, z)` | `{ timeout, elapsed }`, or nil if it has none |
+
+Timers run while the world is open on this computer (singleplayer or hosting). They are **not saved**: start the timer again from `on_construct` or an [LBM](#abm) if a block needs one after loading. A timer whose block is gone does nothing.
 
 ### Doors
 
@@ -3029,6 +3256,56 @@ weather.on_lightning(function(x, z) end)
 weather.is_cold = function(x, z) return my_temperature(x, z) < 0.25 end   -- rain becomes snow
 ```
 
+<a id="weather-more"></a>**More ways to register a weather.** `weather.register` takes these too:
+
+```lua
+weather.register("ashfall", {
+    light = 0.75, sky_tint = { 0.4, 0.38, 0.36, 0.5 }, rain = 0.2,
+    precipitation = { type = "ash", intensity = 0.6, fall_speed = 2.5, streaks = false, size = 0.05 },
+    chance = 5, duration = { 60, 120 },
+    requires = function(x, z) return near_volcano(x, z) end,     -- the cycle only picks it where this is true
+    variants = {                                                  -- what it turns into in some places
+        { when = function(x, z) return is_cold(x, z) end, use = "snow" },
+    },
+    on_start = function(previous) end,      -- it begins (the name of the weather before)
+    on_end   = function(next_weather) end,  -- it ends (the name of the next one)
+    on_tick  = function(dt) end,            -- every frame while it is on
+})
+weather.register_variant("rain", function(x, z) return is_desert(x, z) end, "dust")   -- add a variant to a weather made elsewhere
+weather.register_alias("storm", "thunder")                                            -- another name for a weather
+```
+
+<a id="fn-weather-register_variant"></a><a id="fn-weather-register_alias"></a>
+| function | |
+|---|---|
+| `weather.register_variant(name, when, use)` | when `when(x, z)` is true where the weather is shown, `use` (another weather's name) is shown instead. False if `name` isn't a weather |
+| `weather.register_alias(alias, name)` | `alias` then means `name` in `weather.set` and `/weather`. False if the alias is taken or `name` doesn't exist |
+
+<a id="weather-glass"></a>**Weather glass: blocks that react to the weather.** A block can swap for another while it rains or snows (wet glass, frosted glass, snow-covered roofs, puddles), and a block can let the weather pass through it.
+
+<a id="fn-weather-register_reaction"></a>
+```lua
+engine.register_block("glass",         0.8, 0.9, 1.0, "glass.png",         nil, { transparent = true })
+engine.register_block("glass_wet",     0.6, 0.7, 0.9, "glass_wet.png",     nil, { transparent = true })
+engine.register_block("glass_frosted", 0.9, 0.95, 1.0, "glass_frosted.png", nil, { transparent = true })
+
+weather.register_reaction("glass", {
+    blocks = { default = "glass", rain = "glass_wet", thunder = "glass_wet",
+               snow = "glass_frosted", blizzard = "glass_frosted" },   -- the block for each weather
+    exposed_only = true,   -- only with open sky above it: a glass roof, not a window inside a house
+    radius = 24,           -- around the player (up to 25)
+    interval = 2,          -- seconds between checks
+})
+
+engine.register_block("grate", 0.4, 0.4, 0.4, "grate.png", nil, { weather = "pass" })   -- rain and snow fall through
+```
+
+- `weather.register_reaction(id, def)`: `def.blocks[weather_name]` says which block shows in that weather; `default` is used for a weather not listed. Every block named in `blocks` is swapped for the right one, near the player, on the authority (singleplayer, host, server).
+- Blocks with `weather = "pass"` don't stop precipitation: rain falls on the block below them, and the ground under a grate gets wet.
+- It uses [`engine.find_blocks`](#fn-engine-find_blocks) and `engine.set_block`, so a mod can do the same for anything (crops that grow faster in rain).
+- Only the **weather** mod (`games/<game>/mods/weather` or `mods/weather`) provides `weather.*`; check `weather` is not nil.
+
+
 The `/weather [type [seconds]] | list | cycle on|off` command works in singleplayer and for operators on servers.
 
 <a id="aurora"></a><a id="fn-aurora-set_options"></a><a id="fn-aurora-start"></a><a id="fn-aurora-stop"></a><a id="fn-aurora-is_active"></a><a id="fn-aurora-is_visible"></a><a id="fn-aurora-on_change"></a>**Aurora nights** come from `mods/aurora` (switch it on for your game). Now and then a night has an aurora; whoever runs the world decides which nights, so every player on a server sees the same one, and each player's game shows it where your game says it can be seen, under a clear sky. Your game tunes it, like `weather.register`:
@@ -3504,6 +3781,54 @@ local anims = engine.load_animations("cow.bbmodel")   -- the animations saved in
 - **Java block models** made in Blockbench are moved so the middle of the block is where the model stands.
 - It looks and moves exactly as the same model does exported as `.geo.json` and `.animation.json`, so you can switch between them.
 - `mods/model_showcase` tries all of this: `/models` puts a player model and a test model in front of you, and `/models test` checks the import.
+
+<a id="models-in-code"></a>**Models written in the code (no file).** A block's or entity's `model` can be a table, and `engine.register_model` gives one a name:
+
+```lua
+-- Bedrock style: bones with cubes, 16 units per block, the middle of the cell is x = 0, z = 0
+engine.register_block("slab_model", 0.8, 0.8, 0.8, "stone.png", nil, {
+    model = { bones = { { name = "main", cubes = { { origin = { -8, 0, -8 }, size = { 16, 8, 16 }, uv = { 0, 0 } } } } } },
+})
+
+-- Minecraft block-model style: elements from 0 to 16, pictures named in `textures`
+engine.register_model("pillar", {
+    textures = { ["0"] = "stone" },
+    elements = { { from = { 6, 0, 6 }, to = { 10, 16, 10 },
+                   faces = { north = { texture = "#0" }, east = { texture = "#0" }, south = { texture = "#0" },
+                             west = { texture = "#0" }, up = { texture = "#0" }, down = { texture = "#0" } } } },
+})
+engine.register_block("pillar_block", 0.8, 0.8, 0.8, "stone.png", nil, { model = "pillar" })
+```
+
+<a id="fn-engine-register_model"></a>
+| function | |
+|---|---|
+| `engine.register_model(name, fileOrTable)` | names a model: a file path or a table. Blocks and entities then say `model = "name"` |
+| `engine.load_model(file \| name \| table [, texture [, scale]])` | loads a model for `engine.add_model`; takes a registered name or a table as well as a file |
+
+What the model loader accepts (for files too): `//` and `/* */` comments, trailing commas, a byte-order mark, Bedrock geometry (both the `minecraft:geometry` list and the old `geometry.name` form), a bare `{ "bones": [...] }` or `{ "cubes": [...] }`, Blockbench projects, and **plain Minecraft block models** (`elements`, `textures`, `faces`, `#0` picture references, faces without `uv`). A model that isn't valid says why in the console instead of silently drawing nothing.
+
+<a id="model-adapt"></a>**Cleaning up a model: `engine.model_adapt`.** Models exported from other tools sometimes need tidying. The adapter works on any model from any mod:
+
+<a id="fn-engine-model_adapt"></a><a id="fn-engine-model_adapt_file"></a><a id="fn-engine-adapt_json_model"></a><a id="fn-engine-translate_block_model"></a>
+| function | |
+|---|---|
+| `engine.model_adapt(src, opts)` | returns the cleaned model as a Lua **table** (nothing is written to disk), or `nil, error`. Use it straight in a block: `model = engine.model_adapt("models/tv.json", { unflip_bones = "screen" })` |
+| `engine.model_adapt_file(src, opts)` | the same, but writes a cleaned copy in `cache/models/` next to the game (never inside a mod's folder) and returns its **path**, or `nil, error` |
+| `engine.translate_block_model(opts)` | a block's `model` options in one table (`model`, `adapt = {...}` or `true`, ...); the file is found in the calling mod's folder |
+| `engine.adapt_json_model(src, ignored, unflip_keyboard)` | the older form, kept working: returns a path in `cache/models/` |
+
+`src` is a file path (as given, or inside the calling mod's folder) or JSON text that starts with `{`. `opts` (all optional):
+
+| option | meaning |
+|---|---|
+| `unflip_bones = "name"` or `{ "name", ... }` | cancel a 180-degree turn about Y that the exporter put on those bones |
+| `drop_bones = "name"` or `{ ... }` | remove bones (their children lose the parent) |
+| `scale = 1.0` | multiply every pivot, cube origin and size |
+| `offset = { x, y, z }` | move the whole model (model units) |
+| `snap_uv = true` | round UVs to quarter pixels (turn off with `false`) |
+
+Always done: a bone that is its own ancestor loses its parent, a missing `pivot` becomes `{0,0,0}`, a bone without cubes gets an empty list. Only **Bedrock-style** models are changed; Java and Blockbench models come back as they are, because the engine reads those itself.
 
 <a id="fn-hooks-on_update"></a><a id="fn-hooks-update_player_animation"></a>Use `on_update(dt)` to move them every frame. The player model is the global `g_PlayerModel`, and the engine calls `update_player_animation(dt, is_moving, pitch)`.
 
@@ -4341,6 +4666,8 @@ Define any of these as globals. Only the ones you need. If another mod may alrea
 | `render_*` / `handle_*` / `on_*_opened` | screens (section 14) |
 
 `lua_api.txt` lists them all and marks the ones your loaded mods define.
+
+Per-block functions (`on_rightclick`, `can_dig`, `on_timer`...) are **not** hooks: they go in the block's definition ([block callbacks](#block-callbacks)) and run before the matching global hook.
 
 ## 17. Multiplayer and servers
 

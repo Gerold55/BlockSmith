@@ -29,6 +29,15 @@
 #include <vector>
 #include "World.h"
 
+// A set of block ids (any id up to 65535); asking about an id it has never seen is just "no"
+struct BlockSet {
+    std::vector<bool> v;
+    bool operator[](size_t i) const { return i < v.size() && v[i]; }
+    void set(size_t i) { if (i >= v.size()) v.resize(i + 1, false); v[i] = true; }
+    void clear() { v.clear(); }
+    size_t size() const { return v.size(); }
+};
+
 class BlockModifiers {
 public:
     // engine.register_abm / engine.register_lbm go into `engine`
@@ -73,7 +82,7 @@ private:
         sol::protected_function action;
         float timer = 0.0f;
         // resolved block ids (refreshed when blocks are registered later)
-        std::array<bool, 256> isNode{}, isNeighbor{}, isWithout{};
+        BlockSet isNode, isNeighbor, isWithout;
         bool anyNeighbor = false, anyWithout = false;
     };
     struct LBM {
@@ -81,7 +90,7 @@ private:
         std::vector<std::string> nodes;
         bool everyLoad = false;
         sol::protected_function action;
-        std::array<bool, 256> isNode{};
+        BlockSet isNode;
     };
     struct RandomTick {
         std::string label;
@@ -89,7 +98,8 @@ private:
         sol::protected_function action;
     };
     std::vector<RandomTick> m_randomTicks;
-    std::array<std::vector<int>, 256> m_tickByBlock;    // block id -> random ticks for it
+    std::vector<std::vector<int>> m_tickByBlock;    // block id -> random ticks for it
+    const std::vector<int>& tickers(size_t id) const { static const std::vector<int> none; return id < m_tickByBlock.size() ? m_tickByBlock[id] : none; }
     bool m_anyTickable = false;
     double m_tickCarry = 0.0;                          // part-ticks owed (the game's tick isn't 1/20 s)
     uint64_t m_randomTicksRun = 0;
@@ -108,7 +118,7 @@ private:
     std::vector<World::ChunkCoord> m_scanChunks;
     size_t m_scanNext = 0;
     std::vector<int> m_scanDue;
-    std::array<std::vector<int>, 256> m_byBlock;   // block id -> due ABMs wanting it (this scan)
+    std::vector<std::vector<int>> m_byBlock;   // block id -> due ABMs wanting it (this scan)
 
     // Once-only LBMs: the chunks each has done (by name)
     std::map<std::string, std::set<std::pair<int, int>>> m_lbmDone;

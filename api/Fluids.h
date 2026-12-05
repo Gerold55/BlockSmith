@@ -37,8 +37,8 @@ struct FluidDef {
     float swimSpeed = 2.2f;      // movement speed while in it (blocks/s)
 
     // Filled by FluidRegistry::refresh() from the block names (0 = block doesn't exist)
-    uint8_t sourceId = 0;
-    uint8_t flowingId = 0;
+    BlockId sourceId = 0;
+    BlockId flowingId = 0;
 };
 
 // What happens when one fluid touches another, e.g. lava next to water.
@@ -76,8 +76,8 @@ public:
     void reset();
 
     // The fluid a block belongs to (source or flowing block), or nullptr. Valid after refresh().
-    const FluidDef* forBlock(uint8_t blockId) const {
-        const int i = m_byBlock[blockId];
+    const FluidDef* forBlock(BlockId blockId) const {
+        const int i = blockId < m_byBlock.size() ? m_byBlock[blockId] : -1;
         return i < 0 ? nullptr : &m_fluids[static_cast<size_t>(i)];
     }
     const FluidDef* byName(const std::string& name) const;
@@ -85,7 +85,7 @@ public:
     const FluidReaction* reaction(const std::string& fluid, const std::string& touching) const;
 
     // Reads a cell's fluid state from its block id and metadata.
-    FluidCell cell(uint8_t blockId, uint8_t meta) const;
+    FluidCell cell(BlockId blockId, uint8_t meta) const;
 
     // Surface height (0..1) of a fluid cell, Minecraft's heights: sources 8/9 of a block,
     // each level lower by an even share, falling fluid as high as a source.
@@ -95,7 +95,7 @@ private:
     FluidRegistry();
     std::vector<FluidDef> m_fluids;
     std::vector<FluidReaction> m_reactions;
-    std::array<int, 256> m_byBlock{};
+    std::vector<int> m_byBlock = std::vector<int>(256, -1);   // block id -> fluid index
     bool m_refreshed = false;
 };
 

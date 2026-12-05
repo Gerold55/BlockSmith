@@ -78,12 +78,15 @@ public:
     // A block that starts falling leaves the world and moves smoothly as one of these, then is
     // placed where it lands. The game draws them (see main.cpp); a server tells its players
     // when one starts (takeFallingStarts), and their games animate it too (addFallingVisual).
-    struct FallingInfo { uint8_t id; uint8_t meta; glm::vec3 pos; };   // pos: the block's bottom corner
+    struct FallingInfo { BlockId id; uint8_t meta; glm::vec3 pos; };   // pos: the block's bottom corner
+
     std::vector<FallingInfo> fallingBlocks() const;
-    struct FallingStart { glm::ivec3 cell; uint8_t id; uint8_t meta; };
+    struct FallingStart { glm::ivec3 cell; BlockId id; uint8_t meta; };
+
     std::vector<FallingStart> takeFallingStarts() { std::vector<FallingStart> out; out.swap(m_fallingStarts); return out; }
     // (remote worlds) a block the server says started falling: shown falling, never placed
-    void addFallingVisual(const glm::ivec3& cell, uint8_t id, uint8_t meta);
+    void addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta);
+
     // Lands every block still in the air at once (before saving a world that's being closed)
     void finishFalling();
     // Nothing above this block up to the top of the world (rain and snow reach it)
@@ -159,12 +162,19 @@ public:
     // and show this. Cleared by reset().
     const std::string& fatalError() const { return m_fatalError; }
 
-    uint8_t getBlockAt(const glm::ivec3& loc) const;
-    void setBlockAt(const glm::ivec3& loc, uint8_t blockId);
+    BlockId getBlockAt(const glm::ivec3& loc) const;
+
+    void setBlockAt(const glm::ivec3& loc, BlockId blockId);
+
     uint8_t getMetadataAt(const glm::ivec3& loc) const;
     void setMetadataAt(const glm::ivec3& loc, uint8_t meta);
     // Block and metadata in one change (one network update, one remesh).
-    void setBlockWithMetaAt(const glm::ivec3& loc, uint8_t blockId, uint8_t meta);
+    void setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta);
+
+    // Multi-part blocks (Multiblock.h): breaking or replacing one part removes the others
+    // (see setBlockAt). Whether all parts of the group the block at `loc` belongs to are in place.
+    bool multipartComplete(const glm::ivec3& loc) const;
+
 
     // The chunk at a chunk coordinate, or nullptr if it isn't loaded.
     const ChunkData* chunkData(const ChunkCoord& c) const;
@@ -189,7 +199,8 @@ public:
     int groundHeightAt(int x, int z) const;
 
     // ---------------- Multiplayer ----------------
-    struct BlockChange { glm::ivec3 pos; uint8_t id; uint8_t meta; };
+    struct BlockChange { glm::ivec3 pos; BlockId id; uint8_t meta; };
+
 
     // Remote mode (joined a server): this world never generates, loads, saves or unloads
     // chunks itself - the server sends them. Local edits are kept as predictions and queued
@@ -201,7 +212,8 @@ public:
     void insertChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk);
     void removeChunk(int cx, int cz);
     // Applies a block the server says changed (not queued as a local edit).
-    void applyNetworkBlock(const glm::ivec3& loc, uint8_t id, uint8_t meta);
+    void applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta);
+
 
     // Block text (signs: ChunkData.h's BlockText). nullptr = none, or not loaded. Setting it (or
     // clearing it) is saved with the chunk; while recording changes (hosting, the server) the
@@ -291,6 +303,11 @@ public:
     std::unordered_map<ChunkCoord, std::shared_ptr<ChunkData>, PairHash> chunks;
 
 private:
+    // Multi-part blocks: the block at `loc` was `oldId`/`oldMeta` and has changed
+    void multipartChanged(const glm::ivec3& loc, BlockId oldId, uint8_t oldMeta);
+    // A loaded chunk: parts whose partner is gone (its chunk was loaded at the time) are removed
+    void repairMultiparts(ChunkData& chunk);
+
     ChunkData* chunkAt(const glm::ivec3& loc) const;
     void markDirty(int cx, int cz);
     void markBlockChanged(const glm::ivec3& loc);
@@ -383,14 +400,14 @@ private:
     std::string m_dimension;      // "" = the overworld
     DimensionType m_dimType;
     void lightChunkAdded(ChunkData& chunk);
-    void lightBlockChanged(const glm::ivec3& loc, uint8_t oldId);
+    void lightBlockChanged(const glm::ivec3& loc, BlockId oldId);
 
     // Falling blocks: cells to check after a change, and blocks on their way down
     struct FallingBlock {
         int x, z;            // the column it falls in
         float y;             // its bottom (whole block units: y = 10 is exactly cell 10)
         float speed;         // blocks per second, downwards
-        uint8_t id, meta;
+        BlockId id; uint8_t meta;
         bool visualOnly;     // a remote world's copy: shown, never placed
         float landedFor;     // (visual copies) seconds resting where it landed, waiting for the server
     };

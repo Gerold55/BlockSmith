@@ -14,13 +14,13 @@ constexpr float kPieceSize = 0.25f;   // block bits show a quarter-width piece o
 // Particles stop against anything you can't walk through (plants, water and air let them by)
 bool solidAt(const World& world, const glm::vec3& p) {
     const glm::ivec3 c(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)));
-    const uint8_t id = world.getBlockAt(c);
+    const BlockId id = world.getBlockAt(c);
     if (id == 0) return false;
     const BlockProperty& b = BlockRegistry::getInstance().getBlock(id);
     return b.isWalkable && b.pattern != "plantlike";
 }
 
-glm::vec3 blockTint(uint8_t blockId, float texLayer) {
+glm::vec3 blockTint(BlockId blockId, float texLayer) {
     if (blockId == 0) return glm::vec3(1.0f);
     const auto& block = BlockRegistry::getInstance().getBlock(blockId);
     for (const auto& f : block.faces) {
@@ -64,7 +64,7 @@ void ParticleSystem::burst(const ParticleSpec& p, int count, const glm::vec3& sp
     }
 }
 
-void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, float texLayer) {
+void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;   // block has no texture
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -84,7 +84,7 @@ void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, 
     }
 }
 
-void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, uint8_t blockId, float texLayer) {
+void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -101,7 +101,7 @@ void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec
     spawn(s);
 }
 
-void ParticleSystem::spawnFootParticles(const glm::vec3& feet, uint8_t blockId, float texLayer, int count, float speed) {
+void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };

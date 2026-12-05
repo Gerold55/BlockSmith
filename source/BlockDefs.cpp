@@ -1,7 +1,10 @@
 #include "BlockDefs.h"
+#include "Multiblock.h"
 #include "Block.h"
 #include "LuaValueCodec.h"
+#include "LuaJson.h"
 #include "Types.h"
+#include "SelectionBox.h"
 #include "TextureAnim.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -10,7 +13,7 @@
 #include <iostream>
 
 namespace {
-uint8_t g_NextBlockId = 1;   // 0 is air
+unsigned g_NextBlockId = 1;   // 0 is air; ids go up to kMaxBlockId (65535)
 }
 
 static std::vector<BlockDefRecord>& defLog() { static std::vector<BlockDefRecord> v; return v; }
@@ -20,6 +23,7 @@ void resetBlockDefinitions() {
     g_NextBlockId = 1;
     defLog().clear();
     BlockRegistry::getInstance().reset();
+    multiblock::Registry::get().reset();
 }
 
 void applyDigProperties(BlockProperty& block, const sol::table& props) {
@@ -200,16 +204,40 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             if (rec.payload.size() <= luacodec::kMaxBytes) defLog().push_back(std::move(rec));
         }
     }
+
+    std::string modelPath, itemModelPath;
+    if (propsTable.has_value()) {
+        sol::table props = propsTable.value();
+        {   // item_model: the same forms as model
+            sol::object io = props["item_model"];
+            if (io.is<std::string>()) itemModelPath = io.as<std::string>();
+            else if (io.is<sol::table>()) itemModelPath = "inline:" + luajson::toJson(io).dump();
+        }
+        // model = "file.json" | "registered_name" | { ...the model written out in the code... }
+        sol::object mo = props["model"];
+        if (mo.is<std::string>()) {
+            modelPath = mo.as<std::string>();
+        } else if (mo.is<sol::table>()) {
+            modelPath = "inline:" + luajson::toJson(mo).dump();
+        }
+    }
+
     float animFrameTime = 0.0f;
     if (propsTable) {
         sol::object a = (*propsTable)["animation"];
         if (a.is<double>()) animFrameTime = static_cast<float>(a.as<double>());
-        else if (a.is<sol::table>()) animFrameTime = a.as<sol::table>().get_or("frame_time", 0.1f);
+        else if (a.is<sol::table>()) {
+            sol::table at = a.as<sol::table>();
+            // frame_time = seconds a frame shows; or length = seconds the whole strip takes (the engine divides by the frames)
+            if (at["frame_time"].valid()) animFrameTime = at.get_or("frame_time", 0.1f);
+            else if (at["length"].valid()) animFrameTime = -std::clamp(at.get_or("length", 1.0f), 0.05f, 600.0f);
+            else animFrameTime = 0.1f;
+        }
         else if (a.is<bool>() && a.as<bool>()) animFrameTime = 0.1f;
-        if (animFrameTime > 0.0f) animFrameTime = std::clamp(animFrameTime, 0.02f, 60.0f);
+        if (animFrameTime > 0.0f) animFrameTime = std::clamp(animFrameTime, 0.02f, 600.0f);   // (negative: a `length`, kept as it is)
     }
     const auto loadTextureToLayer = [&](const std::string& file) {
-        if (animFrameTime <= 0.0f || file.empty()) return loadPicture(file);
+        if (animFrameTime == 0.0f || file.empty()) return loadPicture(file);
         return loadPicture(file + "\x1f" "anim=" + std::to_string(animFrameTime));
     };
     if (r > 1.0f || g > 1.0f || b > 1.0f) {
@@ -220,34 +248,52 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
 
     // Registering a name twice keeps its first id (a second id would leave blocks in the
     // world, and anything that looked the id up earlier, pointing at the wrong block).
-    // Ids are one byte: past 255 blocks a new one would overwrite block 0, 1, 2...
-    const uint8_t existing = BlockRegistry::getInstance().getBlockId(name);
+    // Ids are 16 bits: past kMaxBlockId (65535) blocks there is no id left to give
+    const BlockId existing = BlockRegistry::getInstance().getBlockId(name);
     if (existing != 0 && name != "air") {   // (air is the engine's own block 0: a game setting it up is normal)
         std::cerr << "[Block] '" << name << "' is registered more than once - keeping id "
                   << static_cast<int>(existing) << " and updating its settings" << std::endl;
-    } else if (name != "air" && g_NextBlockId == 0) {
-        std::cerr << "[Block] Too many blocks (255 max) - '" << name << "' was not registered" << std::endl;
+    } else if (name != "air" && g_NextBlockId > kMaxBlockId) {
+        std::cerr << "[Block] Too many blocks (65535 max) - '" << name << "' was not registered" << std::endl;
         return;
     }
+    if (propsTable.has_value()) {   // engine.registered_blocks[name] = the definition (its on_place, on_rightclick... callbacks live there)
+        sol::state_view sv(propsTable->lua_state());
+        sol::table eng = sv["engine"];
+        if (eng.valid()) {
+            sol::object reg = eng["registered_blocks"];
+            if (!reg.is<sol::table>()) { eng["registered_blocks"] = sv.create_table(); reg = eng["registered_blocks"]; }
+            reg.as<sol::table>()[name] = *propsTable;
+        }
+    }
     BlockProperty block;
-    block.id = (existing != 0 || name == "air") ? existing : g_NextBlockId++;
+    block.id = (existing != 0 || name == "air") ? existing : static_cast<BlockId>(g_NextBlockId++);
     block.name = name;
     block.defaultTint = glm::vec3(r, g, b);
+    block.modelPath = modelPath;
+    block.itemModelPath = itemModelPath;
 
     bool shouldTint = (name == "grass" || name == "short_grass");
 
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
-        block.isTransparent = props.get_or("transparent", false);
+        const bool hasModel = !block.modelPath.empty();
+        block.isTransparent = props.get_or("transparent", hasModel);
         block.isCutout      = props.get_or("cutout", false);
         block.isWalkable    = props.get_or("walkable", (name != "air" && name != "water" && name != "flowing_water" && name != "short_grass" && name != "flower_red"));
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
         {
-            const std::string pat = props.get_or("pattern", std::string("cube"));
+            const std::string pat = props.get_or("pattern", std::string(hasModel ? "custom_model" : "cube"));
             block.holdsText = props.get_or("text", pat == "sign" || pat == "wall_sign");
+            block.pattern = pat;
         }
         block.hasGravity    = props.get_or("gravity", false);
-        block.pattern       = props.get_or("pattern", std::string("cube"));
+        {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
+            const sol::object w = props["weather"];
+            if (w.is<std::string>()) block.weatherPass = w.as<std::string>() == "pass";
+            else block.weatherPass = props.get_or("weather_pass", false);
+        }
+        applySelectionBox(block, props);
         // mirror = true (MirrorShape.h): a thin panel on the wall whose front reflects the room;
         // the block's picture is its frame (see-through pixels are the glass)
         {
@@ -269,7 +315,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         {
             // rotation = "axis" (BlockShape.h): a log, lying along the face it's put against
             const std::string rot = props.get_or("rotation", std::string());
-            block.rotation = rot == "axis" ? 3 : 0;
+            block.rotation = rot == "axis" ? 3 : rot == "facing" ? 4 : rot == "facing_all" ? 5 : 0;
             block.waterloggable = props.get_or("waterloggable", true);
             block.stairsConnect = props.get_or("stairs_connect", true);
             if (block.pattern == "layers") {        // layers = { max = 8, soft = true } (BlockShape.h)
@@ -344,6 +390,10 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.faces[2].baseLayer = topL;
         block.faces[3].baseLayer = botL;
         block.faces[0].baseLayer = block.faces[1].baseLayer = block.faces[4].baseLayer = block.faces[5].baseLayer = sideL;
+        {   // front = the picture of the front face of a block that turns (rotation = "facing" / "facing_all")
+            sol::optional<std::string> front = t["front"];
+            if (front.has_value()) block.faces[5].baseLayer = loadTextureToLayer(front.value());
+        }
 
         if (shouldTint) {
             if (name == "grass") block.faces[2].tintBase = true;

@@ -6,6 +6,7 @@
 #include "CaveGenerator.h"
 #include "ChunkGenerator.h"
 #include "Fluids.h"
+#include "Multiblock.h"
 #include "SafeReplace.h"
 #include <algorithm>
 #include <chrono>
@@ -32,7 +33,7 @@ constexpr int kUnloadMargin = 2;              // chunks beyond render distance b
 
 // Chunk save file format
 constexpr uint32_t kChunkMagic   = 0x32435856;  // "VXC2"
-constexpr uint16_t kChunkVersion = 1;
+constexpr uint16_t kChunkVersion = 2;       // 2: block ids are 16 bits (1: one byte; still read)
 // Optional section after the blocks: biome colours ("TINT", then per channel: u8 channel,
 // 256 x RGB). Older readers stop after the blocks, so files stay compatible both ways.
 constexpr uint32_t kTintMagic    = 0x544E4954;  // "TINT"
@@ -466,6 +467,7 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     chunks[ChunkCoord{cx, cz}] = std::move(chunk);
     linkChunk(cx, cz);
     lightChunkAdded(added);
+    repairMultiparts(added);
     // The new chunk and its neighbors need (re)meshing so border faces cull correctly.
     markDirty(cx, cz);
     markDirty(cx - 1, cz);
@@ -757,8 +759,9 @@ std::string World::chunkPath(int cx, int cz) const {
 
 // File layout (little-endian):
 //   u32 magic, u16 version, u16 width, u16 height
-//   u16 paletteCount, then per entry: u8 id, u8 nameLength, name bytes
-//   runs until the chunk is full: u16 count, u8 blockId, u8 metadata
+//   u16 paletteCount, then per entry: u16 id, u8 nameLength, name bytes
+//   runs until the chunk is full: u16 count, u16 blockId, u8 metadata
+// (version 1 had u8 ids in both places)
 // Cells are stored y-major, then z, then x.
 // The palette stores block NAMES, so saves still load correctly if mods
 // are added/removed and block ids shift.
@@ -768,22 +771,24 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
     // Run-length encode (id, meta) pairs
     std::vector<uint8_t> runs;
     runs.reserve(4096);
-    bool used[256] = {};
+    std::vector<bool> used(std::max<size_t>(256, registry.getAllBlocks().size()), false);
 
     uint16_t runLen = 0;
-    uint8_t runId = 0, runMeta = 0;
+    BlockId runId = 0;
+    uint8_t runMeta = 0;
     auto flush = [&]() {
         if (runLen == 0) return;
         put16(runs, runLen);
-        runs.push_back(runId);
+        put16(runs, runId);
         runs.push_back(runMeta);
     };
 
     for (int y = 0; y < CHUNK_HEIGHT; ++y) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
             for (int x = 0; x < CHUNK_WIDTH; ++x) {
-                const uint8_t id = chunk.getLocalBlock(x, y, z);
+                const BlockId id = chunk.getLocalBlock(x, y, z);
                 const uint8_t meta = chunk.getLocalMetadata(x, y, z);
+                if (id >= used.size()) used.resize(static_cast<size_t>(id) + 1, false);
                 used[id] = true;
                 if (runLen > 0 && id == runId && meta == runMeta && runLen < 0xFFFF) {
                     ++runLen;
@@ -806,13 +811,13 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
     put16(out, static_cast<uint16_t>(CHUNK_WIDTH));
     put16(out, static_cast<uint16_t>(CHUNK_HEIGHT));
 
-    std::vector<uint8_t> paletteIds;
-    for (int id = 1; id < 256; ++id) if (used[id]) paletteIds.push_back(static_cast<uint8_t>(id));
+    std::vector<BlockId> paletteIds;
+    for (size_t id = 1; id < used.size(); ++id) if (used[id]) paletteIds.push_back(static_cast<BlockId>(id));
     put16(out, static_cast<uint16_t>(paletteIds.size()));
-    for (uint8_t id : paletteIds) {
+    for (BlockId id : paletteIds) {
         std::string name = registry.getBlock(id).name;
         if (name.size() > 255) name.resize(255);
-        out.push_back(id);
+        put16(out, id);
         out.push_back(static_cast<uint8_t>(name.size()));
         out.insert(out.end(), name.begin(), name.end());
     }
@@ -986,20 +991,23 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
 
 bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
     if (d.size() < 12) return false;
-    if (get32(d, 0) != kChunkMagic || get16(d, 4) != kChunkVersion) return false;
+    if (get32(d, 0) != kChunkMagic) return false;
+    const uint16_t version = get16(d, 4);
+    if (version != 1 && version != kChunkVersion) return false;     // (1: one byte per block id)
+    const bool wide = version >= 2;
     if (get16(d, 6) != CHUNK_WIDTH || get16(d, 8) != CHUNK_HEIGHT) return false;
 
     // Palette: saved id -> current id (looked up by name)
     auto& registry = BlockRegistry::getInstance();
-    uint8_t remap[256] = {};   // unknown blocks become air
+    std::vector<BlockId> remap(wide ? 65536 : 256, 0);   // unknown blocks become air
     size_t p = 10;
     const uint16_t paletteCount = get16(d, p);
     p += 2;
     for (uint16_t i = 0; i < paletteCount; ++i) {
-        if (p + 2 > d.size()) return false;
-        const uint8_t savedId = d[p];
-        const uint8_t len = d[p + 1];
-        p += 2;
+        if (p + (wide ? 3 : 2) > d.size()) return false;
+        const unsigned savedId = wide ? get16(d, p) : d[p];
+        const uint8_t len = d[p + (wide ? 2 : 1)];
+        p += wide ? 3 : 2;
         if (p + len > d.size()) return false;
         const std::string name(d.begin() + p, d.begin() + p + len);
         p += len;
@@ -1015,11 +1023,13 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
 
     // Runs
     int cell = 0;
-    while (cell < kChunkCells && p + 4 <= d.size()) {
+    const size_t runSize = wide ? 5 : 4;
+    while (cell < kChunkCells && p + runSize <= d.size()) {
         const uint16_t count = get16(d, p);
-        const uint8_t id = remap[d[p + 2]];
-        const uint8_t meta = d[p + 3];
-        p += 4;
+        const unsigned rawId = wide ? get16(d, p + 2) : d[p + 2];
+        const BlockId id = rawId < remap.size() ? remap[rawId] : 0;
+        const uint8_t meta = d[p + (wide ? 4 : 3)];
+        p += runSize;
 
         for (uint16_t i = 0; i < count && cell < kChunkCells; ++i, ++cell) {
             if (id == 0 && meta == 0) continue;   // new chunks start as air
@@ -1184,7 +1194,7 @@ void World::noteFluidChange(const glm::ivec3& loc) {
 // Air, a fluid, or something you walk through (grass, flowers, torches - they're crushed)
 bool World::canFallInto(const glm::ivec3& p) const {
     if (p.y < 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) return false;   // unloaded: wait
-    const uint8_t id = getBlockAt(p);
+    const BlockId id = getBlockAt(p);
     if (id == 0) return true;
     if (FluidRegistry::get().forBlock(id)) return true;
     return !BlockRegistry::getInstance().getBlock(id).isWalkable;
@@ -1199,7 +1209,7 @@ std::vector<World::FallingInfo> World::fallingBlocks() const {
     return out;
 }
 
-void World::addFallingVisual(const glm::ivec3& cell, uint8_t id, uint8_t meta) {
+void World::addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta) {
     if (m_falling.size() >= 4096 || id == 0) return;
     m_falling.push_back(FallingBlock{ cell.x, cell.z, static_cast<float>(cell.y), 0.0f, id, meta, true, 0.0f });
 }
@@ -1259,7 +1269,7 @@ void World::updateFalling(float dt) {
         checks.swap(m_fallChecks);
         for (const auto& p : checks) {
             if (p.y <= 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) continue;
-            const uint8_t id = getBlockAt(p);
+            const BlockId id = getBlockAt(p);
             if (id == 0 || !reg.getBlock(id).hasGravity) continue;
             if (!canFallInto(p + glm::ivec3(0, -1, 0))) continue;
             if (m_falling.size() >= 4096) break;
@@ -1301,7 +1311,7 @@ void World::finishFalling() {
 // Block and metadata access
 // ---------------------------------------------------------------------------
 
-uint8_t World::getBlockAt(const glm::ivec3& loc) const {
+BlockId World::getBlockAt(const glm::ivec3& loc) const {
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return 0;
     const ChunkData* chunk = chunkAt(loc);
     if (!chunk) return 0;
@@ -1309,12 +1319,13 @@ uint8_t World::getBlockAt(const glm::ivec3& loc) const {
                            positiveMod(loc.z, CHUNK_WIDTH));
 }
 
-void World::setBlockAt(const glm::ivec3& loc, uint8_t blockId) {
+void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
 
-    const uint8_t oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    const BlockId oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    const uint8_t oldMeta = chunk->getMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
     chunk->setBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y,
                     positiveMod(loc.z, CHUNK_WIDTH), blockId);
     lightBlockChanged(loc, oldId);
@@ -1327,6 +1338,7 @@ void World::setBlockAt(const glm::ivec3& loc, uint8_t blockId) {
     markModified(loc);
     noteFluidChange(loc);
     recordChange(loc);
+    multipartChanged(loc, oldId, oldMeta);
 }
 
 uint8_t World::getMetadataAt(const glm::ivec3& loc) const {
@@ -1337,17 +1349,101 @@ uint8_t World::getMetadataAt(const glm::ivec3& loc) const {
                               positiveMod(loc.z, CHUNK_WIDTH));
 }
 
-void World::setBlockWithMetaAt(const glm::ivec3& loc, uint8_t blockId, uint8_t meta) {
+void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta) {
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
-    const uint8_t oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    const BlockId oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    const uint8_t oldMeta = chunk->getMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
     chunk->setBlockWithMeta(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), blockId, meta);
     lightBlockChanged(loc, oldId);
     markBlockChanged(loc);
     markModified(loc);
     noteFluidChange(loc);
     recordChange(loc);
+    multipartChanged(loc, oldId, oldMeta);
+}
+
+// ---------------------------------------------------------------------------
+// Multi-part blocks (Multiblock.h)
+// ---------------------------------------------------------------------------
+
+// Part `loc` of a group was something else before this change: take the other parts with it.
+// Only the part that was changed is the caller's business (its drops, its sounds); the others go
+// quietly, so a bed drops one bed and a door one door.
+void World::multipartChanged(const glm::ivec3& loc, BlockId oldId, uint8_t oldMeta) {
+    namespace mb = multiblock;
+    const mb::Registry& reg = mb::Registry::get();
+    if (m_remote || !reg.isPartBlock(oldId)) return;       // (a client waits for the server's changes)
+    int g, p;
+    if (!reg.identify(oldId, oldMeta, g, p)) return;
+    const int facing = oldMeta & 3;
+    {   // still the same part (a door opening, a bed being slept in)? Nothing to do
+        int g2, p2;
+        const BlockId nowId = getBlockAt(loc);
+        const uint8_t nowMeta = getMetadataAt(loc);
+        if (reg.identify(nowId, nowMeta, g2, p2) && g2 == g && p2 == p && (nowMeta & 3) == facing) return;
+    }
+    const mb::Group& grp = reg.group(g);
+    for (size_t i = 0; i < grp.parts.size(); ++i) {
+        if (static_cast<int>(i) == p) continue;
+        const glm::ivec3 at = mb::partPos(grp, p, loc, static_cast<int>(i), facing);
+        const mb::Part& other = grp.parts[i];
+        if (getBlockAt(at) != other.id) continue;
+        const uint8_t m = getMetadataAt(at);
+        if ((m & 3) != facing || (m & other.mask) != other.value) continue;
+        setBlockAt(at, 0);                                  // (its own change looks for the rest: nothing is left to find)
+    }
+}
+
+bool World::multipartComplete(const glm::ivec3& loc) const {
+    namespace mb = multiblock;
+    const mb::Registry& reg = mb::Registry::get();
+    const BlockId id = getBlockAt(loc);
+    const uint8_t meta = getMetadataAt(loc);
+    int g, p;
+    if (!reg.identify(id, meta, g, p)) return true;
+    const mb::Group& grp = reg.group(g);
+    for (size_t i = 0; i < grp.parts.size(); ++i) {
+        if (static_cast<int>(i) == p) continue;
+        const glm::ivec3 at = mb::partPos(grp, p, loc, static_cast<int>(i), meta & 3);
+        if (getBlockAt(at) != grp.parts[i].id) return false;
+        const uint8_t m = getMetadataAt(at);
+        if ((m & 3) != (meta & 3) || (m & grp.parts[i].mask) != grp.parts[i].value) return false;
+    }
+    return true;
+}
+
+// A part saved without its partner (the partner's chunk wasn't loaded when it was broken, or the
+// game stopped half way) would be a door with no other half. When the partner's chunk is loaded
+// and the partner isn't there, the leftover goes.
+void World::repairMultiparts(ChunkData& chunk) {
+    namespace mb = multiblock;
+    const mb::Registry& reg = mb::Registry::get();
+    if (m_remote || !reg.any()) return;
+    std::vector<glm::ivec3> orphans;
+    for (int x = 0; x < CHUNK_WIDTH; ++x)
+        for (int z = 0; z < CHUNK_WIDTH; ++z)
+            for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+                const BlockId id = chunk.getLocalBlock(x, y, z);
+                if (!reg.isPartBlock(id)) continue;
+                const uint8_t meta = chunk.getMetadata(x, y, z);
+                int g, p;
+                if (!reg.identify(id, meta, g, p)) continue;
+                const mb::Group& grp = reg.group(g);
+                const glm::ivec3 here(chunk.chunkX * CHUNK_WIDTH + x, y, chunk.chunkZ * CHUNK_WIDTH + z);
+                for (size_t i = 0; i < grp.parts.size(); ++i) {
+                    if (static_cast<int>(i) == p) continue;
+                    const glm::ivec3 at = mb::partPos(grp, p, here, static_cast<int>(i), meta & 3);
+                    if (at.y < 0 || at.y >= CHUNK_HEIGHT || !isLoaded(at)) continue;   // (can't tell yet)
+                    const uint8_t m = getMetadataAt(at);
+                    if (getBlockAt(at) != grp.parts[i].id || (m & 3) != (meta & 3) || (m & grp.parts[i].mask) != grp.parts[i].value) {
+                        orphans.push_back(here);
+                        break;
+                    }
+                }
+            }
+    for (const glm::ivec3& o : orphans) setBlockAt(o, 0);
 }
 
 void World::setMetadataAt(const glm::ivec3& loc, uint8_t meta) {
@@ -1472,7 +1568,7 @@ void World::removeChunk(int cx, int cz) {
     chunks.erase(it);
 }
 
-void World::applyNetworkBlock(const glm::ivec3& loc, uint8_t id, uint8_t meta) {
+void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     // A falling block of ours (shown since the server said it started falling) has landed here:
     // the real block takes over from the moving copy
@@ -1491,7 +1587,7 @@ void World::applyNetworkBlock(const glm::ivec3& loc, uint8_t id, uint8_t meta) {
     const int lx = positiveMod(loc.x, CHUNK_WIDTH);
     const int lz = positiveMod(loc.z, CHUNK_WIDTH);
     if (chunk->getLocalBlock(lx, loc.y, lz) == id && chunk->getLocalMetadata(lx, loc.y, lz) == meta) return;
-    const uint8_t oldId = chunk->getLocalBlock(lx, loc.y, lz);
+    const BlockId oldId = chunk->getLocalBlock(lx, loc.y, lz);
     chunk->setBlockWithMeta(lx, loc.y, lz, id, meta);
     lightBlockChanged(loc, oldId);
     markBlockChanged(loc);
@@ -1521,7 +1617,7 @@ float World::areaLoadProgress(const glm::vec3& pos, int radius) const {
 // First air block above the highest walkable block in this column, or -1 if none is loaded.
 int World::groundHeightAt(int x, int z) const {
     for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
-        const uint8_t id = getBlockAt(glm::ivec3(x, y, z));
+        const BlockId id = getBlockAt(glm::ivec3(x, y, z));
         if (id == 0) continue;
         if (BlockRegistry::getInstance().getBlock(id).isWalkable) {
             return y + 1;
@@ -1570,7 +1666,7 @@ void World::lightChunkAdded(ChunkData& chunk) {
     markLightTouched();
 }
 
-void World::lightBlockChanged(const glm::ivec3& loc, uint8_t oldId) {
+void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
     if (!m_light) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk || !chunk->hasLight()) return;
@@ -1658,7 +1754,7 @@ size_t World::writeRegion(const Region& r, const glm::ivec3& origin, bool withAi
                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
                 if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
                 const size_t i = r.index(x, y, z);
-                const uint8_t id = r.ids[i], meta = r.metas[i];
+                const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
                 if (id == 0 && !withAir) continue;
                 if (!chunkAt(p)) {
                     if (complete) return changed;

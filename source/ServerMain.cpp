@@ -1226,13 +1226,13 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
                                           static_cast<uint8_t>(meta & 0xFF));
         };
         engine["is_opaque"] = [&ctx](int x, int y, int z) {      // (see the game's engine.is_opaque)
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             if (id == 0 || FluidRegistry::get().forBlock(id)) return false;
             const auto& b = BlockRegistry::getInstance().getBlock(id);
             return b.isWalkable && !b.isTransparent && !b.isCutout;
         };
         engine["is_replaceable"] = [&ctx](int x, int y, int z) {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             if (id == 0) return true;
             const auto& prop = BlockRegistry::getInstance().getBlock(id);
             return FluidRegistry::get().forBlock(id) != nullptr || prop.pattern == "plantlike";
@@ -1241,7 +1241,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
             ctx.here()->setBlockAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name));
         };
         engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name;
         };
     }
@@ -1622,7 +1622,7 @@ int main(int argc, char** argv) {
             return { std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l)))), light::sky(l) >= 15 };
         }
         for (int yy = y + 1; yy < CHUNK_HEIGHT; ++yy) {
-            const uint8_t id = world.getBlockAt(glm::ivec3(x, yy, z));
+            const BlockId id = world.getBlockAt(glm::ivec3(x, yy, z));
             const auto& bp = BlockRegistry::getInstance().getBlock(id);
             if (id != 0 && !bp.isTransparent && !bp.isCutout && bp.isWalkable) return { 0, false };   // (leaves, glass, plants let light through)
         }
@@ -1896,14 +1896,14 @@ int main(int argc, char** argv) {
     // A player broke or placed a block: on_block_broken(x, y, z, block, meta, player) /
     // on_block_placed(x, y, z, block, player) - the same hooks as in singleplayer, so mods like
     // leaf decay work on servers (the server is the one that decides)
-    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId) {
+    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId) {
         if (FluidRegistry::get().forBlock(oldId) || FluidRegistry::get().forBlock(newId)) return;
         ctx.api.edited(name, pos, oldId, newId);
     };
     // Spawn protection (server.conf spawn_protection), then mods: can_edit_block may refuse an
     // edit. As in Minecraft it only applies once there are operators, and operators may build.
-    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                         uint8_t newId, uint8_t newMeta) -> std::string {
+    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+                         BlockId newId, uint8_t newMeta) -> std::string {
         const int r = config.spawnProtection;
         if (r > 0 && !ops.entries.empty() && !ops.has(name) &&
             std::abs(pos.x - config.spawnX) <= r && std::abs(pos.z - config.spawnZ) <= r) {
@@ -2995,7 +2995,7 @@ int main(int argc, char** argv) {
             static std::vector<std::string> items;
             if (items.empty()) {
                 for (int id = 1; id < 256; ++id) {
-                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<uint8_t>(id)).name;
+                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<BlockId>(id)).name;
                     if (!n.empty() && n != "air") items.push_back(n);
                 }
             }

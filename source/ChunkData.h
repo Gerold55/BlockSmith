@@ -53,18 +53,18 @@ public:
     bool built = false;
 
     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
-    void setBlock(int x, int y, int z, uint8_t blockId);
-    void setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta);
+    void setBlock(int x, int y, int z, BlockId blockId);
+    void setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta);
     void setMetadata(int x, int y, int z, uint8_t meta);
 
     // getBlock / getMetadata also look into neighbouring chunks when x or z is just outside
     // this chunk (returns 0 if that neighbour isn't loaded). getLocal* never does.
-    uint8_t getBlock(int x, int y, int z) const;
+    BlockId getBlock(int x, int y, int z) const;
     // Whether (x, z) - possibly in a neighbouring chunk - is loaded, i.e. getBlock there
     // means something (an unloaded chunk reads as air)
     bool hasColumn(int x, int z) const { return resolve(x, z) != nullptr; }
     uint8_t getMetadata(int x, int y, int z) const;
-    uint8_t getLocalBlock(int x, int y, int z) const;
+    BlockId getLocalBlock(int x, int y, int z) const;
     uint8_t getLocalMetadata(int x, int y, int z) const;
 
     // Biome colours per column (0xRRGGBB), for blocks with biome_tint (Minecraft's grass and
@@ -125,7 +125,7 @@ private:
     // Resolves an out-of-range x/z to (chunk, local x, local z). Returns nullptr if not loaded.
     const ChunkData* resolve(int& x, int& z) const;
 
-    uint8_t blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
     uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
     uint32_t tint[kTintChannels][CHUNK_WIDTH][CHUNK_WIDTH] = {};
     bool tintSet[kTintChannels] = {};

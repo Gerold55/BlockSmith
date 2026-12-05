@@ -318,9 +318,16 @@ function X.explode(x, y, z, opts)
         for _, b in ipairs(shape) do
             if #destroyed >= limit then break end
             local keep = false
-            for _, fn in ipairs(block_listeners) do
-                local ok, res = pcall(fn, b.x, b.y, b.z, b.name, ctx)
-                if ok and res == false then keep = true break end
+            -- the block's own on_blast(pos) (engine.register_block): true = it handled the blast and stays
+            if engine.call_block_callback then
+                local ok, res = pcall(engine.call_block_callback, "on_blast", b.x, b.y, b.z, b.name)
+                if ok and res == true then keep = true end
+            end
+            if not keep then
+                for _, fn in ipairs(block_listeners) do
+                    local ok, res = pcall(fn, b.x, b.y, b.z, b.name, ctx)
+                    if ok and res == false then keep = true break end
+                end
             end
             if not keep then destroyed[#destroyed + 1] = b end
         end

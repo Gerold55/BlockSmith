@@ -228,6 +228,7 @@ function survival.damage(amount, reason)
     if S.armor > 0 and reason ~= "starved" and reason ~= "drowned" and reason ~= "fell from a high place" then
         amount = amount * (1 - S.armor * 0.04)
     end
+    if engine.gamepad then engine.gamepad.haptic("hurt") end   -- controller vibration
     S.hp = math.max(0, S.hp - amount)
     timers.invulnerable = 0.5            -- Minecraft's half-second after a hit
     timers.flash = 0.35
@@ -237,7 +238,16 @@ function survival.damage(amount, reason)
 end
 
 -- Where you come back: the world's spawn (remembered the first time you stand there)
+-- survival.set_spawn_provider(function() return x, y, z end): where you come back, asked at each respawn
+-- (a bed: its position while it stands). Return nil for the world's spawn. One provider; the latest set wins.
+local spawn_provider
+function survival.set_spawn_provider(fn) spawn_provider = fn end
+
 local function spawn_point()
+    if spawn_provider then
+        local ok, x, y, z = pcall(spawn_provider)
+        if ok and x then return x, y, z end
+    end
     local s = engine.get_storage("survival:spawn")
     if s then
         local x, y, z = s:match("([%d%.%-]+),([%d%.%-]+),([%d%.%-]+)")
@@ -606,6 +616,7 @@ if survival.__loading_inventory then
 end
 survival.__loading_inventory = true
 dofile(MOD_PATH .. "/inventory.lua")
+dofile(MOD_PATH .. "/tooltip.lua")
 survival.__loading_inventory = nil
 
 local function close_inventory()

@@ -6,6 +6,10 @@
 #include <cstdint>
 #include <memory>
 
+// A block's id: 16 bits (0 = air), so a game can have up to 65535 kinds of block (it was 255). Saves and the network use names / u16.
+using BlockId = uint16_t;
+constexpr unsigned kMaxBlockId = 65535;
+
 // Forward declaration for custom 3D model support
 class AnimatedModel;
 
@@ -50,7 +54,8 @@ struct DoorProperty {
 
 // Aliased as BlockProperty or BlockType for compatibility
 struct BlockProperty {
-    uint8_t id = 0;
+    BlockId id = 0;
+
     std::string name;
     std::string description;   // the name players see ("Oak Log"); "" = made from `name`
     glm::vec3 defaultTint = glm::vec3(1.0f);
@@ -59,6 +64,9 @@ struct BlockProperty {
     bool isCutout = false;   // Alpha-tested (leaves, plants): opaque pass, shader discards transparent texels
     bool isWalkable = true;
     bool isSelectable = true;
+    bool hasSelectionBox = false;   // selection_box (SelectionBox.h): aim at, and outline, only this part of the cell
+    bool collideBox = false;        // collision_box = true: it collides with only that box too (a bed is 9/16 high), not the whole cell
+    glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
@@ -133,11 +141,15 @@ struct BlockProperty {
 
     // --- Custom 3D Model Support (.b3d files) ---
     std::string modelPath = "";
+    std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;
 
     // Node Sizing & Bounding Boxes
     BoundingBox collisionBox;
     BoundingBox selectionBox;
+    // Weather: does rain/snow fall through this block? "block" (the default: it stops precipitation, so there is none
+    // underneath) or "pass" (a grating, an open skylight: it falls through). Set with weather = "pass" in the definition.
+    bool weatherPass = false;
 
     // Door specific extension struct
     DoorProperty doorProps;

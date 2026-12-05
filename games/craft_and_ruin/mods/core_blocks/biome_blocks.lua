@@ -13,11 +13,11 @@ engine.register_block("log_spruce", 1.0, 1.0, 1.0, {
     bottom = "cw_spruce_log_top.png",
     sides  = "cw_spruce_log.png"
 }, nil, {
+    description = "Spruce Log",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, log = 1, wood = 1 },
     rotation = "axis",           -- lies along the face it is put against
-    description = "Spruce Log",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -25,9 +25,9 @@ engine.register_block("log_spruce", 1.0, 1.0, 1.0, {
 
 -- Spruce Leaves (dark, coloured by the biome)
 engine.register_block("leaves_spruce", 60, 120, 70, "cw_spruce_leaves.png", nil, {
+    description = "Spruce Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
-    description = "Spruce Leaves",
     transparent = true,
     cutout      = true,
     walkable    = true,
@@ -43,11 +43,11 @@ engine.register_block("log_jungle", 1.0, 1.0, 1.0, {
     bottom = "log_jungle_top.png",
     sides  = "log_jungle.png"
 }, nil, {
+    description = "Jungle Log",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, log = 1, wood = 1 },
     rotation = "axis",           -- lies along the face it is put against
-    description = "Jungle Log",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -55,9 +55,9 @@ engine.register_block("log_jungle", 1.0, 1.0, 1.0, {
 
 -- Jungle Leaves (vivid green, coloured by the biome)
 engine.register_block("leaves_jungle", 60, 190, 40, "leaves_jungle.png", nil, {
+    description = "Jungle Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
-    description = "Jungle Leaves",
     transparent = true,
     cutout      = true,
     walkable    = true,
@@ -73,11 +73,11 @@ engine.register_block("log_acacia", 1.0, 1.0, 1.0, {
     bottom = "acacia_log_top.png",
     sides  = "acacia_log.png"
 }, nil, {
+    description = "Acacia Log",
     hardness = 2.0,
     tool = "axe",
     groups = { flammable = 5, log = 1, wood = 1 },
     rotation = "axis",           -- lies along the face it is put against
-    description = "Acacia Log",
     transparent = false,
     walkable = true,
     behavior = "solid"
@@ -85,9 +85,9 @@ engine.register_block("log_acacia", 1.0, 1.0, 1.0, {
 
 -- Acacia Leaves (dry olive, coloured by the biome)
 engine.register_block("leaves_acacia", 140, 160, 60, "acacia_leaves.png", nil, {
+    description = "Acacia Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
-    description = "Acacia Leaves",
     transparent = true,
     cutout      = true,
     walkable    = true,
@@ -99,8 +99,8 @@ engine.register_block("leaves_acacia", 140, 160, 60, "acacia_leaves.png", nil, {
 
 -- Snow Block (dug with a shovel; sand sounds come from the name "snow")
 engine.register_block("snow_block", 1.0, 1.0, 1.0, "snow.png", nil, {
-    groups = { snow = 1 },
     description = "Snow Block",
+    groups = { snow = 1 },
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -114,8 +114,8 @@ engine.register_block("snowy_grass", 1.0, 1.0, 1.0, {
     bottom = "cw_dirt.png",
     sides  = "snowy_grass_side.png"
 }, nil, {
-    groups = { dirt = 1, grass = 1, soil = 1 },
     description = "Snowy Grass Block",
+    groups = { dirt = 1, grass = 1, soil = 1 },
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -126,8 +126,8 @@ engine.register_block("snowy_grass", 1.0, 1.0, 1.0, {
 
 -- Ice (frozen lakes and rivers: see-through, tints the light passing through it)
 engine.register_block("ice", 0.8, 0.9, 1.0, "ice.png", nil, {
-    groups = { ice = 1, slippery = 1 },
     description = "Ice",
+    groups = { ice = 1, slippery = 1 },
     transparent = true,
     walkable = true,
     behavior = "solid",
@@ -140,10 +140,10 @@ engine.register_block("ice", 0.8, 0.9, 1.0, "ice.png", nil, {
 
 -- Red Sand (badlands; falls like sand)
 engine.register_block("red_sand", 0.8, 0.45, 0.2, "red_sand.png", nil, {
+    description = "Red Sand",
     hardness = 0.5,
     tool = "shovel",
     groups = { falling = 1, sand = 1 },
-    description = "Red Sand",
     walkable = true,
     tint = false,
     gravity = true
@@ -151,8 +151,8 @@ engine.register_block("red_sand", 0.8, 0.45, 0.2, "red_sand.png", nil, {
 
 -- Coarse Dirt (savanna patches, mesa tops)
 engine.register_block("coarse_dirt", 1.0, 1.0, 1.0, "coarse_dirt.png", nil, {
-    groups = { dirt = 1, soil = 1 },
     description = "Coarse Dirt",
+    groups = { dirt = 1, soil = 1 },
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -162,9 +162,9 @@ engine.register_block("coarse_dirt", 1.0, 1.0, 1.0, "coarse_dirt.png", nil, {
 
 -- Dead Bush (cross-plane plantlike pattern without biome tinting)
 engine.register_block("dead_bush", 1.0, 1.0, 1.0, "dead_bush.png", nil, {
+    description = "Dead Bush",
     hardness = 0.0,
     groups = { flammable = 60, plant = 1 },
-    description = "Dead Bush",
     transparent = true,
     walkable = false,
     selectable = true,
@@ -176,10 +176,10 @@ engine.register_block("dead_bush", 1.0, 1.0, 1.0, "dead_bush.png", nil, {
 -- Stone sounds, given here (the name "terracotta" doesn't pick any by itself)
 
 engine.register_block("terracotta", 1.0, 1.0, 1.0, "terracotta.png", nil, {
+    description = "Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -194,10 +194,10 @@ engine.register_block("terracotta", 1.0, 1.0, 1.0, "terracotta.png", nil, {
 })
 
 engine.register_block("terracotta_orange", 1.0, 1.0, 1.0, "terracotta_orange.png", nil, {
+    description = "Orange Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Orange Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -212,10 +212,10 @@ engine.register_block("terracotta_orange", 1.0, 1.0, 1.0, "terracotta_orange.png
 })
 
 engine.register_block("terracotta_yellow", 1.0, 1.0, 1.0, "terracotta_yellow.png", nil, {
+    description = "Yellow Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Yellow Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -230,10 +230,10 @@ engine.register_block("terracotta_yellow", 1.0, 1.0, 1.0, "terracotta_yellow.png
 })
 
 engine.register_block("terracotta_white", 1.0, 1.0, 1.0, "terracotta_white.png", nil, {
+    description = "White Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "White Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -248,10 +248,10 @@ engine.register_block("terracotta_white", 1.0, 1.0, 1.0, "terracotta_white.png",
 })
 
 engine.register_block("terracotta_red", 1.0, 1.0, 1.0, "terracotta_red.png", nil, {
+    description = "Red Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Red Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -266,10 +266,10 @@ engine.register_block("terracotta_red", 1.0, 1.0, 1.0, "terracotta_red.png", nil
 })
 
 engine.register_block("terracotta_brown", 1.0, 1.0, 1.0, "terracotta_brown.png", nil, {
+    description = "Brown Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Brown Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -284,10 +284,10 @@ engine.register_block("terracotta_brown", 1.0, 1.0, 1.0, "terracotta_brown.png",
 })
 
 engine.register_block("terracotta_light_gray", 1.0, 1.0, 1.0, "terracotta_light_gray.png", nil, {
+    description = "Light Gray Terracotta",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1, terracotta = 1 },
-    description = "Light Gray Terracotta",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -305,10 +305,10 @@ engine.register_block("terracotta_light_gray", 1.0, 1.0, 1.0, "terracotta_light_
 
 -- Andesite (rocky mountain slopes)
 engine.register_block("andesite", 1.0, 1.0, 1.0, "andesite.png", nil, {
+    description = "Andesite",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1 },
-    description = "Andesite",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -318,8 +318,8 @@ engine.register_block("andesite", 1.0, 1.0, 1.0, "andesite.png", nil, {
 
 -- Clay (river and swamp beds; dirt sounds come from the name "clay")
 engine.register_block("clay", 1.0, 1.0, 1.0, "cw_clay.png", nil, {
-    groups = { clay = 1 },
     description = "Clay",
+    groups = { clay = 1 },
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -335,10 +335,10 @@ engine.register_block("basalt", 1.0, 1.0, 1.0, {
     bottom = "basalt_top.png",
     sides  = "basalt_side.png"
 }, nil, {
+    description = "Basalt",
     needs_tool = true,
     harvest_level = 0,
     groups = { stone = 1 },
-    description = "Basalt",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -348,10 +348,10 @@ engine.register_block("basalt", 1.0, 1.0, 1.0, {
 
 -- Obsidian (lava's edges, crusted over; very slow to dig)
 engine.register_block("obsidian", 1.0, 1.0, 1.0, "obsidian.png", nil, {
+    description = "Obsidian",
     needs_tool = true,
     harvest_level = 3,
     groups = { obsidian = 1, stone = 1 },
-    description = "Obsidian",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -361,10 +361,10 @@ engine.register_block("obsidian", 1.0, 1.0, 1.0, "obsidian.png", nil, {
 
 -- Magma Block (the glowing bed of the lava rivers: gives off a dim orange light)
 engine.register_block("magma_block", 1.0, 1.0, 1.0, "magma.png", nil, {
+    description = "Magma Block",
     needs_tool = true,
     harvest_level = 0,
     groups = { hot = 1, stone = 1 },
-    description = "Magma Block",
     transparent = false,
     walkable = true,
     behavior = "solid",
@@ -376,8 +376,8 @@ engine.register_block("magma_block", 1.0, 1.0, 1.0, "magma.png", nil, {
 
 -- Volcanic Ash (falls like sand)
 engine.register_block("volcanic_ash", 0.4, 0.4, 0.4, "volcanic_ash.png", nil, {
-    groups = { falling = 1, sand = 1 },
     description = "Volcanic Ash",
+    groups = { falling = 1, sand = 1 },
     walkable = true,
     tint = false,
     gravity = true,
@@ -391,8 +391,8 @@ engine.register_block("volcanic_ash", 0.4, 0.4, 0.4, "volcanic_ash.png", nil, {
 if (engine.get_block_id("lava") or 0) == 0 then
     -- Lava Source
     engine.register_block("lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
-        groups = { hot = 1, lava = 1, liquid = 1 },
         description = "Lava",
+        groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,
         walkable = false,
         selectable = false,
@@ -401,8 +401,8 @@ if (engine.get_block_id("lava") or 0) == 0 then
 
     -- Flowing Lava (only appears by flowing)
     engine.register_block("flowing_lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
-        groups = { hot = 1, lava = 1, liquid = 1 },
         description = "Flowing Lava",
+        groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,
         walkable = false,
         selectable = false,

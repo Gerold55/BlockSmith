@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <unordered_set>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -180,6 +181,9 @@ World::ChunkCoord chunkOf(const glm::vec3& p) {
 enum ModPacket : uint8_t {
     C_MODS_NEED  = 16,  // u32 count, { u16 mod, u32 file }   the files this game lacks (maybe none)
     C_MODS_READY = 17,  // (nothing)   this game runs the server's mods now
+    C_EQUIP = 19,       // u8 count, { str slot, str picture }   what you wear (the server passes it on)
+    S_EQUIP = 99,       // u16 id, u8 count, { str slot, str picture }   what that player wears
+    C_PLAYER_HIT = 18,  // str victim, str item in hand   a left click on another player (the server checks it)
     S_MODS_BEGIN = 95,  // u16 mods, u32 files, u32 bytes, 32 bytes digest   the server's mods follow
     S_MOD_INFO   = 96,  // str id, u8 source (0 game, 1 global), u32 files, { str path, u32 size, 32 bytes hash }
     S_MOD_DATA   = 97,  // u16 mod, u32 file, u32 offset, bytes   a piece of a requested file
@@ -230,6 +234,31 @@ struct Reader {
     glm::vec3 vec3f() { const float x = f32(); const float y = f32(); const float z = f32(); return {x, y, z}; }
     glm::ivec3 ivec3() { const int x = i32(); const int y = i32(); const int z = i32(); return {x, y, z}; }
 };
+
+// What a player wears (Equipment.h): slot -> picture name, checked the same on every side
+static bool validEquipSlot(const std::string& s) {
+    return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+}
+static bool validEquipTexture(const std::string& t) {
+    if (t.empty() || t.size() > 64 || t.find("..") != std::string::npos) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-')) return false;
+    return true;
+}
+static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) {
+    w.u8(static_cast<uint8_t>(eq.size()));
+    for (const auto& [slot, tex] : eq) { w.str(slot); w.str(tex); }
+}
+static bool readEquip(Reader& r, std::map<std::string, std::string>& out) {
+    const uint8_t n = r.u8();
+    if (!r.ok || n > 8) return false;
+    for (int i = 0; i < n; ++i) {
+        const std::string slot = r.str();
+        const std::string tex = r.str();
+        if (!r.ok) return false;
+        if (validEquipSlot(slot) && validEquipTexture(tex)) out[slot] = tex;
+    }
+    return true;
+}
 
 constexpr uint8_t kEncryptedPacket = 0xFF;
 constexpr uint8_t kEncryptedPacketVersion = 1;
@@ -284,10 +313,18 @@ std::unordered_map<ENetPeer*, SecurePeer>& securePeers()
     return *peers;
 }
 
+std::unordered_set<ENetPeer*>& legacyPeers()    // peers that were allowed to talk plaintext (older servers, the player agreed)
+{
+    static auto* peers = new std::unordered_set<ENetPeer*>();
+    return *peers;
+}
+
 void eraseSecurePeer(ENetPeer* peer)
 {
     if (!peer)
         return;
+
+    legacyPeers().erase(peer);
 
     auto& peers = securePeers();
 
@@ -488,6 +525,7 @@ bool handleClientHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
 
 void sendTo(ENetPeer* peer, const Writer& w, bool reliable = true) {
     if (!peer || w.d.empty()) return;
+    if (legacyPeers().count(peer)) { sendRawTo(peer, w, reliable); return; }      // an older server, agreed by the player
     const auto it = securePeers().find(peer);
     if (it != securePeers().end() && it->second.established) {
         std::vector<uint8_t> frame;
@@ -506,12 +544,14 @@ void sendTo(ENetPeer* peer, const Writer& w, bool reliable = true) {
     }
 }
 
-std::string blockName(uint8_t id) {
+std::string blockName(BlockId id) {
+
     return id == 0 ? std::string() : BlockRegistry::getInstance().getBlock(id).name;
 }
 
 // "" = air. Returns false for a block this game doesn't have.
-bool blockIdFromName(const std::string& name, uint8_t& id) {
+bool blockIdFromName(const std::string& name, BlockId& id) {
+
     // "" and "air" are air (id 0 - which getBlockId also returns for unknown names)
     if (name.empty() || name == "air") { id = 0; return true; }
     id = BlockRegistry::getInstance().getBlockId(name);
@@ -1166,6 +1206,14 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         { dims::InDimension here(c.dimension); onEntityAct(name, id, kind, item, where); }
         break;
     }
+    case C_PLAYER_HIT: {
+        Reader r(data, size);
+        const std::string victim = r.str();
+        const std::string item = r.str();
+        if (!r.ok || !c.joined) return;
+        playerHit(c.name, c.position, c.dimension, c.pvpLast, victim, item);
+        break;
+    }
     case C_DROP: {
         Reader r(data, size);
         const std::string item = r.str();
@@ -1238,6 +1286,23 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         Writer w(S_SKIN);
         w.u16(c.id); w.u16(n);
         w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
+        for (auto& [oid, other] : m_clients) {
+            if (!other.joined || oid == c.id) continue;
+            sendTo(other.peer, w);
+        }
+        break;
+    }
+    case C_EQUIP: {
+        Reader r(data, size);
+        std::map<std::string, std::string> eq;
+        if (!c.joined || !readEquip(r, eq) || eq == c.equip) return;
+        const double now = net::clockSeconds();
+        if (now - c.equipAt < 0.2) return;                        // (a change at most 5 times a second)
+        c.equipAt = now;
+        c.equip = eq;
+        Writer w(S_EQUIP);
+        w.u16(c.id);
+        writeEquip(w, eq);
         for (auto& [oid, other] : m_clients) {
             if (!other.joined || oid == c.id) continue;
             sendTo(other.peer, w);
@@ -1449,6 +1514,7 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     w.u32(over.seed());
     w.f32(spawn.x); w.f32(spawn.y); w.f32(spawn.z);
     w.str(m_hostName);
+    w.u32(net::kProtocolVersion);   // (newer clients read it; older ones ignore the end of the packet)
     sendTo(c.peer, w);
 
     // Tell the newcomer who's here, and everyone else about the newcomer
@@ -1476,6 +1542,12 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
         if (!other.joined || id == c.id || other.skin.empty()) continue;
         Writer s(S_SKIN); s.u16(id); s.u16(static_cast<uint16_t>(other.skin.size()));
         s.bytes(std::vector<uint8_t>(other.skin.begin(), other.skin.end())); sendTo(c.peer, s);
+    }
+    // What the others wear (the host, then each player): the newcomer's own goes out when it sends it
+    if (m_hasHost && !m_hostEquip.empty()) { Writer e(S_EQUIP); e.u16(0); writeEquip(e, m_hostEquip); sendTo(c.peer, e); }
+    for (const auto& [id, other] : m_clients) {
+        if (!other.joined || id == c.id || other.equip.empty()) continue;
+        Writer e(S_EQUIP); e.u16(id); writeEquip(e, other.equip); sendTo(c.peer, e);
     }
     // Not in the overworld: their game switches to that dimension before any chunk arrives
     if (!c.dimension.empty()) sendDimension(c);
@@ -1677,7 +1749,8 @@ bool GameServer::editBlockText(const std::string& name, const glm::ivec3& pos, i
         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + 1.0f) return false;
         if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || !world.chunkData(chunkOf(glm::vec3(pos)))) return false;
-        const uint8_t id = world.getBlockAt(pos);
+        const BlockId id = world.getBlockAt(pos);
+
         if (id == 0 || !BlockRegistry::getInstance().getBlock(id).holdsText) return false;
         const BlockText* old = world.getBlockTextAt(pos);
         if (old && old->waxed) { if (why) *why = "It's waxed: it can't be changed"; return false; }
@@ -1958,12 +2031,14 @@ bool GameServer::messagePlayer(const std::string& name, const std::string& text,
 // slack from their eyes) or not loaded, an undiggable block outside creative (silently), then
 // spawn protection and mods (canEdit: their reason, shown to them). `id` and `meta` are what the
 // player asks for; canEdit runs when either differs from what's stored.
-std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, uint8_t id, uint8_t meta, float slack) {
+std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, BlockId id, uint8_t meta, float slack) {
+
     const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
     if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + slack) return kSilentRefusal;
     const World& world = worldOf(c);
     if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
-    const uint8_t was = world.getBlockAt(pos);
+    const BlockId was = world.getBlockAt(pos);
+
     const uint8_t wasMeta = world.getMetadataAt(pos);
     // Outside creative, blocks that can't be dug (bedrock...) can't be broken, whatever the
     // player's game says
@@ -1992,12 +2067,14 @@ void GameServer::handleBlocks(Client& c, const uint8_t* data, size_t size) {
         const uint8_t meta = r.u8();
         if (!r.ok) break;
 
-        uint8_t id = 0;
+        BlockId id = 0;
+
         const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr &&
                             pos.y >= 0 && pos.y < CHUNK_HEIGHT;
         const std::string why = blockIdFromName(name, id) ? editRefusal(c, pos, id, meta, 0.0f) : std::string(kSilentRefusal);
         if (why.empty()) {
-            const uint8_t oldId = world.getBlockAt(pos);
+            const BlockId oldId = world.getBlockAt(pos);
+
             world.setBlockWithMetaAt(pos, id, meta);
             if (onPlayerEdit && oldId != id) onPlayerEdit(c.name, pos, oldId, id);
             continue;
@@ -2025,7 +2102,8 @@ void GameServer::handleBlocks(Client& c, const uint8_t* data, size_t size) {
 bool GameServer::playerSetBlock(const std::string& name, const glm::ivec3& pos, const std::string& block,
                                 std::string* why, float slack, uint8_t meta) {
     if (why) why->clear();
-    uint8_t id = 0;
+    BlockId id = 0;
+
     if (!blockIdFromName(block, id)) return false;
     for (auto& [cid, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
@@ -2037,7 +2115,8 @@ bool GameServer::playerSetBlock(const std::string& name, const glm::ivec3& pos, 
         // (unloaded or out of reach was refused above.) Already exactly this block and metadata:
         // nothing changes, so it's no change to report - false, with no reason to show
         World& world = worldOf(c);
-        const uint8_t oldId = world.getBlockAt(pos);
+        const BlockId oldId = world.getBlockAt(pos);
+
         const uint8_t oldMeta = world.getMetadataAt(pos);
         if (oldId == id && oldMeta == meta) return false;
         world.setBlockWithMetaAt(pos, id, meta);
@@ -2163,20 +2242,23 @@ void GameServer::sendMoveStarts(const std::vector<World::MoveStart>& starts, con
         w.f32(m.seconds);
         w.i32(m.region.size.x); w.i32(m.region.size.y); w.i32(m.region.size.z);
         // the blocks by name (ids differ between games), the cells as runs
-        std::vector<int> pal(256, -1);
-        std::vector<uint8_t> names;
-        for (uint8_t id : m.region.ids) if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+        std::vector<int> pal(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), -1);
+        std::vector<BlockId> names;
+        for (BlockId id : m.region.ids) {
+            if (id >= pal.size()) pal.resize(static_cast<size_t>(id) + 1, -1);
+            if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+        }
         w.u16(static_cast<uint16_t>(names.size()));
-        for (uint8_t id : names) w.str(blockName(id));
-        std::vector<std::tuple<uint8_t, uint8_t, uint32_t>> runs;
+        for (BlockId id : names) w.str(blockName(id));
+        std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> runs;
         for (size_t i = 0; i < m.region.ids.size();) {
             size_t j = i + 1;
             while (j < m.region.ids.size() && m.region.ids[j] == m.region.ids[i] && m.region.metas[j] == m.region.metas[i]) ++j;
-            runs.emplace_back(static_cast<uint8_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
+            runs.emplace_back(static_cast<uint16_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
             i = j;
         }
         w.u32(static_cast<uint32_t>(runs.size()));
-        for (const auto& [p, meta, count] : runs) { w.u8(p); w.u8(meta); w.u32(count); }
+        for (const auto& [p, meta, count] : runs) { w.u16(p); w.u8(meta); w.u32(count); }
         for (auto& [id, c] : m_clients) {
             if (c.joined && c.dimension == dimension) sendTo(c.peer, w);
         }
@@ -2533,6 +2615,11 @@ bool GameClient::connect(World& world, const std::string& address, const std::st
     m_viewDistance = std::clamp(viewDistance, 2, net::kMaxViewDistance);
     m_connectStarted = nowSeconds();
     m_state = State::Connecting;
+    m_last = { address, playerName, gameFolder, passwordToken, knownServerId, knownServerKey, viewDistance, &world };
+    m_legacy = m_legacyNext; m_legacyNext = false;
+    m_legacyPending = false; m_enetConnected = false; m_gotKeyHello = false;
+    m_serverProtocol = m_legacy ? 10 : 11;
+    if (!m_legacy) m_legacyAllowed = m_legacyLookup && m_legacyLookup(m_addressText);
     m_views.clear();
     m_chat.clear();
     m_shared.clear();
@@ -2547,6 +2634,7 @@ void GameClient::disconnect() {
         m_peer = nullptr;
         m_state = State::Idle;
         m_serverIdentityPending = false;
+        m_legacyPending = false;
         return;
     }
     if (m_peer) {
@@ -2567,6 +2655,7 @@ void GameClient::disconnect() {
     m_state = State::Idle;
     resetMods();   // (disconnect)
     m_serverIdentityPending = false;
+    m_legacyPending = false;
     m_views.clear();
     m_entityViews.clear();
     m_entitySnaps.clear();
@@ -2589,6 +2678,7 @@ void GameClient::finish(const std::string& reason) {
     m_state = State::Idle;
     resetMods();   // (finish)
     m_serverIdentityPending = false;
+    m_legacyPending = false;
     m_views.clear();
     m_entityViews.clear();
     m_entitySnaps.clear();
@@ -2612,6 +2702,12 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
         switch (ev.type) {
         case ENET_EVENT_TYPE_CONNECT: {
             disableThrottle(m_peer);
+            m_enetConnected = true;
+            if (m_legacy) {                    // an older server, and the player agreed: plaintext
+                legacyPeers().insert(m_peer);
+                sendHello();
+                break;
+            }
             if (!ensureSodium()) {
                 m_kickReason = "Secure networking could not be started";
                 finish(m_kickReason);
@@ -2629,14 +2725,21 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
             w.bytes(std::vector<uint8_t>(securePeers()[m_peer].localPublic.begin(),
                                          securePeers()[m_peer].localPublic.end()));
             sendRawTo(m_peer, w);
+            m_keyHelloAt = nowSeconds();
             break;
         }
         case ENET_EVENT_TYPE_RECEIVE: {
+            if (m_legacy) {
+                handlePacket(ev.packet->data, ev.packet->dataLength);
+                enet_packet_destroy(ev.packet);
+                break;
+            }
             std::string handshakeError;
             if (handleClientHandshake(m_peer, ev.packet->data, ev.packet->dataLength,
                                       m_knownServerKey, m_serverKeyHex,
                                       m_serverFingerprint, m_serverIdentityChanged, handshakeError)) {
                 enet_packet_destroy(ev.packet);
+                m_gotKeyHello = true;
                 if (!handshakeError.empty()) {
                     m_kickReason = handshakeError;
                     finish(handshakeError);
@@ -2661,6 +2764,14 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
             break;
         }
         case ENET_EVENT_TYPE_DISCONNECT:
+            if (m_state == State::Connecting && !m_legacy && m_enetConnected && !m_gotKeyHello) {
+                // dropped before the encrypted handshake got an answer: probably an older server without encryption
+                eraseSecurePeer(m_peer);
+                m_peer = nullptr;
+                if (m_legacyAllowed) { reconnectLegacy(); return; }
+                m_legacyPending = true;
+                break;
+            }
             finish("Lost connection to the server");
             return;
         default:
@@ -2669,7 +2780,14 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
     }
     if (!m_host) return;
 
-    if (m_state == State::Connecting && !m_serverIdentityPending &&
+    if (m_state == State::Connecting && !m_legacy && !m_legacyPending && m_enetConnected && !m_gotKeyHello &&
+        nowSeconds() - m_keyHelloAt > 3.0) {
+        // the server heard us (ENet connected) but never answered the encrypted handshake: an older server
+        if (m_legacyAllowed) { reconnectLegacy(); return; }
+        if (m_peer) { eraseSecurePeer(m_peer); enet_peer_reset(m_peer); m_peer = nullptr; }
+        m_legacyPending = true;
+    }
+    if (m_state == State::Connecting && !m_serverIdentityPending && !m_legacyPending &&
         nowSeconds() - m_connectStarted > kConnectTimeoutSec) {
         finish("Timed out");
         return;
@@ -2748,9 +2866,27 @@ void GameClient::sendHello() {
     w.u8(static_cast<uint8_t>(m_viewDistance));
     w.u8(m_password.empty() ? 0 : 1);
     w.str(BLOCKSMITH_VERSION);
-    w.u32(net::kMinProtocolVersion);
+    w.u32(m_legacy ? 1u : net::kMinProtocolVersion);   // (an older server: the player agreed to its older protocol)
     w.u8(m_wantsThin ? 7 : 3);     // bit 0: the server's mods (ModSync.h), bit 1: its game too, bit 2: only its definitions and files
     sendTo(m_peer, w);
+}
+
+void GameClient::reconnectLegacy() {
+    const ConnectArgs a = m_last;
+    if (!a.world) { m_kickReason = "Lost connection to the server"; finish(m_kickReason); return; }
+    std::string error;
+    m_legacyNext = true;
+    if (!connect(*a.world, a.address, a.name, a.game, a.view, error, a.passwordToken, a.knownServerId, a.knownServerKey)) {
+        m_kickReason = error;
+        finish(error);
+    }
+}
+
+bool GameClient::acceptLegacy() {
+    if (!m_legacyPending) return false;
+    m_legacyAllowed = true;
+    reconnectLegacy();
+    return true;
 }
 
 bool GameClient::acceptServerIdentity() {
@@ -2792,6 +2928,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         wel.spawn = r.vec3f();
         wel.hostName = r.str();
         if (!r.ok) return;
+        if (!m_legacy) m_serverProtocol = (r.p + 4 <= r.n) ? r.u32() : 11;   // (a server before 12 does not say: 8-bit region palettes)
         // Fresh world that only holds what the server sends
         m_world->reset();
         m_world->setSaveDirectory("");
@@ -2952,9 +3089,11 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (!r.ok || !Region::validSize(size) ||
             static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * static_cast<size_t>(size.z) > World::kMaxMoveCells) break;
         const uint16_t n = r.u16();
-        std::vector<uint8_t> pal;
+        std::vector<BlockId> pal;
+
         for (uint16_t i = 0; i < n && r.ok; ++i) {
-            uint8_t id = 0;
+            BlockId id = 0;
+
             const std::string name = r.str();
             if (!blockIdFromName(name, id)) id = 0;     // (a block this game lacks: not drawn)
             pal.push_back(id);
@@ -2964,7 +3103,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         const uint32_t runs = r.u32();
         size_t at = 0;
         for (uint32_t i = 0; i < runs && r.ok; ++i) {
-            const uint8_t p = r.u8(), meta = r.u8();
+            const uint16_t p = m_serverProtocol >= 12 ? r.u16() : r.u8();     // (protocol 12: 16-bit palette indices)
+            const uint8_t meta = r.u8();
             const uint32_t count = r.u32();
             if (!r.ok || p >= pal.size() || count > region.cells() - at) { r.ok = false; break; }
             for (uint32_t k = 0; k < count; ++k, ++at) { region.ids[at] = pal[p]; region.metas[at] = pal[p] ? meta : 0; }
@@ -3071,7 +3211,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             const std::string name = r.str();
             const uint8_t meta = r.u8();
             if (!r.ok) break;
-            uint8_t id = 0;
+            BlockId id = 0;
+
             if (blockIdFromName(name, id) && id != 0) m_world->addFallingVisual(pos, id, meta);
         }
         break;
@@ -3152,9 +3293,11 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             const std::string name = r.str();
             const uint8_t meta = r.u8();
             if (!r.ok) break;
-            uint8_t id = 0;
+            BlockId id = 0;
+
             if (!blockIdFromName(name, id)) id = 0;   // block we don't have -> air
-            const uint8_t oldId = m_world->getBlockAt(pos);
+            const BlockId oldId = m_world->getBlockAt(pos);
+
             m_world->applyNetworkBlock(pos, id, meta);
             if (effects && onBlockChanged && oldId != id && !m_world->isInMove(pos)) onBlockChanged(pos, oldId, id);
         }
@@ -3184,6 +3327,17 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (it == m_views.end()) return;                           // (not here: S_ADD comes first)
         it->second.skin = std::move(png);
         ++it->second.skinVersion;
+        break;
+    }
+    case S_EQUIP: {
+        const uint16_t id = r.u16();
+        std::map<std::string, std::string> eq;
+        if (!r.ok || !readEquip(r, eq)) return;
+        const auto it = m_views.find(id);
+        if (it == m_views.end()) return;
+        if (it->second.equip == eq) return;
+        it->second.equip = std::move(eq);
+        ++it->second.equipVersion;
         break;
     }
     case S_PLAYERS: {
@@ -3395,6 +3549,41 @@ void GameClient::syncClock(float serverTime) {
     m_clockSynced = true;
 }
 
+// A player hit another player (or the host did): both must be online in the same dimension, the victim within reach, and
+// the attacker not faster than pvpMinInterval. Then the game decides (onPlayerHit -> on_player_hit in Lua).
+bool GameServer::playerHit(const std::string& attacker, const glm::vec3& aPos, const std::string& aDim, double& last,
+                           const std::string& victim, const std::string& item) {
+    if (!onPlayerHit || victim.empty() || victim == attacker || victim.size() > 64 || item.size() > 64) return false;
+    glm::vec3 vPos(0.0f);
+    std::string vDim;
+    bool found = false;
+    if (m_hasHost && victim == m_hostName) { vPos = m_hostPos; vDim = m_hostDimension; found = true; }
+    else for (const auto& [id, other] : m_clients) {
+        if (other.joined && other.name == victim) { vPos = other.position; vDim = other.dimension; found = true; break; }
+    }
+    if (!found || vDim != aDim) return false;
+    const glm::vec3 eye = aPos + glm::vec3(0.0f, 1.62f, 0.0f);
+    if (glm::distance(eye, vPos + glm::vec3(0.0f, 0.9f, 0.0f)) > pvpReach + 1.5f) return false;   // too far (or cheating)
+    const double now = net::clockSeconds();
+    if (now - last < pvpMinInterval) return false;
+    last = now;
+    { dims::InDimension here(aDim); onPlayerHit(attacker, victim, item, aPos, vPos, aDim); }
+    return true;
+}
+
+bool GameServer::hostHitPlayer(const std::string& victim, const std::string& item) {
+    if (!m_hasHost) return false;
+    return playerHit(m_hostName, m_hostPos, m_hostDimension, m_hostPvpLast, victim, item);
+}
+
+void GameClient::sendPlayerHit(const std::string& victim, const std::string& item) {
+    if (m_state != State::Joined) return;
+    Writer w(C_PLAYER_HIT);
+    w.str(victim);
+    w.str(item);
+    sendTo(m_peer, w);
+}
+
 void GameClient::sendEntityAct(uint32_t id, int kind, const std::string& item) {
     if (m_state != State::Joined) return;
     Writer w(C_ENTITY_ACT);
@@ -3510,6 +3699,24 @@ bool GameClient::sendSkin(const std::string& png) {
     w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
     sendTo(m_peer, w);
     return true;
+}
+
+bool GameClient::sendEquipment(const std::map<std::string, std::string>& eq) {
+    if (m_state != State::Joined) return false;
+    Writer w(C_EQUIP);
+    writeEquip(w, eq);
+    sendTo(m_peer, w);
+    return true;
+}
+
+void GameServer::setHostEquip(const std::map<std::string, std::string>& eq) {
+    if (eq == m_hostEquip) return;
+    m_hostEquip = eq;
+    if (!m_hasHost) return;
+    Writer e(S_EQUIP);
+    e.u16(0);
+    writeEquip(e, m_hostEquip);
+    for (auto& [id, other] : m_clients) if (other.joined) sendTo(other.peer, e);
 }
 
 void GameServer::setHostSkin(std::string png) {

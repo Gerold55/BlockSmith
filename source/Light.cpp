@@ -9,7 +9,7 @@
 namespace light {
 
 namespace {
-BlockLight g_table[256];
+std::vector<BlockLight> g_table;   // indexed by block id, sized to the registry
 bool g_built = false;
 
 bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
@@ -36,16 +36,17 @@ bool guessEmission(const std::string& name, uint8_t out[3]) {
 }
 } // namespace
 
-const BlockLight& blockLight(uint8_t id) {
+const BlockLight& blockLight(BlockId id) {
     if (!g_built) refreshBlockLights();
-    return g_table[id];
+    static const BlockLight none{};
+    return id < g_table.size() ? g_table[id] : none;
 }
 
 void invalidateBlockLights() { g_built = false; }
 
 void refreshBlockLights() {
     auto& registry = BlockRegistry::getInstance();
-    for (int i = 0; i < 256; ++i) g_table[i] = BlockLight{};
+    g_table.assign(std::max<size_t>(256, registry.getAllBlocks().size()), BlockLight{});
     for (const BlockProperty& p : registry.getAllBlocks()) {
         if (p.id == 0) continue;
         BlockLight& l = g_table[p.id];
@@ -289,7 +290,7 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int y = 0; y < CHUNK_HEIGHT; ++y) {
             for (int z = 0; z < CHUNK_WIDTH; ++z) {
-                const uint8_t id = chunk.getLocalBlock(x, y, z);
+                const BlockId id = chunk.getLocalBlock(x, y, z);
                 if (id == 0) continue;
                 const BlockLight& bl = blockLight(id);
                 if (!bl.emits()) continue;

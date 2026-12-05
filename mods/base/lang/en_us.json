@@ -98,6 +98,7 @@
   "create.survival_text": "Gather what you need. Watch your health and hunger.",
   "create.creative_text": "Every block, unlimited. Fly, and never get hurt.",
   "create.button": "Create World",
+  "create.mods": "Mods...",
   "create.type": "World Type",
   "create.type_default": "Default",
   "create.type_superflat": "Superflat",

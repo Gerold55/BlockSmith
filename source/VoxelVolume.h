@@ -44,7 +44,7 @@ public:
     bool ready() const { return m_tex != 0; }
 
     // How much light a block stops, 0..255 (shared with tests)
-    static uint8_t opacityOf(uint8_t blockId);
+    static uint8_t opacityOf(BlockId blockId);
     // The blocks changed (a reload): work out how much light each stops again
     static void invalidateOpacity();
 

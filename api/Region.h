@@ -18,7 +18,8 @@
 
 struct Region {
     glm::ivec3 size{ 0 };
-    std::vector<uint8_t> ids, metas;
+    std::vector<BlockId> ids;
+    std::vector<uint8_t> metas;
     std::map<uint32_t, BlockText> texts;   // by cell index
 
     // The most cells a region may have (a 160 x 160 x 160 box): enough for big builds, small

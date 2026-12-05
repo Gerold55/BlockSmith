@@ -39,6 +39,8 @@ inline int facingFrom(const sol::object& o, int fallback) {
     if (o.get_type() != sol::type::string) return fallback;
     const std::string s = o.as<std::string>();
     for (int f = 0; f < 4; ++f) if (s == facingName(f)) return f;
+    if (s == "up") return 4;
+    if (s == "down") return 5;
     return fallback;
 }
 inline int axisFrom(const sol::object& o, int fallback) {
@@ -86,6 +88,13 @@ inline bool applyState(const BlockProperty& p, uint8_t& meta, const sol::table& 
             if (f < 0 || f > 3) { err = "mirrors face north, east, south or west"; return false; }
             meta = static_cast<uint8_t>((meta & ~3) | f);
         }
+    } else if (p.rotation == shape::kRotFacing || p.rotation == shape::kRotFacingAll) {
+        if (facing.valid() && facing.get_type() != sol::type::lua_nil) {
+            const int f = facingFrom(facing, -1);
+            const int top = p.rotation == shape::kRotFacingAll ? 5 : 3;
+            if (f < 0 || f > top) { err = p.rotation == shape::kRotFacingAll ? "facing is north, east, south, west, up or down" : "facing is north, east, south or west"; return false; }
+            meta = static_cast<uint8_t>((meta & ~7) | f);
+        }
     } else if (p.rotation == shape::kRotAxis) {
         if (axis.valid() && axis.get_type() != sol::type::lua_nil) {
             const int a = axisFrom(axis, -1);
@@ -112,7 +121,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
         sol::state_view lv(ts);
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return sol::make_object(lv, sol::lua_nil);
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         if (id == 0) return sol::make_object(lv, sol::lua_nil);
         const BlockProperty& p = reg.getBlock(id);
         const uint8_t meta = w->getMetadataAt({x, y, z});
@@ -124,7 +133,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
         } else if (shape::isStairs(p)) {
             t["facing"] = facingName(meta & shape::kStairFacing);
             t["upside_down"] = (meta & shape::kStairUpsideDown) != 0;
-            auto get = [&](int dx, int dy, int dz, uint8_t& nid, uint8_t& nm) {
+            auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nm) {
                 nid = w->getBlockAt({x + dx, y + dy, z + dz});
                 nm = w->getMetadataAt({x + dx, y + dy, z + dz});
                 return true;
@@ -140,6 +149,9 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
         } else if (p.pattern == "mirror") {
             t["facing"] = facingName(meta & 3);
             t["mirror"] = true;
+        } else if (p.rotation == shape::kRotFacing || p.rotation == shape::kRotFacingAll) {
+            const int f = meta & 7;
+            t["facing"] = f == 4 ? "up" : f == 5 ? "down" : facingName(f & 3);
         } else if (p.rotation == shape::kRotAxis) {
             const int a = meta & 3;
             t["axis"] = a == 1 ? "x" : a == 2 ? "z" : "y";
@@ -151,7 +163,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
     engine["set_block_state"] = [worldNow, &reg](int x, int y, int z, sol::table state) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         if (id == 0) return false;
         uint8_t meta = w->getMetadataAt({x, y, z});
         std::string err;
@@ -162,7 +174,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
     engine["place_block"] = [worldNow, &reg](int x, int y, int z, const std::string& name, sol::optional<sol::table> state) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = reg.getBlockId(name);
+        const BlockId id = reg.getBlockId(name);
         if (id == 0 && name != "air") throw sol::error("engine.place_block: no block called " + name);
         uint8_t meta = 0;
         if (state) {
@@ -175,12 +187,14 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
     engine["rotate_block"] = [worldNow, &reg](int x, int y, int z, sol::optional<int> turnsIn) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         if (id == 0) return false;
         const BlockProperty& p = reg.getBlock(id);
         uint8_t meta = w->getMetadataAt({x, y, z});
         const int turns = ((turnsIn.value_or(1) % 4) + 4) % 4;
         if (shape::isStairs(p) || p.pattern == "mirror") {
+            meta = static_cast<uint8_t>((meta & ~3) | (((meta & 3) + turns) & 3));
+        } else if (p.rotation == shape::kRotFacing || (p.rotation == shape::kRotFacingAll && (meta & 7) < 4)) {
             meta = static_cast<uint8_t>((meta & ~3) | (((meta & 3) + turns) & 3));
         } else if (p.rotation == shape::kRotAxis) {
             const int a = meta & 3;
@@ -194,19 +208,19 @@ inline void install(sol::table engine, std::function<World*()> worldNow) {
     engine["can_waterlog"] = [worldNow, &reg](int x, int y, int z) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         return id != 0 && shape::canWaterlog(reg.getBlock(id), w->getMetadataAt({x, y, z}));
     };
     engine["is_waterlogged"] = [worldNow, &reg](int x, int y, int z) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         return id != 0 && shape::isWaterlogged(reg.getBlock(id), w->getMetadataAt({x, y, z}));
     };
     engine["set_waterlogged"] = [worldNow, &reg](int x, int y, int z, bool on) {
         World* w = worldNow ? worldNow() : nullptr;
         if (!w) return false;
-        const uint8_t id = w->getBlockAt({x, y, z});
+        const BlockId id = w->getBlockAt({x, y, z});
         if (id == 0) return false;
         const uint8_t meta = w->getMetadataAt({x, y, z});
         if (!shape::canWaterlog(reg.getBlock(id), meta)) return false;

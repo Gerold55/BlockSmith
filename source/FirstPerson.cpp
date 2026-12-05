@@ -3,6 +3,9 @@
 #endif
 #include "BlockShape.h"
 #include "FirstPerson.h"
+#include "Equipment.h"
+#include "ItemGlint.h"
+#include "ModelItem.h"
 #include "Block.h"
 #include "Model.h"
 #include "Types.h"
@@ -72,7 +75,7 @@ void setupAttributes() {
 
 } // namespace
 
-void FirstPersonView::update(float dt, uint8_t held, int slot, float speed, bool onGround, float yaw, float pitch) {
+void FirstPersonView::update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch) {
     // Switching what's in the hand: it dips out of view and comes back up
     if (held != m_held || slot != m_slot) {
         if (m_slot != -1) m_equip = 0.0f;
@@ -107,7 +110,8 @@ void FirstPersonView::update(float dt, uint8_t held, int slot, float speed, bool
 
 void FirstPersonView::swing() { m_swing = 0.0f; }
 
-void FirstPersonView::buildMesh(uint8_t id) {
+void FirstPersonView::buildMesh(BlockId id) {
+
     m_meshFor = id;
     std::vector<Vertex> verts;
     auto& reg = BlockRegistry::getInstance();
@@ -143,7 +147,8 @@ void FirstPersonView::buildMesh(uint8_t id) {
             // (BlockShape.h: a bottom slab, stairs going up away from you), the pictures lined
             // up as in the world
             shape::Box bs[shape::kMaxBoxes];
-            auto none = [](int, int, int, uint8_t&, uint8_t&) { return false; };
+            auto none = [](int, int, int, BlockId&, uint8_t&) { return false; };
+
             int nb = 1;
             bs[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
             if (shape::isPartial(p)) nb = shape::boxes(p, 1, none, bs);
@@ -185,7 +190,9 @@ void FirstPersonView::drawVertices(GLuint shader, const glm::mat4& model, const 
     glUniformMatrix4fv(glGetUniformLocation(shader, "view"), 1, GL_FALSE, glm::value_ptr(view));
     glUniformMatrix4fv(glGetUniformLocation(shader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
     glBindVertexArray(m_vao);
+    itemglint::setUniforms(shader, glint);
     glDrawArrays(GL_TRIANGLES, 0, m_vertexCount);
+    itemglint::setUniforms(shader, false);
     glBindVertexArray(0);
 }
 
@@ -259,7 +266,10 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
         } else {
             m = glm::scale(m, glm::vec3(0.4f));   // a block: turned 45 degrees (above), 0.4 big
         }
-        drawVertices(blockShader, m, proj);
+        bool modelDrawn = false;
+        if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty())
+            modelDrawn = modelitem::g_draw && modelitem::g_draw(m_held, glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
+        if (!modelDrawn) drawVertices(blockShader, m, proj);
         if (fogLoc >= 0) glUniform1i(fogLoc, fogWas);
     } else {
         // Empty hand: the arm rising from the bottom corner with the hand end towards you, like
@@ -281,8 +291,10 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
             glUniformMatrix4fv(glGetUniformLocation(modelShader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
             for (const std::string& bone : leftHanded ? leftArmBones : rightArmBones) {
                 // The left arm is already the mirror of the right one: mirror it back
-                if (playerModel->drawBone(modelShader, bone, leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m)) {
+                const glm::mat4 armM = leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m;
+                if (playerModel->drawBone(modelShader, bone, armM)) {
                     drawn = true;
+                    equip::drawSleeve(playerModel.get(), modelShader, bone, armM);      // the chestplate's sleeve and the glove over your arm
                     break;
                 }
             }
@@ -344,6 +356,9 @@ void FirstPersonView::renderThirdPerson(GLuint blockShader, GLuint textureArray,
         m = glm::rotate(m, glm::radians(45.0f), glm::vec3(0, 1, 0));
         m = glm::scale(m, glm::vec3(0.3f));
     }
+
+    if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty() && modelitem::g_draw &&
+        modelitem::g_draw(m_held, m, view, proj)) return;
 
     glUseProgram(blockShader);
     glActiveTexture(GL_TEXTURE0);

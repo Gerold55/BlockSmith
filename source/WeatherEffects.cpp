@@ -1,6 +1,7 @@
 #include "WeatherEffects.h"
 #include "World.h"
 #include "Types.h"
+#include "Block.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -154,7 +155,8 @@ int WeatherEffects::surfaceY(int x, int z, const glm::vec3& camera, const World&
     const int bottom = std::max(0, static_cast<int>(camera.y) - 48);
     int y = -1000;   // nothing below: falls out of view
     for (int by = top; by >= bottom; --by) {
-        if (world.getBlockAt(glm::ivec3(x, by, z)) != 0) { y = by + 1; break; }
+        const BlockId id = world.getBlockAt(glm::ivec3(x, by, z));
+        if (id != 0 && !BlockRegistry::getInstance().getBlock(id).weatherPass) { y = by + 1; break; }   // (weather = "pass": falls through)
     }
     m_surface[key] = y;
     return y;

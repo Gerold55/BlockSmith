@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,6 +30,7 @@ public:
     GLuint VAO = 0;
     GLuint VBO = 0;
     int vertexCount = 0;
+    glm::vec3 center{0.0f};   // the middle of the box around its vertices (worn shells grow away from it)
     int textureIndex = 0;   // which of the model's textures (AnimatedModel::textures); 0 = the main one
 };
 
@@ -77,6 +79,10 @@ public:
 
     void loadFromFile(const std::string& filepath);
     void loadFromJson(const std::string& filepath);
+    // Models given as text (a table in a block's or entity's definition, engine.register_model): Bedrock geometry,
+    // a Blockbench project or a Minecraft block model
+    void loadFromJsonText(const std::string& text, const std::string& label);
+    void loadFromBBModelText(const std::string& text, const std::string& label);
     void loadFromB3D(const std::string& filepath);
     void loadFromBBModel(const std::string& filepath);
 
@@ -101,7 +107,10 @@ public:
     void resetPose();
     // Draws one bone and everything attached to it (e.g. an arm for the first-person view),
     // in the model file's pose, with the bone's pivot at `world`'s origin. False if no such bone.
-    bool drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world);
+    // `tex` != 0: that picture instead of the model's own; `inflate` != 0: every part drawn that many blocks bigger (smaller if negative) (worn armour)
+    bool drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world, GLuint tex = 0, float inflate = 0.0f);
+    // Draws only the bones named in `names` (the pose as it is now), with `tex`, `inflate` blocks bigger than the body
+    void drawBones(GLuint shaderProgram, const glm::mat4& worldTransform, const std::set<std::string>& names, GLuint tex, float inflate) const;
     // Where a bone is now (its current pose), as draw() would put it with `world`: the matrix
     // that takes the model file's coordinates (blocks) to the world. False if no such bone.
     bool boneMatrix(const std::string& name, const glm::mat4& world, glm::mat4& out) const;

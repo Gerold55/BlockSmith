@@ -6,7 +6,7 @@
 #include <string>
 
 struct HotbarSlot {
-    uint8_t blockId = 0;
+    BlockId blockId = 0;
     int count = 0;
     std::string meta;   // the stack's data (a tool's wear...): text without spaces
 };
@@ -18,11 +18,11 @@ public:
 
     void resize(int count);
     // meta null: the stack keeps its data if it is still the same item
-    void setSlot(int index, uint8_t blockId, int count, const std::string* meta = nullptr);
+    void setSlot(int index, BlockId blockId, int count, const std::string* meta = nullptr);
     HotbarSlot getSlot(int index) const;
     void nextSlot();
     void previousSlot();
-    uint8_t getActiveBlockId() const;
+    BlockId getActiveBlockId() const;
 
     bool isCreativeOpen = false;
     int creativeTab = 0; // 0: All Items, 1: Nature & Flora, 2: Building & Blocks
@@ -50,6 +50,8 @@ private:
     GLuint slotVAO = 0, slotVBO = 0;
     GLuint iconVAO = 0, iconVBO = 0;
     unsigned int iconVertexCount = 0;
+    GLuint glintVAO = 0, glintVBO = 0;      // the icons that shimmer (ItemGlint.h), drawn after the others
+    unsigned int glintVertexCount = 0;
 
     float creativeX = 0, creativeY = 0, creativeW = 0, creativeH = 0;
 };
