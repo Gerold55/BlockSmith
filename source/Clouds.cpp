@@ -1,4 +1,5 @@
 #include "Clouds.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
@@ -276,20 +277,20 @@ bool Clouds::setWeather(const std::string& name, float transitionSeconds) {
         target.thickness = 3.0f; target.height = 150.0f;
         target.color = glm::vec3(0.92f);
         target.nightColor = glm::vec3(0.12f, 0.14f, 0.22f);
-        target.scrollSpeed = 2.0f;
+        target.scrollSpeed = 1.6f;
     } else if (name == "rain") {
         target.threshold = 0.36f; target.clump = 0.6f; target.darken = 0.35f;
         target.thickness = 4.0f; target.height = 145.0f;
         target.color = glm::vec3(0.62f);
         target.nightColor = glm::vec3(0.08f, 0.09f, 0.15f);
-        target.scrollSpeed = 3.0f;
+        target.scrollSpeed = 2.2f;
     } else if (name == "thunder" || name == "storm") {
         // One huge, dark, low, thick storm cloud over everything
         target.threshold = -0.01f; target.clump = 1.0f; target.darken = 0.7f;   // (below 0: every cell, one solid mass)
         target.thickness = 9.0f; target.height = 128.0f;
         target.color = glm::vec3(0.3f, 0.31f, 0.34f);
         target.nightColor = glm::vec3(0.04f, 0.04f, 0.07f);
-        target.scrollSpeed = 5.0f;
+        target.scrollSpeed = 3.0f;
     } else if (name == "snow") {
         // Snow clouds bunch together into big soft-grey masses
         target.threshold = 0.4f; target.clump = 1.0f; target.darken = 0.15f;
@@ -302,7 +303,7 @@ bool Clouds::setWeather(const std::string& name, float transitionSeconds) {
         target.thickness = 7.0f; target.height = 135.0f;
         target.color = glm::vec3(0.75f, 0.77f, 0.8f);
         target.nightColor = glm::vec3(0.1f, 0.11f, 0.15f);
-        target.scrollSpeed = 6.0f;
+        target.scrollSpeed = 3.5f;
     } else {
         std::cerr << "[Clouds] Unknown weather: " << name << std::endl;
         return false;
@@ -321,7 +322,9 @@ void Clouds::update(float dt) {
     m_transitionTime += dt;
     m_transition = glm::clamp(m_transitionTime / m_transitionDuration, 0.0f, 1.0f);
 
-    CloudSettings blended = lerpSettings(m_from, m_to, m_transition);
+    // eased (slow start, slow end): a straight blend made the clouds pop in and out within a few seconds
+    const float eased = m_transition * m_transition * (3.0f - 2.0f * m_transition);
+    CloudSettings blended = lerpSettings(m_from, m_to, eased);
     // The shape: rebuilt only when it has changed enough to show (a few times a second during
     // a change, not every frame); exactly the target at the end
     if (m_transition < 1.0f &&
@@ -340,6 +343,7 @@ void Clouds::update(float dt) {
 void Clouds::render(const glm::mat4& view, const glm::mat4& proj,
                     const glm::vec3& camPos, float timeSeconds,
                     float sunDirY, const glm::vec3& fogColor) {
+    if (g_CloudsMode <= 0) return;           // Settings > Video > Clouds: Off
     if (m_meshDirty) rebuildMesh();
     if (m_vertexCount == 0) return;
 
@@ -381,7 +385,7 @@ void Clouds::render(const glm::mat4& view, const glm::mat4& proj,
     const int tx = static_cast<int>(std::floor(camPos.x / kTileWorld));
     const int tz = static_cast<int>(std::floor(camPos.z / kTileWorld));
 
-    const int renderRadius = 3;
+    const int renderRadius = g_CloudsMode == 1 ? 1 : 3;   // Fast: 9 tiles instead of 49
 
     glBindVertexArray(m_vao);
     for (int dz = -renderRadius; dz <= renderRadius; ++dz) {

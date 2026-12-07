@@ -30,6 +30,7 @@
 #include "Block.h"
 #include "ModelBlockBox.h"
 #include "DoorShape.h"
+#include "ChiselShape.h"
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -38,8 +39,8 @@
 
 namespace shape {
 
-struct Box { glm::vec3 mn, mx; };
-constexpr int kMaxBoxes = 4;
+using Box = chisel::Box;
+constexpr int kMaxBoxes = 64;      // (a chiseled block can have this many; slabs and stairs need 3)
 
 enum Rotation : uint8_t { kRotNone = 0, kRotAxis = 3, kRotFacing = 4, kRotFacingAll = 5 };
 
@@ -219,12 +220,20 @@ bool bounds(const BlockProperty& p, uint8_t meta, Get&& get, glm::vec3& mn, glm:
 // have none. `isFluid(id)` says whether an id is a fluid.
 template <class W, class FluidTest>
 int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
-    const BlockId id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
+
     if (id == 0 || isFluid(id)) return 0;
     const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
     if (!p.isWalkable) return 0;
+    if (p.pattern == "chisel") {                       // chiseled blocks: the solid bits (ChiselShape.h)
+        const int n = chisel::cellBoxes(world.getBlockTextAt({x, y, z}), out, kMaxBoxes);
+        const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+        for (int i = 0; i < n; ++i) { out[i].mn += cell; out[i].mx += cell; }
+        return n;
+    }
     const uint8_t meta = world.getMetadataAt({x, y, z});
-    auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nmeta) {
+    auto get = [&](int dx, int dy, int dz, BlockId& nid, uint8_t& nmeta) {
+
         nid = world.getBlockAt({x + dx, y + dy, z + dz});
         nmeta = world.getMetadataAt({x + dx, y + dy, z + dz});
         return true;

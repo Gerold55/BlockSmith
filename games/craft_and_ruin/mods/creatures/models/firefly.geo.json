@@ -1,0 +1,126 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.firefly",
+    "texture_width": 32,
+    "texture_height": 16,
+    "visible_bounds_width": 4,
+    "visible_bounds_height": 3,
+    "visible_bounds_offset": [
+     0,
+     1,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "body",
+     "pivot": [
+      0,
+      1,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        -1,
+        0,
+        -1.5
+       ],
+       "size": [
+        2,
+        1.5,
+        3
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -1,
+        -1,
+        0.6
+       ],
+       "size": [
+        2,
+        1,
+        2
+       ],
+       "uv": [
+        10,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wing_l",
+     "pivot": [
+      0.8,
+      1.5,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        0.8,
+        1.4,
+        -1
+       ],
+       "size": [
+        2,
+        0.3,
+        3
+       ],
+       "uv": [
+        18,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wing_r",
+     "pivot": [
+      -0.8,
+      1.5,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        -2.8,
+        1.4,
+        -1
+       ],
+       "size": [
+        2,
+        0.3,
+        3
+       ],
+       "uv": [
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

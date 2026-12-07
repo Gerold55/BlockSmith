@@ -31,6 +31,12 @@ public:
     // See-through liquids (water...), kept apart so they're drawn before other see-through
     // blocks: ice on a lake, glass in a tank, are then never covered by the water under them
     void drawLiquid() const;
+    // A chunk with BOTH water and other see-through blocks (ice on a lake, glass in a pool): their
+    // faces together, sorted far to near from the eye (eye in this chunk's own coordinates), so
+    // water in front of ice and ice in front of water both blend the right way round. Re-sorted
+    // only when the eye has moved; returns true if it had to re-sort (the caller budgets that).
+    bool hasBlend() const { return blendCount > 0; }
+    bool drawBlendSorted(const glm::vec3& eyeLocal, bool allowSort);
     // See-through blocks that tint the view (stained glass, tintView): their faces again, for
     // the colour-filter pass (WorldRenderer multiplies what's behind them by their colour)
     void drawTint() const;
@@ -49,6 +55,8 @@ public:
     GLsizei transparentVertexCount = 0;
     GLuint liquidVAO = 0, liquidVBO = 0;
     GLsizei liquidVertexCount = 0;
+    GLuint blendVAO = 0, blendVBO = 0;
+    GLsizei blendCount = 0;
     GLuint tintVAO = 0, tintVBO = 0;
     GLsizei tintVertexCount = 0;
 
@@ -67,6 +75,8 @@ private:
     std::vector<Vertex> cpuTransparentVertices;
     std::vector<Vertex> cpuLiquidVertices;
     std::vector<Vertex> cpuTintVertices;
+    std::vector<Vertex> blendCpu;        // water + see-through faces of a mixed chunk (kept for re-sorting)
+    glm::vec3 blendEye{1e9f};            // where the eye was at the last sort
     std::vector<glm::ivec4> cpuMirrors;
     std::vector<glm::ivec4> cpuModelBlocks;
 };

@@ -1054,12 +1054,13 @@ function handle_creative_char(codepoint, ch)
     return true
 end
 
-function on_creative_opened()
+local events = rawget(_G, "events") or require("events")
+events.on("creative_opened", function()
     all_cache_reset()                                    -- pick up blocks registered since last time
     for _, c in ipairs(Categories) do c.icon_cache = nil end
-end
+end)
 
-function on_creative_closed()
+events.on("creative_closed", function()
     local page = Categories[state.cat] and Categories[state.cat].page
     if page then
         page:stop_typing()
@@ -1067,7 +1068,7 @@ function on_creative_closed()
     end
     state.search_focused = false
     state.held = nil                                     -- closing drops what's on the cursor
-end
+end)
 
 -- Kept for older C++ calls
 function set_creative_open(isOpen) end

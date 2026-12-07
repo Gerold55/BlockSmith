@@ -91,7 +91,24 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
             bool hitShape = true;
             glm::ivec3 shapeNormal = normal;
             float shapeT = distance;
-            if (prop.isSelectable && shape::isPartial(prop)) {
+            if (prop.isSelectable && prop.pattern == "chisel") {
+                // chiseled blocks: you can aim through the holes; the face is the one of the bit that was hit
+                shape::Box bs[shape::kMaxBoxes];
+                const int nb = chisel::cellBoxes(world.getBlockTextAt({x, y, z}), bs, shape::kMaxBoxes);
+                const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+                hitShape = false;
+                float best = 1e30f;
+                for (int i = 0; i < nb; ++i) {
+                    float t; glm::ivec3 n;
+                    if (rayEntersBox(rayOrigin, rayDir, cell + bs[i].mn, cell + bs[i].mx, t, n) && t < best && t <= maxDistance) {
+                        best = t; shapeNormal = n; hitShape = true;
+                    }
+                }
+                if (hitShape) {
+                    shapeT = best;
+                    if (shapeNormal == glm::ivec3(0)) shapeNormal = normal;
+                }
+            } else if (prop.isSelectable && shape::isPartial(prop)) {
                 // Slabs and stairs: the nearest of their boxes, and the face of it the ray met
                 shape::Box bs[shape::kMaxBoxes];
                 auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {

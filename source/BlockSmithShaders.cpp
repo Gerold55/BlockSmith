@@ -26,6 +26,10 @@ void main() {
     vivid = (vivid - 0.5) * 1.02 + 0.5;
     float night = 1.0 - smoothstep(-0.18, 0.25, u_SunHeight);
     vivid *= mix(1.0, 0.9, night);
+    // Half a step of noise (interleaved gradient noise) before the 8-bit store: breaks up the bands in slow
+    // gradients (sky, fog, shadows) without any visible grain
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vivid += (ign - 0.5) / 255.0;
     color = vec4(clamp(vivid, 0.0, 1.0), 1.0);
 }
 )";

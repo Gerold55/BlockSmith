@@ -169,9 +169,8 @@ local function update_preview()
     last_info = SHAPES[shape_index].name .. ": " .. #list .. (#list == 1 and " block" or " blocks")
 end
 
-local previous_hud = render_hud
-function render_hud(W, H)
-    if previous_hud then previous_hud(W, H) end
+events.on("render_hud", function(e)
+    local W, H = e.W, e.H
 
     -- the next shape (a key press, not held)
     local shape_down = engine.is_keybind_down(KEY_SHAPE)
@@ -208,11 +207,15 @@ function render_hud(W, H)
             end
         end
     end
-end
+end)
 
-local previous_broken = on_block_broken
-function on_block_broken(x, y, z, block, meta, player)
-    if previous_broken then previous_broken(x, y, z, block, meta, player) end
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local meta = e.meta
+    local player = e.player
     local k = x .. "," .. y .. "," .. z
     if expected[k] then expected[k] = nil; return end                       -- one of ours
     if player ~= engine.get_player_name() or not engine.is_keybind_down(KEY_HOLD) then return end
@@ -228,15 +231,17 @@ function on_block_broken(x, y, z, block, meta, player)
     end
     preview = nil
     clear_preview()
-end
+end)
 
 -- /ultimine
 chat.register_command("ultimine", "/ultimine [max <1-256>]", "Ultimine: how many blocks at most, and the shape")
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, arg, num = text:match("^(%S+)%s*(%S*)%s*(%S*)")
     if cmd ~= "ultimine" then
-        if previous_command then return previous_command(text, player, is_operator, reply) end
         return false
     end
     local say = reply or function(t) chat.send(t, 0.75, 0.85, 1) end
@@ -249,7 +254,7 @@ function on_chat_command(text, player, is_operator, reply)
             ", up to " .. max_blocks() .. " blocks. /ultimine max <1-256>")
     end
     return true
-end
+end)
 
 ultimine.compute = compute
 ultimine.shapes = SHAPES

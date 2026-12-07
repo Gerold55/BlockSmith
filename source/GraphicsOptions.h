@@ -1,0 +1,44 @@
+#ifndef GRAPHICSOPTIONS_H
+#define GRAPHICSOPTIONS_H
+// Graphics options that trade looks for speed (Settings > Video), the way Minecraft's
+// "Fast / Fancy" switches do. They are plain globals so the mesher, particles, weather and
+// clouds can read them without knowing about Settings. EngineCore.h sets them from the saved
+// settings (applyVideoSetting); nothing here is saved or sent over the network.
+//
+//   g_FastLeaves   true: leaves hide the faces between two leaf blocks (a tree is a hollow
+//                  shell instead of a solid lump of quads). Far fewer triangles; from outside it
+//                  looks nearly the same. Changing it re-meshes the world.
+//   g_ParticleKeep fraction of particles that are actually made: 1 = all, 0.5 = decreased,
+//                  0.15 = minimal. Applies to everything: breaking bits, mod particles, spawners.
+//   g_CloudsMode   0 = off, 1 = fast (fewer cloud tiles), 2 = fancy.
+//   g_MaxFps       frame limit while VSync is off (0 = no limit).
+//   g_WeatherKeep  fraction of rain / snow drops drawn (follows the particle level).
+
+#include <algorithm>
+#include <chrono>
+#include <thread>
+
+inline bool  g_FastLeaves   = false;
+inline float g_ParticleKeep = 1.0f;
+inline int   g_CloudsMode   = 2;
+inline int   g_MaxFps       = 0;
+inline float g_WeatherKeep  = 1.0f;
+
+// The three levels of "particles" (0 = all, 1 = decreased, 2 = minimal)
+inline float particleKeepFor(int level) { return level <= 0 ? 1.0f : (level == 1 ? 0.5f : 0.15f); }
+inline float weatherKeepFor(int level)  { return level <= 0 ? 1.0f : (level == 1 ? 0.6f : 0.35f); }
+
+// Call once per frame after the buffers are swapped: waits so frames come no faster than g_MaxFps.
+// (Does nothing with no limit set, or while VSync is on: the screen already paces the frames.)
+inline void limitFrameRate(bool vsyncOn) {
+    if (g_MaxFps <= 0 || vsyncOn) return;
+    using clock = std::chrono::steady_clock;
+    static clock::time_point next = clock::now();
+    const auto step = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / g_MaxFps));
+    const auto now = clock::now();
+    if (now < next) std::this_thread::sleep_for(next - now);
+    // (after a long frame, don't try to catch up: that would run a burst of fast frames)
+    next = std::max(next + step, now);
+}
+
+#endif // GRAPHICSOPTIONS_H

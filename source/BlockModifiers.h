@@ -78,6 +78,7 @@ private:
         std::vector<std::string> nodes, neighbors, without;
         float interval = 10.0f;
         int chance = 50;
+        int radius = -1;               // chunks around a player this ABM works in (-1: activeRadius)
         int minY = -1000000, maxY = 1000000;
         sol::protected_function action;
         float timer = 0.0f;
@@ -116,6 +117,7 @@ private:
 
     // The scan in progress: these chunks, for these ABMs
     std::vector<World::ChunkCoord> m_scanChunks;
+    std::vector<int> m_scanDist;      // chunks from the nearest player, per scan chunk
     size_t m_scanNext = 0;
     std::vector<int> m_scanDue;
     std::vector<std::vector<int>> m_byBlock;   // block id -> due ABMs wanting it (this scan)

@@ -142,30 +142,17 @@ end
 -- ---------------------------------------------------------------------------
 -- Crafting
 -- ---------------------------------------------------------------------------
-local recipes = {}
-
--- recipe = rows of item names ("" or nil = empty), up to 2x2 here; or a list for shapeless
+-- Recipes live in the base API (lualib/recipes.lua): any mod can add them, with or without this mod. This screen only asks
+-- the base what the grid makes. survival.register_craft stays as the name this game's mods already use.
+-- Give every recipe an id ("mymod:name"): that is what lets other mods remove or change it (recipes.remove / recipes.override).
+-- Craft & Ruin's own recipes all have ids: see docs/guides/recipes.md.
+--   survival.register_craft({ output = "planks", count = 4, recipe = { { "log_oak" } } })
+--   survival.register_craft({ type = "shapeless", output = "x", recipe = { "a", "b" } })
+--   survival.register_craft({ output = "x", station = "workbench", recipe = ... })       -- ingredient names may be "#tag" or "group:name"
 function survival.register_craft(def)
     if not def or not def.output or not def.recipe then return end
-    local r = { output = def.output, count = def.count or 1, shapeless = def.type == "shapeless" }
-    if r.shapeless then
-        r.items = {}
-        for _, it in ipairs(def.recipe) do r.items[#r.items + 1] = it end
-        table.sort(r.items)
-        r.width, r.height = math.min(#r.items, 3), math.ceil(#r.items / 3)
-    else
-        r.rows = def.recipe
-        r.height, r.width = #r.rows, 0
-        for _, row in ipairs(r.rows) do r.width = math.max(r.width, #row) end
-    end
-    -- station = "workbench" | { "workbench", "forge" }: only there (nil: anywhere the recipe fits)
-    local st = def.station or def.stations
-    if type(st) == "string" then st = { st } end
-    if st then
-        r.stations = {}
-        for _, id in ipairs(st) do r.stations[id] = true end
-    end
-    recipes[#recipes + 1] = r
+    return recipes.register_craft{ output = def.output, count = def.count, recipe = def.recipe, type = def.type,
+                                   station = def.station or def.stations, replacements = def.replacements, id = def.id }
 end
 
 -- The grid trimmed to its filled part: rows of names, and the sorted list of names
@@ -209,23 +196,22 @@ local function shaped_match(rows, want, mirror)
     return true
 end
 
--- The first recipe that `rows` / `list` (a trimmed grid, see grid_shape) makes at `station`. A recipe that names stations is
--- only made at those; the grid itself decides what fits (the inventory's is 2x2, the workbench's 3x3).
+-- The first recipe that `rows` (a trimmed grid, see grid_shape) makes at `station`: { output = name, count, replacements, id }.
+-- The same table comes back for the same recipe, so "is it still the same recipe" can be tested with ~=.
+local adapted = {}
 local function match_recipe(rows, list, station)
-    for _, r in ipairs(recipes) do
-        if not r.stations or r.stations[station] then
-            if r.shapeless then
-                if #r.items == #list then
-                    local same = true
-                    for i = 1, #list do if list[i] ~= r.items[i] then same = false break end end
-                    if same then return r end
-                end
-            elseif shaped_match(rows, r.rows, false) or shaped_match(rows, r.rows, true) then
-                return r
-            end
-        end
+    local w, h, cells = 0, #rows, {}
+    for _, row in ipairs(rows) do w = math.max(w, #row) end
+    for y, row in ipairs(rows) do for x = 1, w do cells[(y - 1) * w + x] = row[x] or "" end end
+    local r = recipes.match({ w = w, h = h, cells = cells, station = station })
+    if not r then return nil end
+    local a = adapted[r.id]
+    if not a or a.output ~= r.output.item or a.count ~= r.output.count then
+        a = { output = r.output.item, count = r.output.count, id = r.id }
+        adapted[r.id] = a
     end
-    return nil
+    a.replacements = r.replacements
+    return a
 end
 
 local function current_recipe()
@@ -272,25 +258,36 @@ end
 function survival.list_recipes(station)
     local out = {}
     local gw = station and SCREENS[station] and SCREENS[station].grid_w
-    for _, r in ipairs(recipes) do
-        if not station or ((not r.stations or r.stations[station]) and (not gw or (r.width <= gw and r.height <= gw))) then
-            local stations
-            if r.stations then stations = {}; for id in pairs(r.stations) do stations[#stations + 1] = id end; table.sort(stations) end
-            out[#out + 1] = { output = r.output, count = r.count, shapeless = r.shapeless, rows = r.rows, items = r.items,
-                              width = r.width, height = r.height, stations = stations }
+    for _, r in ipairs(recipes.list()) do
+        if (r.type == "shaped" or r.type == "shapeless") and (not station or recipes.accepts_station(r, station)) and (not gw or not (r.w and (r.w > gw or r.h > gw))) then
+            local rows
+            if r.type == "shaped" then
+                rows = {}
+                for y = 1, r.h do
+                    local row = {}
+                    for x = 1, r.w do row[x] = r.cells[(y - 1) * r.w + x] end
+                    rows[y] = row
+                end
+            end
+            out[#out + 1] = { output = r.output.item, count = r.output.count, shapeless = r.type == "shapeless", rows = rows,
+                              items = r.ingredients, width = r.w, height = r.h, stations = r.stations, id = r.id }
         end
     end
     return out
 end
 
-local function use_up_grid()
+local function use_up_grid(r)
+    local back = {}
     for i = 1, 9 do
         local s = grid[i]
         if s then
+            local leaves = r and r.replacements and r.replacements[s.name]
+            if leaves then back[#back + 1] = leaves end
             s.count = s.count - 1
             if s.count <= 0 then grid[i] = nil end
         end
     end
+    return back
 end
 
 -- ---------------------------------------------------------------------------
@@ -515,6 +512,14 @@ local function click_slot(id, button, shift)
     end
 end
 
+-- event item_crafted (lualib/events.lua): somebody took a crafting result
+local function crafted(r, count)
+    if events and events.emit then
+        local who = engine.get_player_name and engine.get_player_name() or ""
+        events.emit("item_crafted", { player = who, item = r.output, count = count or r.count, recipe = r.id })
+    end
+end
+
 -- The output slot: take what the grid makes
 local function click_output(button, shift)
     local r = current_recipe()
@@ -524,14 +529,16 @@ local function click_output(button, shift)
         for _ = 1, 64 do
             if current_recipe() ~= r then break end
             local left = give(r.output, r.count)
-            use_up_grid()
+            for _, item in ipairs(use_up_grid(r)) do give(item, 1) end
+            crafted(r)
             if left > 0 then held = { name = r.output, count = left }; break end
         end
         return
     end
     if held and (held.name ~= r.output or held.count + r.count > stack_max(r.output)) then return end
     held = { name = r.output, count = (held and held.count or 0) + r.count }
-    use_up_grid()
+    for _, item in ipairs(use_up_grid(r)) do give(item, 1) end
+    crafted(r)
 end
 
 -- The bin: left click throws away what you hold, right click one of it
@@ -862,8 +869,14 @@ local workbenches = {}
 function survival.register_workbench(block) workbenches[block] = true end
 survival.register_workbench("workbench")
 
-local previous_right_click = on_right_click_block
-function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
+events.on("right_click_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local held = e.item
+    local sneaking = e.sneaking
+    local repeat_click = e.repeating
     if workbenches[block] and not survival.is_dead() then
         local holding_something = held and held ~= "" and held ~= "air"
         if not (sneaking and holding_something) then
@@ -871,9 +884,8 @@ function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
             return true
         end
     end
-    if previous_right_click then return previous_right_click(x, y, z, block, held, sneaking, repeat_click, ...) end
     return false
-end
+end)
 
 -- Pick block (middle mouse) in survival, like Minecraft: select the block if it's in the
 -- hotbar; otherwise move it from storage into the hotbar (the selected slot if empty, else the
@@ -907,19 +919,23 @@ function inv.pick(name)
     return true
 end
 
-local previous_pick = on_pick_block
-function on_pick_block(x, y, z, item, meta, ...)
+events.on("pick_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local item = e.item
+    local meta = e.meta
     if survival.get_mode() == "survival" then
         if not survival.is_dead() and not open then inv.pick(item) end
         return true                -- survival never conjures blocks, found or not
     end
-    if previous_pick then return previous_pick(x, y, z, item, meta, ...) end
     return false
-end
+end)
 
 -- Dug items that don't fit in the hotbar
-local previous_full = on_hotbar_full
-function on_hotbar_full(name, count)
+events.on("hotbar_full", function(e)
+    local name = e.item
+    local count = e.count
     -- a dropped tool comes as "name|data"
     local bar = name:find("|", 1, true)
     local item, data = name, nil
@@ -928,9 +944,8 @@ function on_hotbar_full(name, count)
         local left = inv.add(item, count, data)
         if left < count then return true end
     end
-    if previous_full then return previous_full(name, count) end
     return false
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Starting recipes, only for items this game has (games add their own with register_craft)
@@ -943,16 +958,18 @@ for _, wood in ipairs(woods) do
     local log = has("log_" .. wood) and ("log_" .. wood) or (has(wood .. "_log") and (wood .. "_log"))
     local planks = has("planks_" .. wood) and ("planks_" .. wood) or (has(wood .. "_planks") and (wood .. "_planks"))
     if log and planks then
-        survival.register_craft({ output = planks, count = 4, recipe = { { log } } })
+        survival.register_craft({ id = "survival:" .. planks, output = planks, count = 4, recipe = { { log } } })
     end
     planks_any = planks_any or planks
     -- 4 planks in a square -> a workbench (fits the inventory's 2x2 grid, like Minecraft)
     if planks and has("workbench") then
-        survival.register_craft({ output = "workbench", count = 1, recipe = { { planks, planks }, { planks, planks } } })
+        survival.register_craft({ id = "survival:workbench_from_" .. planks, output = "workbench", count = 1,
+            recipe = { { planks, planks }, { planks, planks } } })
     end
     -- 2 planks stacked -> 4 sticks
     if planks and has("stick") then
-        survival.register_craft({ output = "stick", count = 4, recipe = { { planks }, { planks } } })
+        survival.register_craft({ id = "survival:sticks_from_" .. planks, output = "stick", count = 4,
+            recipe = { { planks }, { planks } } })
     end
 end
 
@@ -961,23 +978,23 @@ end
 for _, wood in ipairs(woods) do
     local planks = has("planks_" .. wood) and ("planks_" .. wood) or (has(wood .. "_planks") and (wood .. "_planks"))
     if planks and has("slab_" .. wood) then
-        survival.register_craft({ output = "slab_" .. wood, count = 6, recipe = { { planks, planks, planks } } })
+        survival.register_craft({ id = "survival:slab_" .. wood, output = "slab_" .. wood, count = 6, recipe = { { planks, planks, planks } } })
     end
     if planks and has("stairs_" .. wood) then
-        survival.register_craft({ output = "stairs_" .. wood, count = 4,
+        survival.register_craft({ id = "survival:stairs_" .. wood, output = "stairs_" .. wood, count = 4,
             recipe = { { planks, "", "" }, { planks, planks, "" }, { planks, planks, planks } } })
     end
     if planks and has("sign_" .. wood) and has("stick") then
-        survival.register_craft({ output = "sign_" .. wood, count = 3,
+        survival.register_craft({ id = "survival:sign_" .. wood, output = "sign_" .. wood, count = 3,
             recipe = { { planks, planks, planks }, { planks, planks, planks }, { "", "stick", "" } } })
     end
 end
 for _, stone in ipairs({ "stone", "andesite" }) do
     if has(stone) and has("slab_" .. stone) then
-        survival.register_craft({ output = "slab_" .. stone, count = 6, recipe = { { stone, stone, stone } } })
+        survival.register_craft({ id = "survival:slab_" .. stone, output = "slab_" .. stone, count = 6, recipe = { { stone, stone, stone } } })
     end
     if has(stone) and has("stairs_" .. stone) then
-        survival.register_craft({ output = "stairs_" .. stone, count = 4,
+        survival.register_craft({ id = "survival:stairs_" .. stone, output = "stairs_" .. stone, count = 4,
             recipe = { { stone, "", "" }, { stone, stone, "" }, { stone, stone, stone } } })
     end
 end

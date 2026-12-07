@@ -91,9 +91,16 @@ end
 -- The plant has nothing to stand on: it goes, and drops itself (like Luanti's attached_node)
 local function pop_plant(x, y, z, name, f)
     engine.set_block(x, y, z, "air")
-    local item = f.drops
-    if item == nil then item = name end
-    if item ~= "" and engine.drop_item then engine.drop_item(item, 1, x + 0.5, y + 0.3, z + 0.5) end
+    -- what a plant drops when it pops is what breaking it by hand gives: its loot table "block:<name>" (no tool)
+    local stacks = loot and loot.roll("block:" .. name, {})
+    if not stacks then
+        local item = f.drops
+        if item == nil then item = name end
+        stacks = item ~= "" and { { item = item, count = 1 } } or {}
+    end
+    for _, st in ipairs(stacks) do
+        if engine.drop_item then engine.drop_item(st.item, st.count, x + 0.5, y + 0.3, z + 0.5) end
+    end
 end
 
 function plants.is_flower(name) return plants.flowers[name] ~= nil end
@@ -201,8 +208,11 @@ engine.register_block("kelp_top", 0.2, 0.5, 0.2, "plants_kelp_top.png", nil, pro
 -- ---------------------------------------------------------------------------
 -- Placing and breaking two-block plants
 -- ---------------------------------------------------------------------------
-local previous_placed = on_block_placed
-function on_block_placed(x, y, z, block, ...)
+events.on("block_placed", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     local d = pair[block]
     if d and not d.upper then
         if engine.is_replaceable(x, y + 1, z) then
@@ -213,11 +223,14 @@ function on_block_placed(x, y, z, block, ...)
             if engine.give_item and not (engine.is_creative and engine.is_creative()) then engine.give_item(block, 1) end
         end
     end
-    if previous_placed then return previous_placed(x, y, z, block, ...) end
-end
+end)
 
-local previous_broken = on_block_broken
-function on_block_broken(x, y, z, block, meta, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local meta = e.meta
     local d = pair[block]
     if d then
         local oy = d.upper and y - 1 or y + 1
@@ -227,7 +240,6 @@ function on_block_broken(x, y, z, block, meta, ...)
     local above = engine.get_block_name(x, y + 1, z)
     local f = plants.flowers[above]
     if f and f.attached and not plant_supported(f, x, y + 1, z) then pop_plant(x, y + 1, z, above, f) end
-    if previous_broken then return previous_broken(x, y, z, block, meta, ...) end
-end
+end)
 
 print("[Plants] tall grass, ferns, flowers, kelp and seagrass ready")

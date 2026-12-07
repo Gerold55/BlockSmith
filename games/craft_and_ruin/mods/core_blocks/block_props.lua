@@ -159,11 +159,10 @@ rename_pass()
 -- Blocks that mods loaded after this one register (doors, smeltery...) get their names on the first frame, before the language
 -- support records the names it translates from.
 local renamed_later = false
-local previous_update = on_update
-function on_update(dt, ...)
+events.on("update", function(e)
+    local dt = e.dt
     if not renamed_later then renamed_later = true; rename_pass() end
-    if previous_update then return previous_update(dt, ...) end
-end
+end)
 
 -- Titles for the groups, for menus and tooltips
 for name, title in pairs({

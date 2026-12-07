@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <map>
+#include <set>
 
 namespace {
 unsigned g_NextBlockId = 1;   // 0 is air; ids go up to kMaxBlockId (65535)
@@ -206,6 +208,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     }
 
     std::string modelPath, itemModelPath;
+    std::vector<std::string> modelByMeta;
+    std::vector<std::string> connectsTo;
+    std::string joinsLabel, connectModel, connectModels_[6];
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
         {   // item_model: the same forms as model
@@ -220,6 +225,38 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         } else if (mo.is<sol::table>()) {
             modelPath = "inline:" + luajson::toJson(mo).dump();
         }
+        // model_by_meta = { [0] = "wire_0", [1] = "wire_1", ... }: a different model for each meta value, so ONE block can
+        // look different as its meta changes (a wire's power, a repeater's delay). Values: the same forms as `model`.
+        sol::object mm = props["model_by_meta"];
+        if (mm.is<sol::table>()) {
+            for (const auto& kv : mm.as<sol::table>()) {
+                if (!kv.first.is<double>()) continue;
+                const int m = static_cast<int>(kv.first.as<double>());
+                if (m < 0 || m > 255) continue;
+                if (static_cast<size_t>(m) >= modelByMeta.size()) modelByMeta.resize(m + 1);
+                if (kv.second.is<std::string>()) modelByMeta[m] = kv.second.as<std::string>();
+                else if (kv.second.is<sol::table>()) modelByMeta[m] = "inline:" + luajson::toJson(kv.second).dump();
+            }
+        }
+        // connects_to / joins / connect_model(s): a model that grows an arm towards each neighbour it joins (see docs/guides/models_by_neighbours.md)
+        sol::object ct = props["connects_to"];
+        if (ct.is<sol::table>()) for (const auto& kv : ct.as<sol::table>()) if (kv.second.is<std::string>()) connectsTo.push_back(kv.second.as<std::string>());
+        if (ct.is<std::string>()) connectsTo.push_back(ct.as<std::string>());
+        joinsLabel = props.get_or("joins", std::string());
+        auto modelForm = [](const sol::object& o) -> std::string {
+            if (o.is<std::string>()) return o.as<std::string>();
+            if (o.is<sol::table>()) return "inline:" + luajson::toJson(o).dump();
+            return "";
+        };
+        connectModel = modelForm(props["connect_model"]);
+        sol::object cms = props["connect_models"];
+        if (cms.is<sol::table>()) {
+            static const char* kSide[6] = { "north", "east", "south", "west", "up", "down" };
+            sol::table t = cms.as<sol::table>();
+            for (int i = 0; i < 6; ++i) connectModels_[i] = modelForm(t[kSide[i]]);
+        }
+        if (connectsTo.empty() && (!connectModel.empty() || cms.is<sol::table>()))
+            std::cerr << "[Block] " << name << ": connect_model needs connects_to (what the block joins), e.g. connects_to = { \"solid\", \"" << name << "\" }" << std::endl;
     }
 
     float animFrameTime = 0.0f;
@@ -236,9 +273,39 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         else if (a.is<bool>() && a.as<bool>()) animFrameTime = 0.1f;
         if (animFrameTime > 0.0f) animFrameTime = std::clamp(animFrameTime, 0.02f, 600.0f);   // (negative: a `length`, kept as it is)
     }
+    // animation = { frame_time = 0.1, frames = { 0, 1, { 2, 0.4 }, 1 } }: the order the frames play in; an entry is a frame number
+    // (0 = the top one) or { number, seconds } to show it longer (it is repeated to fill that time). Without `frames`, in strip order.
+    std::string animOrder;
+    if (propsTable && animFrameTime != 0.0f) {
+        sol::object a = (*propsTable)["animation"];
+        if (a.is<sol::table>() && a.as<sol::table>()["frames"].is<sol::table>()) {
+            sol::table list = a.as<sol::table>()["frames"];
+            const float base = animFrameTime > 0.0f ? animFrameTime : 0.1f;
+            int steps = 0;
+            for (size_t i = 1; i <= list.size() && steps < 64; ++i) {
+                sol::object e = list[i];
+                int index = -1;
+                int repeat = 1;
+                if (e.is<double>()) index = static_cast<int>(e.as<double>());
+                else if (e.is<sol::table>()) {
+                    sol::table et = e.as<sol::table>();
+                    index = static_cast<int>(et.get_or(1, -1.0));
+                    const double seconds = et.get_or(2, static_cast<double>(base));
+                    repeat = std::clamp(static_cast<int>(std::lround(seconds / base)), 1, 64);
+                }
+                if (index < 0 || index > 4095) continue;
+                for (int r = 0; r < repeat && steps < 64; ++r, ++steps) {
+                    if (!animOrder.empty()) animOrder += ",";
+                    animOrder += std::to_string(index);
+                }
+            }
+        }
+    }
     const auto loadTextureToLayer = [&](const std::string& file) {
         if (animFrameTime == 0.0f || file.empty()) return loadPicture(file);
-        return loadPicture(file + "\x1f" "anim=" + std::to_string(animFrameTime));
+        std::string marked = file + "\x1f" "anim=" + std::to_string(animFrameTime);
+        if (!animOrder.empty()) marked += "\x1f" "order=" + animOrder;
+        return loadPicture(marked);
     };
     if (r > 1.0f || g > 1.0f || b > 1.0f) {
         r = glm::clamp(r / 255.0f, 0.0f, 1.0f);
@@ -270,7 +337,11 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     block.id = (existing != 0 || name == "air") ? existing : static_cast<BlockId>(g_NextBlockId++);
     block.name = name;
     block.defaultTint = glm::vec3(r, g, b);
+    if (modelPath.empty()) for (const auto& m : modelByMeta) if (!m.empty()) { modelPath = m; break; }   // (the block is a model block either way)
     block.modelPath = modelPath;
+    block.modelByMeta = modelByMeta;
+    block.connectsTo = connectsTo; block.joins = joinsLabel; block.connectModel = connectModel;
+    for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
     block.itemModelPath = itemModelPath;
 
     bool shouldTint = (name == "grass" || name == "short_grass");
@@ -361,6 +432,18 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.inventoryImage = invImage.value();
             block.inventoryLayer = loadTextureToLayer(block.inventoryImage);
         }
+        {   // draw_images: pictures for the stages of a draw (a bow), chosen by how long right-click has been held
+            sol::optional<sol::table> di = props["draw_images"];
+            if (di) {
+                block.drawLayers.clear();
+                for (size_t i = 1; i <= di->size(); ++i) {
+                    sol::optional<std::string> f = (*di)[i];
+                    if (f && !f->empty()) { int l = loadTextureToLayer(*f); if (l >= 0) block.drawLayers.push_back(l); }
+                }
+            }
+            sol::optional<float> dt = props["draw_time"];
+            if (dt) block.drawTime = *dt;
+        }
     } else {
         block.isTransparent = (name == "water" || name == "flowing_water" || name == "leaves" || name == "birch_leaves" || name == "short_grass" || name == "flower_red");
         block.isCutout      = (name.find("leaves") != std::string::npos);
@@ -434,6 +517,39 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         const bool liquid = name == "water" || name == "flowing_water" ||
             (propsTable.has_value() && propsTable->get_or("behavior", std::string()) == "liquid");
         if (liquid) for (int f = 0; f < 6; ++f) { setLayerFluid(block.faces[f].baseLayer); setLayerFluid(block.faces[f].overlayLayer); }
+    }
+    {   // how the block moves in the world shader (Settings > Shaders > Waving): water surfaces, leaves, plants
+        std::string waving;                                   // props.waving = "none" | "water" | "leaves" | "plant"
+        if (propsTable.has_value()) waving = propsTable->get_or("waving", std::string());
+        const bool liquid = name == "water" || name == "flowing_water" ||
+            (propsTable.has_value() && propsTable->get_or("behavior", std::string()) == "liquid");
+        auto endsWith = [](const std::string& s, const std::string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; };
+        int kind = 0;
+        if (waving == "none") kind = 0;
+        else if (waving == "water" || liquid || name == "lily_pad") kind = 1;
+        else if (waving == "leaves" || (waving.empty() && name.find("leaves") != std::string::npos && (block.pattern.empty() || block.pattern == "cube"))) kind = 2;
+        else if (waving == "plant" || (waving.empty() && block.pattern == "plantlike" && name.find("torch") == std::string::npos
+                                       && name.find("lantern") == std::string::npos && name.find("sign") == std::string::npos)) kind = 3;
+        block.isLeaves = (kind == 2);
+        if (kind != 0) {
+            // Tall plants (a bottom and "<name>_top"): the lower half sways half way up, the upper one the rest, so they stay joined
+            static std::map<std::string, int> plantLayer;      // plants seen so far -> their picture's layer
+            static std::set<std::string> tallBottoms;          // names that have a "_top"
+            const int layer = block.faces[0].baseLayer >= 0 ? block.faces[0].baseLayer : block.faces[2].baseLayer;
+            if (kind == 3) {
+                if (endsWith(name, "_top")) {
+                    kind = 4;
+                    const std::string bottom = name.substr(0, name.size() - 4);
+                    tallBottoms.insert(bottom);
+                    auto it = plantLayer.find(bottom);
+                    if (it != plantLayer.end()) setLayerWave(it->second, 4);
+                } else {
+                    plantLayer[name] = layer;
+                    if (tallBottoms.count(name)) kind = 4;
+                }
+            }
+            for (int f = 0; f < 6; ++f) { setLayerWave(block.faces[f].baseLayer, kind); }
+        }
     }
     BlockRegistry::getInstance().registerBlock(block);
 }

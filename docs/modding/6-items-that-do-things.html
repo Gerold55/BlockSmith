@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>6. Items that do things - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html" class="active" aria-current="page"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="6-items-that-do-things">6. Items that do things<a class="hash" href="#6-items-that-do-things" aria-label="Link to this section">#</a></h2>
+<p><a id="fn-engine-register_item_use"></a></p>
+<pre><code class="language-lua">engine.register_block(&quot;magic_wand&quot;, 1, 1, 1, &quot;wand.png&quot;, nil, { inventory_image = &quot;wand.png&quot; })
+
+engine.register_item_use(&quot;magic_wand&quot;, function(pointed)
+    -- pointed.item, pointed.slot, pointed.count, pointed.player = {x,y,z}
+    -- pointed.under = {x,y,z,name}: the block looked at (nil if none)
+    -- pointed.above = {x,y,z}: the space in front of that face
+    -- pointed.fluid = {x,y,z,name,block,source,falling,level}: fluid looked at first (or nil)
+    if pointed.under then
+        engine.set_block(pointed.under.x, pointed.under.y, pointed.under.z, &quot;gold_block&quot;)
+    end
+    return true        -- the click was used
+end)
+</code></pre>
+<p><a id="fn-engine-give_item"></a><code>engine.give_item(name [, count])</code> adds items to the hotbar and returns false if they didn't fit. Craft &amp; Ruin's <a href="../games/craft_and_ruin/mods/buckets/init.lua">buckets mod</a> is a working example.</p>
+<p>Older hooks still work:</p>
+<ul>
+<li><a id="fn-hooks-on_right_click_block"></a><code>on_right_click_block(x, y, z, block, held_item, sneaking, repeat)</code>: return true to stop placing. <code>sneaking</code> is true while the player holds Sneak; a block you can use, such as a door, should then let the held block be placed against it. <code>repeat</code> is true when the call comes from holding the button rather than a new click (see below).</li>
+<li><a id="fn-engine-set_place_repeat"></a><strong>Holding right-click</strong> keeps placing blocks and using items, every 0.2 s. <code>engine.set_place_repeat(seconds)</code> changes the interval (0 = one per click). Item uses get <code>pointed.repeat_click</code> and <code>pointed.sneaking</code> too (<code>repeat</code> is a Lua keyword, so <code>pointed.repeat</code> can't be written; <code>pointed[&quot;repeat&quot;]</code> is the same value). While sneaking, players don't walk off edges, so they can stand at the edge of a block and keep building out from it.</li>
+<li><a id="fn-hooks-on_block_broken"></a><code>on_block_broken(x, y, z, block, meta, player)</code>: a player broke a block, in creative or survival. It runs after the block is gone; <code>meta</code> is what its metadata was (on a server: 0). <code>player</code> is who did it. The doors mod uses it to remove the other half.</li>
+<li><a id="fn-hooks-on_block_placed"></a><code>on_block_placed(x, y, z, block, player)</code>: a player placed a block. To stop players changing blocks somewhere, use <a href="17-multiplayer-and-servers.html#fn-hooks-can_edit_block"><code>can_edit_block</code></a>.</li>
+</ul>
+<p>Both run where the world is decided too: in singleplayer, for every player's edits when you host a LAN game, and on the dedicated server. A mod that changes the world from them, like leaf decay, should check <code>engine.is_authority()</code> so it only acts once.</p>
+<p><a id="fn-leafdecay-on_decay"></a><strong>Leaf decay</strong> (the <code>leafdecay</code> mod): when a tree is cut down, its leaves fade away over the next few seconds. A leaf stays while a log is within 6 steps of it through other leaves, and leaves a player placed never decay. You can change <code>leafdecay.settings.distance</code> and <code>leafdecay.settings.delay</code>, or which blocks count with <code>leafdecay.is_leaves</code> and <code>leafdecay.is_log</code>. <code>leafdecay.on_decay(function(x, y, z, leaves) end)</code> runs when a leaf goes.</p>
+<p>Leaves break instantly by hand. Broken or decaying leaves can drop a sapling (5%), 1–2 sticks (2%), and from oak leaves an apple (0.5%), but only items the game has. The leaves themselves drop only with shears (a tool with <code>tool_type = &quot;shears&quot;</code>). Change the drops with <code>leafdecay.register_drops(&quot;leaves_oak&quot;, { { item = &quot;sapling_oak&quot;, chance = 0.05 }, { item = &quot;stick&quot;, chance = 0.02, min = 1, max = 2 } })</code>. Decaying leaves give their drops to the player if they're within 32 blocks.</p>
+<p><a id="farming"></a>### Farming: hoes, crops and the scythe</p>
+<p>Two hooks drive the tools. A hoe or scythe is any item whose <code>tool_type</code> is <code>&quot;hoe&quot;</code> or <code>&quot;scythe&quot;</code>, or whose name contains the word:</p>
+<ul>
+<li><a id="fn-hooks-on_use_hoe"></a><code>on_use_hoe(x, y, z, block)</code>: right-click with a hoe. Return true if it did something (tilled the ground); otherwise the right-click carries on as usual, so doors still open with a hoe in hand.</li>
+<li><a id="fn-hooks-on_use_scythe"></a><code>on_use_scythe(x, y, z, block)</code>: left-click with a scythe. Return true if it reaped something. Otherwise the scythe digs the block like any tool.</li>
+</ul>
+<p>On a server, a player's game must not hand out a harvest itself: dropping the items and asking for the block change separately would give the items even when the change is refused, for example on a protected field. So when joined, call <a id="fn-engine-request_harvest"></a><code>engine.request_harvest(item, x, y, z)</code>. It sends only the item name and the block position, as data. The server's copy of your mod then gets <a id="fn-hooks-on_player_harvest"></a><code>on_player_harvest(name, item, x, y, z)</code>. The server has already checked that the block is loaded, within the player's reach, and that requests come no faster than 10 a second. It works out what happens from its own world. Use <a href="17-multiplayer-and-servers.html#fn-engine-player_set_block"><code>engine.player_set_block</code></a> for each change, and create the reward only when that returns true, so the change and its reward happen together. In singleplayer, or for the host's own player, <code>engine.request_harvest</code> returns false and nothing is sent: do the work right there, as before. Craft &amp; Ruin's farming mod does exactly this:</p>
+<pre><code class="language-lua">-- in on_use_scythe
+if engine.is_authority() then return reap(x, y, z) &gt; 0 end   -- singleplayer / host: here
+engine.request_harvest(&quot;scythe&quot;, x, y, z)                     -- joined: the server decides
+return true
+
+-- on the server
+function on_player_harvest(name, item, x, y, z)
+    -- for each ripe crop in the 3x3 patch:
+    local ok, why = engine.player_set_block(name, cx, y, cz, first_stage)
+    if ok then --[[ drop its harvest ]] end
+end
+</code></pre>
+<p>Craft &amp; Ruin's <code>farming</code> mod:</p>
+<ul>
+<li><strong>Tilling:</strong> a hoe (wooden or stone) right-clicked on grass or dirt with air above makes farmland.</li>
+<li><strong>Farmland:</strong> it's wet (darker) with water within 4 blocks and dries out without. Bare dry farmland turns back to dirt, and jumping or falling onto farmland tramples it to dirt.</li>
+<li><strong>Seeds:</strong> they plant only on farmland. You get them by breaking tall grass (1 in 8).</li>
+<li><strong>Growing:</strong> crops grow on <a href="4-changing-the-world.html#abm">random ticks</a>, a stage at a time. They grow faster on wet farmland and in fields, need light 9 or more, and pop off if the farmland under them goes.</li>
+<li><strong>Harvesting by hand:</strong> breaking a ripe crop gives its harvest (wheat: 1 wheat and 0–3 seeds); an unripe one gives its seed back.</li>
+<li><strong>The scythe:</strong> left-click a ripe crop and the scythe reaps every ripe crop in the 3×3 patch around it, then replants them. Each one keeps back a seed from its harvest to go back in the ground. On anything else the scythe is an ordinary tool. On a server, the server does the reaping. Spawn protection and <code>can_edit_block</code> are checked for each crop, and a crop you may not touch stays ripe and gives nothing. A reap's harvest is dropped as one batch. If the world can't take an item yet (it's at its entity limit), the item waits and is dropped again every second until it arrives. Items that were already dropped are never given twice.</li>
+<li><strong>Recipes:</strong>
+<ul>
+<li>wooden and stone hoes have the classic hoe shape;</li>
+<li>the scythe is 3 stone across the top, with a stick under the right end and one in the middle of the bottom row;</li>
+<li>bread is 3 wheat in a row (5 food).</li>
+</ul>
+</li>
+<li><strong>Creative:</strong> everything is in the &quot;Farming&quot; tab.</li>
+</ul>
+<p><a id="fn-farming-register_crop"></a>Add your own crops with <code>farming.register_crop</code>:</p>
+<pre><code class="language-lua">farming.register_crop({
+    name = &quot;carrot&quot;,
+    stages = { &quot;mymod:carrot_1&quot;, &quot;mymod:carrot_2&quot;, &quot;mymod:carrot_3&quot;, &quot;mymod:carrot_ripe&quot; },  -- block names
+    textures = { &quot;carrot_1.png&quot;, &quot;carrot_2.png&quot;, &quot;carrot_3.png&quot;, &quot;carrot_4.png&quot; },  -- registers the stages
+    seed = &quot;mymod:carrot&quot;,                         -- what plants it (an item: give it an inventory_image)
+    harvest = { { &quot;mymod:carrot&quot;, 2, 4 } },        -- a ripe one: item, fewest, most
+    scythe_replants = true,                        -- a scythe reaps and replants it
+})
+</code></pre>
+<p>The last stage is the ripe one. It grows the same way as wheat. <code>farming.is_crop(name)</code> and <code>farming.is_ripe(name)</code> tell you about a block.</p>
+
+<nav class="prevnext"><a class="prev" href="5-world-generation.html"><small>Previous</small>5. World generation</a><a class="next" href="7-fluids.html"><small>Next</small>7. Fluids</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

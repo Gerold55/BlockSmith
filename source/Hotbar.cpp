@@ -337,7 +337,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
         const float h = scale * 0.6f;
         const float x0 = cx - h, x1 = cx + h, y0 = cy - h, y1 = cy + h;
         const float z = -5.0f;
-        const float layer = static_cast<float>(prop.inventoryLayer);
+        const float layer = static_cast<float>(pictureLayerOf(prop));
 
         auto pv = [&](float x, float y, float u, float v) {
             const float vtx[13] = { x, y, z, 1.0f, 1.0f, 1.0f, u, v,

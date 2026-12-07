@@ -50,7 +50,8 @@ public:
     glm::vec3 skinColor{0.88f, 0.69f, 0.55f};    // the plain arm when the model has no arm bone
 
 private:
-    void buildMesh(BlockId id);
+    void buildMesh(BlockId id);
+
     void drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj,
                       const glm::mat4& view = glm::mat4(1.0f));
 
@@ -66,6 +67,7 @@ private:
 
     // Mesh of what's in the hand (rebuilt when it changes)
     BlockId m_meshFor = 0xFFFF;
+    int m_meshPicLayer = -2;     // the picture layer the mesh was built with (it changes while a bow is drawn)
     bool m_meshIsFlat = false;   // an item picture or a plant: a flat card instead of a cube
     GLuint m_vao = 0, m_vbo = 0;
     int m_vertexCount = 0;

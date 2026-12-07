@@ -72,13 +72,43 @@ local function apply()
     print("[Sounds] Gave " .. given .. " blocks their default sounds")
 end
 
--- Water: a splash when you fall or jump in
+-- Water: a splash when you fall or jump in.
+-- In your own game the engine tells us how fast you fell. For players who joined a server the server works it out from how
+-- their position changes, and plays the "sounds:water_splash" event to them (and to anyone near), so they hear it too.
+if sounds and sounds.register and not sounds.has("sounds:water_splash") then
+    sounds.register("sounds:water_splash", { file = "default_water_splash", gain = 1, pitch = { 0.9, 1.1 },
+                                             group = "effects", max_distance = 24, subtitle = "Splash" })
+end
+
 local was_in_fluid, applied = true, false
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
-    if engine.is_server and engine.is_server() then return end
+local others = {}           -- name -> { y, wet }  (players of other games, seen from the one that runs the rules)
+
+local function splash_for_others(dt)
+    if not (engine.is_authority and engine.is_authority()) or not (sounds and sounds.play) or not engine.get_online_players then return end
+    local me = (not (engine.is_server and engine.is_server())) and engine.get_player_name and engine.get_player_name() or nil
+    local seen = {}
+    for _, p in ipairs(engine.get_online_players()) do
+        if p.name ~= me and p.x and (not p.dimension or p.dimension == "overworld") then
+            seen[p.name] = true
+            local st = others[p.name]
+            local wet = engine.get_block_name(math.floor(p.x), math.floor(p.y + 0.2), math.floor(p.z)) == "water"
+            if st and wet and not st.wet and dt > 0 then
+                local vy = (p.y - st.y) / dt
+                if vy < -2 then
+                    sounds.play("sounds:water_splash", { pos = { p.x, p.y, p.z }, gain = math.min(1, -vy / 12) })
+                end
+            end
+            others[p.name] = { y = p.y, wet = wet }
+        end
+    end
+    for name in pairs(others) do if not seen[name] then others[name] = nil end end
+end
+
+events.on("update", function(e)
+    local dt = e.dt
+    if engine.is_server and engine.is_server() then splash_for_others(dt); return end
     if not applied then applied = true; apply() end
+    splash_for_others(dt)
     local p = engine.get_player_state and engine.get_player_state()
     if not p then return end
     local in_fluid = p.feet_fluid == "water"
@@ -87,4 +117,4 @@ function on_update(dt)
                                              gain = math.min(1, -p.vy / 12), pitch = 0.9 + math.random() * 0.2 })
     end
     was_in_fluid = in_fluid
-end
+end)

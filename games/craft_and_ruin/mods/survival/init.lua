@@ -172,11 +172,11 @@ function survival.set_mode(mode)
 end
 
 -- The server set our mode (when we join, or an operator changed it)
-local previous_game_mode = on_game_mode
-function on_game_mode(mode, is_operator)
+events.on("game_mode", function(e)
+    local mode = e.mode
+    local is_operator = e.is_operator
     if loaded and (mode == "survival" or mode == "creative") then apply_mode(mode, true) end
-    if previous_game_mode then previous_game_mode(mode, is_operator) end
-end
+end)
 
 function survival.heal(amount)
     if S.dead then return end
@@ -279,8 +279,10 @@ end
 function survival.is_food(item) return foods[item] ~= nil end
 
 function survival.register_food(item, food, saturation)
+    if food == nil then foods[item] = nil; return end                -- (the `items` library takes a food away this way)
     foods[item] = { food = food, saturation = saturation or food * 0.6 }
     engine.register_item_use(item, function(pointed)
+        if not foods[item] or foods[item].food ~= food then return false end         -- changed or taken away since
         if not survival_on() or S.dead then return false end
         if S.food >= settings.max_food then return true end      -- full: can't eat (like Minecraft)
         survival.feed(food, saturation or food * 0.6)
@@ -513,12 +515,9 @@ local function draw_row(kind, value, max, x, y, size, step, right_to_left, shake
 end
 
 local hud_note = nil
-local previous_hud = render_hud           -- HUD pieces from mods loaded earlier (chained)
+local events = rawget(_G, "events") or require("events")
 local draw_survival_hud
-function render_hud(W, H)
-    if previous_hud then pcall(previous_hud, W, H) end
-    return draw_survival_hud(W, H)
-end
+events.on("render_hud", function(e) draw_survival_hud(e.W, e.H) end)
 draw_survival_hud = function(W, H)
     if not loaded or not survival_on() then
         local why = not loaded and "survival hasn't started yet (no player)" or ("the game mode is " .. tostring(S.mode))
@@ -558,41 +557,40 @@ draw_survival_hud = function(W, H)
 end
 
 -- ---------------------------------------------------------------------------
--- Hooks (each keeps any other mod's version working)
+-- Events (each mod listens on its own: none can replace another's)
 -- ---------------------------------------------------------------------------
-local previous_update = on_update
-function on_update(dt)
-    -- Another mod's on_update failing must not stop survival (the HUD would never appear)
-    if previous_update then
-        local ok, err = pcall(previous_update, dt)
-        if not ok then print("[Survival] another mod's on_update failed: " .. tostring(err)) end
-    end
+events.on("update", function(e)
+    local dt = e.dt
     if engine.is_server and engine.is_server() then return end   -- each player's own game runs this
     tick(dt)
-end
+end)
 
-local previous_click = on_player_click
-function on_player_click(button)
+events.on("player_click", function(e)
+    local button = e.button
     if S.dead then survival.respawn(); return true end
-    if previous_click then return previous_click(button) end
     return false
-end
+end)
 
 -- Digging costs a little hunger, like Minecraft
-local previous_dig = on_dig_block
-function on_dig_block(x, y, z, block, item)
+events.on("dig_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local item = e.item
     exhaust(0.005)
-    if previous_dig then return previous_dig(x, y, z, block, item) end
     return false
-end
+end, { always = true })     -- (digging costs hunger even when another mod gave the drops)
 
 -- /gamemode survival|creative  (/gm s, /gm c)
 chat.register_command("gamemode", "/gamemode survival|creative", "Switch between survival and creative")
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, arg = text:match("^(%S+)%s*(%S*)")
     if cmd ~= "gamemode" and cmd ~= "gm" then
-        if previous_command then return previous_command(text, player, is_operator, reply) end
         return false
     end
     if engine.is_server and engine.is_server() then return false end
@@ -606,7 +604,7 @@ function on_chat_command(text, player, is_operator, reply)
     survival.set_mode(mode)
     say("Game mode set to " .. mode)
     return true
-end
+end)
 
 -- The survival inventory (inventory.lua). If inventory.lua is really a copy of this file, it
 -- would load itself forever: stop with a clear message instead.
@@ -631,17 +629,17 @@ survival.on_death(function()
 end)
 
 -- No picking up items while dead (they stay on the ground for when you're back)
-local previous_can_pick_up = can_pick_up_item
-function can_pick_up_item(item, count, ...)
+events.on("before_pick_up", function(e)
+    local item = e.item
+    local count = e.count
     if S.dead then return false end
-    if previous_can_pick_up then return previous_can_pick_up(item, count, ...) end
     return true
-end
+end)
 
 -- The server's /kill and /clear (GameServer::sendAction): a death with the death screen, and the
 -- whole inventory (not just the hotbar) cleared
-local previous_server_action = on_server_action
-function on_server_action(action, a, b, ...)
+events.on("server_action", function(e)
+    local action, a, b = e.action, e.a, e.b
     if action == "kill" then
         if survival.kill(a ~= "" and a or nil) then return true end
     elseif action == "damage" then          -- a mob hit us (entities.damage_player)
@@ -652,8 +650,6 @@ function on_server_action(action, a, b, ...)
         if survival.inventory then survival.inventory.clear() end
         return true
     end
-    if previous_server_action then return previous_server_action(action, a, b, ...) end
-    return false
-end
+end)
 
 print("[Survival] Ready")

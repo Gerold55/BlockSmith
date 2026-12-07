@@ -4,6 +4,7 @@
 #include "Light.h"
 #include "Types.h"
 #include "World.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -14,13 +15,13 @@ constexpr float kPieceSize = 0.25f;   // block bits show a quarter-width piece o
 // Particles stop against anything you can't walk through (plants, water and air let them by)
 bool solidAt(const World& world, const glm::vec3& p) {
     const glm::ivec3 c(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)));
-    const BlockId id = world.getBlockAt(c);
+    const BlockId id = world.getBlockAt(c);
     if (id == 0) return false;
     const BlockProperty& b = BlockRegistry::getInstance().getBlock(id);
     return b.isWalkable && b.pattern != "plantlike";
 }
 
-glm::vec3 blockTint(BlockId blockId, float texLayer) {
+glm::vec3 blockTint(BlockId blockId, float texLayer) {
     if (blockId == 0) return glm::vec3(1.0f);
     const auto& block = BlockRegistry::getInstance().getBlock(blockId);
     for (const auto& f : block.faces) {
@@ -39,6 +40,8 @@ ParticleSystem::~ParticleSystem() {
 
 void ParticleSystem::spawn(const ParticleSpec& p) {
     if (m_particles.size() >= kMaxParticles || p.frames.empty() || !(p.life > 0.0f)) return;
+    // Settings > Video > Particles: Decreased / Minimal make only a share of them
+    if (g_ParticleKeep < 1.0f && random01() >= g_ParticleKeep) return;
     Particle q;
     q.s = p;
     q.s.life = std::min(p.life, 60.0f);
@@ -64,7 +67,7 @@ void ParticleSystem::burst(const ParticleSpec& p, int count, const glm::vec3& sp
     }
 }
 
-void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer) {
+void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;   // block has no texture
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -84,7 +87,7 @@ void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, 
     }
 }
 
-void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer) {
+void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -101,7 +104,7 @@ void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec
     spawn(s);
 }
 
-void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed) {
+void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -111,9 +114,10 @@ void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, 
     s.pos = feet + glm::vec3(0.0f, 0.05f, 0.0f);
     s.life = 0.6f;
     s.size = 0.08f;
+    const size_t before = m_particles.size();   // (with fewer particles, only the new ones get the kick)
     burst(s, count, glm::vec3(0.3f, 0.0f, 0.3f), glm::vec3(speed, 0.0f, speed));
     // (upwards: a little kick for each)
-    for (size_t i = m_particles.size() - std::min(m_particles.size(), static_cast<size_t>(count)); i < m_particles.size(); ++i) {
+    for (size_t i = before; i < m_particles.size(); ++i) {
         m_particles[i].s.vel.y += randomRange(0.8f, 2.0f) * std::max(0.5f, speed);
     }
 }

@@ -437,3 +437,6 @@ if (engine.get_block_id("lava") or 0) == 0 then
 end
 
 print("[Craft & Ruin] Biome blocks registered")
+
+-- Plural name, as the guides write it: #logs is every block in the group "log" (a mod can add its own with tags.add("logs", "mymod:ebony_log"))
+if tags and tags.add then tags.add("logs", "#log") end

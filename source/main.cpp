@@ -532,7 +532,13 @@ int main(int argc, char** argv) {
             std::cout << "[Texture] Using texture pack '" << g_ActiveTexturePack << "'" << std::endl;
         }
 
+        // Launching the app loads only the base mod (the menus): the game and its mods load when a world is
+        // opened (beginLoadingWorld reloads). So the start-up doesn't grow with the games installed.
+        g_MenuOnlySession = g_SessionGeneration == 0 && !g_ServerMods.active && g_SessionWorld.empty() &&
+                            g_Settings["load_game_at_start"] != "true";
+        if (g_MenuOnlySession) std::cout << "[Mods] Start-up: loading the menus only; the game loads when a world is opened" << std::endl;
         std::vector<std::string> modSearchPaths = { "mods", "../mods", "../../mods", "games/" + g_ActiveGameFolder + "/mods" };
+        if (g_MenuOnlySession) modSearchPaths = { "mods", "../mods", "../../mods" };
         if (g_ServerMods.active && g_ServerMods.thin) modSearchPaths = { "mods", "../mods", "../../mods" };   // (none of the server's scripts: our own screens only)
         else if (g_ServerMods.active) modSearchPaths = { g_ServerMods.globalRoot.string(), g_ServerMods.gameRoot.string() };   // (the server's mods)
         buildTextureIndex();   // pictures anywhere in the game / mods can be used by name
@@ -541,6 +547,7 @@ int main(int argc, char** argv) {
         // The mods/ folder mods this session runs: the game's defaults, or the world's own choice
         const std::set<std::string> sessionGlobalMods = resolveGlobalMods(g_ActiveGameFolder, g_SessionWorld);
         g_LoadedGlobalMods = sessionGlobalMods;
+        if (g_MenuOnlySession) g_LoadedGlobalMods = { "base" };
 
         std::set<std::string> seenModRoots;   // the same folder reached by two paths is only loaded once
         for (const auto& searchPath : modSearchPaths) {
@@ -573,6 +580,7 @@ int main(int argc, char** argv) {
                         // On for this game and the world being opened (Luanti-style world mods)
                         const bool on = sessionGlobalMods.count(modId) > 0;
                         g_ModEnabledAtStartup[modId] = on;
+                        if (g_MenuOnlySession && modId != "base") continue;   // (loaded when a world is opened)
                         if (!on) {
                             if (reportedDisabled.insert(modId).second) {
                                 std::cout << "[Mod] Not loading " << modId << " (off for "
@@ -630,6 +638,7 @@ int main(int argc, char** argv) {
             remoteContent = std::make_unique<RemoteLua>(lua, settingsFile().parent_path() / "cache" / "remote",
                                                         remotePolicyFromSettings(), modRoots);
         }
+        modinfo::install(lua, modFiles);               // engine._mod_info(): names, versions, layers (lualib/registry.lua)
         for (const auto& file : modFiles) {
             if (file.filename() == "init.lua") runModFile(file);
         }
@@ -637,6 +646,7 @@ int main(int argc, char** argv) {
             if (file.filename() == "init.lua" || isInsideInitFolder(file)) continue;
             runModFile(file);
         }
+        modinfo::notifyModsLoaded(lua);                // every mod has run: overrides can be applied
         applyServerDefs(lua);   // (a game that took the server's definitions: its blocks, with no scripts run)
         basic_mapgen::installSimpleMapgen(lua, true);
 
@@ -1331,17 +1341,21 @@ int main(int argc, char** argv) {
             if (g_CurrentGameState == GameState::PLAYING && g_WorldInstance && entitiesHere() &&
                 (!g_Paused || g_Server.running())) {
                 g_EntityLua.setWorld(g_WorldInstance);
-                g_EntityLua.step(std::min(deltaTime, 0.1f));
                 // ABMs (grass spreading, crops...) near players; LBMs on chunks that just loaded
                 // (each dimension's own: ours on screen, and the ones guests are in)
                 std::map<std::string, std::vector<glm::vec3>> byDim;
                 if (g_PlayerInstance) byDim[g_WorldInstance->dimension()].push_back(g_PlayerInstance->position);
                 if (g_Server.running()) for (const auto& p : g_Server.playerPlaces()) byDim[p.dimension].push_back(p.pos);
                 g_BlockMods.update(std::min(deltaTime, 0.25f), *g_WorldInstance, byDim[g_WorldInstance->dimension()]);
+                blockupdates::update(std::min(deltaTime, 0.25f), *g_WorldInstance);
                 g_DimWorlds.forEach([&](const std::string& d, World& w) {
                     dims::InDimension here(d);
                     g_BlockMods.update(std::min(deltaTime, 0.25f), w, byDim[d]);
+                    blockupdates::update(std::min(deltaTime, 0.25f), w);
                 });
+                // Luanti's order in a step: global steps (on_update, above), then ABMs / random ticks, then block timers and
+                // block updates, then mobs
+                g_EntityLua.step(std::min(deltaTime, 0.1f));
                 // the background dimensions load around their players, flow, and unload when empty
                 byDim.erase(g_WorldInstance->dimension());
                 g_DimWorlds.update(lua, std::min(deltaTime, 0.25f), glfwGetTime(), byDim);
@@ -1679,6 +1693,48 @@ int main(int argc, char** argv) {
             bool leftPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS || gamepad::mouseDown(0);
             bool rightPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || gamepad::mouseDown(1);
 
+            // engine.register_item_release: a hold starts on the right-click press with such an item in the hand and
+            // ends (handler called once) when the button is let go, or when something breaks it (cancelled = true)
+            {
+                static std::string holdItem;
+                static int holdSlot = 0;
+                static float holdTime = 0.0f;
+                const bool playingNow = g_CurrentGameState == GameState::PLAYING && isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen);
+                std::string heldName = "air";
+                if (playingNow && g_Hotbar) {
+                    const BlockId hid = g_Hotbar->getActiveBlockId();
+                    if (hid != 0) heldName = BlockRegistry::getInstance().getBlock(hid).name;
+                }
+                if (holdItem.empty() && playingNow && rightPress && !rightMousePressedLast &&
+                    g_ItemReleaseHandlers.count(heldName)) {
+                    holdItem = heldName; holdSlot = g_Hotbar->activeSlot; holdTime = 0.0f;
+                }
+                if (!holdItem.empty()) {
+                    holdTime += deltaTime;
+                    g_ItemHoldSeconds = holdTime; g_HeldPullItem = holdItem; g_HeldPullSeconds = holdTime;
+                    const bool broken = !playingNow || heldName != holdItem || g_Hotbar->activeSlot != holdSlot;
+                    if (!rightPress || broken) {
+                        const auto h = g_ItemReleaseHandlers.find(holdItem);
+                        if (h != g_ItemReleaseHandlers.end() && h->second.valid()) {
+                            sol::table info = lua.create_table();
+                            const HotbarSlot held = g_Hotbar->getSlot(holdSlot);
+                            info["item"] = holdItem;
+                            info["slot"] = holdSlot + 1;
+                            info["count"] = held.count;
+                            info["held"] = holdTime;
+                            info["cancelled"] = broken;
+                            info["sneaking"] = playingNow && isActionDown(window, "sneak");
+                            info["player"] = lua.create_table_with("x", player.position.x, "y", player.position.y, "z", player.position.z);
+                            auto r = h->second(info);
+                            if (!r.valid()) { sol::error err = r; std::cerr << "[Mod] Item release for '" << holdItem << "' failed: " << err.what() << std::endl; }
+                        }
+                        holdItem.clear(); holdTime = 0.0f; g_ItemHoldSeconds = 0.0f; g_HeldPullSeconds = 0.0f;
+                    }
+                } else {
+                    g_ItemHoldSeconds = 0.0f; g_HeldPullSeconds = 0.0f;
+                }
+            }
+
             if (g_CurrentGameState == GameState::PLAYING && isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen)) {
                 BlockId activeBlockId = g_Hotbar->getActiveBlockId();
 
@@ -1917,6 +1973,27 @@ int main(int argc, char** argv) {
                     blockBroken(pos, block.name, brokenMeta);
                     if (handled) return;
                     if (blockNeedsTool(block) && !rightTool(block) && !toolOk) return;   // stone by hand: nothing
+                    {   // loot tables (lualib/loot.lua): loot._block_drops -> { {item, count}, ... } when this block has one
+                        sol::object lootObj = lua["loot"];
+                        sol::protected_function lb;        // (not `cond ? proxy : lua_nil`: that made an invalid function and no loot table ever applied)
+                        if (lootObj.is<sol::table>()) lb = lootObj.as<sol::table>()["_block_drops"];
+                        if (lb.valid()) {
+                            auto r = lb(pos.x, pos.y, pos.z, block.name, static_cast<int>(brokenMeta), activeItemName);
+                            if (r.valid() && r.get_type() == sol::type::table) {
+                                const glm::vec3 at = glm::vec3(pos) + glm::vec3(0.5f, 0.25f, 0.5f);
+                                sol::table list = r.get<sol::table>();
+                                for (size_t i = 1; i <= list.size(); ++i) {
+                                    sol::table s = list[i];
+                                    const std::string it = s.get_or(1, std::string());
+                                    const int n = s.get_or(2, 1);
+                                    if (it.empty() || n <= 0) continue;
+                                    if (entitiesHere()) { if (!g_EntityLua.drop(it, n, at)) giveHotbarItem(it, n); }
+                                    else g_Client.sendDropItem(it, n, at);
+                                }
+                                return;
+                            } else if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] loot: " << err.what() << std::endl; }
+                        }
+                    }
                     const std::string drop = block.dropsSet ? block.drops : block.name;
                     // a double slab is two slabs
                     const int dropCount = (shape::isSlab(block) && (brokenMeta & 3) == shape::kSlabDouble) ? 2 : 1;
@@ -2458,6 +2535,8 @@ int main(int argc, char** argv) {
                     moonModel[0][0] = view[0][0]; moonModel[0][1] = view[1][0]; moonModel[0][2] = view[2][0];
                     moonModel[1][0] = view[0][1]; moonModel[1][1] = view[1][1]; moonModel[1][2] = view[2][1];
                     moonModel[2][0] = view[0][2]; moonModel[2][1] = view[1][2]; moonModel[2][2] = view[2][2];
+                    {   const float ms = glm::clamp(g_LightingSystem->moonScale, 0.2f, 8.0f);
+                        for (int c = 0; c < 3; ++c) for (int r = 0; r < 3; ++r) moonModel[c][r] *= ms; }
                     glUniformMatrix4fv(glGetUniformLocation(sunProgram, "model"), 1, GL_FALSE, glm::value_ptr(moonModel));
 
                     GLuint activeMoonTex = g_LightingSystem->moonTextureIDs[moonPhase] != 0
@@ -2632,7 +2711,10 @@ int main(int argc, char** argv) {
                 // Solid blocks and plants now; water, glass and the like at the very end (after
                 // mobs, items, players, particles), so whatever is in or behind the water is seen
                 // through it rather than drawn over it
+                // (Settings > Shaders > Waving: only the world's own blocks move, not held items or things in hand)
+                glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), g_WavingOn ? 1.0f : 0.0f);
                 worldRenderer.renderOpaque(shaderProgram, proj * view, eyePos);
+                glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), 0.0f);
 
                 // Text on signs (SignText.h), on the boards just drawn
                 if (g_FontRenderer) {
@@ -2802,7 +2884,7 @@ int main(int argc, char** argv) {
                         const bool flat = item && (bp.inventoryLayer >= 0 || bp.pattern == "plantlike");
                         glm::mat4 model(1.0f);
                         if (flat) {
-                            int layer = bp.inventoryLayer;
+                            int layer = pictureLayerOf(bp);
                             bool tint = false;
                             if (layer < 0) for (int f : { 0, 2, 4, 1, 5, 3 }) if (layer < 0 && bp.faces[f].baseLayer >= 0) { layer = bp.faces[f].baseLayer; tint = bp.faces[f].tintBase; }
                             const glm::vec3 c = tint ? bp.defaultTint : glm::vec3(1.0f);
@@ -3067,12 +3149,13 @@ int main(int argc, char** argv) {
                     auto& reg = BlockRegistry::getInstance();
                     static std::vector<glm::ivec4> modelCells;
                     worldRenderer.collectModelBlocks(glm::vec3(glm::inverse(view)[3]), 96.0f, modelCells);
+                    const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
                     for (const glm::ivec4& cell : modelCells) {
                         const BlockId id = world.getBlockAt(glm::ivec3(cell.x, cell.y, cell.z));
                         if (id == 0) continue;
                         const BlockProperty& prop = reg.getBlock(id);
                         if (prop.modelPath.empty()) continue;
-                        loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight);
+                        loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
                     }
                 }
 
@@ -3121,15 +3204,15 @@ int main(int argc, char** argv) {
                         look.item = v.type == EntityManager::kItemType;
                         if (!look.seen || v.anim != look.anim) { look.anim = v.anim; look.animStart = now; }
                         look.seen = true;
-                        auto vis = g_EntityVisuals.find(v.type);
-                        if (vis == g_EntityVisuals.end() || !vis->second.model) continue;
-                        AnimatedModel& model = *vis->second.model;
+                        const EntityVisual* visP = entityVisualFor(v.type, v.model, v.texture);
+                        if (!visP || !visP->model) continue;
+                        AnimatedModel& model = *visP->model;
                         model.resetPose();
                         std::shared_ptr<ModelAnimation> poseAnim;
                         float poseT = 0.0f;
-                        if (!v.anim.empty() && vis->second.anims) {
+                        if (!v.anim.empty() && visP->anims) {
                             // the full name ("animation.cow.walk") or the short one ("walk"), like everywhere else
-                            if (const auto a = vis->second.anims->get(v.anim)) {
+                            if (const auto a = visP->anims->get(v.anim)) {
                                 float t = static_cast<float>((now - look.animStart) * v.animSpeed);
                                 if (a->length > 0.0f) t = v.animLoop ? std::fmod(std::max(t, 0.0f), a->length) : std::min(t, a->length);
                                 a->apply(model, t);
@@ -3143,10 +3226,12 @@ int main(int argc, char** argv) {
                         else glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
                         glm::mat4 m = glm::translate(glm::mat4(1.0f), v.pos);
                         m = glm::rotate(m, glm::radians(-v.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-                        m = glm::scale(m, glm::vec3(vis->second.scale));
+                        if (v.pitch != 0.0f) m = glm::rotate(m, glm::radians(v.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                        if (v.roll != 0.0f) m = glm::rotate(m, glm::radians(v.roll), glm::vec3(0.0f, 0.0f, 1.0f));
+                        m = glm::scale(m, glm::vec3(visP->scale * (v.scale > 0.0f ? v.scale : 1.0f)));
                         model.draw(modelShaderProgram, m);
                         // (again in a mirror, posed the same: Mirrors.h)
-                        mirrorMobs.push_back({ vis->second.model, poseAnim, poseT, m, lit, now < look.hurtUntil });
+                        mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil });
                     }
                     glUniform3f(localLight, 1.0f, 1.0f, 1.0f);
                     glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -3321,7 +3406,9 @@ int main(int argc, char** argv) {
                     glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);
                     glEnable(GL_DEPTH_TEST);
                     glDepthFunc(GL_LESS);
+                    glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), g_WavingOn ? 1.0f : 0.0f);
                     worldRenderer.renderTransparent(shaderProgram);
+                    glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), 0.0f);
                     // Spotlight beams in the air (Spotlights.h), over everything
                     g_Spotlights.drawBeams(proj * view, glm::vec3(glm::inverse(view)[3]), g_Voxels,
                                            static_cast<float>(glfwGetTime()), g_TextureArrayID);
@@ -3411,6 +3498,14 @@ int main(int argc, char** argv) {
                             door::box(world.getMetadataAt(rayResult.blockPos), selMin, selMax);
                         } else if (selId != 0 && selPattern == "mirror") {
                             mirror::bounds(world.getMetadataAt(rayResult.blockPos), selMin, selMax);
+                        } else if (selId != 0 && selPattern == "chisel") {
+                            // the box around the solid bits
+                            shape::Box cb[shape::kMaxBoxes];
+                            const int cn = chisel::cellBoxes(world.getBlockTextAt(rayResult.blockPos), cb, shape::kMaxBoxes);
+                            if (cn > 0) {
+                                selMin = cb[0].mn; selMax = cb[0].mx;
+                                for (int i = 1; i < cn; ++i) { selMin = glm::min(selMin, cb[i].mn); selMax = glm::max(selMax, cb[i].mx); }
+                            }
                         } else if (selId != 0 && (selPattern == "sign" || selPattern == "wall_sign")) {
                             sign::bounds(selPattern == "wall_sign", world.getMetadataAt(rayResult.blockPos), selMin, selMax);
                         } else if (selId != 0 && BlockRegistry::getInstance().getBlock(selId).hasSelectionBox && !shape::isPartial(BlockRegistry::getInstance().getBlock(selId))) {
@@ -4116,6 +4211,7 @@ int main(int argc, char** argv) {
             }
 
             glfwSwapBuffers(window);
+            limitFrameRate(currentVideoSetting("vsync") != 0);   // Settings > Video > Max Framerate
         }
 
         // Closing the window (or Quit Game) while playing saves the world first
@@ -4128,6 +4224,7 @@ int main(int argc, char** argv) {
         dims::currentRef().clear();
         world.setGenerator(nullptr);   // the generator's threads stop at the end of this block
         g_ItemUseHandlers.clear();     // Lua functions: must go before the Lua state does
+        g_ItemReleaseHandlers.clear();
         g_Pinger.clear();
         g_Lan.stop();
         for (auto& [addr, t] : g_ServerIcons) if (t.tex) glDeleteTextures(1, &t.tex);

@@ -1,0 +1,381 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BlockSmith roadmap</title><style>
+:root{--bg:#fff;--fg:#1d2330;--mut:#667085;--card:#f5f7fa;--line:#e3e7ee;--acc:#2f6fed;--ok:#1a8f4c;--warn:#b7791f;--part:#2f6fed;--code:#eef1f6}
+@media(prefers-color-scheme:dark){:root{--bg:#12161d;--fg:#e4e8ef;--mut:#9aa4b5;--card:#1a2029;--line:#2a323f;--acc:#6b9bff;--ok:#4cc27f;--warn:#e0a84a;--part:#6b9bff;--code:#222a36}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,sans-serif;display:flex}
+nav{position:sticky;top:0;align-self:flex-start;width:290px;height:100vh;overflow:auto;padding:18px 12px;border-right:1px solid var(--line);background:var(--card);flex:none}
+nav a{display:block;color:var(--fg);text-decoration:none;padding:3px 8px;border-radius:6px;font-size:13px}nav a:hover{background:var(--line)}
+nav a.l2{font-weight:600;margin-top:10px}nav a.l3{padding-left:18px;color:var(--mut)}
+main{max-width:960px;padding:24px 32px 80px;min-width:0}
+h1{margin:.2em 0}h2{margin-top:2em;padding-bottom:.2em;border-bottom:2px solid var(--line)}h3{margin-top:1.6em}
+.sum{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 8px}.sum div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}.sum b{font-size:22px;display:block}
+ul{padding-left:1.2em}li{margin:.25em 0}li.done,li.todo,li.part,li.warn{list-style:none;margin-left:-1.2em;padding-left:1.7em;position:relative}
+.mk{position:absolute;left:0;top:0;width:1.3em;text-align:center;font-weight:700}li.done .mk{color:var(--ok)}li.part .mk{color:var(--part)}li.todo .mk{color:var(--mut)}li.warn .mk{color:var(--warn)}
+li.warn{background:color-mix(in srgb,var(--warn) 9%,transparent);border-radius:6px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em}pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}
+table{border-collapse:collapse;width:100%;display:block;overflow:auto}th,td{border:1px solid var(--line);padding:5px 9px;text-align:left}th{background:var(--card)}
+.badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;vertical-align:middle;margin-left:6px;color:#fff}.b-done{background:var(--ok)}.b-part{background:var(--part)}.b-todo{background:var(--mut)}
+.bar{position:relative;height:16px;background:var(--line);border-radius:8px;overflow:hidden;margin:6px 0 10px;max-width:420px}.bar i{position:absolute;inset:0 auto 0 0;background:var(--ok);opacity:.85}.bar span{position:relative;font-size:11px;padding-left:8px;line-height:16px}
+@media(max-width:800px){body{display:block}nav{position:static;width:auto;height:auto;max-height:40vh}main{padding:16px}}
+</style></head><body><nav><b style="padding:3px 8px;display:block">Roadmap</b><a class="l2" href="#s1">Design direction (decided)</a><a class="l2" href="#s2">Milestone A - Foundation (tasks #120-#125)</a><a class="l3" href="#s3">A1. Registry</a><a class="l3" href="#s4">A2. Override layers</a><a class="l3" href="#s5">A3. Tags</a><a class="l3" href="#s6">A4. Recipes</a><a class="l3" href="#s7">A5. Loot tables</a><a class="l3" href="#s8">A6. Event bus</a><a class="l2" href="#s9">Milestone B - Engine mechanisms</a><a class="l3" href="#s10">B1. Block update primitives</a><a class="l3" href="#s11">B2. Entity upgrades</a><a class="l3" href="#s12">B3. Item data and effects</a><a class="l3" href="#s13">B4. Structures and biomes</a><a class="l3" href="#s14">B6. Data-driven mapgen</a><a class="l3" href="#s15">B5. Presentation</a><a class="l2" href="#s16">Milestone C - Compatibility, migration, docs</a><a class="l3" href="#s17">C1. Luanti compatibility</a><a class="l3" href="#s18">C2. Migration</a><a class="l3" href="#s19">C3. Docs and tooling</a><a class="l2" href="#s20">Older open items (kept here so they are not lost)</a><a class="l2" href="#s21">Found along the way (to fix, not yet done)</a><a class="l2" href="#s22">Known limits right now (honest list)</a><a class="l2" href="#s23">Decisions waiting for you</a><a class="l2" href="#s24">Change log (newest first)</a><a class="l3" href="#s25">Extra: Physics bodies (requested after #130)  done</a><a class="l3" href="#s26">Ranged: throwing, bows and fishing  done</a><a class="l3" href="#s27">Circuits (redstone-like mod) and the stress pack  done</a><a class="l3" href="#s28">Start-up: no game loaded at launch  done</a></nav><main>
+<div class="sum"><div><b>159</b>items done</div><div><b>28</b>still open</div></div>
+<h1>BlockSmith roadmap and progress tracker</h1>
+<p>This is the master list. I tick things off as they are <strong>built, tested and documented</strong>; nothing is ticked on
+"written but untested". Rules each item is held to are in <code>docs/ARCHITECTURE.md</code> (section 11 checklist).</p>
+<p>Legend: <code>[x]</code> done and tested - <code>[~]</code> in progress - <code>[ ]</code> not started - <code>(!)</code> decision or risk noted</p>
+<h2 id="s1">Design direction (decided)</h2>
+<p>The guiding text is <strong><code>docs/MANIFESTO.md</code></strong> (mission, simplicity first, creator freedom, native first, Luanti compatibility as a migration aid only). Every item below is judged by its one question: <em>does this make BlockSmith better?</em></p>
+<p><strong>BlockSmith is its own engine and its own game.</strong> It is not Minecraft and it is not Luanti.</p>
+<ul>
+<li><strong>Java Edition is the baseline for how it feels</strong> (movement, combat, blocks, mobs, survival), a starting point, never a copy. Where we have a better idea or a different identity, ours wins. Everything that decides feel is data a mod can change.</li>
+<li><strong>Moddability is Luanti-level</strong>: everything in mods, Lua + JSON, override layers, registries, works on a server.</li>
+<li><strong>Native APIs come first.</strong> BlockSmith is its own engine. The Luanti spelling is only an optional import aid (the separate mod <code>mods/luanti_compat</code>, off unless a world enables it; nothing in the engine or base game loads it): frozen, bug fixes only, nothing is shaped to fit it.</li>
+<li>A feature is judged by: does it play well and familiar, is it easy to mod, is it better than what either project does, and is it recognisably BlockSmith.</li>
+</ul>
+<p>Every module follows the same definition of done:</p>
+<ol>
+<li>Engine part (if any) is a generic mechanism, game rules live in Lua</li>
+<li>Lua API with the registry pattern, Lua <em>and</em> JSON where it makes sense</li>
+<li>Works on a dedicated server, not only singleplayer</li>
+<li>Tested (Linux run; Windows cross-compile check for C++ changes)</li>
+<li>Guide page + runnable example + clear error messages</li>
+<li>Migrated content (Craft &amp; Ruin, creatures, farming, beds) uses it</li>
+</ol>
+<hr />
+<h2 id="s2">Milestone A - Foundation (tasks #120-#125)</h2>
+<h3 id="s3">A1. Registry (#120)  <span class="badge b-done">done</span> done, tested on Linux (plain Lua, game, dedicated server) + mingw syntax check</h3><div class="bar" title="15 of 15 items ticked"><i style="width:100%"></i><span>15 / 15</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Audit: where things are registered today (bare ids like <code>log_oak</code>, <code>engine.register_block</code> positional, <code>survival.register_craft</code>)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>lualib/registry.lua</code>: <code>registry.kind(name)</code> makes a registry; <code>register / get / require / raw / has / list / count / owner / history / alias / on_register</code></li>
+<li class="done"><span class="mk">&#10003;</span> Ids: <code>namespace:name</code> enforced for new kinds; bare legacy ids accepted for block/entity kinds</li>
+<li class="done"><span class="mk">&#10003;</span> Owner tracking: each entry records mod, layer, source (file:line where the sandbox allows it, else mod folder)</li>
+<li class="done"><span class="mk">&#10003;</span> Clear errors: duplicate id names both mods, missing namespace gives the fix, <code>require</code> suggests close ids</li>
+<li class="done"><span class="mk">&#10003;</span> <code>get</code> returns a copy; <code>raw</code> for the engine/override side</li>
+<li class="done"><span class="mk">&#10003;</span> Global <code>registry</code> and <code>mods</code> available to every mod without <code>require</code> (base init loads it first)</li>
+<li class="done"><span class="mk">&#10003;</span> Engine: "all mods loaded" moment (<code>registry.on_mods_loaded</code>, global <code>on_mods_loaded</code>) in client, host and dedicated server (and generator worker states)</li>
+<li class="done"><span class="mk">&#10003;</span> Engine: <code>mod.conf</code> version ranges (<code>depends = base &gt;= 1.2 &lt; 2</code>) parsed in ModOrder.h; unmet versions reported</li>
+<li class="done"><span class="mk">&#10003;</span> Lua: <code>mods.list / get / loaded / version / current / check</code></li>
+<li class="done"><span class="mk">&#10003;</span> Base API version (<code>registry.version</code>, <code>mods/base/mod.conf</code> 1.0.0) and <code>registry.deprecated</code></li>
+<li class="done"><span class="mk">&#10003;</span> Engine registrations mirrored read-only: <code>engine.register_block</code>, <code>entities.register</code> (blocks/entities know their owner)</li>
+<li class="done"><span class="mk">&#10003;</span> Tests: <code>tests/registry_test.lua</code>, real game run, dedicated server run, bad-dependency mod, example mod</li>
+<li class="done"><span class="mk">&#10003;</span> Docs: <code>docs/guides/registry.md</code> + <code>examples/registry_basics/</code></li>
+<li class="done"><span class="mk">&#10003;</span> Mods screen shows the dependency problems (<code>mods.problems</code>), checked in the real client (warning-coloured line); items have their own kind (<code>items.lua</code>, kind <code>item</code>, guide <code>docs/guides/items.md</code>, test <code>tests/items_test.lua</code>)</li>
+</ul>
+<h3 id="s4">A2. Override layers (#121)  <span class="badge b-done">done</span> done, tested (plain Lua, real dedicated server, real game client)</h3><div class="bar" title="15 of 16 items ticked"><i style="width:94%"></i><span>15 / 16</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Layers: engine &lt; base &lt; game &lt; mods &lt; world; layer detected from mod path; <code>layer = world</code> in mod.conf makes a world pack</li>
+<li class="done"><span class="mk">&#10003;</span> Patches stored per id with layer + load order; by-id calls wait until every mod has loaded (<code>on_mods_loaded</code>), then route</li>
+<li class="done"><span class="mk">&#10003;</span> <code>override(id, fields, {final, merge, layer})</code>, <code>REMOVE</code> sentinel, deep merge option</li>
+<li class="done"><span class="mk">&#10003;</span> <code>wrap(id, field, fn)</code> keeps the original callable (stackable)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>disable(id)</code> / <code>enable(id)</code>; disabled things leave <code>list</code>/<code>get</code>, blocks get hidden flags</li>
+<li class="done"><span class="mk">&#10003;</span> <code>explain(id)</code> / <code>explain_text(id)</code> with history of every change; <code>/explain &lt;id&gt;</code> chat command</li>
+<li class="done"><span class="mk">&#10003;</span> Collision warnings naming both mods; <code>final</code> ignores later changes and names who tried</li>
+<li class="done"><span class="mk">&#10003;</span> Standalone global mods override items from games and other mods (verified on the real server and client)</li>
+<li class="done"><span class="mk">&#10003;</span> Block overrides reach the engine (block registered again, id kept); entity and tool adapters likewise</li>
+<li class="done"><span class="mk">&#10003;</span> Items: tool fields routed to the tool, the rest to the block (<code>registry.set_fields</code>)</li>
+<li class="done"><span class="mk">&#10003;</span> Orphan overrides warn with "did you mean ...?"</li>
+<li class="done"><span class="mk">&#10003;</span> Data form: <code>registry.load_overrides</code> / <code>load_overrides_file("overrides.json")</code></li>
+<li class="done"><span class="mk">&#10003;</span> Per-world: world packs (<code>layer = world</code>) are chosen per world through the existing per-world mod list</li>
+<li class="done"><span class="mk">&#10003;</span> Tests: <code>tests/override_test.lua</code>; docs: <code>docs/guides/overrides.md</code>; example: <code>examples/tweak_pack/</code></li>
+<li class="done"><span class="mk">&#10003;</span> Mods-screen "What changed?" button (<code>registry.changes_by</code>), checked in the real client; food/armour/tooltip data via <code>items.register/set</code>; disabled blocks and items vanish from recipes and loot</li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: "What changed?" shows only registry-known data (older calls show nothing) and, on the title screen, only what the always-loaded mods registered; survival cannot un-register equipment/tooltips (food only)</li>
+</ul>
+<h3 id="s5">A3. Tags (#122)  <span class="badge b-done">done</span> done, tested (plain Lua, real dedicated server, real game client)</h3><div class="bar" title="10 of 12 items ticked"><i style="width:83%"></i><span>10 / 12</span></div>
+<p>Audit first (what already existed): <code>groups</code> API (api/GroupsLua.h: per-block groups with levels, <code>group:name</code> ingredients, <code>groups.list/matches/expand</code>) -
+so tags were built ON TOP of groups, not beside them: no duplicate system, nothing to migrate. Luanti-simple by design.</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> <code>tags.add / remove / has / list / of / names / matches / expand / register / title / description</code></li>
+<li class="done"><span class="mk">&#10003;</span> Block <code>groups = {..}</code> and <code>tags = {..}</code> (blocks and mobs) make an item a member automatically; <code>#name</code> == <code>group:name</code></li>
+<li class="done"><span class="mk">&#10003;</span> Nested tags (<code>#logs</code>), patterns (<code>charcoal_*</code>), ids that do not exist yet, cycle protection</li>
+<li class="done"><span class="mk">&#10003;</span> Order independent: global mods can add to tags before the game registers anything</li>
+<li class="done"><span class="mk">&#10003;</span> Layers + load order for adds/removes; <code>tags.explain / explain_text</code>; <code>/explain #tag</code></li>
+<li class="done"><span class="mk">&#10003;</span> JSON files: <code>tags.load_file("tags.json")</code> (many tags per file, or one)</li>
+<li class="done"><span class="mk">&#10003;</span> Built in: <code>#tools</code>, <code>#tool/&lt;type&gt;</code></li>
+<li class="done"><span class="mk">&#10003;</span> Craft &amp; Ruin: creatures ships <code>#wool #meat #raw_meat #cooked_meat #fish #animal_drops</code>; groups (log, planks, leaves, flower...) are already tags</li>
+<li class="done"><span class="mk">&#10003;</span> Tags are a registry kind (override title/description)</li>
+<li class="done"><span class="mk">&#10003;</span> Tests <code>tests/tags_test.lua</code>, guide <code>docs/guides/tags.md</code>, example <code>examples/tags_basics/</code></li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: tags in recipe ingredients (A4/#123), loot conditions (A5/#124), tool/block rules (join as those move over)</li>
+<li class="todo"><span class="mk">&#9675;</span> Not shipped on purpose: a long Minecraft-style list of core tags. Craft &amp; Ruin's existing groups already cover logs/planks/leaves/stone/dirt/sand/ice/flowers</li>
+</ul>
+<h3 id="s6">A4. Recipes (#123)  <span class="badge b-done">done</span> done, tested (plain Lua, real dedicated server, real game client)</h3><div class="bar" title="11 of 12 items ticked"><i style="width:92%"></i><span>11 / 12</span></div>
+<p>Audit first (what already existed): recipes were stored privately inside the survival mod (<code>survival.register_craft</code>, exact names only,
+no ids, no removal), furnace recipes/fuel inside <code>lualib/furnaces.lua</code>, and <code>lualib/crafts.lua</code> collected both for JEI. Nothing was
+reusable without the survival mod. So <code>lualib/recipes.lua</code> is base API now, independent of any crafting screen, and the three old
+places were turned into thin adapters over it (no duplicate storage).</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Recipe registry with ids (Luanti calls get an id made for them), Lua forms: <code>register_craft</code> (Luanti spelling) and <code>register(id, def)</code></li>
+<li class="done"><span class="mk">&#10003;</span> Types: shaped (rows, or <code>pattern</code> + <code>key</code>), shapeless, cooking, fuel, plus <code>register_type</code> for custom ones (brewing, grinding...)</li>
+<li class="done"><span class="mk">&#10003;</span> Ingredients: item names, <code>#tag</code>, <code>group:name</code>, empty cells; <code>replacements</code> (bucket stays); <code>station</code>; mirror on/off</li>
+<li class="done"><span class="mk">&#10003;</span> JSON: <code>recipes.load_file</code> / <code>recipes.load</code> (map of id -&gt; recipe, or a list)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>remove</code>, <code>restore</code>, <code>override</code> by id; <code>remove_output(item)</code> that works from a mod loading BEFORE the game</li>
+<li class="done"><span class="mk">&#10003;</span> Lookup: <code>get / list{filters} / for_output / uses_of</code>; for screens: <code>match</code>, <code>craft</code> (take/give plan), <code>cooking_for</code>, <code>fuel_time</code></li>
+<li class="done"><span class="mk">&#10003;</span> Exact recipes tried before tag recipes</li>
+<li class="done"><span class="mk">&#10003;</span> Unknown-item check after loading: names recipe, mod and "did you mean"</li>
+<li class="done"><span class="mk">&#10003;</span> survival.register_craft / find_recipe / list_recipes now use it (replacements honoured by the screen); furnaces.lua and crafts.lua too</li>
+<li class="done"><span class="mk">&#10003;</span> Survival not required: recipes register and resolve with no survival mod installed</li>
+<li class="done"><span class="mk">&#10003;</span> Tests <code>tests/recipes_test.lua</code>, guide <code>docs/guides/recipes.md</code>, example <code>examples/recipes_basics/</code></li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: recipe book / unlock hooks (needs a screen); item-with-data ingredients (B3); loot-style conditions</li>
+</ul>
+<h3 id="s7">A5. Loot tables (#124)  <span class="badge b-done">done</span> done, tested (plain Lua, real dedicated server)</h3><div class="bar" title="18 of 19 items ticked"><i style="width:95%"></i><span>18 / 19</span></div>
+<p>Audit first: block drops were one name in the engine (<code>drops</code> prop, handled in main.cpp survivalDig), mob drops a list read in EntityLua.h kill().
+Both are kept; <code>lualib/loot.lua</code> turns them into tables only when asked, so nothing existing changes.</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Loot registry (registry kind "loot"): pools, entries, count ranges, weights, rolls, <code>each</code>, nested <code>loot =</code>, <code>#tag</code> entries, <code>empty</code></li>
+<li class="done"><span class="mk">&#10003;</span> Conditions: chance (with looting), tool/not_tool/min_level, enchant/no_enchant (silk touch), killer, bonus (fortune), <code>when</code></li>
+<li class="done"><span class="mk">&#10003;</span> Lua + JSON (<code>loot.load_file</code>); <code>loot.add_entry / remove_item / set</code>; layers apply (a global mod can change a game's drops)</li>
+<li class="done"><span class="mk">&#10003;</span> Used by blocks (<code>block:name</code>) and mobs (<code>entity:name</code>) through two small engine hooks; <code>drops = "item"</code> stays as shorthand</li>
+<li class="done"><span class="mk">&#10003;</span> Block <code>drops = { list }</code> allowed in register_block; creatures keep their list unchanged (no migration needed)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>loot.roll</code>, <code>describe</code>, <code>targets</code>; chests/fishing can call <code>loot.roll</code> themselves</li>
+<li class="done"><span class="mk">&#10003;</span> Tests <code>tests/loot_test.lua</code>, guide <code>docs/guides/loot.md</code>, example <code>examples/loot_basics/</code></li>
+<li class="done"><span class="mk">&#10003;</span> FOUND AND FIXED in the real client: block loot tables never applied in the engine (main.cpp built an invalid function from <code>cond ? proxy : lua_nil</code>), so every <code>loot.set("block:...")</code> was ignored when digging. Now checked by a real survival dig: disabled block 0 drops, enabled block 1 drop</li>
+<li class="done"><span class="mk">&#10003;</span> Disabled blocks (and blocks whose <code>drops</code> item is disabled) drop nothing: <code>loot._block_drops</code> answers <code>{}</code>; plain-Lua test</li>
+<li class="done"><span class="mk">&#10003;</span> Chest filling: <code>loot.fill(x, y, z, table)</code> (random free slots, big stacks split) and the structure marker <code>@loot:&lt;table&gt;</code> (places <code>structures.loot_container</code>, fills it when the area first loads near a player); tests <code>tests/loot_fill_test.lua</code></li>
+<li class="done"><span class="mk">&#10003;</span> Fishing: <code>loot.fish{ luck }</code> (fish/junk/treasure like Java, then an item by weight from <code>&lt;loot.fishing&gt;/fish|junk|treasure</code>); Craft &amp; Ruin registers the three tables. Only the catch: no rod/bobber yet</li>
+<li class="done"><span class="mk">&#10003;</span> Marker chests fill within <code>structures.marker_radius</code> (8 chunks) of any player, via the new per-ABM <code>radius</code>; loot browser: <code>/loot</code>, <code>loot.browse/where</code>, JEI "Loot:" cards (fishing rod: see ranged)</li>
+<li class="done"><span class="mk">&#10003;</span> First-person arm rolled to show the back and outer sides like Minecraft (face visibility checked against its transform); third-person held items: flat items lie flat in the fist, tools point forward and up (the hand bone frame is mirrored, handled). Not verified: tool pose (no screenshot), other-player view over a network; the first-person hand marks are still being tuned with the author</li>
+<li class="done"><span class="mk">&#10003;</span> Neighbour-aware models (#153): <code>connects_to</code> / <code>joins</code> / <code>connect_model(s)</code>: a fence, wall or wire draws one arm per joined neighbour, worked out at draw time (example <code>examples/connecting_models</code>, chapter "Models that change"). Arms are drawn only: aim and collision use the block's box</li>
+<li class="done"><span class="mk">&#10003;</span> <strong>Block skins / camouflage</strong> (#160): <code>engine.set_block_skin/get_block_skin</code>: a plain block can wear another plain block's look while staying itself (kept in block text: saved, synced, remeshed like sign text; mesher draws it with the skin's textures). Copperflow cube parts (lamp, sensors, lantern, echo, charged, beacon/warning) are disguised by right-clicking with a block, revealed with an empty hand. Checked in the real client; not checked: join sync, save reload, models (transmitter/receiver) cannot be disguised yet. Guide <code>docs/guides/block_skins.md</code></li>
+<li class="done"><span class="mk">&#10003;</span> <strong>Copperflow Stage 1</strong> (#158, #159): Craft &amp; Ruin's own power mod, built to the user's block lineup (<code>games/craft_and_ruin/mods/copperflow</code>): dust and conduit drawn like redstone (dot + an arm per joined neighbour), conduit carries twice as far, relay, analyzer (compare/subtract), signal router (split/rotate), resonance and echo sensors, pressure and signal plate, tripline hooks, actuator / gripping / heavy (36) / rotary actuators, copper, beacon and warning lamps, crystal lantern, signal transmitter/receiver (16 channels) and hand controller, plus proximity/door sensors for automatic doors; copper ore now generates. 97 fake-world checks and a real dedicated-server probe (<code>tests/probes/copperflow</code>); guide <code>docs/guides/copperflow.md</code>. Follow-up fixes: the extended actuator body now carries a shaft stub so the shaft reaches the head without a gap (checked in a real client screenshot), and the Relay has its own coil look (taller coil = longer delay) instead of a flat repeater slab. Not checked: the look on screen, mouse clicks, survival crafting, Windows/OpenBSD</li>
+<li class="todo"><span class="mk">&#9675;</span> Copperflow later stages: Relay Tower, Rift Receiver; Conveyor Belt, Item Pipe, Item Sorter; Elevator, Drawbridge and Quarry Drill controllers; Resonance Crystal, Ancient Network Core, Dimensional Beacon, World Signal Nexus; wire arms up and down steps (needs an engine join check for neighbours one block up/down); a per-item channel for the hand controller</li>
+<li class="done"><span class="mk">&#10003;</span> Performance settings (Settings &gt; Video): Fast/Fancy <strong>leaves</strong>, <strong>particles</strong> (All/Decreased/Minimal, also thins rain and snow), <strong>clouds</strong> (Off/Fast/Fancy), <strong>max framerate</strong>, and <strong>Fast / Balanced / Fancy presets</strong>; a computer that can't run the Shaders starts with the light values once (<code>graphics_defaults</code>). Guide <code>docs/guides/graphics_settings.md</code>, header <code>source/GraphicsOptions.h</code>. Goal: really good performance and the lowest system requirements possible</li>
+<li class="done"><span class="mk">&#10003;</span> Chiseled blocks (Chisel &amp; Bits API): <code>pattern = "chisel"</code> blocks hold an 8x8x8 bit grid in their text; engine meshes, collides (server too), aims and outlines them; <code>lualib/chisel.lua</code> + example <code>mods/chisel_bits</code>; guide <code>docs/guides/chisel.md</code>. Not yet verified: live sync to a joined client, real mouse input on the tools</li>
+</ul>
+<h3 id="s8">A6. Event bus (#125)  <span class="badge b-done">done</span> done, tested (plain Lua, real dedicated server)</h3><div class="bar" title="10 of 11 items ticked"><i style="width:91%"></i><span>10 / 11</span></div>
+<p>Audit first: the engine already calls ~50 global hooks (<code>on_block_broken</code>, <code>can_edit_block</code>...) - only one mod can own each name, and
+mods chain by hand. Nothing was removed; <code>lualib/events.lua</code> sits on top and bridges 26 of them (the ones with a clear meaning).</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> <code>events.on / once / off / emit / register / list / describe / handlers / explain_text</code>; priorities first..last; <code>always</code></li>
+<li class="done"><span class="mk">&#10003;</span> Named-field ctx table <code>e</code> (e.player, e.block, e.pos...), <code>e:cancel(reason)</code>, <code>e:handle()</code>, <code>return false/true</code> shortcuts</li>
+<li class="done"><span class="mk">&#10003;</span> Four kinds: notify, handled, veto, chat (text can be changed)</li>
+<li class="done"><span class="mk">&#10003;</span> Old global hooks keep working (called first, results combined); only events somebody listens to are wired (no cost otherwise)</li>
+<li class="done"><span class="mk">&#10003;</span> Namespaced custom events with <code>events.register</code>; typo in a built-in name -&gt; "did you mean"</li>
+<li class="done"><span class="mk">&#10003;</span> Listener errors reported with mod name, others carry on; repeated errors silenced after 3</li>
+<li class="done"><span class="mk">&#10003;</span> Tests <code>tests/events_test.lua</code>, guide <code>docs/guides/events.md</code> (table of all events + Luanti comparison table), example <code>examples/events_basics/</code></li>
+<li class="done"><span class="mk">&#10003;</span> Player objects: <code>players.get(name)</code> / <code>players.list()</code> (<code>lualib/players.lua</code>), and <code>e.who</code> in every event that has <code>e.player</code></li>
+<li class="done"><span class="mk">&#10003;</span> New events: <code>entity_spawned</code>, <code>entity_hurt</code>, <code>entity_died</code> (engine hooks in EntityLua.h), <code>block_changed</code>, <code>block_tick</code> (BlockUpdates.h), <code>item_crafted</code> (survival screens)</li>
+<li class="done"><span class="mk">&#10003;</span> Luanti-named wrapper: <code>core.register_on_craft</code>. Checked in a real singleplayer client run (spawn/hurt/died/tick/changed all fired)</li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: player die/respawn/hpchange events (and their Luanti names), <code>entity_spawned</code> for mobs loaded from a save, joined-client run of the new events, craft event only where the survival screens are used</li>
+</ul>
+<hr />
+<h2 id="s9">Milestone B - Engine mechanisms</h2>
+<h3 id="s10">B1. Block update primitives (#126)  <span class="badge b-done">done</span> done, tested on a real dedicated server (neighbours, order, ticks, freeze/step, silent edits, saving); plain-Lua test not possible (engine code)</h3><div class="bar" title="13 of 14 items ticked"><i style="width:93%"></i><span>13 / 14</span></div>
+<p>Audit first: already there: ABMs, LBMs, random ticks, node timers (<code>on_timer</code>, seconds, not saved), <code>on_construct/on_destruct</code>, block data, block state.
+Missing and now added (<code>source/BlockUpdates.h</code>, one hook in <code>World</code>: <code>onBlockChanged</code>):</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Neighbour update: <code>on_neighbor_change(pos, info)</code>, defined order (W,E,D,U,N,S), changes queue FIFO</li>
+<li class="done"><span class="mk">&#10003;</span> Observer-style <code>on_state_change</code> (also for metadata-only changes)</li>
+<li class="done"><span class="mk">&#10003;</span> Scheduled ticks <code>engine.schedule_tick / cancel_tick / scheduled_tick</code>, priority, ordered, saved (<code>scheduled_ticks.txt</code> per world/dimension)</li>
+<li class="done"><span class="mk">&#10003;</span> Update-control: <code>engine.without_updates(fn)</code>; <code>update_neighbors</code>, <code>notify_state_change</code></li>
+<li class="done"><span class="mk">&#10003;</span> Loop guard (per block per tick), per-tick budget, queue limit, clear warnings (rate limited)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>/ticks</code> (freeze, run, step, rate, show) + <code>engine.tick_control / tick_info / update_limits</code></li>
+<li class="done"><span class="mk">&#10003;</span> Per-block state: already covered by metadata + block data + block state (see guide); NOT synced to other players</li>
+<li class="done"><span class="mk">&#10003;</span> Proof: <code>examples/power_mod/</code> (lever, wire, lamp; ~70 lines). DECISION taken: optional example, not shipped in any game by default</li>
+<li class="done"><span class="mk">&#10003;</span> Docs <code>docs/guides/block_updates.md</code>, example</li>
+<li class="done"><span class="mk">&#10003;</span> <code>engine.set_block(x, y, z, name, { update = false })</code> (and <code>set_block_meta</code>) - <code>lualib/setblock.lua</code>, plain-Lua test <code>tests/setblock_test.lua</code></li>
+<li class="done"><span class="mk">&#10003;</span> <code>engine.set_block_data(..., true)</code> tells the neighbours (opt-in: off by default so a furnace does not wake its surroundings)</li>
+<li class="done"><span class="mk">&#10003;</span> Changes next to an unloaded chunk wait (newest per block, 20000, 5 min) and are delivered when it loads</li>
+<li class="done"><span class="mk">&#10003;</span> Checked in a real singleplayer client: silent edit gives no event, data write with notify gives exactly one state change</li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: ticks saved inside chunks (still one world file; they survive a restart, but are not copied with a chunk), unloaded-neighbour delivery was not exercised in a run (needs a chunk border at the loaded edge), plain-Lua test of the C++ queue (needs the engine), joined-client play</li>
+</ul>
+<h3 id="s11">B2. Entity upgrades (#127)  <span class="badge b-done">done</span> partly done - see "Not yet"; tests: plain Lua (libraries), real server (saved data), real client (scale/tilt screenshot)</h3><div class="bar" title="13 of 14 items ticked"><i style="width:93%"></i><span>13 / 14</span></div>
+<p>Audit first: entities had saved text via on_save, riding only inside the creatures mod (host only, keys read directly), no per-mob look,
+no projectile helper. New: <code>lualib/entity_ext.lua</code>, <code>projectiles.lua</code>, <code>breeding.lua</code>, <code>riding.lua</code>; C++: per-instance scale/pitch/roll (protocol 13).</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Per-instance data table <code>self.data</code>, saved, no on_save/on_spawn needed (old saves still load)</li>
+<li class="done"><span class="mk">&#10003;</span> Per-instance scale, pitch, roll (<code>self:set_scale / set_rotation</code>), synced to joined players (protocol 13), saved</li>
+<li class="done"><span class="mk">&#10003;</span> Projectile helper type (<code>projectiles.register / shoot</code>): gravity, speed, damage, owner, block/mob/player hit callbacks</li>
+<li class="done"><span class="mk">&#10003;</span> Breeding + babies: <code>breeding.apply</code> (food, love, cooldown, baby scale, growing up)</li>
+<li class="done"><span class="mk">&#10003;</span> Riding generalised out of the creatures mod: <code>riding.apply / mount / dismount</code> + events (singleplayer / hosting)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs <code>docs/guides/entities_ext.md</code>, example <code>examples/mobs_plus/</code>, tests <code>tests/entity_libs_test.lua</code></li>
+<li class="done"><span class="mk">&#10003;</span> Baby hitbox scaling: <code>self:set_scale(f, true)</code> / <code>set_hitbox_scale</code> (hitbox, pushing, raycast, path-finding use it; saved); <code>breeding</code> babies use it (<code>baby_hitbox = false</code> opts out)</li>
+<li class="done"><span class="mk">&#10003;</span> Per-mob model and texture: <code>self:set_model(model, texture)</code> (protocol 15; client builds and caches each pair; saved)</li>
+<li class="done"><span class="mk">&#10003;</span> Mob-on-mob attachment: <code>self:attach_to(parent, x, y, z)</code>, <code>detach</code>, <code>get_attached</code>, <code>get_children</code> (engine: follows parent position + yaw each step)</li>
+<li class="done"><span class="mk">&#10003;</span> Saddle slot: <code>riding.apply(def, { saddle = item })</code>, <code>riding.saddled / set_saddle</code>, saddled look, drops the saddle</li>
+<li class="done"><span class="mk">&#10003;</span> Riding on dedicated servers / joined games: <code>engine.player_input(name)</code> (held keys + look, local and joined players), rider held still with <code>set_player_physics</code> 0 and carried by <code>engine.teleport_player</code> each step; verified with a real server + real client (W moves horse and rider together, Shift dismounts)</li>
+<li class="done"><span class="mk">&#10003;</span> Shared flying/swimming helpers: <code>lualib/navigation.lua</code> (<code>nav.fly_to / swim_to / pick_air / pick_water / wander_*</code>, <code>self:fly_to / swim_to</code>), test <code>tests/navigation_test.lua</code></li>
+<li class="done"><span class="mk">&#10003;</span> Projectile movement in the real engine: an arrow shot on a dedicated server flew and hit a block with the rider far away (<code>tests/probes/ride_server</code>)</li>
+<li class="todo"><span class="mk">&#9675;</span> Not yet: the creatures mod still keeps its own copies of the flying/swimming helpers and its own riding (moving it onto the new libraries is #132)</li>
+</ul>
+<h3 id="s12">B3. Item data and effects (#128)  <span class="badge b-done">done</span></h3><div class="bar" title="5 of 5 items ticked"><i style="width:100%"></i><span>5 / 5</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Item data (name, lore, own keys; durability and enchantments read from the same text), stackable rules: <code>itemdata</code></li>
+<li class="done"><span class="mk">&#10003;</span> Effects registry: apply, tick, expire, stack rules (stronger/refresh/extend/replace/none), saved, HUD list. Speed/jump/gravity move the player for real (engine physics multipliers, synced client&lt;-&gt;server, protocol 14). Icons: HUD text list only; picture icons wait for #130</li>
+<li class="done"><span class="mk">&#10003;</span> Enchantment registry on top (already existed in the tools API: documented, <code>tools.read_wear</code> added)</li>
+<li class="done"><span class="mk">&#10003;</span> Potions-ready (<code>effects.register_potion</code>, <code>effects.potion_meta</code>, <code>effects.drink</code>)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs (<code>docs/guides/effects.md</code>) + example (<code>examples/effects_basics</code>) + tests</li>
+</ul>
+<h3 id="s13">B4. Structures and biomes (#129)  <span class="badge b-done">done</span></h3><div class="bar" title="4 of 4 items ticked"><i style="width:100%"></i><span>4 / 4</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Structure registry (template + rules: spacing/separation/chance/biomes/slope/foundation), Lua + JSON data (no NBT/.mts import yet), hand placement, <code>/locate</code></li>
+<li class="done"><span class="mk">&#10003;</span> Biome registry with climate parameters and tags (<code>biomes</code>); Craft &amp; Ruin's 26 biomes declared as data. Its own generator still decides placement (migration is #132)</li>
+<li class="done"><span class="mk">&#10003;</span> Natural villages for creatures mod (<code>creatures/villages.lua</code>: well, houses, farms, huts, gravel paths, desert/taiga looks, villager markers). Checked: generation in the real mapgen. Not checked with a joined player: markers turning into villagers</li>
+<li class="done"><span class="mk">&#10003;</span> Docs (<code>docs/guides/structures.md</code>) + example (<code>examples/structures_basics</code>) + tests</li>
+</ul>
+<h3 id="s14">B6. Data-driven mapgen (#135)  <span class="badge b-done">done</span> reworked to follow the game's and engine's existing mapgen  (before B5)</h3><div class="bar" title="9 of 9 items ticked"><i style="width:100%"></i><span>9 / 9</span></div>
+<p>Goal: biomes and terrain are not hardcoded; players define what biomes are, their climate and where they appear.</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Craft &amp; Ruin: <code>terrain.register_biome/unregister_biome/register_field/list_biomes</code> - biome choice is registered data (priority, <code>when</code> ranges or function, decor, surface, bed); built-ins registered the same way; output identical to before (0 diffs over 95k columns)</li>
+<li class="done"><span class="mk">&#10003;</span> Engine simple mapgen (Luanti-style): <code>engine.register_biome</code> gains <code>parameters</code> (any extra axes) + <code>tags</code>; <code>engine.register_climate</code>, <code>engine.get_climate</code></li>
+<li class="done"><span class="mk">&#10003;</span> C++ <code>noise.*</code> for all mods (source/NoiseLua.h) kept; separate lualib/mapgen.lua removed (wrong shape)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs (<code>docs/guides/mapgen.md</code>) + example (<code>examples/biome_basics</code>) + tests (<code>tests/terrain_biomes_test.lua</code>)</li>
+<li class="done"><span class="mk">&#10003;</span> Craft &amp; Ruin generator is a pipeline of registered stages; all of its content lives in <code>default_biomes.lua</code> (biomes, surfaces, sea beds, patches, colours, hooks); trees are JSON (tree_types, incl. jungle_bush); <code>terrain.register_stage/shaper/bed/patch</code>, <code>terrain.volcanoes</code>, <code>set_base_height</code>; chunk output verified identical (<code>tests/terrain_chunks_test.lua</code>, 582 chunks)</li>
+<li class="done"><span class="mk">&#10003;</span> Engine simple mapgen: biomes can plant JSON trees (<code>trees</code>, <code>tree_chance</code>)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>terrain.configure{}</code>: sea level, climate/continent/erosion scale, climate spread, river width, volcano chance/cell, border dither; <code>terrain.register_ore</code>; simple-mapgen trees verified in a real server run</li>
+<li class="done"><span class="mk">&#10003;</span> Sea level separate from land height: <code>land_level</code>, <code>ocean_depth</code>, <code>land_height</code>, <code>mountain_height</code>; Craft &amp; Ruin's altitude rules and <code>structures</code> measured from <code>terrain.SEA</code> (test: <code>tests/terrain_sea_test.lua</code>; checked with height sampling only, not yet a screenshot run)</li>
+<li class="done"><span class="mk">&#10003;</span> Border blending (<code>border_blend</code>, <code>border_width</code>) and ore/river shapes (vein, scatter, sheet, river) — Lua-tested; visual check in a client still to do</li>
+</ul>
+<h3 id="s15">B5. Presentation (#130)  <span class="badge b-done">done</span></h3><div class="bar" title="5 of 6 items ticked"><i style="width:83%"></i><span>5 / 6</span></div>
+<p>Found already built: <code>particles.spawn/add_spawner/register_ambient</code> (client), animated block/item textures (world, hotbar, inventory, hand), <code>sound.play</code> + per-block sound sets. Added what was missing:</p>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Particle types as data (<code>particles.register</code>, JSON) + <code>particles.emit/add_emitter</code> so a server mod shows particles to the players near a place (lualib/particles_ext.lua, lualib/fxnet.lua; data-only messages, checked and clamped by the receiver)</li>
+<li class="done"><span class="mk">&#10003;</span> Sound event registry (<code>sounds.register</code>, JSON): variants, pitch range, volume group, subtitles, <code>sounds.play</code> from a server (lualib/sounds.lua)</li>
+<li class="done"><span class="mk">&#10003;</span> Animated textures: frame order + per-frame time (<code>animation = { frames = { 0, 1, { 2, 0.4 } } }</code>; engine loader, compiles; the GL upload path was not run here)</li>
+<li class="done"><span class="mk">&#10003;</span> Status effects can carry a particle; Craft &amp; Ruin registers its particle types (core_blocks:flame, smoke, heart, happy, note, spark)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs (<code>docs/guides/presentation.md</code>), example (<code>examples/fx_basics</code>), tests (<code>tests/fx_test.lua</code>, 32 checks)</li>
+<li class="todo"><span class="mk">&#9675;</span> Later: Craft &amp; Ruin's own effects (torch smoke, lava pops) only run where game mods run: move them to the server side (#132); block/entity events -&gt; sound events; interpolated frames</li>
+</ul>
+<hr />
+<h2 id="s16">Milestone C - Compatibility, migration, docs</h2>
+<h3 id="s17">C1. Luanti compatibility (#131)  <span class="badge b-done">done</span> import aid only, frozen at part 1 (see Design direction)</h3><div class="bar" title="2 of 3 items ticked"><i style="width:67%"></i><span>2 / 3</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Audit of Luanti API vs ours (written list of gaps): <code>docs/guides/luanti_compat.md</code></li>
+<li class="done"><span class="mk">&#10003;</span> <code>mods/luanti_compat</code> (moved out of <code>lualib/</code> and the base mod; optional; <code>luanti.install()</code> gives <code>core</code> / <code>minetest</code>): register_node / craftitem / tool / item / alias / craft, ABM / LBM, chat commands, globalstep, after, on_join / leave / chat / dignode / placenode, node timers + meta, a player object, vector, serialize, PseudoRandom (43 tests; a Luanti-style mod loaded on a real server)</li>
+<li>(not planned now) entity / mapgen / inventory / formspec mappings: only if someone needs to import a specific Luanti mod</li>
+<li class="todo"><span class="mk">&#9675;</span> Converter output targets the compat layer (#108 test run; the converter is not in this workspace)</li>
+</ul>
+<h3 id="s18">C2. Migration (#132)  <span class="badge b-part">in progress</span> slices 1-5 done</h3><div class="bar" title="12 of 13 items ticked"><i style="width:92%"></i><span>12 / 13</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Slice 1: every old-style hook that has an event moved to <code>events.on</code> in 17 content mods (update, block placed / broken, dig, right click, pick block, hotbar full, hoe, scythe, harvest, player click, game mode, chat command, mod / server messages, shared changed, before-edit, before-pick-up). Checked on a real server with a before / after probe: same results, plus one bug fixed (breaking the bottom of a tall plant left the top half: another mod's hook replaced the plants one)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>events.lua</code>: <code>return false</code> cancels only in <code>veto</code> / <code>chat</code> events; in the others it means "not mine" (like the old hooks)</li>
+<li class="done"><span class="mk">&#10003;</span> (was: "not events yet") done in slice 5, see below</li>
+<li class="done"><span class="mk">&#10003;</span> Slice 2: every Craft &amp; Ruin recipe (survival, snow, beds, doors, farming, creatures) now has a stable id (<code>survival:planks_oak</code>, <code>beds:bed_red_from_reed</code>, <code>creatures:cooked_fish_from_raw_salmon</code>...), so it can be removed or changed with <code>recipes.remove / override</code>. Before, the late-registered ones (beds, doors) had anonymous <code>_runtime_:</code> ids. Checked on a real server: the set of recipes (shape, output, station) is identical before and after; remove, restore, override and match checked by id</li>
+<li class="done"><span class="mk">&#10003;</span> Bug fixed on the way: <code>recipes.override(id, { output = "bread 2" })</code>, <code>count</code>, <code>station</code>, <code>cooktime</code>, <code>burntime</code> and a new <code>pattern</code> were stored as written and the recipe vanished from lookups; they are now read the same way <code>register</code> reads them (tests added)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs: <code>docs/guides/recipes.md</code> rewritten for modders (ids, every field, JSON, cookbook, the list of all Craft &amp; Ruin recipe ids, moving old code over, troubleshooting); example <code>examples/recipes_basics</code> uses ids and overrides</li>
+<li class="todo"><span class="mk">&#9675;</span> Not changed: <code>survival.register_craft</code> stays as a thin alias (old mods keep working); it already forwarded to <code>recipes</code>, so there was nothing else to move</li>
+<li class="done"><span class="mk">&#10003;</span> Slice 3: leaf decay drops, sheep shearing and popped plants now go through loot tables (<code>leafdecay:decay/&lt;leaves&gt;</code>, <code>creatures:shear/&lt;colour&gt;</code>, <code>block:&lt;plant&gt;</code>) that any mod can change with <code>loot.add_entry / remove_item / set</code>; leaf decay asks the tags <code>#leaves</code> / <code>#log</code> instead of looking for words in block names; <code>#logs</code> is now a real tag. Checked on a real server (probe in <code>tests/probes/loot_migration</code>): same drop rates as before (5% sapling, 2% sticks over 20000 rolls), same tag members as the old name rule</li>
+<li class="done"><span class="mk">&#10003;</span> Bug fixed on the way: <code>loot.set("someone:table", ...)</code> from a mod that loads before the table's owner made the owner's <code>loot.register</code> fail (it broke <code>sheep.lua</code> in my test); the change is now kept on top and the table is made when loading ends if nobody registers it (test added)</li>
+<li class="done"><span class="mk">&#10003;</span> <code>games/craft_and_ruin/mods/core_blocks/block_props.lua</code> (never loaded: dead hardness/tool/group tables) deleted at your request. (!) Still open: <code>mods/base/recipes.lua</code> is a second copy of <code>lualib/recipes.lua</code> (kept identical)</li>
+<li class="done"><span class="mk">&#10003;</span> Slice 4: torch, lava and lit-furnace effects now reach players who joined a server: new library <code>ambient_fx</code> (<code>lualib/ambient_fx.lua</code>, <code>ambient_fx.register/override/disable</code>) runs on the server, finds the blocks around each player and starts a per-player particle emitter (removed when the block goes, the player walks off or leaves). Door sounds go through <code>sounds.play</code>; the water splash is a sound event (<code>sounds:water_splash</code>) the server plays for joined players. The server got <code>engine.list_blocks</code> and <code>engine.find_blocks</code> (shared <code>source/BlockSearch.h</code>, one search for game and server). Checked on a real server with a pretend player (<code>tests/probes/ambient_fx</code>: 6 emitters started, 2 removed on breaking a torch, all removed on leaving) and <code>tests/ambient_fx_test.lua</code>. Not checked: a real joined client drawing the particles/hearing the sounds (no GL/audio here); leaves-falling and dripping water stay local-only; no lava-pop/crackle sound files exist</li>
+<li class="done"><span class="mk">&#10003;</span> Slice 5: the remaining hooks are events: <code>server_action</code> (handled), <code>chat_complete</code> (new mode <code>collect</code>: <code>e:add("word")</code> / <code>e:add({...})</code> or return a list; old <code>on_chat_complete</code> hooks are still collected), <code>render_hud</code> (every frame, <code>e.W</code>, <code>e.H</code>), <code>creative_opened</code>, <code>creative_closed</code>. Converted: HUD library, survival, ultimine, beds, game_showcase, animsync (<code>render_hud</code>), survival (<code>server_action</code>), chat + weather (<code>chat_complete</code>), inventory (<code>creative_*</code>). Old global hooks keep working (called first). Test: <code>tests/events_test.lua</code>; docs: <code>docs/guides/events.md</code>.</li>
+<li class="warn"><span class="mk">!</span> Found: <code>on_world_loaded</code>, <code>on_world_save</code>, <code>on_engine_init</code>, <code>on_frame_render</code>, <code>on_mouse_click</code> are NEVER called by the engine (grep over source/api/server finds no call). The functions that defined them (creatures/villagers.lua, inventory/init.lua) did nothing and were removed (villages already save themselves when they change). So there are no events for them; if you want real "world loaded / saved" events that is new engine work.</li>
+<li class="warn"><span class="mk">!</span> Found, not fixed: jungle chunks log <code>trees.build: no tree called craft_and_ruin:jungle_bush</code> in the world generator threads (seen with the old and the current client build). <code>tree_types</code> registers it without error (checked with a pcall probe), and <code>tests/terrain_chunks_test.lua</code> passes, so it is something about the generator threads; the threads hide mod load errors, which makes it hard to see. Bushes are skipped, nothing else breaks</li>
+<li class="done"><span class="mk">&#10003;</span> Waving water, leaves and plants (vertex shader, Settings &gt; <strong>Shaders</strong> &gt; "Waving Water, Leaves &amp; Plants", on by default, works at every Shaders level; the old "Lighting" setting and section are now called "Shaders"). Every wave is a function of the world position and the clock only, so chunk borders and the two halves of a tall plant move together (no cracks, no z-fighting); water only sinks, plants stay rooted; lighting, shadows and fog use the true position. Blocks pick their motion by name/pattern (water, lily pad, leaves, plantlike blocks, <code>_top</code> halves) or with the new block property <code>waving = "none" | "water" | "leaves" | "plant"</code>. Checked in the real client: leaves move (9% of the pixels differ between two moments, 0.07% with waving off); not checked: how it looks on a real GPU, and plant/water motion in isolation. Docs: <code>docs/guides/presentation.md</code></li>
+<li class="warn"><span class="mk">!</span> <code>mods/ultimine</code> (global) and Craft &amp; Ruin's own <code>ultimine</code> both answer <code>/ultimine</code>; before, the game's weaker one hid the global one; now the global one answers first. Decide which to keep</li>
+</ul>
+<h3 id="s19">C3. Docs and tooling (#133)  <span class="badge b-todo">to do</span></h3><div class="bar" title="1 of 7 items ticked"><i style="width:14%"></i><span>1 / 7</span></div>
+<ul>
+<li class="todo"><span class="mk">&#9675;</span> Per-module guide pages (<code>docs/guides/</code>)</li>
+<li class="todo"><span class="mk">&#9675;</span> Runnable examples (<code>examples/</code>)</li>
+<li class="todo"><span class="mk">&#9675;</span> Reference generated from source comments</li>
+<li class="todo"><span class="mk">&#9675;</span> <code>new-mod</code> template + short "your first mod" guide</li>
+<li class="done"><span class="mk">&#10003;</span> MODDING.html: Part 4 "The native API" (N0-N15: one chapter per guide), cookbook C29-C31, "Newer way" pointers in six older chapters, sidebar, part cards and search entries; built by <code>docs/tools/build_modding.py</code> (safe to re-run). The older chapters were not regenerated: the original generator is not in this workspace, so Part 3's function index does not list the new libraries (search does)</li>
+<li class="todo"><span class="mk">&#9675;</span> Creatures mod documented</li>
+<li class="todo"><span class="mk">&#9675;</span> Mod browser / dependency UI (later)</li>
+</ul>
+<hr />
+<h2 id="s20">Older open items (kept here so they are not lost)</h2><div class="bar" title="0 of 6 items ticked"><i style="width:0%"></i><span>0 / 6</span></div>
+<ul>
+<li class="todo"><span class="mk">&#9675;</span> #68 animated textures (counted in B5)</li>
+<li class="todo"><span class="mk">&#9675;</span> #108 converter test on minetest_game mods (counted in C1)</li>
+<li class="todo"><span class="mk">&#9675;</span> Extra fancy-graphics settings (clouds, particles, leaves)</li>
+<li class="todo"><span class="mk">&#9675;</span> "Low-end PC" request (message was cut off: needs clarifying)</li>
+<li class="todo"><span class="mk">&#9675;</span> MODDING.html polish</li>
+<li class="todo"><span class="mk">&#9675;</span> Creatures mod: dedicated server test, MSVC build check</li>
+</ul>
+<h2 id="s21">Found along the way (to fix, not yet done)</h2><div class="bar" title="1 of 1 items ticked"><i style="width:100%"></i><span>1 / 1</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> FIXED: dedicated server errors in lang.lua / tree_types / advancements. Cause: the server answers every unknown <code>engine.*</code> call with a do-nothing function, so <code>engine.read_mod_file</code> existed but returned nothing. The server now installs the real reader before that fallback; lang.lua also tolerates the empty block list. Server start is clean.</li>
+<li>Lesson for later modules: base libraries must not test "does engine.x exist" on a server (it always does); use <code>rawget(engine, "x")</code> or check the result.</li>
+<li><code>source/ServerMain.cpp</code> is a stale copy (it also carries an unused <code>engine.clock</code> I added by mistake; the real one is in <code>server/</code>); the real server file is <code>server/ServerMain.cpp</code> (CMake builds that one). Worth deleting the stale file once you confirm.</li>
+<li>The Lua sandbox hides line numbers (<code>debug</code>), so registry "source" is the mod folder, not file:line.</li>
+<li>ModOrder and ModInfo both print "depends on X, which isn't installed" (duplicate line, harmless).</li>
+</ul>
+<h2 id="s22">Known limits right now (honest list)</h2>
+<ul>
+<li>Riding works in singleplayer/host only</li>
+<li>Spawn eggs singleplayer/host only</li>
+<li>No natural villages, no villager trading</li>
+<li>Creatures mod not covered by the docs yet</li>
+<li>Never built with MSVC from this Linux box (cross-compile check only)</li>
+</ul>
+<h2 id="s23">Decisions waiting for you</h2>
+<ol>
+<li>(decided for now, tell me to change) Reference power mod is an optional example (<code>examples/power_mod/</code>), not shipped in games.</li>
+<li>(decided) Update order follows Luanti's server step: global steps, ABMs/random ticks, block timers + scheduled ticks + neighbour updates, then mobs. Neighbours are told W,E,D,U,N,S, FIFO. Only difference: global mods load before game mods.</li>
+</ol>
+<h2 id="s24">Change log (newest first)</h2>
+<ul>
+<li><strong>Loot + effects on servers.</strong> Marker chests fill within 8 chunks of a player (per-ABM <code>radius</code>); <code>/loot</code> browser + JEI loot cards; <code>particle_effects.*</code> now go through <code>particles.emit</code> (work on a dedicated server; before, they were missing there); falling leaves and ceiling drips reach joined players (<code>ambient_fx</code> <code>needs_air_below</code> / <code>when</code>). Docs: block ids go to 65535 (the book still said 255).</li>
+<li>API gaps closed: <code>model_by_meta</code> (one block, many models), vertical <code>facing_all</code> (metas 4/5 tip model and box), <code>engine.set_meta</code>, <code>engine.update_around(x,y,z,2)</code>, <code>set_block(..., { emit = true })</code>, projectile hits use the mob's hitbox, piston <code>push_limit</code>. Still open: neighbour-aware models, animated piston moves. Verified: unit tests, dedicated-server stress run, one client screenshot (model_by_meta and facing_all)</li>
+<li>the modding book grew by 9 chapters: N21 start here, N22 old vs native, N23 concepts, N24 a complete mod (<code>examples/amber_mod</code>), N25 patterns and performance, N26 troubleshooting, N27 models by meta, N28 generated library reference (33 libraries), N29 glossary</li>
+<li>the engine's own clock: global <code>clock</code> (<code>lualib/clock.lua</code>): real + game time, stopwatch, after/every (cancelable), cooldowns; guide <code>docs/guides/clock.md</code>, <code>tests/clock_test.lua</code>, stress test <code>updates.clock_library</code> (passes on a dedicated server, 24 ticks in 1.2 s)</li>
+<li>Luanti layer taken out of the engine: <code>lualib/luanti.lua</code> is now the optional mod <code>mods/luanti_compat</code> (not required by base, not loaded unless a world enables it); <code>luanti</code> global gone from base; its 43 tests moved with it</li>
+<li>circuits (redstone-like mod) + stress pack: 42/43 tests pass on a dedicated server, 1 skipped; <code>engine.clock</code> added to the dedicated server; 8 engine gaps and the real-run findings in <code>docs/CIRCUITS_FINDINGS.md</code></li>
+<li>
+<h1>135 mapgen reworked the way the game and engine already do it: Craft &amp; Ruin's biome choice is now registered data (terrain.register_biome/register_field, 0 diffs vs the old code over 95k columns); engine.register_biome gained parameters/tags + engine.register_climate/get_climate; the separate lualib/mapgen.lua was removed; C++ noise.* kept</h1>
+</li>
+<li>
+<h1>129 structures + biomes done (lualib/structures.lua, biomes.lua; creatures villages; terrain_gen calls structures.generate and declares biomes; /locate)</h1>
+</li>
+<li>
+<h1>128 item data + effects done (lualib/effects.lua, itemdata.lua; PhysicsMul in PlayerMovement, set_player_physics, protocol 14; guide, example, tests)</h1>
+</li>
+<li>update order switched to Luanti-style (globalsteps, ABMs, timers/ticks/neighbours, then mobs)</li>
+<li>
+<h1>127 entity upgrades (partly): entity_ext/projectiles/breeding/riding libs, per-mob scale+tilt (protocol 13), guide, example, tests</h1>
+</li>
+<li>
+<h1>126 block updates done (source/BlockUpdates.h, World::onBlockChanged hook, /ticks, guide, power example)</h1>
+</li>
+<li>
+<h1>125 event bus done (lualib/events.lua; 26 built-in events bridging the old hooks; guide with Luanti table, example, tests)</h1>
+</li>
+<li>
+<h1>124 loot tables done (lualib/loot.lua; hooks in main.cpp survivalDig and EntityLua.h kill; guide, example, tests)</h1>
+</li>
+<li>
+<h1>123 recipes done (lualib/recipes.lua; survival/furnaces/crafts are adapters)</h1>
+</li>
+<li>
+<h1>122 tags done (on top of groups; guide, example, tests)</h1>
+</li>
+<li>
+<h1>121 override layers done (patches, layers, wrap/disable/explain, final, world packs, data overrides)</h1>
+</li>
+<li>
+<h1>120 registry done (lualib/registry.lua, ModInfoLua.h, ModOrder.h version ranges, guide, example, tests)</h1>
+</li>
+<li>roadmap created</li>
+</ul>
+<h3 id="s25">Extra: Physics bodies (requested after #130)  <span class="badge b-done">done</span></h3><div class="bar" title="4 of 5 items ticked"><i style="width:80%"></i><span>4 / 5</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> <code>entities.move_box</code> (engine: EntityManager::moveBox, swept per axis, all collision shapes, fluids) + <code>lualib/physics.lua</code> (<code>physics.move</code>, <code>physics.body.*</code>: gravity, drag, friction, bounce, buoyancy, step height, sleeping, entity follow)</li>
+<li class="done"><span class="mk">&#10003;</span> Docs <code>docs/guides/physics.md</code>, example <code>examples/physics_basics</code>, tests <code>tests/physics_test.lua</code> (22 checks) and a real-server probe (a body falls onto a placed block and rests on top)</li>
+<li class="done"><span class="mk">&#10003;</span> Body-to-body collision (<code>collide</code>, <code>mass</code>, <code>on_collide</code>; spatial grid, impulse + separation through the blocks, sleeping bodies are walls until hit), rotation (<code>yaw/pitch/roll</code>, <code>spin</code>, <code>align = "velocity"</code>, <code>rolling</code>, pushed to the entity), saved bodies (<code>physics.body.register/spawn</code>, JSON in world storage, autosave, restore, unknown types kept) - 57 checks in <code>tests/physics_test.lua</code></li>
+<li class="done"><span class="mk">&#10003;</span> The server does have the player's look direction: <code>engine.get_player_info(name).look</code> (unit vector) and <code>engine.player_input(name)</code>; the old "random direction" note was out of date (the example already uses it)</li>
+<li class="todo"><span class="mk">&#9675;</span> Not done: tumbling boxes (rotation is visual only), friction between bodies</li>
+</ul>
+<h3 id="s26">Ranged: throwing, bows and fishing  <span class="badge b-done">done</span></h3><div class="bar" title="5 of 6 items ticked"><i style="width:83%"></i><span>5 / 6</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> Engine: <code>engine.register_item_release(item, fn(info))</code> (right-click let go, or the hold broken: other slot, a screen, chat, pause; <code>info.held</code>, <code>info.cancelled</code>) and <code>engine.get_item_hold()</code> (seconds held, for a draw bar). Next to <code>register_item_use</code>, client-side</li>
+<li class="done"><span class="mk">&#10003;</span> <code>mods/base/ranged.lua</code> (global <code>ranged</code>): <code>register_projectile</code> (physics body + visual entity, sticks in blocks and is saved, pick-up, trail/hit particles and sounds, hit callbacks), <code>register_throwable</code>, <code>register_ammo</code>, <code>register_bow</code> (draw time, power, spread, critical), <code>register_rod</code> (bobber floats, bite, reel, loot.fish, mobs on the hook, line breaks), <code>shoot</code>, <code>shoot_from_player</code>; the world takes the player's real eye/look from <code>engine.get_player_info</code> and rate-limits acts</li>
+<li class="done"><span class="mk">&#10003;</span> Craft &amp; Ruin mod <code>ranged_weapons</code>: snowball throwing, <code>bow</code> + <code>arrow</code>, <code>fishing_rod</code>, <code>string</code>, <code>flint</code>, models, textures, sounds, particles, recipes</li>
+<li class="done"><span class="mk">&#10003;</span> Physics additions that came with it: <code>body:freeze()/unfreeze()</code> (pinned bodies), <code>body:set_saved()</code></li>
+<li class="done"><span class="mk">&#10003;</span> Docs <code>docs/guides/ranged.md</code>, example <code>examples/ranged_basics</code>, tests <code>tests/ranged_test.lua</code> (48 checks), a dedicated-server probe (arrow, mob hit, stick, fishing bite)</li>
+<li class="todo"><span class="mk">&#9675;</span> Not done: ammo outside the hotbar (no inventory API), bow durability/enchantments, a real client run of the draw bar and the release handler (only unit-tested and run on a server with a pretend player), crossbow/trident/ender-pearl style items</li>
+</ul>
+<h3 id="s27">Circuits (redstone-like mod) and the stress pack  <span class="badge b-done">done</span></h3><div class="bar" title="4 of 6 items ticked"><i style="width:67%"></i><span>4 / 6</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> <code>mods/circuits</code>: a separate mod, not part of the game. Wire (16 levels), lever, button, torch (delay + burn-out), lamp, repeater (delay 1-4), observer, piston and sticky piston. Rules in <code>core.lua</code> with no engine calls, 51 unit checks on a fake world; bound to the engine by <code>init.lua</code>. Real dedicated server: wire 15/13/11, lamp, repeater delay, torch inversion, pistons (push 12, refuse 13, sticky pull) all checked.</li>
+<li class="done"><span class="mk">&#10003;</span> <code>mods/stress_pack</code>: one modpack, 12 mods, 43 tests against the running engine (registry, tags, recipes, loot, events, block updates, entities, physics, ranged, effects, item data, structures, biomes, Luanti layer, circuits). Dedicated server run: <strong>42 passed, 0 failed, 1 skipped</strong> (projectile test needs a player: mobs freeze with none near). <code>/stress</code>, or <code>stress:autorun=1</code> in world storage.</li>
+<li class="done"><span class="mk">&#10003;</span> Engine: <code>engine.clock()</code> (monotonic seconds) in the game and in the dedicated server; the sandbox has no <code>os</code>.</li>
+<li class="done"><span class="mk">&#10003;</span> Docs: <code>docs/guides/circuits.md</code>, <code>docs/guides/stress_pack.md</code>, <code>docs/CIRCUITS_FINDINGS.md</code> (8 engine gaps + what the real run found).</li>
+<li class="todo"><span class="mk">&#9675;</span> Not verified: Windows; the observer, piston facing and all visuals in the real client; two parallel wire rows side by side did not light their lamps (cause unknown); contraptions that rely on Java's exact update order.</li>
+<li class="todo"><span class="mk">&#9675;</span> Gaps found, not fixed: a block's picture cannot depend on its meta (16 wire blocks), no per-neighbour models, no vertical facing, no wall attachment on placement, instant unaware piston moves, projectile hits measured to the mob's feet, <code>block_placed</code> not fired for mods' own <code>set_block</code>.</li>
+</ul>
+<h3 id="s28">Start-up: no game loaded at launch  <span class="badge b-done">done</span></h3><div class="bar" title="2 of 3 items ticked"><i style="width:67%"></i><span>2 / 3</span></div>
+<ul>
+<li class="done"><span class="mk">&#10003;</span> The first session of a launch loads only the base mod (the menus). The game and the other mods load when a world is opened (the existing reload), so start-up no longer grows with the games installed. <code>load_game_at_start = true</code> in settings.txt restores the old behaviour.</li>
+<li class="done"><span class="mk">&#10003;</span> Trees: <code>trees.place_in_chunk</code> says once (instead of one error per tree) when the generator has no such tree; with an old binary that is the hint to rebuild.</li>
+<li class="todo"><span class="mk">&#9675;</span> Not done: the Mods screen / Settings &gt; Controls list a game's mods and keybinds only after a world has been opened once in the launch.</li>
+</ul></main></body></html>

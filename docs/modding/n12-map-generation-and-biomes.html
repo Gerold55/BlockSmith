@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N12. Map generation and biomes - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html" class="active" aria-current="page"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n12-map-generation-and-biomes">N12. Map generation and biomes<a class="hash" href="#n12-map-generation-and-biomes" aria-label="Link to this section">#</a></h2>
+<p>World generation is made of data you can change, in the same two places it always was:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What it is</th>
+<th>Used for</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A game's <code>generate_chunk</code></strong> (Craft &amp; Ruin: <code>games/craft_and_ruin/mods/terrain_gen</code>)</td>
+<td>The game owns the whole world: <code>generate_chunk(chunk, cx, cz)</code>, <code>set_world_seed</code>, <code>get_biome(x, z)</code>, <code>get_surface_height(x, z)</code>.</td>
+<td>Minecraft-style worlds: many noise fields, rivers, volcanoes, structures.</td>
+</tr>
+<tr>
+<td><strong>The engine's simple mapgen</strong> (<code>engine.set_mapgen_style("v6" \| "v7" \| "superflat")</code>, <code>engine.register_biome</code>)</td>
+<td>Luanti-style: a style picks the land shape, registered biomes pick the blocks by heat and humidity.</td>
+<td>Small games and mods that just want terrain. A game's own <code>generate_chunk</code> always wins over it.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Nothing about <em>which biomes exist</em> is built into the engine. Both places read registered definitions.</p>
+<h3 id="n12-craft--ruin-everything-is-a-registration">Craft &amp; Ruin: everything is a registration<a class="hash" href="#n12-craft--ruin-everything-is-a-registration" aria-label="Link to this section">#</a></h3>
+<p>Craft &amp; Ruin's world generator (<code>games/craft_and_ruin/mods/terrain_gen/mapgen.lua</code>) is a small pipeline that knows nothing about
+any particular biome. All of Craft &amp; Ruin's content is registered in <code>default_biomes.lua</code>, the same way a mod would do it. A game
+can leave that file out and register its own world; a mod can replace (same id) or remove any piece.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Thing</th>
+<th>Register</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Biome</strong></td>
+<td><code>terrain.register_biome(id, def)</code></td>
+<td>where it appears (<code>when</code>, <code>priority</code>), what grows (<code>decor</code>), the ground (<code>surface</code>), colours, hooks</td>
+</tr>
+<tr>
+<td><strong>Column field</strong></td>
+<td><code>terrain.register_field(name, fn)</code></td>
+<td>your own number per column, usable in any <code>when</code></td>
+</tr>
+<tr>
+<td><strong>Sea bed rule</strong></td>
+<td><code>terrain.register_bed(id, def)</code></td>
+<td>what lies under water (first matching rule wins)</td>
+</tr>
+<tr>
+<td><strong>Underground patch</strong></td>
+<td><code>terrain.register_patch(id, def)</code></td>
+<td>blobs of any block in the stone: dirt, gravel, ores...</td>
+</tr>
+<tr>
+<td><strong>Stage</strong></td>
+<td><code>terrain.register_stage(id, def)</code></td>
+<td>a step of the generator (ground, lava, water, plants, reeds, patches, trees, structures); add, replace or remove any</td>
+</tr>
+<tr>
+<td><strong>Shaper</strong></td>
+<td><code>terrain.register_shaper(id, def)</code></td>
+<td>reshape every column after the land is worked out</td>
+</tr>
+<tr>
+<td><strong>Trees</strong></td>
+<td>JSON files, <code>trees.register_json</code></td>
+<td>trunk and foliage placers; <code>placement</code> says which biomes</td>
+</tr>
+<tr>
+<td><strong>Structures</strong></td>
+<td><code>structures.register</code></td>
+<td>buildings and villages (<code>docs/guides/structures.md</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each has <code>unregister_*</code> / <code>remove_*</code>. Ores are patches with ore defaults: <code>terrain.register_ore(id, { block, count, radius, y })</code>.</p>
+<h4 id="n12-settings-terrainconfigure">Settings: <code>terrain.configure{ ... }</code><a class="hash" href="#n12-settings-terrainconfigure" aria-label="Link to this section">#</a></h4>
+<p>Call it from a mod (every generator thread runs the same mods, so they all agree). Chunks already built stay as they were.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sea_level</code></td>
+<td>62</td>
+<td>height of the water surface</td>
+</tr>
+<tr>
+<td><code>land_level</code></td>
+<td>0</td>
+<td>where the land's height curve sits. <code>0</code> = follow <code>sea_level</code> (land and sea move together); a number = the land stays there and <code>sea_level</code> only floods or exposes it</td>
+</tr>
+<tr>
+<td><code>ocean_depth</code></td>
+<td>1</td>
+<td>scales how far the sea floor lies below the coast. <code>2</code> = twice as deep; land is untouched, so deep oceans need no tall mountains</td>
+</tr>
+<tr>
+<td><code>land_height</code></td>
+<td>1</td>
+<td>scales the broad rise of the land above the coast</td>
+</tr>
+<tr>
+<td><code>mountain_height</code></td>
+<td>1</td>
+<td>scales hills and mountains on top of the land (<code>0.5</code> = half as tall)</td>
+</tr>
+<tr>
+<td><code>climate_scale</code></td>
+<td>1</td>
+<td>bigger = larger temperature / humidity zones</td>
+</tr>
+<tr>
+<td><code>climate_spread</code></td>
+<td>1.6</td>
+<td>how extreme the climates get (more hot deserts and snowy places)</td>
+</tr>
+<tr>
+<td><code>continent_scale</code></td>
+<td>1</td>
+<td>bigger = larger oceans and continents</td>
+</tr>
+<tr>
+<td><code>erosion_scale</code></td>
+<td>1</td>
+<td>bigger = larger mountain and hill regions</td>
+</tr>
+<tr>
+<td><code>river_width</code></td>
+<td>0.07</td>
+<td>0 = no rivers</td>
+</tr>
+<tr>
+<td><code>volcano_chance</code>, <code>volcano_cell</code></td>
+<td>0.5, 640</td>
+<td>chance per cell; 0 = no volcanoes</td>
+</tr>
+<tr>
+<td><code>border_dither</code></td>
+<td>0</td>
+<td>0..1: ragged biome borders (that share of border columns borrows the neighbour's ground)</td>
+</tr>
+<tr>
+<td><code>border_blend</code></td>
+<td>0</td>
+<td>0..1: gradual blending across borders. Columns near another biome borrow its ground, with a chance that falls off with distance (noise-clumped, not a hard line)</td>
+</tr>
+<tr>
+<td><code>border_width</code></td>
+<td>6</td>
+<td>2..16: how many columns the blend reaches into a biome</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>terrain.set_base_height({ {continentalness, height}, ... })</code> replaces the height curve. Unknown names or non-numbers are refused with a clear error.
+The sea and the shape of the land are separate: for a Minecraft-like world with deep oceans and modest hills, try <code>terrain.configure{ ocean_depth = 2, mountain_height = 0.6 }</code>; for a flooded world, <code>terrain.configure{ sea_level = 80, land_level = 62 }</code>.
+Craft &amp; Ruin's own rules (snow line, stony ground, snowy groves) and the structures library are measured from the sea, so they follow <code>sea_level</code>. Heights you write as plain numbers in your own rules (<code>y = {64, 90}</code>) do not; use <code>terrain.SEA + n</code> there.</p>
+<h4 id="n12-a-biome">A biome<a class="hash" href="#n12-a-biome" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">terrain.register_biome(&quot;crystal_flats&quot;, {
+    priority = 2000,                       -- highest first; the newest wins a tie
+    when = { y = {64, 90}, t_eff = {0.30, 0.55}, crystal = {0.68, 1} },   -- ranges on column fields, or function(col, x, z) -&gt; bool
+    decor = {                              -- what grows
+        trees = 0.012, tree_gap = 2, tree_group = &quot;crystal_flats&quot;,   -- chance per column; which trees.lua group
+        bush = { chance = 0.03, tree = &quot;mymod:small_crystal&quot; },
+        cover = 0.3, flowers = 0.2, tall = 0.1, fern = 0.05,         -- grass, flower patches, tall grass, ferns
+        mushrooms = 0.03, reeds = false,                             -- (reeds: false = none at the water's edge)
+        kelp = true, seagrass = 0.16,                                -- for water biomes
+    },
+    surface = function(b, col, wx, wz, slope) return b.gravel, b.stone, 4 end,   -- top, under, depth (nil = grass, dirt, 3)
+    bed     = function(b, col, wx, wz, water_depth) return b.sand, b.sand end,    -- under water
+    grass_color = { 145, 189, 89 }, foliage_color = { 104, 142, 100 },
+    aurora = true,                         -- the aurora may show here
+    -- hooks for the odd things:
+    on_ground = function(s) end,           -- after the column is filled (the badlands' bands)
+    on_lava_edge = function(s) end,        -- next to lava (obsidian crust)
+    plants = function(s, roll, on_ground) return false end,   -- true = &quot;I placed the plants&quot;
+    can_grow_tree = function(s, ok) return ok end,
+})
+</code></pre>
+<p><code>when</code> ranges use the column's fields: <code>y</code>, <code>temp</code>, <code>t_eff</code> (temperature after altitude), <code>hum</code>, <code>c</code> (continentalness: negative is sea),
+<code>mountain</code>, <code>hills</code>, <code>bad</code> (badlands), <code>swamp</code>, <code>river</code>, <code>vd</code> (volcano distance), plus any field you register.
+Describe a biome for other mods (tags, climate ranges used by villages and spawning) with <code>biomes.declare</code> (<code>docs/guides/structures.md</code>).</p>
+<h4 id="n12-a-stage">A stage<a class="hash" href="#n12-a-stage" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">terrain.register_stage(&quot;my_pillars&quot;, { order = 450, run = function(s)    -- scope &quot;column&quot; (default)
+    -- s.chunk s.b (block ids) s.lx s.lz s.wx s.wz s.col s.y s.biome s.def s.decor s.water s.frozen s.slope s.cols s.top s.under
+end })
+terrain.register_stage(&quot;my_ruins&quot;, { order = 1150, scope = &quot;chunk&quot;, run = function(s) end })   -- once per chunk: s.chunk s.cx s.cz s.x0 s.z0
+terrain.remove_stage(&quot;reeds&quot;)
+</code></pre>
+<p>Order numbers: ground 100, lava 200, water 300, plants 400, reeds 500; patches 1000, trees 1100, structures 1200. Everything must depend
+only on world position and the seed (never on which chunk is asked first), so chunk borders and every thread agree.</p>
+<h3 id="n12-making-your-own-games-world">Making your own game's world<a class="hash" href="#n12-making-your-own-games-world" aria-label="Link to this section">#</a></h3>
+<p>A game does not need Craft &amp; Ruin's file. It defines <code>generate_chunk(chunk, cx, cz)</code> and (optionally) <code>set_world_seed(seed)</code>, and can use
+<code>noise.new{...}</code> (C++ noise), <code>trees.place_in_chunk</code>, <code>structures.generate</code>, and the biome registry:</p>
+<pre><code class="language-lua">local n = noise.new{ seed = 1, scale = 120, octaves = 4 }
+function generate_chunk(chunk, cx, cz)
+    for lx = 0, 15 do for lz = 0, 15 do
+        local wx, wz = cx * 16 + lx, cz * 16 + lz
+        local h = 60 + math.floor(n:get2d(wx, wz) * 20)
+        for y = 0, h do chunk:set_block(lx, y, lz, engine.get_block_id(y == h and &quot;grass&quot; or &quot;stone&quot;)) end
+    end end
+end
+</code></pre>
+<h3 id="n12-the-engines-simple-mapgen-more-than-heat-and-humidity">The engine's simple mapgen: more than heat and humidity<a class="hash" href="#n12-the-engines-simple-mapgen-more-than-heat-and-humidity" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">engine.set_mapgen_style(&quot;v7&quot;)
+engine.register_climate(&quot;fertility&quot;, { scale = 500, octaves = 2 })     -- a new 0..100 axis; or fn = function(x, z)
+engine.register_biome({ name = &quot;lush_valley&quot;, node_top = &quot;grass&quot;, node_filler = &quot;dirt&quot;, node_stone = &quot;stone&quot;,
+    heat_point = 50, humidity_point = 60, parameters = { fertility = {70, 100} }, tags = {&quot;forest&quot;},
+    trees = { &quot;mymod:oak&quot; }, tree_chance = 0.01 })       -- trees: names of JSON trees (trees.lua); tested in a real engine run
+engine.get_climate(x, z)   -- { heat=, humidity=, fertility=, ... }
+</code></pre>
+<p>The closest biome wins; each extra <code>parameters</code> axis adds to the distance (outside its range only), so you can add as many axes as you like.</p>
+<h3 id="n12-example-and-tests">Example and tests<a class="hash" href="#n12-example-and-tests" aria-label="Link to this section">#</a></h3>
+<p><code>examples/biome_basics</code>, <code>tests/terrain_biomes_test.lua</code>, and <code>tests/terrain_chunks_test.lua</code> (checks Craft &amp; Ruin's chunks against <code>terrain_golden.txt</code>, so a refactor cannot change the world). The C++ <code>noise.new{...}:get2d(x, z)</code> and <code>noise.hash</code> helpers (source/NoiseLua.h) are available to every mod for your own fields.</p>
+<h3 id="n12-ore-and-patch-shapes">Ore and patch shapes<a class="hash" href="#n12-ore-and-patch-shapes" aria-label="Link to this section">#</a></h3>
+<p><code>register_patch</code> / <code>register_ore</code> take an optional <code>shape</code>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>shape</th>
+<th>looks like</th>
+<th>parameters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"blob"</code> (default)</td>
+<td>rounded lump</td>
+<td><code>radius</code>, <code>count</code></td>
+</tr>
+<tr>
+<td><code>"vein"</code></td>
+<td>thin winding tube (capped at length 14)</td>
+<td><code>length</code>, <code>radius</code></td>
+</tr>
+<tr>
+<td><code>"scatter"</code></td>
+<td>loose single blocks in a cluster</td>
+<td><code>size</code>, <code>radius</code></td>
+</tr>
+<tr>
+<td><code>"sheet"</code></td>
+<td>flat layer</td>
+<td><code>radius</code>, <code>thickness</code></td>
+</tr>
+<tr>
+<td><code>"river"</code></td>
+<td>ribbon winding across chunks, a long seam</td>
+<td><code>width</code> (0..1, noise band), <code>scale</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>All accept <code>y = {min, max}</code> and <code>block</code>. Example:</p>
+<pre><code class="language-lua">terrain.register_ore(&quot;coal_seam&quot;, { block = &quot;coal_ore&quot;, shape = &quot;vein&quot;, length = 12, radius = 1, count = 6, y = {min = 5, max = 80} })
+terrain.register_patch(&quot;clay_river&quot;, { block = &quot;clay&quot;, shape = &quot;river&quot;, width = 0.15, scale = 90, y = {min = 40, max = 70} })
+</code></pre>
+<p>Shapes are deterministic per seed and cross chunk borders seamlessly. Covered by <code>tests/terrain_shapes_test.lua</code> (Lua level; not yet inspected visually in a client).</p>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n11-status-effects-potions-and-item-data.html"><small>Previous</small>N11. Status effects, potions and item data</a><a class="next" href="n13-structures-villages-and-biomes.html"><small>Next</small>N13. Structures, villages and biomes</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

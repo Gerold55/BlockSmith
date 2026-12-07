@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N7. Block updates: neighbours, ticks, observers - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html" class="active" aria-current="page"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n7-block-updates-neighbours-ticks-observers">N7. Block updates: neighbours, ticks, observers<a class="hash" href="#n7-block-updates-neighbours-ticks-observers" aria-label="Link to this section">#</a></h2>
+<p>The engine has no redstone. It gives you three small things; a power, pipe or "bud" mod is built from them
+(<code>examples/power_mod/</code> is one in about 70 lines).</p>
+<pre><code class="language-lua">engine.register_block(&quot;my_lamp&quot;, 1, 1, 0.5, &quot;lamp.png&quot;, nil, {
+    on_neighbor_change = function(pos, info)          -- a block next to me was placed, removed or replaced
+        print(&quot;something changed to my &quot; .. info.side .. &quot;: &quot; .. info.old .. &quot; -&gt; &quot; .. info.new)
+    end,
+    on_state_change = function(pos, info) end,        -- the same, and also when only its state (metadata) changed (an observer)
+    on_scheduled_tick = function(pos)                 -- I asked to be woken: engine.schedule_tick
+        engine.set_block(pos.x, pos.y, pos.z, &quot;my_lamp_off&quot;)
+    end,
+})
+engine.schedule_tick(x, y, z, 10)                      -- in 10 ticks (20 ticks = 1 second)
+</code></pre>
+<p>Callbacks are Luanti-style: a function in the block's definition that gets <code>pos</code>. They work with no survival mod, on a
+dedicated server, in singleplayer and when hosting. Luanti people: this is <code>on_neighbor...</code>-style notifications plus node timers,
+but in whole ticks, saved with the world, and with a fixed order.</p>
+<h3 id="n7-info"><code>info</code><a class="hash" href="#n7-info" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>info.from</code></td>
+<td><code>{x,y,z}</code> of the block that changed</td>
+</tr>
+<tr>
+<td><code>info.side</code></td>
+<td>where it is, seen from you: <code>"west"</code>, <code>"east"</code>, <code>"down"</code>, <code>"up"</code>, <code>"north"</code>, <code>"south"</code></td>
+</tr>
+<tr>
+<td><code>info.old</code>, <code>info.new</code></td>
+<td>block names before and after (<code>"air"</code> for nothing)</td>
+</tr>
+<tr>
+<td><code>info.old_meta</code>, <code>info.meta</code></td>
+<td>metadata before and after</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>on_neighbor_change</code> fires when the <em>block</em> changed (placed, dug, replaced). <code>on_state_change</code> fires for that <strong>and</strong> when only
+the metadata changed (a door opened, a lever flipped). A bud/observer block uses <code>on_state_change</code> and looks at <code>info.side</code>.</p>
+<h3 id="n7-functions">Functions<a class="hash" href="#n7-functions" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Call</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>engine.schedule_tick(x,y,z, delay [, priority])</code></td>
+<td>wake that block in <code>delay</code> ticks; <code>true</code>, or <code>false</code> if one is already waiting there (cancel first to change it). Saved with the world. If the block is replaced meanwhile, the tick is forgotten.</td>
+</tr>
+<tr>
+<td><code>engine.cancel_tick(x,y,z)</code> / <code>engine.scheduled_tick(x,y,z)</code></td>
+<td>cancel / how many ticks are left (or nil)</td>
+</tr>
+<tr>
+<td><code>engine.update_neighbors(x,y,z)</code></td>
+<td>tell the six neighbours as if this block had been replaced (you changed something the engine cannot see)</td>
+</tr>
+<tr>
+<td><code>engine.notify_state_change(x,y,z)</code></td>
+<td>tell them as if its state changed (after you changed its block data)</td>
+</tr>
+<tr>
+<td><code>engine.without_updates(function() ... end)</code></td>
+<td>edits inside tell nobody. This is the "no update" flag: use it for big edits and when you already know the answer</td>
+</tr>
+<tr>
+<td><code>engine.tick_control{ rate=, frozen=, step= }</code></td>
+<td>the clock: speed (20 is normal), freeze, advance by hand</td>
+</tr>
+<tr>
+<td><code>engine.tick_info()</code></td>
+<td><code>{ rate, frozen, tick, scheduled, queued, last_updates, throttled, limits }</code></td>
+</tr>
+<tr>
+<td><code>engine.update_limits{ per_tick=, loop_limit=, queue_limit= }</code></td>
+<td>the safety limits below</td>
+</tr>
+</tbody>
+</table></div>
+<p>Operators also get a chat command: <code>/ticks</code> (show), <code>/ticks freeze</code>, <code>/ticks step 5</code>, <code>/ticks rate 5</code>, <code>/ticks run</code>.
+Slow it down or step it to watch a circuit work, one tick at a time.</p>
+<h3 id="n7-the-order-you-can-rely-on-it">The order (you can rely on it)<a class="hash" href="#n7-the-order-you-can-rely-on-it" aria-label="Link to this section">#</a></h3>
+<p>Like Luanti's server step, every tick (20 a second) runs in this order:
+1. <strong>Global steps</strong>: <code>events.on("update")</code> / <code>on_update</code> mod code.
+2. <strong>ABMs and random ticks</strong> (<code>engine.register_abm</code>, <code>engine.register_random_tick</code>).
+3. <strong>Block timers</strong> (<code>start_block_timer</code>), then <strong>scheduled ticks that are due</strong> (earliest first, then higher <code>priority</code>, then asked-for order).
+4. <strong>The changes made since</strong>, oldest first. For each change its six neighbours are told: west, east, down, up, north, south.
+   If a callback changes more blocks, those go to the end of the line: they run in the same tick while there is budget left, otherwise next tick.
+5. <strong>Mobs / entities</strong> (<code>on_step</code>).</p>
+<p>Mod load order: global mods first, then the game's mods (alphabetical, <code>depends</code> respected). Luanti loads the game's mods first; that is the one difference.</p>
+<p>Because a block you change inside a callback is handled <em>later</em>, not inside your function, there is no deep recursion and
+no surprise re-entry.</p>
+<h3 id="n7-safety-limits-loops-cannot-hang-the-game">Safety limits (loops cannot hang the game)<a class="hash" href="#n7-safety-limits-loops-cannot-hang-the-game" aria-label="Link to this section">#</a></h3>
+<ul>
+<li>A block is told at most <strong>64 times per tick</strong> (<code>loop_limit</code>). A clock that feeds itself is skipped for the rest of that tick
+  and a warning names the block: <code>[Block updates] the block power_wire at 1,2,3 was told about changes more than 64 times in one tick - a loop?</code></li>
+<li>A tick runs at most <strong>4096 notifications</strong> (<code>per_tick</code>); the rest wait for the next tick, with a warning.</li>
+<li>More than <strong>50000</strong> waiting: the newest are dropped, with a warning. (If you edit thousands of blocks, wrap it in
+  <code>engine.without_updates</code>.)</li>
+<li>A callback that runs longer than the mod time limit is stopped like any other mod code.</li>
+</ul>
+<p>The good habit, like in every redstone-style system: give feedback a <strong>delay</strong>. <code>engine.schedule_tick(pos, 1)</code> inside
+<code>on_neighbor_change</code> turns "react now" into "react next tick", which is what makes repeaters and clocks safe.</p>
+<h3 id="n7-what-the-engine-does-not-do">What the engine does not do<a class="hash" href="#n7-what-the-engine-does-not-do" aria-label="Link to this section">#</a></h3>
+<ul>
+<li>Blocks are not told about changes <strong>in chunks that are not loaded</strong>.</li>
+<li>Changes made directly while generating terrain (world generators) do not notify anyone.</li>
+<li><code>block data</code> (chests, furnaces) changes tell nobody by themselves: call <code>engine.notify_state_change</code> if neighbours should know.</li>
+<li>Scheduled ticks are saved in <code>scheduled_ticks.txt</code> in the world's folder (per dimension), not inside each chunk.</li>
+<li>Random ticks, ABMs, LBMs and timers (<code>on_timer</code>) are separate and unchanged; <code>/ticks</code> steers only the updates described here.</li>
+</ul>
+<h3 id="n7-per-block-state">Per-block state<a class="hash" href="#n7-per-block-state" aria-label="Link to this section">#</a></h3>
+<p>A block can remember things: its metadata (a number, 0-255, see <code>engine.set_block_meta</code>) and its <strong>block data</strong> (a table of text values
+and item lists, saved with the chunk: <code>engine.get_block_data</code> / <code>set_block_data</code>, or <code>require("containers")</code>). Block data is
+kept where the world runs and is not sent to other players. For shape-like state (stairs facing, slab half, waterlogging)
+use <code>engine.get_block_state</code> / <code>set_block_state</code>.</p>
+<h3 id="n7-later-additions">Later additions<a class="hash" href="#n7-later-additions" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><strong>Silent edits, one call:</strong> <code>engine.set_block(x, y, z, "stone", { update = false })</code> and
+  <code>engine.set_block_meta(x, y, z, name, meta, { update = false })</code> change a block without telling anybody (the same as wrapping the call
+  in <code>engine.without_updates</code>, which stays the way to do many edits at once). Flag from <code>lualib/setblock.lua</code>; ignored in the world generators' own Lua states.</li>
+<li><strong>Block data tells the neighbours, if you ask:</strong> <code>engine.set_block_data(x, y, z, data, true)</code> also sends a state change (<code>on_state_change</code>
+  of the neighbours). Off by default: a furnace writing its data every tick would wake everything around it.</li>
+<li><strong>Unloaded neighbours:</strong> a change next to a chunk that is not loaded used to be lost for the blocks over there. It now waits
+  (newest per block, at most 20000, five minutes - <code>engine.update_limits{ wait_ticks = 6000 }</code>) and is delivered when the chunk loads.</li>
+<li><strong>Events:</strong> <code>block_changed</code> (any block) and <code>block_tick</code> on the event bus, see <code>docs/guides/events.md</code>.</li>
+</ul>
+<h3 id="n7-luanti-comparison">Luanti comparison<a class="hash" href="#n7-luanti-comparison" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Luanti</th>
+<th>Here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>minetest.get_node_timer(pos):start(s)</code> + <code>on_timer</code></td>
+<td><code>engine.start_block_timer</code> + <code>on_timer</code> (seconds, not saved) <strong>or</strong> <code>engine.schedule_tick</code> + <code>on_scheduled_tick</code> (ticks, saved, ordered)</td>
+</tr>
+<tr>
+<td><code>minetest.check_for_falling(pos)</code> / <code>nodeupdate</code></td>
+<td><code>on_neighbor_change</code></td>
+</tr>
+<tr>
+<td><code>register_abm</code> / <code>register_lbm</code></td>
+<td><code>engine.register_abm</code> / <code>register_lbm</code> (already there)</td>
+</tr>
+<tr>
+<td><code>on_construct</code>, <code>on_destruct</code>, <code>after_destruct</code></td>
+<td>the same names (already there)</td>
+</tr>
+<tr>
+<td><code>minetest.swap_node(pos, node)</code> (no callbacks)</td>
+<td><code>engine.set_block(x, y, z, name, { update = false })</code> or <code>engine.without_updates(function() ... end)</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Example: <code>examples/power_mod/</code>. Test: run it in a world and use <code>/ticks step</code>.</p>
+<h3 id="n7-a-stopwatch-for-mods">A stopwatch for mods<a class="hash" href="#n7-a-stopwatch-for-mods" aria-label="Link to this section">#</a></h3>
+<p>The sandbox has no <code>os</code>. <code>engine.clock()</code> returns monotonic seconds since the engine started (it says nothing about the real date): use it to time your own work, e.g. <code>local t = engine.clock(); ...; print((engine.clock() - t) * 1000 .. " ms")</code>. The game and the dedicated server both have it.</p>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n6-loot-tables.html"><small>Previous</small>N6. Loot tables</a><a class="next" href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><small>Next</small>N8. Mob upgrades: saved data, size, projectiles, breeding, riding</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

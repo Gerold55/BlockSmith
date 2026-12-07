@@ -66,9 +66,14 @@ end
 
 local function play(def, which, x, y, z)
     local name = def["sound_" .. which] or "default_wood_dig"
-    if sound and sound.play then
-        sound.play(name, { pos = { x = x + 0.5, y = y + 0.5, z = z + 0.5 }, gain = 0.8,
-                           pitch = which == "open" and 1.0 or 0.85 })
+    local pitch = which == "open" and 1.0 or 0.85
+    if sounds and sounds.play and sounds.register then
+        -- one sound event per recording (doors:<file>), so players who joined a server hear it as well
+        local id = "doors:" .. name
+        if not sounds.has(id) then sounds.register(id, { file = name, gain = 0.8, group = "effects", max_distance = 20 }) end
+        sounds.play(id, { pos = { x + 0.5, y + 0.5, z + 0.5 }, pitch = pitch })
+    elseif sound and sound.play then
+        sound.play(name, { pos = { x = x + 0.5, y = y + 0.5, z = z + 0.5 }, gain = 0.8, pitch = pitch })
     end
 end
 
@@ -118,8 +123,14 @@ end
 -- Right-click: open/close a door, or place one from the hotbar.
 -- Like Minecraft: sneaking with a block in hand places it against the door instead of opening
 -- it, and holding the button doesn't make the door flap open and shut.
-local previous_click = on_right_click_block
-function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
+events.on("right_click_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local held = e.item
+    local sneaking = e.sneaking
+    local repeat_click = e.repeating
     if registered[block] then
         local holding_something = held and held ~= "" and held ~= "air"
         if not (sneaking and holding_something) then
@@ -139,9 +150,8 @@ function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
         end
         return true
     end
-    if previous_click then return previous_click(x, y, z, block, held, sneaking, repeat_click, ...) end
     return false
-end
+end)
 
 -- (Breaking one half removes the other: the engine does that, see register above.)
 
@@ -157,18 +167,17 @@ doors.register("door_oak", {
 -- 6 oak planks at a workbench -> 3 doors. Added on the first update, once every mod has
 -- loaded (the survival mod, which does crafting, loads after this one).
 local recipes_added = false
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
     if recipes_added then return end
     recipes_added = true
     if survival and survival.register_craft and engine.get_block_id("planks_oak") ~= 0 then
         -- 6 oak planks, 2 wide and 3 tall, at a workbench -> 3 doors (like Minecraft)
-        survival.register_craft({ output = "door_oak", count = 3,
+        survival.register_craft({ id = "doors:door_oak", output = "door_oak", count = 3,
                                   recipe = { { "planks_oak", "planks_oak" },
                                              { "planks_oak", "planks_oak" },
                                              { "planks_oak", "planks_oak" } } })
     end
-end
+end)
 
 print("[Doors] Ready")

@@ -1,0 +1,1150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N28. Library reference (generated from the source) - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html" class="active" aria-current="page"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n28-library-reference-generated-from-the-source">N28. Library reference (generated from the source)<a class="hash" href="#n28-library-reference-generated-from-the-source" aria-label="Link to this section">#</a></h2>
+<p>Every base library (<code>lualib/*.lua</code>) starts with a comment that lists its calls. This chapter is that comment, copied word for word by <code>docs/tools/gen_lib_reference.py</code>, so it cannot drift from the code. For the <em>why</em> and worked examples, read the chapter named in the contents; for every call of one library, read it here.</p>
+<h3 id="n28-ambient_fx"><code>ambient_fx</code><a class="hash" href="#n28-ambient_fx" aria-label="Link to this section">#</a></h3>
+<p><em>ambient_fx.lua - effects that blocks make by themselves (a torch's flame and smoke, a lava pop, a smoking furnace),</em></p>
+<pre><code class="language-text">shown to EVERY player: the one playing here, one who joined a server, or a LAN guest.
+
+Why it exists. The engine's `particles.register_ambient` runs in the game of the player who looks at the block, and a
+player who joined a server does not run the game's Lua, so nothing happened for them. `ambient_fx` runs where the game
+rules run (a server, a host, singleplayer), finds the blocks around each player and starts a particle emitter for that
+player. Only data goes over the network (a particle type's name and a position), and an emitter lasts until the player walks
+away or the block goes, so a torch costs one message, not one per flame.
+
+  ambient_fx.register(&quot;mymod:candle&quot;, {
+      nodenames = { &quot;candle&quot;, &quot;candle_lit&quot; },      -- block names ...
+      match = &quot;candle&quot;,                             -- ... and/or: every block whose name contains this text
+      emitters = {                                  -- one or more particle emitters (the type is a particles.register name)
+          { type = &quot;mymod:candle_flame&quot;, offset = { 0.5, 0.6, 0.5 }, rate = 4 },     -- offset from the block's corner
+          { type = &quot;mymod:candle_smoke&quot;, offset = { 0.5, 0.8, 0.5 }, rate = 1 },
+      },
+      needs_air_above = false,                      -- only blocks with air on top (a lava surface, not deep lava)
+      needs_air_below = false,                      -- only blocks with air underneath (leaves that can shed a leaf)
+      when = function(x, y, z, name) return true end,  -- your own test, run on the server; false = no effect here
+      skip_local = false,                           -- true: the player of THIS game already has these some other way
+  })
+  ambient_fx.list() / ambient_fx.get(id) / ambient_fx.override(id, { ... }) / ambient_fx.disable(id)     -- a registry
+  ambient_fx.settings = { range = 15, interval = 1.0, max_per_player = 40 }
+
+Emitter fields: type (required), offset (default the block's middle), rate (per second, default the type's), and any other
+particles.add_emitter option (amount, color, near ...). Options you give win over the particle type.
+A player in another dimension is handled in that dimension. The player of this game (singleplayer / host) gets the same
+effects unless skip_local = true (Craft &amp; Ruin's torches and lava keep the engine's richer local version).
+Limits: at most `max_per_player` emitters per player at once (the nearest blocks win), a look around every `interval`
+seconds, blocks within `range` (at most 15; it looks 10 blocks up and down). A joined player's game keeps at most 64 emitters from all mods together.
+</code></pre>
+<p>Source: <code>lualib/ambient_fx.lua</code>.</p>
+<h3 id="n28-animsync"><code>animsync</code><a class="hash" href="#n28-animsync" aria-label="Link to this section">#</a></h3>
+<p><em>animsync.lua: sounds and effects that stay in step with an animated block picture.</em></p>
+<pre><code class="language-text">
+  local animsync = require(&quot;animsync&quot;)
+  animsync.frame(&quot;mymod:tv&quot;)                 --&gt; frame (1..n), seconds until the next frame, frames, frame_time
+  animsync.on_frame(&quot;mymod:tv&quot;, 1, fn)       -- fn(frame) each time the picture reaches frame 1 (nil = every frame)
+  animsync.attach_sound(&quot;mymod:tv&quot;, { sound = &quot;tv_static&quot;, frame = 1, radius = 20 })
+      -- plays the sound at every placed TV near the player, each time the picture reaches `frame`
+
+It follows the clock the pictures use (engine.get_animation_time), so a click on frame 3 happens when frame 3 is
+drawn. A sound can't start in the middle: one that is as long as the whole animation starts with the next cycle.
+Runs on any player's game (it uses render_hud, which also runs after joining a server).
+</code></pre>
+<p>Source: <code>lualib/animsync.lua</code>.</p>
+<h3 id="n28-basic_mapgen"><code>basic_mapgen</code><a class="hash" href="#n28-basic_mapgen" aria-label="Link to this section">#</a></h3>
+<p><em>basic_mapgen.lua - the built-in "simple" terrain generator and its modding API.</em></p>
+<pre><code class="language-text">
+WHAT IT IS FOR
+  A game does not have to write a terrain generator. If it registers biomes (engine.register_biome) and has no
+  generate_chunk function of its own, this file generates hills, oceans, a climate map and biome surfaces for it.
+  A game that DOES define generate_chunk (like Craft &amp; Ruin) keeps full control; this file stays out of the way.
+  The world's chosen style (&quot;v6&quot;, &quot;v7&quot;, &quot;superflat&quot;, set on the New World screen) can force this generator.
+
+WHAT IT ADDS TO `engine` (all of it is called from a game's or mod's init.lua):
+  engine.set_mapgen_style(&quot;v6&quot; | &quot;v7&quot; | &quot;superflat&quot;)  -- the game's preferred look; returns true, or false + why.
+       A style the player saved with the world wins over the game's choice. &quot;normal&quot; means &quot;no override&quot;.
+  engine.set_superflat_layers({ {node=&quot;grass_block&quot;, depth=1}, {node=&quot;dirt&quot;, depth=2}, ... })  -- bottom to top, 1-16 layers
+  engine.register_biome{ name=, node_top=, node_filler=, node_stone=, node_water=, depth_top=, depth_filler=,
+                         heat_point=0..100, humidity_point=0..100, y_min=, y_max=, parameters={axis=range},
+                         tags={...}, trees={...}, tree_chance=0.01 }
+       The biome whose heat/humidity point is nearest to the spot's climate wins (see choose_biome).
+       Registering the same name again replaces the biome. Returns true, or false + the reason.
+
+HOW A COLUMN IS DECIDED (read in this order below)
+  hash / value_noise  -&gt; smooth pseudo-random numbers from the world seed (same seed, same world)
+  surface_height(x,z) -&gt; how high the ground is
+  climate(x,z)        -&gt; heat and humidity, 0..100
+  choose_biome(x,z)   -&gt; which registered biome fits that climate and height
+  build_biome_generator -&gt; fills a chunk: stone, filler, top block, water below sea level, trees
+
+Everything is deterministic: never use math.random here, or a chunk would differ each time it is generated.
+</code></pre>
+<p>Source: <code>lualib/basic_mapgen.lua</code>.</p>
+<h3 id="n28-biomes"><code>biomes</code><a class="hash" href="#n28-biomes" aria-label="Link to this section">#</a></h3>
+<p><em>biomes.lua - what biomes exist, where they like to be, and what they are called.</em></p>
+<pre><code class="language-text">
+A game's terrain code decides which biome a place gets. This registry is the shared, DATA side of it, so other mods
+(structures, mob spawns, plants, weather) can ask &quot;what is this biome like?&quot; without knowing the game's mapgen:
+
+  biomes.register(&quot;mymod:cherry_grove&quot;, {
+      title = &quot;Cherry Grove&quot;,
+      temperature = { 0.0, 0.5 },          -- climate, each -1..1 : a number (a point) or { min, max } (a range)
+      humidity = { 0.1, 0.6 },
+      continentalness = { 0.1, 1 },        -- sea (-1) .. inland (1)       (optional)
+      erosion = { -1, 0.3 },               -- flat (-1) .. rugged (1)      (optional)
+      y = { 55, 140 },                     -- heights it can occur at      (optional)
+      tags = { &quot;forest&quot;, &quot;overworld&quot; },    -- anything you like; &quot;#forest&quot; is how rules ask for it
+      weight = 1,                          -- picks between biomes that fit equally well
+      surface = { top = &quot;grass&quot;, filler = &quot;dirt&quot;, stone = &quot;stone&quot;, depth = 3 },   -- optional: used by the simple mapgen
+  })
+
+  biomes.get(id)  biomes.list()  biomes.list({ tag = &quot;forest&quot; })  biomes.has_tag(id, &quot;forest&quot;)  biomes.tags(id)
+  biomes.matches(id, &quot;plains&quot;) / biomes.matches(id, &quot;#forest&quot;) / biomes.matches(id, { &quot;plains&quot;, &quot;#snowy&quot; })
+  biomes.pick({ temperature = 0.2, humidity = 0.4, continentalness = 0.5 }, { tag = &quot;overworld&quot; }) -&gt; &quot;mymod:cherry_grove&quot;
+
+Ids: a mod's own biomes are namespaced (`mymod:cherry_grove`). A game that already names biomes plainly (&quot;plains&quot;,
+&quot;desert&quot;) may declare them under those names with biomes.declare (same fields) - no namespace needed.
+
+A biome registered with a `surface` is also given to the engine's simple mapgen (engine.register_biome), with
+heat_point / humidity_point worked out from its climate. Games with their own generate_chunk ignore that.
+</code></pre>
+<p>Source: <code>lualib/biomes.lua</code>.</p>
+<h3 id="n28-breeding"><code>breeding</code><a class="hash" href="#n28-breeding" aria-label="Link to this section">#</a></h3>
+<p><em>breeding.lua - feed two animals and a baby appears; babies grow up.</em></p>
+<pre><code class="language-text">
+  entities.register(&quot;mymod:cow&quot;, breeding.apply({
+      hitbox = { 0.9, 1.4 }, model = &quot;cow.geo.json&quot;, on_step = function(self, dt) ... end,   -- your mob, as always
+  }, {
+      food = { &quot;wheat&quot; },            -- items that put it &quot;in love&quot; (names or &quot;#tag&quot;)
+      baby = &quot;mymod:cow&quot;,            -- what is born (default: the same kind, small)
+      baby_scale = 0.5,              -- how small a baby looks
+      love_time = 30,                -- seconds in love
+      cooldown = 300,                -- seconds before it can breed again
+      grow_time = 1200,              -- seconds until a baby is an adult
+      on_baby = function(baby, parent_a, parent_b) end,
+      on_love = function(self, player) end,       -- hearts, a sound...
+  }))
+
+It adds on_right_click and on_step to the mob (yours still run first). Use it from the game:
+  breeding.consume = function(player, item) ... remove one `item` from that player's hand ... return true end
+Without that, feeding does not use the item up (the game that owns inventories sets it).
+State is in self.data (saved): data.love, data.cooldown, data.baby / data.age.
+It needs entity_ext (the base mod loads it).
+</code></pre>
+<p>Source: <code>lualib/breeding.lua</code>.</p>
+<h3 id="n28-chisel"><code>chisel</code><a class="hash" href="#n28-chisel" aria-label="Link to this section">#</a></h3>
+<p><em>chisel.lua - sub-block shapes: every block can be cut into an 8 x 8 x 8 grid of small cubes ("bits"), each one empty or made of</em></p>
+<pre><code class="language-text">some material (another block). The base of mods like Chisel &amp; Bits: a chisel removes bits, a &quot;bit&quot; item puts one back.
+
+The engine draws, collides with and aims at the shape by itself (a block registered with pattern = &quot;chisel&quot;); this library is the
+easy way to read and change it. It runs where the world runs (singleplayer, a host, a dedicated server): players' games get the
+shape with the chunk, like a sign's text.
+
+  local chisel = require(&quot;chisel&quot;)
+
+  chisel.block                 the block name chiseled blocks have (default &quot;chiseled&quot;, registered here; a game can change it BEFORE
+                                this library registers it, see chisel.register_block)
+  chisel.N = 8                 bits along each edge
+
+  chisel.is_chiseled(x, y, z)                      -&gt; bool
+  chisel.can_chisel(name)                          -&gt; bool   a plain full block (not a plant, fluid, door, sign...). chisel.disallow(name) /
+                                                               chisel.allow(name) change the answer for one block.
+  chisel.convert(x, y, z)                          -&gt; bool   turn the full block there into a chiseled one (all bits its own material)
+
+  chisel.get(x, y, z)                              -&gt; shape or nil   the shape of a chiseled block
+  chisel.shape_full(material)                      -&gt; shape  a new shape: all bits that material
+  chisel.shape_empty()                             -&gt; shape
+  chisel.set(x, y, z, shape [, opts])              -&gt; bool   write a shape. Empty -&gt; air; one material filling the whole cell -&gt; that plain
+                                                               block again; else a chiseled block. opts.keep = true: keep an empty one.
+
+  shape:get(bx, by, bz)  -&gt; material name or nil      bits are 0..7 on each axis (x east, y up, z south)
+  shape:put(bx, by, bz, material | nil)               nil removes the bit. Out of range does nothing.
+  shape:count() -&gt; bits   shape:is_empty()   shape:is_full()   shape:materials() -&gt; { name = bits }   shape:copy()
+  shape:fill(x1, y1, z1, x2, y2, z2 [, material])    a box of bits (inclusive); no material = remove them
+
+  chisel.remove_bit(x, y, z, bx, by, bz)           -&gt; material name or nil   take one bit out (converts a plain block first)
+  chisel.add_bit(x, y, z, bx, by, bz, material)    -&gt; bool   put one bit in (the block must be chiseled, air, or the same material)
+  chisel.bit_at(hit [, mode])                      -&gt; x, y, z, bx, by, bz   the bit the player points at. `hit` is what
+                                                               engine.get_pointed_block() / engine.raycast() gave (it has hx, hy, hz and nx, ny, nz).
+                                                               mode &quot;remove&quot; (default): the bit that was hit. mode &quot;add&quot;: the empty spot in front of it
+                                                               (may be in the next block).
+  chisel.cut(x, y, z, bx, by, bz [, size])         -&gt; { material = bits }  remove a size x size x size brush (default 1) starting at that bit
+  chisel.place(x, y, z, bx, by, bz, material [, size])  -&gt; bits placed   the same, adding
+
+Events (events.on): &quot;chisel:changed&quot; { x, y, z, bits }  after a change made through this library.
+Limits: at most 12 different materials in one block (the shape is stored with the chunk: see api/ChiselShape.h).
+</code></pre>
+<p>Source: <code>lualib/chisel.lua</code>.</p>
+<h3 id="n28-clock"><code>clock</code><a class="hash" href="#n28-clock" aria-label="Link to this section">#</a></h3>
+<p><em>clock.lua - the engine's own clock for mods: one place to ask "what time is it?", to time your own work,</em></p>
+<pre><code class="language-text">and to run something later or on repeat. Every mod can use it (the base mod makes it the global `clock`).
+
+Two kinds of time, and you choose:
+  REAL time   seconds that pass on the wall, whatever the game does. Use it to measure speed (profiling, timeouts).
+  GAME time   game ticks (20 a second). It follows the world: it stops when the tick clock is frozen
+              (engine.tick_control{frozen=true}), runs faster or slower with the tick rate, and is what
+              block updates and redstone-like machines use. Use it for gameplay (cooldowns, delays, cooking).
+
+  clock.now()                 real seconds since the engine started (monotonic; says nothing about the date)
+  clock.ms()                  the same in milliseconds
+  clock.ticks()               game ticks so far (a whole number)         clock.tick_rate()   ticks per second (20)
+  clock.game_seconds()        game ticks / 20
+  clock.day() / clock.time_of_day() / clock.clock_text()   the sky's day number, 0..1 time of day, &quot;07:30&quot;
+  clock.time(fn, ...)         run fn, return milliseconds, then fn's results
+  local w = clock.stopwatch() w:elapsed() (seconds)  w:ms()  w:lap() (seconds since the last lap)  w:reset()
+  clock.after(seconds, fn [, { real = true }])    run fn once later   -&gt; handle
+  clock.every(seconds, fn [, { real = true, first = seconds }])      -&gt; handle   (fn returns false to stop)
+  clock.after_ticks(n, fn)    clock.every_ticks(n, fn)   the same, counted in game ticks
+  handle:cancel()   handle.active   handle:remaining()   (seconds)
+  local cd = clock.cooldown(seconds [, { real = true }])  cd:ready()  cd:use() (true if it was ready)  cd:left()
+
+Timers need the &quot;update&quot; event of the events library (every tick). A callback that errors is reported and
+a repeating timer carries on. Timers are not saved: after a restart, start them again (mods usually do it on load).
+</code></pre>
+<p>Source: <code>lualib/clock.lua</code>.</p>
+<h3 id="n28-containers"><code>containers</code><a class="hash" href="#n28-containers" aria-label="Link to this section">#</a></h3>
+<p><em>containers.lua - blocks that hold things: chests, furnaces, shelves, a mod's own storage.</em></p>
+<pre><code class="language-text">
+  local containers = require(&quot;containers&quot;)
+  containers.register(&quot;chest&quot;, { description = &quot;Chest&quot;, texture = { top = &quot;chest_top.png&quot;, sides = &quot;chest_side.png&quot; },
+                                 lists = { main = 27 } })       -- a block with 27 slots in a list called &quot;main&quot;
+  containers.install()                                          -- once: breaking drops the contents, placing sets it up
+
+  local c = containers.at(x, y, z)          -- a handle on any block's data (the block need not be registered here)
+  c:add(&quot;main&quot;, &quot;cobble&quot;, 70)               -&gt; how many did not fit (70 - 64 fit in one stack...)
+  c:take(&quot;main&quot;, &quot;cobble&quot;, 10)              -&gt; how many were taken
+  c:stack(&quot;main&quot;, 1)                        -&gt; item, count, meta   (nil when the slot is empty)
+  c:set_stack(&quot;main&quot;, 1, &quot;iron&quot;, 3)         c:set_stack(&quot;main&quot;, 1)  empties it
+  c:contents(&quot;main&quot;)                        -&gt; { { item, count, meta, slot }, ... }
+  c:count(&quot;main&quot;, &quot;cobble&quot;)  c:is_empty(&quot;main&quot;)  c:size(&quot;main&quot;)  c:resize(&quot;main&quot;, 9)  c:clear()
+  c:get(&quot;owner&quot;) / c:set(&quot;owner&quot;, &quot;Gerold&quot;) / c:number(&quot;fuel&quot;, 0)    -- text values (numbers and booleans are saved as text)
+  c:drop_all()                              -- everything on the ground (what breaking a chest does)
+
+Data lives where the world is decided: singleplayer, a hosted game, the dedicated server (engine.get_block_data /
+set_block_data). On a joined game the functions do nothing and return nil / false. The data is saved with the chunk and goes
+when the block is replaced - set_block of another block. To swap a block for a variant AND keep the data (a lit furnace), use
+containers.swap(x, y, z, &quot;other_block&quot;).
+
+Screens: the containers mod draws them (screen.lua). When a player right-clicks a container block it calls  containers.on_open(fn)  listeners:
+  fn(x, y, z, block_name, player)   -&gt; return true to say &quot;I opened a screen&quot;
+so a UI mod can draw the slots. containers.default_open writes the contents in chat when nothing else answers.
+</code></pre>
+<p>Source: <code>lualib/containers.lua</code>.</p>
+<h3 id="n28-crafts"><code>crafts</code><a class="hash" href="#n28-crafts" aria-label="Link to this section">#</a></h3>
+<p><em>crafts.lua: one list of every recipe in the game, whichever mod owns it.</em></p>
+<pre><code class="language-text">
+  local crafts = require(&quot;crafts&quot;)
+  crafts.list()                  -&gt; every recipe:  { type, title, w, h, cells, output = { item, count }, note, stations }
+  crafts.list(&quot;smelting&quot;)        -&gt; only one kind (&quot;crafting&quot;, &quot;smelting&quot;, or a kind a mod made up)
+  crafts.for_output(&quot;bread&quot;)     -&gt; the recipes that make an item
+  crafts.uses_of(&quot;wheat&quot;)        -&gt; the recipes an item goes into
+  crafts.add({ type = &quot;brewing&quot;, title = &quot;Brewing&quot;, cells = { &quot;water_bottle&quot;, &quot;nether_wart&quot; }, w = 2, h = 1,
+               output = { item = &quot;potion&quot;, count = 1 }, note = &quot;20 s&quot; })
+  crafts.add_source(&quot;mymod&quot;, function(emit) emit{ ... } end)    -- a mod that keeps its own recipe table
+  crafts.remove_source(&quot;mymod&quot;);   crafts.refresh();   crafts.on_change(function() end)
+
+A recipe's cells are the grid row by row (w * h names, nil or &quot;&quot; = empty). Nothing here crafts anything: it is the
+read-only list that screens like JEI draw from. It reads the base recipes module (lualib/recipes.lua), which holds every
+recipe: crafting grids, furnaces and any kind a mod made up.
+</code></pre>
+<p>Source: <code>lualib/crafts.lua</code>.</p>
+<h3 id="n28-effects"><code>effects</code><a class="hash" href="#n28-effects" aria-label="Link to this section">#</a></h3>
+<p><em>effects.lua - status effects (speed, regeneration, poison, your own) for players.</em></p>
+<pre><code class="language-text">
+An effect is a plain table. You register it once, then apply it to a player for some seconds:
+
+  effects.register(&quot;mymod:glow&quot;, {
+      title = &quot;Glowing&quot;, color = { 1, 1, 0.4 }, icon = &quot;glow.png&quot;,
+      harmful = false,                          -- shown in red / cleared by &quot;milk&quot; style items
+      stack = &quot;stronger&quot;,                       -- what happens when it is applied again: see below
+      modifiers = { speed = 0.2, jump = 0.1 },  -- per level: +20% walking speed, +10% jump height (see &quot;Numbers&quot;)
+      tick_every = 1,                           -- seconds between on_tick calls (omit for none)
+      particle = &quot;mymod:sparkle&quot;,               -- a registered particle type (particles.register) shown round the player while it lasts
+      particle_every = 0.5,                     -- seconds between puffs (default 0.5)
+      on_apply  = function(ctx) end,            -- it started (ctx.player, ctx.level, ctx.duration, ctx.data)
+      on_tick   = function(ctx) end,            -- every tick_every seconds
+      on_expire = function(ctx) end,            -- the time ran out
+      on_remove = function(ctx) end,            -- taken away early (effects.remove / clear) - or after on_expire
+  })
+
+  effects.apply(&quot;Alex&quot;, &quot;mymod:glow&quot;, { duration = 30, level = 2 })    -- level 1 is the default (shown as &quot;II&quot; for 2)
+  effects.remove(&quot;Alex&quot;, &quot;mymod:glow&quot;)        effects.clear(&quot;Alex&quot;)    effects.clear(&quot;Alex&quot;, { harmful = true })
+  effects.has(&quot;Alex&quot;, &quot;mymod:glow&quot;) -&gt; level or nil     effects.remaining(&quot;Alex&quot;, &quot;mymod:glow&quot;) -&gt; seconds
+  effects.get(&quot;Alex&quot;, id) -&gt; { id, level, remaining, duration, source, data }     effects.list(&quot;Alex&quot;) -&gt; { get-like tables }
+
+The player is a name; leave it out (nil) in single player to mean &quot;me&quot;.
+
+Stacking (`stack` in the definition, or `stack = ...` in the apply call):
+  &quot;stronger&quot; (default, like Minecraft) a higher level replaces; the same level keeps the longer time; a lower level is ignored
+  &quot;refresh&quot;  the time starts over (the level is the higher one)
+  &quot;extend&quot;   the times add up (the level is the higher one)
+  &quot;replace&quot;  the new one always wins
+  &quot;none&quot;     if it is already on, nothing happens
+
+Numbers other mods can use:
+  effects.value(player, &quot;speed&quot;) -&gt; 1.0 normally. Multiplies  (1 + modifiers.speed * level)  of every effect that has that key.
+  `speed`, `jump` and `gravity` are special: the engine really moves the player that way (engine.set_player_physics),
+  in single player, hosting and on a dedicated server alike. Any other key (&quot;dig_speed&quot;, &quot;luck&quot;, &quot;reach&quot;) is yours to read
+  with effects.value() - the engine does nothing with it.
+
+Saving: a player's effects are saved with the world when they change and when they leave, and come back when they join.
+Showing: effects.show_hud (true by default) puts a small &quot;Effects&quot; list on screen through the hud library when there is one.
+
+Everything here is optional to the rest of the game: nothing needs the survival mod. Health effects (regeneration,
+poison) use `effects.heal_fn` / `effects.damage_fn`, which default to the survival mod when it is installed.
+</code></pre>
+<p>Source: <code>lualib/effects.lua</code>.</p>
+<h3 id="n28-entity_ext"><code>entity_ext</code><a class="hash" href="#n28-entity_ext" aria-label="Link to this section">#</a></h3>
+<p><em>entity_ext.lua - two small upgrades for every entity (mob), loaded by the base mod:</em></p>
+<pre><code class="language-text">
+  self.data      a table that belongs to this one mob and is SAVED with the world (numbers, text, booleans, lists, tables).
+                 No on_save / on_spawn needed:   self.data.owner = player;  self.data.tamed = true
+  self:set_scale(0.5)        a smaller or bigger model (1 = as registered; the hitbox stays the same)
+  self:set_rotation(pitch, roll)    tilt in degrees (an arrow in flight, a dead mob on its side)
+
+Your own on_save / on_spawn keep working exactly as before: whatever on_save returns is still what on_spawn gets back.
+(Scale, tilt and data are kept in front of it, in a small wrapper; worlds saved before this still load.)
+Plain tables only in self.data: no functions, no entities (store ids).
+</code></pre>
+<p>Source: <code>lualib/entity_ext.lua</code>.</p>
+<h3 id="n28-events"><code>events</code><a class="hash" href="#n28-events" aria-label="Link to this section">#</a></h3>
+<p><em>events.lua - one place to listen to what happens in the game.</em></p>
+<pre><code class="language-text">
+  events.on(&quot;block_broken&quot;, function(e)
+      print(e.player .. &quot; broke &quot; .. e.block .. &quot; at &quot; .. e.x .. &quot;,&quot; .. e.y .. &quot;,&quot; .. e.z)
+  end)
+
+That is all most mods need. Why use it instead of the old global hooks (function on_block_broken(...) end)?
+Any number of mods can listen at once and nobody overwrites anybody; the names of the values are in the table (e.player,
+e.block), so no counting arguments; and &quot;before&quot; events can say no.
+The old global hooks keep working exactly as before: they are called first, then the listeners.
+
+  events.on(name, fn [, options])   -&gt; handle        listen. options: priority, once, always, name
+  events.once(name, fn [, options]) -&gt; handle        listen for the first one only
+  events.off(handle)                                  stop listening (or events.off(name, fn))
+  events.emit(name, fields)         -&gt; e              make your own event happen (see &quot;Your own events&quot;)
+  events.register(name, { description=, fields={...}, mode= })   describe an event of yours (shows up in events.list)
+  events.list([filter]) / events.describe(name) / events.handlers(name)     look at what exists
+
+What a listener receives is ONE table, e:
+  e.event        the event's name            e.&lt;field&gt;   the event's values (see events.describe or the guide)
+  e:cancel(reason)    say no  (same as `return false` from your function)   - events that ask: before_block_edit, player_chat...
+  e:handle()          &quot;I took care of it&quot; (same as `return true`)           - events like right_click_block, chat_command
+  e.cancelled, e.handled, e.reason                  what happened so far
+Listeners run in order: priority &quot;first&quot; ... &quot;early&quot;, &quot;normal&quot; (the default), &quot;late&quot; ... &quot;last&quot;; then the order they were added.
+Once somebody cancels or handles an event, the later listeners are skipped, unless they ask for options.always = true.
+A listener that errors is reported (with the mod's name) and the rest carry on.
+</code></pre>
+<p>Source: <code>lualib/events.lua</code>.</p>
+<h3 id="n28-furnaces"><code>furnaces</code><a class="hash" href="#n28-furnaces" aria-label="Link to this section">#</a></h3>
+<p><em>furnaces.lua - furnace definitions: what cooks into what, what burns, and furnace blocks that do it.</em></p>
+<pre><code class="language-text">
+  local furnaces = require(&quot;furnaces&quot;)
+  furnaces.register_recipe({ input = &quot;iron_ore&quot;, output = &quot;iron_ingot&quot;, time = 10 })      -- seconds to cook one
+  furnaces.register_recipe({ input = &quot;sand&quot;, output = &quot;glass&quot;, count = 1, time = 8 })
+  furnaces.register_fuel(&quot;coal&quot;, 80)                                                      -- seconds one item burns
+  furnaces.register(&quot;furnace&quot;, {                                                          -- a furnace block (and &quot;furnace_lit&quot;)
+      description = &quot;Furnace&quot;, texture = { top = &quot;furnace_top.png&quot;, sides = &quot;furnace_side.png&quot; },
+      lit_texture = { top = &quot;furnace_top.png&quot;, sides = &quot;furnace_side_on.png&quot; },
+      speed = 1,                -- how fast it cooks (2 = twice as fast)   fuel_efficiency = 1  (2 = fuel lasts twice as long)
+      light = 13,               -- light while lit
+  })
+  furnaces.install()          -- (also containers.install(): once)
+
+A furnace has three one-slot lists - &quot;input&quot;, &quot;fuel&quot;, &quot;output&quot; - in its block data (containers.lua), and these values:
+  burn (seconds of fuel left), burn_total (what the current fuel gave), cook (seconds into the current item).
+It works once a second while a player is near, like grass spreading: the world's ABM. furnaces.step(x, y, z, dt) does
+one step by hand (tests, a faster furnace, a mod that cooks while nobody is near).
+
+  furnaces.recipe_for(item) -&gt; { output, count, time }      furnaces.fuel_time(item) -&gt; seconds or 0
+  furnaces.is_lit(x, y, z)  furnaces.progress(x, y, z) -&gt; 0..1 (the arrow)  furnaces.burn_left(x, y, z) -&gt; 0..1 (the flame)
+  furnaces.on_smelt(fn)     fn(x, y, z, input_item, output_item, output_count) after each item is done
+  furnaces.insert(x, y, z, list, item, count) -&gt; leftover      furnaces.take_output(x, y, z) -&gt; item, count
+</code></pre>
+<p>Source: <code>lualib/furnaces.lua</code>.</p>
+<h3 id="n28-fxnet"><code>fxnet</code><a class="hash" href="#n28-fxnet" aria-label="Link to this section">#</a></h3>
+<p><em>fxnet.lua - how effects (particles, sounds) travel from a server mod to the players' games.</em></p>
+<pre><code class="language-text">Used by particles_ext.lua and sounds.lua; mods rarely call it directly.
+
+  fxnet.authority()                       -&gt; true where the game rules run (a server, hosting, singleplayer)
+  fxnet.recipients(to, pos, near, dim)    -&gt; { player names }: to = &quot;*&quot; / a name / a list of names (nil = everyone);
+                                             pos + near: only players within `near` blocks; dim: only that dimension
+  fxnet.send(channel, names, message)     -&gt; how many were sent to (message: a table of strings, numbers, booleans)
+  fxnet.listen(channel, fn)               -&gt; fn(message) runs in a player's game for each message from the server
+  fxnet.clean_name(s)                     -&gt; s if it is a safe picture / sound file name, else nil
+  fxnet.num(v, lo, hi, default)           -&gt; v as a finite number between lo and hi
+
+Everything sent is data (text, numbers, booleans, tables of them); a server never sends code, and the receiving
+game checks every field (numbers are clamped, names must look like file names).
+</code></pre>
+<p>Source: <code>lualib/fxnet.lua</code>.</p>
+<h3 id="n28-itemdata"><code>itemdata</code><a class="hash" href="#n28-itemdata" aria-label="Link to this section">#</a></h3>
+<p><em>itemdata.lua - a name, a description, and your own numbers on one item (not on all items of that kind).</em></p>
+<pre><code class="language-text">
+Every stack of items can carry a little text: its &quot;data&quot;. The tools API already keeps wear, enchantments and your own
+keys in it (tools.get_data / set_data, enchantments.apply). This library gives that text names:
+
+  local meta = itemdata.new()                                   -- an empty data text
+  meta = itemdata.with_name(meta, &quot;Excalibur&quot;)                  -- shown instead of the item's own name
+  meta = itemdata.with_lore(meta, { &quot;Pulled from a stone.&quot;, &quot;Once.&quot; })     -- extra grey lines under the name
+  meta = itemdata.with(meta, &quot;owner&quot;, &quot;Alex&quot;)                    -- your own key (letters, digits, _ and .)
+  itemdata.get(meta) -&gt; { wear = 0, enchantments = { sharpness = 3 }, name = &quot;Excalibur&quot;, lore = {...}, data = { owner = &quot;Alex&quot; } }
+
+Or on a stack in the hotbar (nil = the selected slot):
+
+  itemdata.set_name(slot, &quot;Excalibur&quot;)     itemdata.name(slot)
+  itemdata.set_lore(slot, { &quot;line 1&quot;, &quot;line 2&quot; })     itemdata.lore(slot)
+  itemdata.set(slot, &quot;owner&quot;, &quot;Alex&quot;)      itemdata.value(slot, &quot;owner&quot;)
+
+Stacking: two stacks of the same item join only when their data is the same, so a renamed sword never merges
+with a plain one and 64 sealed bottles of the same potion still stack:
+
+  itemdata.same(meta_a, meta_b) -&gt; true / false           itemdata.stackable(name_a, meta_a, name_b, meta_b)
+  itemdata.set_unstackable(&quot;mymod:sword&quot;)                  these items never stack with anything but have 1 per slot
+
+Everything is saved with the world, travels when the item is dropped or put in a chest, and works without the survival
+mod. If the survival mod IS there, name and lore show in its tooltip (itemdata.install_tooltip does that for you).
+</code></pre>
+<p>Source: <code>lualib/itemdata.lua</code>.</p>
+<h3 id="n28-items"><code>items</code><a class="hash" href="#n28-items" aria-label="Link to this section">#</a></h3>
+<p><em>items.lua - items as data: what an item is, what it does when eaten or worn, and what its tooltip says.</em></p>
+<pre><code class="language-text">
+Before: an item was a block with no shape (engine.register_block), and food, armour and tooltips were three separate calls of the
+survival mod (survival.register_food / register_equipment / set_tooltip). Now one table says it all, and it sits in the registry
+like everything else (kind &quot;item&quot;), so other mods can change or remove it with registry.override / disable and
+registry.explain tells who did what.
+
+  items.register(&quot;mymod:apple_pie&quot;, {
+      description = &quot;Apple Pie&quot;,
+      texture = &quot;apple_pie.png&quot;,                      -- makes the item (no texture: the item already exists, see items.set)
+      food = { hunger = 8, saturation = 4.8 },        -- eat it with right click (hunger 2 = one drumstick)
+      tooltip = { &quot;Still warm.&quot;, { text = &quot;Grandma's recipe&quot;, color = { 1, 0.8, 0.3 } } },     -- extra grey lines
+      rarity = &quot;uncommon&quot;,                            -- common | uncommon | rare | epic (the name's colour)
+  })
+  items.register(&quot;mymod:ruby_helmet&quot;, { texture = &quot;ruby_helmet.png&quot;, equip = { slot = &quot;head&quot;, armor = 3 } })
+     equip.slot: head | chest | legs | feet | glove_left | glove_right | backpack | pet, or a list ({ &quot;glove_left&quot;, &quot;glove_right&quot; }
+     = fits either); equip.armor = armour points (a full bar shows 20)
+
+  items.set(&quot;bread&quot;, { tooltip = { &quot;Baked fresh.&quot; } })        data for an item that already exists (yours or another mod's)
+  items.get(id) / items.has(id) / items.list() / items.food(id) / items.equip(id)
+  registry.override(&quot;item&quot;, &quot;mymod:apple_pie&quot;, { food = { hunger = 10 } })      another mod changes it;  items.disable(id) takes the data away
+
+Where the data goes: eating and armour need a game that does something with them. In Craft &amp; Ruin the survival mod does (food, armour
+slots, tooltips); in a game without it the data just waits in the registry and mods can read it with items.get.
+Errors name the mod and the field. Everything here also works on a dedicated server (nothing here draws).
+</code></pre>
+<p>Source: <code>lualib/items.lua</code>.</p>
+<h3 id="n28-json"><code>json</code><a class="hash" href="#n28-json" aria-label="Link to this section">#</a></h3>
+<p><em>json.lua - reads and writes JSON (data only: it never runs anything).</em></p>
+<pre><code class="language-text">  local json = require(&quot;json&quot;)
+  local t, err = json.decode(text)     -- a table / string / number / boolean, or nil + why
+  local s = json.encode(value [, true]) -- text (true: indented); tables with 1..n keys become lists
+  json.null                             -- what a JSON null reads as (nil can't sit in a table)
+Limits: 64 levels deep. Numbers are Lua numbers (whole numbers stay integers).
+</code></pre>
+<p>Source: <code>lualib/json.lua</code>.</p>
+<h3 id="n28-layers"><code>layers</code><a class="hash" href="#n28-layers" aria-label="Link to this section">#</a></h3>
+<p><em>layers.lua - layered blocks (snow, and anything like it) for every mod.</em></p>
+<pre><code class="language-text">
+  local layers = require(&quot;layers&quot;)
+  layers.register(&quot;moss_carpet_thick&quot;, {
+      description = &quot;Thick Moss&quot;, texture = &quot;textures/moss.png&quot;,
+      max = 8,              -- how many layers fit in one block (1..16, default 8)
+      soft = true,          -- you sink into the top layer, like Minecraft's snow (default); false = solid shape
+      hardness = 0.1, tool = &quot;shovel&quot;,
+      drops = &quot;moss_clump&quot;, -- item dropped PER LAYER (default: the block itself)
+      support = &quot;solid&quot;,    -- &quot;solid&quot; (default: needs a full block below), &quot;any&quot;, or function(x, y, z, below) -&gt; bool
+      melt = { light = 12, interval = 8, chance = 4, to = &quot;water&quot; },  -- optional: block light that melts it
+  })
+
+Placing a layer on top of the same layer block adds one (the engine does that when you click the top of it),
+breaking it gives back every layer. The functions below let a mod do the same by script:
+  layers.is_layers(name)        layers.max(name)
+  layers.get(x, y, z)           -&gt; name, count          (nil when there are no layers there)
+  layers.set(x, y, z, name, n)  n layers (0 = air, more than max = max)
+  layers.add(x, y, z, name, n)  adds layers, returns the ones that did not fit; starts a new block from air
+  layers.remove(x, y, z, n)     takes layers away (the block goes at 0), returns how many were taken
+  layers.on_melt(fn)            fn(x, y, z, name, count_left) after a layer melted
+
+The game mod wires two hooks so breaking returns all the layers (on a server the hook sees the layer count only
+from can_edit_block):
+  local prev_edit = can_edit_block
+  function can_edit_block(...) local ok, why = layers.can_edit_block(...) if ok == false then return false, why end
+      if prev_edit then return prev_edit(...) end end
+  local prev_broken = on_block_broken
+  function on_block_broken(...) layers.on_block_broken(...) if prev_broken then return prev_broken(...) end end
+</code></pre>
+<p>Source: <code>lualib/layers.lua</code>.</p>
+<h3 id="n28-loot"><code>loot</code><a class="hash" href="#n28-loot" aria-label="Link to this section">#</a></h3>
+<p><em>loot.lua - what blocks, mobs and chests give you, in one place.</em></p>
+<pre><code class="language-text">
+The short ways (these keep working exactly as before - nothing to migrate):
+
+  engine.register_block(&quot;ruby_ore&quot;, ..., { drops = &quot;ruby&quot; })                                   -- one item
+  entities.register(&quot;mymod:boar&quot;, { drops = { { &quot;pork&quot;, 1, 3 }, { &quot;leather&quot;, 0, 2 } } })       -- { item, fewest, most }
+
+Little additions, still one line each:
+
+  drops = { { &quot;ruby&quot;, 1, 2 }, { &quot;emerald&quot;, 1, 1, chance = 0.1 } }          -- a list; each line has its own chance
+  drops = { { &quot;ruby&quot;, 1, 1, tool = &quot;pickaxe&quot;, min_level = 2 } }            -- only for a good enough tool
+  drops = { { &quot;ruby&quot;, 1, 3, bonus = { enchant = &quot;fortune&quot; } } }            -- more with fortune
+  drops = { { &quot;dirt&quot;, 1, 1, enchant = &quot;silk_touch&quot;, drops_self = true } }  -- see &quot;conditions&quot; below
+
+Changing what somebody else's block or mob drops, from any mod:
+
+  loot.add_entry(&quot;block:iron_ore&quot;, { item = &quot;mymod:nugget&quot;, count = { 1, 3 }, chance = 0.25 })
+  loot.add_entry(&quot;entity:creatures:pig&quot;, { item = &quot;mymod:bacon&quot;, chance = 0.5 })
+  loot.remove_item(&quot;block:gravel&quot;, &quot;flint&quot;)            -- (also &quot;#tag&quot;)
+  loot.set(&quot;block:stone&quot;, &quot;cobble&quot;)                    -- replace the whole thing
+
+Targets are &quot;block:&lt;name&gt;&quot;, &quot;entity:&lt;name&gt;&quot; or the id of a table of your own (&quot;mymod:chests/dungeon&quot;).
+
+Full tables (Minecraft style: pools, weights, rolls) - for chests, fishing, anything:
+
+  loot.register(&quot;mymod:chests/dungeon&quot;, {
+      pools = {
+          { rolls = { 2, 4 }, entries = {                       -- roll 2 to 4 times, each time pick ONE entry by weight
+              { item = &quot;bread&quot;, count = { 1, 3 }, weight = 10 },
+              { item = &quot;iron_ingot&quot;, count = { 1, 2 }, weight = 5 },
+              { item = &quot;diamond&quot;, weight = 1 },
+              { empty = true, weight = 4 },                      -- nothing
+          } },
+          { entries = { { item = &quot;torch&quot;, count = { 2, 6 } } } }, -- a second pool: always some torches
+      },
+  })
+  local stacks = loot.roll(&quot;mymod:chests/dungeon&quot;, { luck = 1 })      -- { { item = &quot;bread&quot;, count = 2 }, ... }
+
+An entry: item = &quot;name&quot; | &quot;#tag&quot; (one random member) | loot = &quot;other:table&quot; (roll that table too) | empty = true
+  count = 3 | { min, max }       weight = 1       chance = 0.5  or  { base = 0.05, per_level = 0.02, enchant = &quot;looting&quot; }
+Conditions (all must hold):
+  tool = &quot;pickaxe&quot; (tool type) | &quot;iron_pickaxe&quot; (that item) | &quot;#tag&quot;       not_tool = ...        min_level = 2 (tool level)
+  enchant = &quot;silk_touch&quot; (or { &quot;a&quot;, &quot;b&quot; }: any)   no_enchant = &quot;silk_touch&quot;         killer = &quot;player&quot;
+  when = function(ctx) return true end        -- anything else you can think of
+Bonus: bonus = { enchant = &quot;fortune&quot;, per_level = 1 }   adds 0..level*per_level to the count.
+A pool: rolls (number or { min, max }), bonus_rolls (per luck), mode = &quot;pick&quot; (default for full tables) or &quot;each&quot;
+  (every entry on its own: the default for the short list form), chance, when, entries.
+
+ctx (what the caller knows): tool, tool_type, tool_level, enchants = { name = level }, luck, killer_is_player, pos,
+  random (a function returning 0..1; default math.random). The engine fills it in when a block is dug or a mob dies.
+
+Files: loot.load_file(&quot;loot.json&quot;) with { &quot;mymod:chests/dungeon&quot;: { &quot;pools&quot;: [ ... ] }, &quot;block:ruby_ore&quot;: [ [&quot;ruby&quot;, 1, 2] ] }
+Seeing: loot.describe(&quot;block:iron_ore&quot;) -&gt; { { item, min, max, chance }... }      /explain block:iron_ore
+Everything here is a registry kind (&quot;loot&quot;): registry.override / disable / explain work on tables.
+</code></pre>
+<p>Source: <code>lualib/loot.lua</code>.</p>
+<h3 id="n28-navigation"><code>navigation</code><a class="hash" href="#n28-navigation" aria-label="Link to this section">#</a></h3>
+<p><em>navigation.lua - moving through air and water: the helpers the creatures mod grew, for every mod.</em></p>
+<pre><code class="language-text">
+Walking mobs use the engine's path-finding (self:go_to). Things that fly (gravity = false) or swim need something simpler:
+steer straight at a point, go round what is in the way, and (swimmers) never leave the water. Use them from your own on_step:
+
+  on_step = function(self, dt)
+      if nav.arrived(self, dt) then nav.wander_air(self, { range = 8, low = 1, high = 4 }) end   -- a new target now and then
+      self:fly_to(self.nav.x, self.nav.y, self.nav.z, 2.2)
+  end
+
+Functions (also methods on every mob once this is loaded: self:fly_to(...) = nav.fly_to(self, ...)):
+  nav.fly_to(self, x, y, z, speed) -&gt; distance left      turns to face the way it goes; goes up and round a solid block ahead
+  nav.swim_to(self, x, y, z, speed) -&gt; distance left, ok  ok = false when the next step would leave the water (it stops there)
+  nav.pick_air(self, o) -&gt; x, y, z      a point within o.range (8) horizontally, o.low..o.high (1..4) blocks above the ground there;
+                                         o.home = {x, y, z} picks around that instead (a bee's hive)
+  nav.pick_water(self, o) -&gt; x, y, z | nil   a point of water within o.range (8) that is at least o.min_depth (1) deep; nil if none found
+  nav.wander_air(self, o) / nav.wander_water(self, o)   pick_* and keep it in self.nav = { x, y, z, timer }; true if a target was set
+  nav.arrived(self, dt, o) -&gt; true when it is time for a new target: it got there (within o.reach, 0.3), or o.retarget (3) seconds passed
+  nav.is_water(x, y, z)   nav.is_solid(x, y, z)   nav.ground_below(x, y, z, max)    (water = o.fluids, default water and flowing_water)
+
+Plain Lua over engine.get_block_name / engine.is_opaque; works on a server and in singleplayer. Tested in tests/navigation_test.lua.
+</code></pre>
+<p>Source: <code>lualib/navigation.lua</code>.</p>
+<h3 id="n28-particles_ext"><code>particles_ext</code><a class="hash" href="#n28-particles_ext" aria-label="Link to this section">#</a></h3>
+<p><em>particles_ext.lua - named particle types, and particles from the server.</em></p>
+<pre><code class="language-text">
+The engine already draws particles in each player's game (particles.spawn / add_spawner, see the modding guide). This adds:
+
+  particles.register(&quot;mymod:sparkle&quot;, { texture = &quot;sparkle.png&quot;, life = 0.8, size = 0.15, gravity = -1, glow = true, amount = 4 })
+  particles.register_json(&quot;particles/sparkle.json&quot; [, &quot;mymod:sparkle&quot;])   -- the same table as JSON (&quot;name&quot; inside names it)
+  particles.get(id) / has(id) / list() / override(id, changes)              -- a registry like every other (docs: registry.lua)
+
+  particles.emit(&quot;mymod:sparkle&quot;, { pos = {x, y, z} })                      -- shows them to the players near pos (64 blocks)
+  particles.emit(id, { pos = ..., to = &quot;Alex&quot;, near = 32, amount = 10, color = &quot;#ff0000&quot;, dimension = &quot;overworld&quot; })
+  particles.add_emitter(id, { pos = ..., rate = 20, time = 5, near = 48 }) -&gt; an id;   particles.remove_emitter(id)
+  particles.spawn(&quot;mymod:sparkle&quot;, { pos = ... })                           -- in a player's own game: the named type, there only
+
+emit / add_emitter work anywhere: on a server, hosting or in singleplayer they send the particles to the players' games (where
+they're drawn); in a client mod they just draw them here. A type is the same fields as particles.spawn takes (pos, velocity,
+gravity, drag, life, size, size_end, color, color_end, texture or { frames... }, block, glow, collide, bounce, amount, spread,
+velocity_spread; for emitters also rate, time, follow_player). Options you pass override the type's fields.
+</code></pre>
+<p>Source: <code>lualib/particles_ext.lua</code>.</p>
+<h3 id="n28-physics"><code>physics</code><a class="hash" href="#n28-physics" aria-label="Link to this section">#</a></h3>
+<p><em>physics.lua: free physical bodies for mods (thrown props, rolling barrels, falling debris, bouncing balls...).</em></p>
+<pre><code class="language-text">
+A body is a box with a position, a velocity and some material numbers. The engine moves it through the real
+blocks (slabs, stairs, doors and water included - the same collision the mobs and the player use). It is plain
+data: draw it with an entity (`entity = id` keeps one in step), particles, or nothing at all (a trigger).
+
+  physics.move(pos, size, delta [, opts])      one-off: move a box through the blocks, no body kept
+  physics.body.create{ ... } -&gt; body           a body that moves by itself (see below)
+  physics.body.get(id)  .list([filter])  .remove(id)  .count()
+  body:set_velocity(x,y,z)  body:add_velocity(x,y,z)  body:set_pos(x,y,z)  body:get_pos()  body:wake()  body:remove()
+
+Definition fields (all optional except pos):
+  pos = {x,y,z}  (feet, middle of the box)     size = {w, h} or one number (a cube)       dimension = &quot;overworld&quot;
+  velocity = {x,y,z}      gravity = 24 (blocks/s^2; 0 floats; negative rises)      drag = 0.1 (air, per second)
+  friction = 8 (on the ground, per second)     bounce = 0 (0 dead .. 1 perfect)      step_height = 0 (ledge it climbs)
+  buoyancy = 0 (&gt;0 floats in fluid: 1 = floats up, 0.5 = sinks slowly)     fluid_drag = 3
+  lifetime = seconds (removed after; nil = forever)    entity = id (an entity that follows the body)
+  data = {}  (yours)
+  on_step(body, dt)  on_hit(body, axis, speed)  on_land(body, speed)  on_sleep(body)  on_remove(body, reason)
+      axis is &quot;x&quot;, &quot;y&quot; or &quot;z&quot;; speed is how fast it was going into the wall (before bouncing).
+
+Bodies hitting bodies (off by default - it costs a little):
+  collide = true      this body bumps into other bodies that also have collide = true (same dimension)
+  mass = 1            heavier bodies push lighter ones; a 10-mass crate barely notices a 1-mass ball
+  on_collide(body, other, speed)   speed = how fast they were closing; either body may be the one that gets it
+  Bounciness between two bodies is the average of their two `bounce` values.
+
+Rotation (degrees; yaw 0 faces +x, like entities). The numbers are kept on the body and pushed to its entity:
+  yaw, pitch, roll = 0     spin = {pitch, yaw, roll} degrees per second      spin_drag = 1 (spin lost per second)
+  align = &quot;velocity&quot;       the body points along where it is going (arrows, darts, bullets)
+  rolling = true           on the ground it turns around as it moves (balls, barrels): `radius` = size/2 by default
+  body:set_rotation(pitch, yaw, roll)  body:get_rotation()  body:set_spin(pitch, yaw, roll)
+  body:set_saved(true|false)   switch saving on or off for a spawned body (an arrow is only worth saving once it sticks)
+  body:freeze() / body:unfreeze() / body.frozen   a frozen body is pinned in place (an arrow stuck in a wall): it costs nothing,
+      gravity and floors no longer matter, other bodies bounce off it; on_step is not called. It is saved as frozen.
+
+Bodies that are kept in the world save (so they are still there after a restart):
+  physics.body.register(&quot;mymod:crate&quot;, { size = 0.8, mass = 4, collide = true, data = {...}, on_hit = ... })
+  local b = physics.body.spawn(&quot;mymod:crate&quot;, { pos = {x, y, z}, velocity = {...} })     -- saved = true unless you say no
+  physics.body.get(id) / list() as before. A registered type's functions are looked up by name when the world
+  loads, so the saved copy gets its callbacks back; `data` must be plain (numbers, strings, booleans, lists, tables).
+  Saved bodies are written every 10 seconds and when they stop moving, and read when the first update runs.
+  Bodies from physics.body.create{...} are NOT saved (a function cannot be written to disk).
+
+Bodies run where the game rules run (a server, hosting, singleplayer); in a joined player's game nothing moves.
+A body that rests on the ground stops costing anything (it &quot;sleeps&quot;) until something moves it or the floor changes.
+Limits: 500 bodies at once (200 of them can collide); a step is at most 0.05 s.
+</code></pre>
+<p>Source: <code>lualib/physics.lua</code>.</p>
+<h3 id="n28-players"><code>players</code><a class="hash" href="#n28-players" aria-label="Link to this section">#</a></h3>
+<p><em>players.lua - player objects: one handle per player, instead of passing names around.</em></p>
+<pre><code class="language-text">
+  local players = require(&quot;players&quot;)           (the base mod also puts it in the global `players`)
+  local p = players.get(&quot;Gerold&quot;)              -- nil when nobody has that name online
+  p.name                                       -- &quot;Gerold&quot;
+  p:pos() -&gt; x, y, z      p:position() -&gt; { x=, y=, z= }      p:look() -&gt; { x=, y=, z= } (where the head points)
+  p:dimension()   p:mode() (&quot;survival&quot;/&quot;creative&quot;/...)   p:is_operator()   p:is_online()
+  p:message(&quot;text&quot;)       p:kick(&quot;why&quot;)          p:teleport(x, y, z)
+  players.list() -&gt; every online player object          players.names() -&gt; { &quot;Gerold&quot;, ... }
+  players.each(function(p) ... end)
+
+In events the object is e.who:   events.on(&quot;block_broken&quot;, function(e) e.who:message(&quot;you broke &quot; .. e.block) end)
+(e.player stays the plain name, as before). Handles are cheap and always ask the engine, so they never go stale: p:pos() is
+where the player is NOW. On a joined game (no server API) get/list return nil/{} - the server is the one that knows its players.
+
+Everything comes from the server API (engine.get_online_players, get_player_info, message_player, kick_player...); a function the
+engine lacks returns nil instead of failing.
+</code></pre>
+<p>Source: <code>lualib/players.lua</code>.</p>
+<h3 id="n28-projectiles"><code>projectiles</code><a class="hash" href="#n28-projectiles" aria-label="Link to this section">#</a></h3>
+<p><em>projectiles.lua - arrows, fireballs, snowballs: an entity that flies, hits something, and says so.</em></p>
+<pre><code class="language-text">
+  projectiles.register(&quot;mymod:arrow&quot;, {
+      model = &quot;arrow.geo.json&quot;, texture = &quot;arrow.png&quot;,       -- anything entities.register takes (looks, hitbox)
+      speed = 30,           -- blocks per second when shot
+      gravity = 12,         -- blocks/s/s pulling it down (0 = flies straight)
+      damage = 4,           -- hurts what it hits (mobs and players); fireballs: 0 and do it yourself
+      lifetime = 20,        -- seconds before it disappears
+      radius = 0.35,        -- how close to a mob it must get to hit
+      on_hit_entity = function(self, target, info) end,   -- target is a mob (self-table); return false to fly on
+      on_hit_player = function(self, name, info) end,
+      on_hit_block  = function(self, pos, info) end,      -- pos = the block hit; default: it stops and disappears
+  })
+  local arrow = projectiles.shoot(&quot;mymod:arrow&quot;, { x, y, z }, { dx, dy, dz }, { owner = &quot;bob&quot;, speed = 40, damage = 6 })
+
+`info` has: pos (where it is), owner, damage, speed, block (name, for blocks).
+self.owner is the name of whoever shot it (a player's name, or a mob's id as a number); it never hits its owner.
+It turns to face where it flies (self:set_yaw / set_rotation), so it needs no animation.
+Works wherever mobs run: singleplayer, a hosted game and the dedicated server.
+</code></pre>
+<p>Source: <code>lualib/projectiles.lua</code>.</p>
+<h3 id="n28-pvp"><code>pvp</code><a class="hash" href="#n28-pvp" aria-label="Link to this section">#</a></h3>
+<p><em>pvp.lua: the rules for players hitting players, in Lua. The ENGINE only does the hit detection and the checks (they</em></p>
+<pre><code class="language-text">are in the same dimension, within reach, not faster than engine.set_pvp{ min_interval }) and then calls your
+on_player_hit(attacker, victim, info). What happens next is up to the game; this library is a ready-made answer
+(Minecraft-like) that a game can use as it is, or change piece by piece, or replace.
+
+  local pvp = require(&quot;pvp&quot;)
+  pvp.install()                                       -- defines on_player_hit (chained) with the rules below
+
+  pvp.enabled = true                                  -- false: nobody can hurt anybody
+  pvp.damage = 1                                      -- a hit with an empty hand or an item with no value of its own
+  pvp.set_damage(&quot;sword_iron&quot;, 6)                     -- damage of a held item (or pvp.set_damage{ sword_iron = 6, ... })
+  pvp.knockback = 5                                   -- how hard they are pushed away (0 = not at all)
+  pvp.protect_creative = true                         -- hitting a player in creative mode does nothing
+  pvp.filter(function(attacker, victim, info) return false end)     -- veto: return false (or false, &quot;why&quot;) to cancel
+  pvp.modify(function(hit, attacker, victim, info) hit.damage = hit.damage * 2 end)    -- change damage / knockback / reason
+  pvp.on_hurt(function(attacker, victim, hit) ... end)             -- after the damage was dealt (kill feed, scores...)
+  pvp.hit(attacker, victim, item)                     -- do the whole thing by hand (a mod's own weapon, a ranged hit)
+
+info (what the engine gives on_player_hit): item, distance, dimension, attacker_pos {x,y,z}, victim_pos {x,y,z}.
+</code></pre>
+<p>Source: <code>lualib/pvp.lua</code>.</p>
+<h3 id="n28-recipes"><code>recipes</code><a class="hash" href="#n28-recipes" aria-label="Link to this section">#</a></h3>
+<p><em>recipes.lua - every recipe of the game, in one place, independent of any crafting screen.</em></p>
+<pre><code class="language-text">
+This module only KNOWS recipes. A crafting screen (the survival mod's, or one of your own) asks it what a grid makes.
+Any mod can add recipes whether or not a survival mod is installed.
+
+Registering - the Luanti way (an id is made for you):
+
+  recipes.register_craft{ output = &quot;planks 4&quot;, recipe = { { &quot;log&quot; } } }                       -- shaped (rows of names)
+  recipes.register_craft{ output = &quot;stick 4&quot;, recipe = { { &quot;planks&quot; }, { &quot;planks&quot; } } }
+  recipes.register_craft{ type = &quot;shapeless&quot;, output = &quot;dye_red&quot;, recipe = { &quot;poppy&quot; } }
+  recipes.register_craft{ type = &quot;cooking&quot;, output = &quot;iron_ingot&quot;, recipe = &quot;iron_ore&quot;, cooktime = 10 }   -- furnace
+  recipes.register_craft{ type = &quot;fuel&quot;, recipe = &quot;coal&quot;, burntime = 80 }
+  recipes.register_craft{ output = &quot;bucket&quot;, recipe = { {&quot;iron&quot;, &quot;&quot;, &quot;iron&quot;}, {&quot;&quot;, &quot;iron&quot;, &quot;&quot;} },
+                          replacements = { { &quot;bucket_water&quot;, &quot;bucket&quot; } } }                     -- what stays behind
+  recipes.register_craft{ output = &quot;chest&quot;, recipe = ..., station = &quot;workbench&quot; }              -- only at a workbench
+  output = &quot;name N&quot; or output = &quot;name&quot;, count = N.   Names can be an item, &quot;#tag&quot;, or &quot;group:name&quot;.
+
+With an id (so it can be found, replaced or removed - the Minecraft way):
+
+  recipes.register(&quot;mymod:ruby_pickaxe&quot;, {
+      type = &quot;shaped&quot;,
+      pattern = { &quot;rrr&quot;, &quot; s &quot;, &quot; s &quot; },  key = { r = &quot;ruby&quot;, s = &quot;stick&quot; },                  -- letters stand for items
+      output = { item = &quot;ruby_pickaxe&quot;, count = 1 },
+  })
+  recipes.register(&quot;mymod:torch&quot;, { type = &quot;shapeless&quot;, ingredients = { &quot;coal&quot;, &quot;stick&quot; }, output = &quot;torch 4&quot; })
+
+Taking recipes away or changing them:
+
+  recipes.remove(&quot;mymod:ruby_pickaxe&quot;)          -- by id (it stays in explain, marked removed)
+  recipes.remove_output(&quot;tnt&quot;)                  -- every recipe that makes tnt, from anything registered before
+  recipes.override(&quot;base:bread&quot;, { output = &quot;bread 2&quot; })       -- change fields of one recipe
+  recipes.get(id)  recipes.list{ type = &quot;shaped&quot;, output = &quot;planks&quot; }  recipes.for_output(&quot;planks&quot;)  recipes.uses_of(&quot;log&quot;)
+
+For a crafting screen:
+
+  local r = recipes.match{ w = 3, h = 3, cells = { &quot;log&quot;, &quot;&quot;, &quot;&quot;, ... }, station = &quot;workbench&quot; }
+  -- r = { id, output = { item, count }, replacements = { [item] = what_it_leaves } }  or nil
+  local plan = recipes.craft{ w = 2, h = 2, cells = ..., station = nil }
+  -- plan = { recipe, output = { item, count }, take = { cell numbers, one of each }, give = { { item, count } ... } }
+  recipes.cooking_for(&quot;iron_ore&quot;) -&gt; { output = { item, count }, time }      recipes.fuel_time(&quot;coal&quot;) -&gt; seconds (0 if not fuel)
+
+As data: recipes.load_file(&quot;recipes.json&quot;) with { &quot;mymod:id&quot;: { ...same fields... }, ... }  (or a list of them)
+
+New kinds of recipe (a brewing stand, an anvil): recipes.register_type(&quot;brewing&quot;, { title = &quot;Brewing&quot; }) and then
+recipes.register(&quot;mymod:x&quot;, { type = &quot;brewing&quot;, ... any fields ..., output = &quot;potion&quot; }); your machine finds them with
+recipes.list{ type = &quot;brewing&quot; }. Crafting grids, cooking and fuel are built in.
+</code></pre>
+<p>Source: <code>lualib/recipes.lua</code>.</p>
+<h3 id="n28-registry"><code>registry</code><a class="hash" href="#n28-registry" aria-label="Link to this section">#</a></h3>
+<p><em>registry.lua - one way to register, find and list anything a mod adds.</em></p>
+<pre><code class="language-text">
+  local items = registry.kind(&quot;example:item&quot;)        -- a registry for one kind of thing (made once, shared by every mod)
+  items.register(&quot;mymod:ruby&quot;, { title = &quot;Ruby&quot; })    -- add: ids are  namespace:name , the namespace is your mod's name
+  items.get(&quot;mymod:ruby&quot;)       -&gt; a COPY of the definition (change things with override, not by editing the copy)
+  items.has(id)   items.count()   items.list()   items.list({ owner = &quot;mymod&quot; })   items.list(function(id, def) return ... end)
+  items.on_register(function(id, def, info) end)     -- called for every thing registered now and later
+  items.owner(id)               -&gt; { owner = &quot;mymod&quot;, layer = &quot;mod&quot;, source = &quot;mymod/init.lua:12&quot;, order = 7 }
+  items.alias(&quot;mymod:old_name&quot;, &quot;mymod:ruby&quot;)         -- the old id keeps working
+
+Who is registering is worked out for you: the mod whose file is running. Every entry remembers its mod, its
+layer (base, game or mod) and the file:line of the register call, so a mistake or a clash names the culprit.
+
+Rules
+  * New kinds are strict: `ruby` is refused, `mymod:ruby` is accepted (the error suggests the fix).
+  * Kinds the engine already had (blocks, items, entities) are &quot;legacy&quot;: plain names like `log_oak` still work.
+  * Registering an id twice is an error naming both mods; pass { override = true } to replace on purpose.
+  * A mod's own namespace is its folder name. Registering under someone else's namespace prints a warning once.
+
+The `mods` table answers &quot;what is installed&quot;:
+  mods.list()  mods.get(&quot;farming&quot;)  mods.loaded(&quot;farming&quot;)  mods.version(&quot;base&quot;)  mods.current()
+  mods.check(&quot;base &gt;= 1.2&quot;)  -&gt; true / false      (the same version tests mod.conf's `depends` understands)
+
+Moments
+  registry.on_mods_loaded(fn)   fn() runs once, after EVERY mod has run. Use it to change things registered by mods
+                                that load after yours (a global mod loads before the game's mods).
+  registry.loading()            true until that moment
+  registry.deprecated(&quot;old_call&quot;, &quot;new_call&quot;)   prints &quot;mod X (file:line) uses old_call, use new_call&quot; once per place
+
+The base API's own version is registry.version. mods/base/mod.conf carries the same number.
+</code></pre>
+<p>Source: <code>lualib/registry.lua</code>.</p>
+<h3 id="n28-riding"><code>riding</code><a class="hash" href="#n28-riding" aria-label="Link to this section">#</a></h3>
+<p><em>riding.lua - sit on a mob and steer it: singleplayer, hosting, and joined players on a dedicated server or LAN host.</em></p>
+<pre><code class="language-text">
+  entities.register(&quot;mymod:horse&quot;, riding.apply({
+      hitbox = { 1.3, 1.9 }, model = &quot;horse.geo.json&quot;,
+      -- your own on_step, on_right_click, on_death keep working
+  }, { seat_height = 1.3, speed = 6.5, sprint_speed = 11, jump = 9, can_ride = function(self, player, held) return held == &quot;&quot; end }))
+
+  Right-click mounts. W/S forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
+  riding.mount(self, player)  riding.dismount(self)  riding.rider(self) -&gt; player name or nil
+  Mods can listen: events.on(&quot;mymod:mounted&quot;, ...) is emitted as events.emit(&quot;riding:mount&quot; / &quot;riding:dismount&quot;, { mob = self, player = name }).
+
+A saddle (optional): riding.apply(def, { saddle = &quot;mymod:saddle&quot; }) - the mob can only be ridden once saddled.
+  Right-click with the saddle item in hand to put it on (one is used up), right-click with an empty hand to get on.
+  riding.saddled(self) -&gt; true/false    riding.set_saddle(self, true|false)  (false drops the saddle item if `drop_saddle` isn't false)
+  saddle_model / saddle_texture (optional): the look the mob gets while saddled (self:set_model); saddled mobs keep it after a reload.
+  events: &quot;riding:saddle&quot; { mob, player, on = true|false }
+
+While you ride, your own movement is switched off (engine.set_player_physics with speed, jump and gravity 0), your keys still reach
+the engine / server (engine.player_input) and steer the mob, and the mob puts you at its seat every step (engine.teleport_player).
+A mob with the saddle rule: can_ride(self, player, held) -&gt; true/false (default: empty hand).
+</code></pre>
+<p>Source: <code>lualib/riding.lua</code>.</p>
+<h3 id="n28-setblock"><code>setblock</code><a class="hash" href="#n28-setblock" aria-label="Link to this section">#</a></h3>
+<p><em>setblock.lua - a flag on engine.set_block and engine.set_block_meta: change a block WITHOUT telling the neighbours.</em></p>
+<pre><code class="language-text">
+  engine.set_block(x, y, z, &quot;stone&quot;, { update = false })              nobody is notified (no on_neighbor_change / events)
+  engine.set_block_meta(x, y, z, &quot;lever&quot;, 1, { update = false })
+  engine.set_block(x, y, z, &quot;stone&quot;, { update = true })               the default: same as leaving the flag out
+
+It is the one-call form of engine.without_updates(function() ... end), which stays the way to do many edits at once:
+  engine.without_updates(function() for x = 1, 100 do engine.set_block(x, 5, 5, &quot;stone&quot;) end end)
+The flag only silences the block update queue (neighbour callbacks, on_state_change, the block_changed event); the world still
+lights, meshes and saves the change. Where the engine has no update queue (the world generators' own Lua states) the flag is ignored.
+</code></pre>
+<p>Source: <code>lualib/setblock.lua</code>.</p>
+<h3 id="n28-sounds"><code>sounds</code><a class="hash" href="#n28-sounds" aria-label="Link to this section">#</a></h3>
+<p><em>sounds.lua - named sound events: one name, several recordings, a little variety, played for the players who should hear it.</em></p>
+<pre><code class="language-text">
+The engine already plays sound files (sound.play, per-block dig/step sounds). This adds names for them:
+
+  sounds.register(&quot;mymod:coin&quot;, {
+      files = { &quot;coin1&quot;, &quot;coin2&quot;, &quot;coin3&quot; },     -- one is picked each time (or  file = &quot;coin&quot; )
+      gain = 1, pitch = { 0.95, 1.05 },          -- a number, or { min, max } picked each time
+      group = &quot;effects&quot;,                         -- master / music / effects / ambient / ui (the player's volume sliders)
+      max_distance = 24,                         -- how far it carries
+      subtitle = &quot;Coin chimes&quot;,                  -- shown to players who turn subtitles on
+  })
+  sounds.register_json(&quot;sounds/coin.json&quot; [, &quot;mymod:coin&quot;])     -- the same table as JSON (&quot;name&quot; inside names it)
+  sounds.get / has / list / override                              -- a registry like every other
+
+  sounds.play(&quot;mymod:coin&quot;, { pos = { x, y, z } })               -- the players within hearing distance hear it
+  sounds.play(id, { pos = ..., to = &quot;Alex&quot;, gain = 0.5, pitch = 1.2, near = 40, dimension = &quot;overworld&quot; })
+  sounds.play(id)                                                 -- no pos: heard everywhere by `to` (default everyone)
+
+Works anywhere: on a server, hosting or in singleplayer it sends the sound to the players' games (each one plays it with the
+volume settings they chose); in a client mod it just plays it here. Replace a game's sounds by overriding the event:
+  sounds.override(&quot;mymod:coin&quot;, { files = { &quot;my_own_coin&quot; } })
+Subtitles: sounds.subtitles = true in a player's game (or sounds.set_subtitles(true)) lists what they're hearing, like captions.
+sounds.on_played(function(id, info) end) runs in a player's game for each sound that plays there (info: file, pos, subtitle).
+</code></pre>
+<p>Source: <code>lualib/sounds.lua</code>.</p>
+<h3 id="n28-structures"><code>structures</code><a class="hash" href="#n28-structures" aria-label="Link to this section">#</a></h3>
+<p><em>structures.lua - buildings, ruins and villages: drawn as text or JSON, placed by hand or by the world generator.</em></p>
+<pre><code class="language-text">
+A STRUCTURE is a template (the blocks) plus rules (where it may appear):
+
+  structures.register(&quot;mymod:hut&quot;, {
+      template = {
+          palette = { [&quot;#&quot;] = &quot;planks&quot;, [&quot;.&quot;] = &quot;air&quot;, [&quot;g&quot;] = &quot;glass&quot;, [&quot;D&quot;] = { &quot;door_s&quot;, &quot;door_w&quot;, &quot;door_n&quot;, &quot;door_e&quot; } },
+          layers = {                      -- from the floor up; each layer is rows (north to south) of characters (west to east)
+              { &quot;#####&quot;, &quot;#####&quot;, &quot;#####&quot; },                    -- layer 1: the floor
+              { &quot;#####&quot;, &quot;#...D&quot;, &quot;#####&quot; },                    -- layer 2: walls
+              { &quot;#ggg#&quot;, &quot;#...#&quot;, &quot;#ggg#&quot; },
+              { &quot;#####&quot;, &quot;#####&quot;, &quot;#####&quot; },                    -- roof
+          },
+      },
+      -- or:  file = &quot;structures/hut.json&quot;   (the same table as JSON, path inside your mod)
+      generate = {                        -- leave this out for a structure you only place by hand
+          biomes = { &quot;plains&quot;, &quot;#forest&quot; },  -- names or #tags (see biomes.lua); nil = anywhere
+          spacing = 96,                   -- one chance in every 96 x 96 block square...
+          separation = 24,                -- ...never nearer than 24 blocks to the next square's
+          chance = 0.5,                   -- ...and only half the squares get one
+          rotate = true,                  -- random turn (4 ways);  mirror = true also flips left-right
+          max_slope = 3,                  -- how uneven the ground may be under it (blocks)
+          foundation = &quot;cobble&quot;,          -- what fills the gap under it on a slope
+          ground = &quot;surface&quot;,             -- &quot;surface&quot; (default), or &quot;underground&quot; with y = { 10, 40 }
+      },
+  })
+
+Characters: a palette entry is a block name, &quot;air&quot; (clears), a list of FOUR names (one per turn: north/east/south/west
+facing blocks, so doors and stairs follow the building), or &quot;@kind&quot; (a spawn marker, see &quot;Spawns&quot;). A character that is not
+in the palette (use a space) leaves whatever was there.  The template faces +z (south) with its front, turn 0.
+
+By hand, in a running world:
+
+  structures.place(&quot;mymod:hut&quot;, x, y, z, { rotation = 1, mirror = false })    -- (x, y, z) = the corner, y = the floor layer
+  structures.size(&quot;mymod:hut&quot;) -&gt; w, h, d          structures.blocks(&quot;mymod:hut&quot;) -&gt; list of { x, y, z, name }
+
+Villages (many buildings round a centre, paths between them):
+
+  structures.register_village(&quot;mymod:village&quot;, {
+      center = &quot;mymod:well&quot;,                                 -- a structure id
+      buildings = { { &quot;mymod:house&quot;, 6 }, { &quot;mymod:farm&quot;, 3 }, { &quot;mymod:hut&quot;, 2 } },     -- { id, weight }
+      count = { 5, 10 },  radius = 36,  path = &quot;gravel&quot;,
+      generate = { biomes = { &quot;plains&quot;, &quot;savanna&quot;, &quot;desert&quot; }, spacing = 320, separation = 160, chance = 0.6 },
+      styles = { { biomes = { &quot;desert&quot; }, swap = { planks = &quot;sandstone&quot;, log_oak = &quot;sandstone&quot; } } },   -- other looks, by biome
+  })
+
+In the world generator (once, at the end of your generate_chunk):
+
+  structures.generate(chunk, chunk_x, chunk_z, { seed = world_seed, height = get_surface_height, biome = get_biome })
+
+A chunk builds the parts of every nearby structure that fall inside it, from the same dice, so a house on a chunk border is
+whole and nothing is cut off. The same structure always appears in the same place for a seed.
+
+Finding them:  structures.find(&quot;mymod:village&quot;, x, z [, radius]) -&gt; { x, z, rotation } or nil     (what /locate uses)
+
+Chests: &quot;@loot:chest/village&quot; in the palette puts a container block there (structures.loot_container, default &quot;chest&quot;) and fills it from
+the loot table &quot;chest/village&quot; (loot.lua) the first time the area is loaded near a player - so every chest differs.
+
+Spawns: a &quot;@kind&quot; in a template places a marker block; the first time the area is loaded near a player the marker turns
+into air and structures.on_marker(kind, function(x, y, z) ... end) runs (spawn villagers, fill a chest...).
+</code></pre>
+<p>Source: <code>lualib/structures.lua</code>.</p>
+<h3 id="n28-tags"><code>tags</code><a class="hash" href="#n28-tags" aria-label="Link to this section">#</a></h3>
+<p><em>tags.lua - named sets of things: "every log", "every pickaxe", "every flower".</em></p>
+<pre><code class="language-text">
+Written to feel like Luanti's groups, because it is built on them:
+
+  groups = { wood = 1 }                       -- on a block, as always: the block is now in #wood
+  tags = { &quot;logs&quot;, &quot;flammable_things&quot; }       -- the same, spelled as a list (blocks and mobs)
+  &quot;group:wood&quot;  and  &quot;#wood&quot;                  -- mean the same thing wherever a name is asked for
+
+The calls (short on purpose):
+  tags.add(&quot;gems&quot;, &quot;ruby&quot;, &quot;sapphire&quot;)        -- put things in a tag (made if new). Also tags.add(&quot;gems&quot;, { &quot;ruby&quot;, &quot;sapphire&quot; })
+  tags.remove(&quot;gems&quot;, &quot;sapphire&quot;)
+  tags.has(&quot;gems&quot;, &quot;ruby&quot;)  -&gt; true           -- also tags.has(&quot;#gems&quot;, &quot;ruby&quot;), tags.has(&quot;group:gems&quot;, &quot;ruby&quot;)
+  tags.list(&quot;gems&quot;)         -&gt; { &quot;ruby&quot; }     -- everything in it, sorted
+  tags.of(&quot;ruby&quot;)           -&gt; { &quot;gems&quot; }     -- every tag a thing is in
+  tags.matches(&quot;ruby&quot;, &quot;#gems&quot;)               -- a recipe-style test: &quot;#name&quot;, &quot;group:name&quot; or a plain item name
+  tags.expand(&quot;#gems&quot;)      -&gt; { &quot;ruby&quot; }
+  tags.names()
+
+A tag can hold other tags, patterns and ids that do not exist (yet):
+  tags.add(&quot;fuel&quot;, &quot;#logs&quot;, &quot;#planks&quot;, &quot;coal&quot;, &quot;charcoal_*&quot;)        -- &quot;#x&quot; = everything in tag x, &quot;word*&quot; = every id that starts so
+Nothing has to be installed or loaded first: a tag is worked out when you ask, so mods can add to each other's tags in any order.
+
+Changing a tag you do not own is the same call - add or remove. Nobody has to replace the whole list:
+  tags.add(&quot;logs&quot;, &quot;mymod:ebony_log&quot;)            -- from your mod, any time (also in your init.lua before the game loads)
+
+As data (no code), a file like tags.json next to your init.lua:
+  { &quot;gems&quot;:  { &quot;values&quot;: [ &quot;ruby&quot;, &quot;sapphire&quot; ] },
+    &quot;fuel&quot;:  { &quot;values&quot;: [ &quot;#logs&quot;, &quot;coal&quot; ], &quot;title&quot;: &quot;Fuel&quot;, &quot;description&quot;: &quot;Burns in a furnace&quot; } }
+  tags.load_file(&quot;tags.json&quot;)
+
+Built in: #tools (every tool), #tool/pickaxe, #tool/axe ... (by tool type).
+Who put something in a tag: tags.explain(&quot;logs&quot;) (data) / tags.explain_text(&quot;logs&quot;) (lines), or /explain #logs in chat.
+</code></pre>
+<p>Source: <code>lualib/tags.lua</code>.</p>
+<h3 id="n28-textedit"><code>textedit</code><a class="hash" href="#n28-textedit" aria-label="Link to this section">#</a></h3>
+<p><em>textedit: a text box's caret, for any screen that draws its own text fields.</em></p>
+<pre><code class="language-text">
+  local te = require(&quot;textedit&quot;)
+
+Each box has an id (any string). The text itself stays wherever your screen keeps it; this
+module keeps where the caret is (and how far long text is scrolled), and does the editing:
+
+  te.focus(id, text [, rel_x, scale, mask])   the box was clicked: caret at the click (rel_x =
+                                              pixels from where the text starts), or at the end
+  text, used = te.key(id, text, key, action, mods [, opts])
+       Left / Right, Home / End, Backspace / Delete; with Ctrl: by whole words. `mods` is the
+       number key hooks get (or true/false for Ctrl). used = false: not an editing key.
+  text = te.insert(id, text, str [, max_chars])  typed characters, at the caret
+  shown, caret_x = te.view(id, text, width_px, scale [, mask])
+       the part of the text to draw in a box `width_px` wide (long text scrolls so the caret
+       stays in view), and the caret's x from where `shown` starts. mask = &quot;*&quot; for passwords.
+  te.draw_caret(id, x, y, h [, r, g, b, a])    the blinking caret (after the screen's text)
+  te.reset(id)                                 forget the box (caret back to the end)
+
+Works in characters, not bytes, so accented letters and other UTF-8 text edit correctly.
+</code></pre>
+<p>Source: <code>lualib/textedit.lua</code>.</p>
+<h3 id="n28-ui_kit"><code>ui_kit</code><a class="hash" href="#n28-ui_kit" aria-label="Link to this section">#</a></h3>
+<p><em>ui_kit: screens, windows and drag &amp; drop for BlockSmith mods.</em></p>
+<pre><code class="language-text">
+  local kit = require(&quot;ui_kit&quot;)
+  local board = kit.form{
+      id = &quot;mymod:board&quot;, width = 12, height = 7, title = &quot;Notice board&quot;,
+      draw = function(f, state)
+          f:label(0, 0, &quot;No digging under the church.&quot;)
+          state.name = f:field(&quot;name&quot;, 0, 1.5, 7, 1, state.name, { placeholder = &quot;Your name&quot; })
+          if f:button(&quot;sign&quot;, 8, 1.5, 3.5, 1, &quot;Sign&quot;) then f:close() end
+      end,
+  }
+  board:open({})
+
+Each frame, while a form is open, its draw(f, state) runs and describes the whole screen;
+widgets draw themselves and return what the player did. Positions and sizes are &quot;units&quot;: the
+kit picks a unit size in pixels that fits the window. (0, 0) is the top-left under the title.
+
+Beyond forms (see docs/MODDING.md, section 14.5):
+  f:window(...)                  movable, resizable, stacking windows (a desktop / an &quot;OS&quot;)
+  f:draggable / f:drop_target    drag &amp; drop anything (f:item does it for inventories)
+  f:scroll_area(...)             a scrolling region with anything inside
+  f:icon, f:popup                desktop icons (double-click) and menus
+  kit.embed{...}                 all of the above inside ANY screen: the HUD, the creative
+                                 inventory, a menu - not only the mod-screen slot
+</code></pre>
+<p>Source: <code>lualib/ui_kit.lua</code>.</p>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><small>Previous</small>N27. Models that change: model_by_meta and vertical facing</a><a class="next" href="n29-glossary.html"><small>Next</small>N29. Glossary</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

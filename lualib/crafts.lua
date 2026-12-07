@@ -11,8 +11,8 @@
 --   crafts.remove_source("mymod");   crafts.refresh();   crafts.on_change(function() end)
 --
 -- A recipe's cells are the grid row by row (w * h names, nil or "" = empty). Nothing here crafts anything: it is the
--- read-only list that screens like JEI draw from. The survival mod's crafts (survival.register_craft) and the furnace
--- recipes (lualib/furnaces.lua) are read in without either of them knowing about this file.
+-- read-only list that screens like JEI draw from. It reads the base recipes module (lualib/recipes.lua), which holds every
+-- recipe: crafting grids, furnaces and any kind a mod made up.
 
 local crafts = {}
 local sources = {}          -- { name, fn }, in the order they were added
@@ -39,43 +39,37 @@ local function normalize(r)
 end
 
 -- ---- the recipes the game already has ------------------------------------------------------------------
-local function from_survival(emit)
-    if not (survival and survival.list_recipes) then return end
-    for _, c in ipairs(survival.list_recipes()) do
-        local cells, w, h = {}, 1, 1
-        if c.shapeless then
-            local n = #(c.items or {})
-            w = n <= 1 and 1 or (n <= 4 and 2 or 3); h = math.ceil(n / w)
-            for i, it in ipairs(c.items) do cells[i] = it end
-        else
-            h = #(c.rows or {})
-            for _, row in ipairs(c.rows or {}) do w = math.max(w, #row) end
-            for y, row in ipairs(c.rows or {}) do
-                for x = 1, w do local it = row[x]; if it and it ~= "" then cells[(y - 1) * w + x] = it end end
+-- Everything registered with the base recipes module (lualib/recipes.lua): crafting grids, cooking, and any recipe type a
+-- mod made up. Fuel is not a recipe you make, so it is left out.
+local function from_recipes(emit)
+    local rec = rawget(_G, "recipes")
+    if not rec then return end
+    for _, r in ipairs(rec.list()) do
+        if r.type == "shaped" or r.type == "shapeless" then
+            local w, h, cells = 1, 1, {}
+            if r.type == "shapeless" then
+                local n = #r.ingredients
+                w = n <= 1 and 1 or (n <= 4 and 2 or 3); h = math.ceil(n / w)
+                for i, it in ipairs(r.ingredients) do cells[i] = it end
+            else
+                w, h = r.w, r.h
+                for i, it in ipairs(r.cells) do if it ~= "" then cells[i] = it end end
             end
+            local big = w > 2 or h > 2
+            emit{ type = "crafting", title = r.type == "shapeless" and "Crafting (shapeless)" or "Crafting", w = w, h = h, cells = cells,
+                  output = { item = r.output.item, count = r.output.count }, stations = r.stations,
+                  note = (r.stations and ("Needs a " .. table.concat(r.stations, " or "))) or (big and "Needs a workbench" or nil) }
+        elseif r.type == "cooking" then
+            emit{ type = "smelting", title = "Smelting", w = 1, h = 1, cells = { r.input },
+                  output = { item = r.output.item, count = r.output.count }, note = (r.time or 10) .. " s in a furnace" }
+        elseif r.type ~= "fuel" and r.output then
+            emit{ type = r.type, title = r.title or r.type, w = 1, h = 1, cells = { r.input or (r.ingredients and r.ingredients[1]) },
+                  output = { item = r.output.item, count = r.output.count }, note = r.note }
         end
-        local big = w > 2 or h > 2
-        emit{ type = "crafting", title = c.shapeless and "Crafting (shapeless)" or "Crafting", w = w, h = h, cells = cells,
-              output = { item = c.output, count = c.count or 1 }, stations = c.stations,
-              note = (c.stations and ("Needs a " .. table.concat(c.stations, " or "))) or (big and "Needs a workbench" or nil) }
     end
 end
 
-local function from_furnaces(emit)
-    local ok, furnaces = pcall(require, "furnaces")
-    if not (ok and type(furnaces) == "table" and furnaces.recipes) then return end
-    local names = {}
-    for input in pairs(furnaces.recipes) do names[#names + 1] = input end
-    table.sort(names)
-    for _, input in ipairs(names) do
-        local r = furnaces.recipes[input]
-        emit{ type = "smelting", title = "Smelting", w = 1, h = 1, cells = { input },
-              output = { item = r.output, count = r.count or 1 }, note = (r.time or 10) .. " s in a furnace" }
-    end
-end
-
-sources[1] = { name = "survival", fn = from_survival }
-sources[2] = { name = "furnaces", fn = from_furnaces }
+sources[1] = { name = "recipes", fn = from_recipes }
 
 -- ---- the API ---------------------------------------------------------------------------------------------
 function crafts.add_source(name, fn)

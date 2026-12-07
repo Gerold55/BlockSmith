@@ -48,6 +48,7 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     // The movement itself lives in stepMovement (PlayerMovement.cpp) so the multiplayer
     // server can run exactly the same code.
     MoveState state{position, velocity, isGrounded};
+    state.phys = g_LocalPhysics;
     const MoveInput input = readMoveInput(window, yaw, pitch);
     stepMovement(state, input, deltaTime, world);
     position = state.position;

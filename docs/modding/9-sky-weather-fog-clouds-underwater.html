@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>9. Sky, weather, fog, clouds, underwater - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html" class="active" aria-current="page"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="9-sky-weather-fog-clouds-underwater">9. Sky, weather, fog, clouds, underwater<a class="hash" href="#9-sky-weather-fog-clouds-underwater" aria-label="Link to this section">#</a></h2>
+<p><strong>Weather</strong> is decided entirely in Lua by <code>mods/weather</code>. By default: long clear spells, rain, thunderstorms, and snow where your game says it's cold. The engine only draws what that mod asks for:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-sky-set_precipitation"></a><code>sky.set_precipitation{ type, intensity, fall_speed, size, length, sway, wind_x, wind_z, color = {r,g,b,a}, texture, radius, height, max_particles, streaks }</code></td>
+<td>rain, snow or anything else (ash, leaves) with your own picture. <code>type = &quot;rain&quot;</code> or <code>&quot;snow&quot;</code> starts from a preset; other fields change only what you give. Particles stop on roofs and water.</td>
+</tr>
+<tr>
+<td><a id="fn-sky-get_precipitation"></a><code>sky.get_precipitation()</code></td>
+<td><code>{ type, intensity }</code></td>
+</tr>
+<tr>
+<td><a id="fn-sky-set_sky_tint"></a><code>sky.set_sky_tint(r, g, b, a)</code></td>
+<td>colour laid over the sky (grey rain, dark storm)</td>
+</tr>
+<tr>
+<td><a id="fn-sky-get_light"></a><a id="fn-sky-set_light"></a><code>sky.set_light(level)</code> / <code>get_light()</code></td>
+<td>sunlight on the world: 1 = normal, 0.5 = stormy</td>
+</tr>
+<tr>
+<td><a id="fn-sky-flash"></a><code>sky.flash(strength, seconds)</code></td>
+<td>a lightning flash</td>
+</tr>
+<tr>
+<td><a id="fn-sky-lightning_bolt"></a><code>sky.lightning_bolt(x, z [, top_y [, seconds]])</code></td>
+<td>a visible lightning bolt from the clouds (or <code>top_y</code>) down to the ground at x, z. It is jagged and branching and flickers for <code>seconds</code> (default 0.45). It is only drawn: it starts no fire and does no damage. The weather mod's thunderstorms use it with <code>sky.flash</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-is_outdoors"></a><code>engine.is_outdoors(x, y, z)</code></td>
+<td>nothing above, so rain reaches it</td>
+</tr>
+</tbody>
+</table></div>
+<p>Using the weather mod:</p>
+<p><a id="fn-weather-get"></a><a id="fn-weather-is_cold"></a><a id="fn-weather-list"></a><a id="fn-weather-on_change"></a><a id="fn-weather-on_lightning"></a><a id="fn-weather-register"></a><a id="fn-weather-set"></a><a id="fn-weather-set_cycle"></a><a id="fn-weather-is_cycling"></a><a id="fn-weather-time_left"></a><a id="fn-weather-get_def"></a></p>
+<pre><code class="language-lua">weather.register(&quot;sandstorm&quot;, { light = 0.7, sky_tint = { 0.8, 0.65, 0.45, 0.6 },
+    precipitation = { type = &quot;dust&quot;, texture = &quot;sand.png&quot;, intensity = 0.7, streaks = false },
+    wind = { 6, 1 }, chance = 5, duration = { 120, 300 } })
+weather.set(&quot;rain&quot;, 10)          -- fade over 10 s (singleplayer, host or server only)
+weather.get(), weather.list(), weather.set_cycle(false)
+weather.is_cycling(), weather.time_left()   -- seconds until the next change
+weather.get_def(&quot;rain&quot;)          -- the table it was registered with
+weather.on_change(function(old, new) end)
+weather.on_lightning(function(x, z) end)
+weather.is_cold = function(x, z) return my_temperature(x, z) &lt; 0.25 end   -- rain becomes snow
+</code></pre>
+<p>The <code>/weather [type [seconds]] | list | cycle on|off</code> command works in singleplayer and for operators on servers.</p>
+<p><a id="aurora"></a><a id="fn-aurora-set_options"></a><a id="fn-aurora-start"></a><a id="fn-aurora-stop"></a><a id="fn-aurora-is_active"></a><a id="fn-aurora-is_visible"></a><a id="fn-aurora-on_change"></a><strong>Aurora nights</strong> come from <code>mods/aurora</code> (switch it on for your game). Now and then a night has an aurora; whoever runs the world decides which nights, so every player on a server sees the same one, and each player's game shows it where your game says it can be seen, under a clear sky. Your game tunes it, like <code>weather.register</code>:</p>
+<pre><code class="language-lua">aurora.set_options({
+    chance = 0.12,                               -- the chance a night has one (0..1)
+    where = function(x, y, z)                    -- where it can be seen (default: everywhere)
+        local b = get_biome(math.floor(x), math.floor(z))
+        return b == &quot;snowy_plains&quot; or b == &quot;snowy_taiga&quot;
+    end,
+    strength = { 0.7, 1.3 },                     -- picked each aurora night
+    palettes = { { &quot;#4cf2d1&quot;, &quot;#8c57ff&quot; }, { &quot;#59ff7a&quot;, &quot;#a24cff&quot; } },   -- one picked each night
+    speed = 1, size = 1, direction = 0,          -- as for sky.set_aurora
+    style = &quot;smooth&quot;, pixels = 80,               -- as for sky.set_aurora (&quot;pixel&quot;: square sky pixels)
+    haze = 1, light = 1,                         -- the glow round it in the sky, and on the land
+    fade = 20,                                   -- seconds to fade in and out (walking into or out of `where` too)
+    hidden_by = { &quot;cloudy&quot;, &quot;rain&quot;, &quot;thunder&quot;, &quot;snow&quot;, &quot;blizzard&quot; },     -- weathers whose clouds hide it
+})
+aurora.start([palette]) / aurora.stop()          -- tonight (where the world runs); by day: the coming night
+aurora.is_active()                               -- is tonight an aurora night
+aurora.is_visible()                              -- is it showing in this game now
+aurora.on_change(function(active) end)
+</code></pre>
+<p><code>/aurora</code> says whether tonight has one; operators can use <code>/aurora on [palette]</code> and <code>/aurora off</code>. A night is decided once, at dusk, and kept if the world is reloaded. Craft &amp; Ruin's terrain sets <code>where</code> to its snowy biomes, about one night in eight.</p>
+<p><strong>Sky:</strong></p>
+<ul>
+<li>
+<p><a id="fn-sky-get_time"></a><a id="fn-sky-set_time"></a><strong>The time of day.</strong> <code>sky.get_time()</code> goes from 0 to 1 over a whole day: <code>0.25</code> midnight, <code>0.5</code> sunrise, <code>0.75</code> midday, <code>0</code> sunset. <code>sky.set_time(t [, forward])</code> jumps there and the clock keeps running; with <code>forward = true</code> it goes on to the <em>next</em> time it's <code>t</code> (so the day count goes up, like <code>/time set</code>).</p>
+<ul>
+<li><a id="fn-sky-get_day"></a><a id="fn-sky-get_clock"></a><code>sky.get_day()</code>: days since the world began (0 is the first; it goes up at midnight). <code>sky.get_clock()</code>: the time as <code>&quot;07:15&quot;</code>.</li>
+<li><a id="fn-sky-add_time"></a><code>sky.add_time(hours)</code> moves the clock on (or back).</li>
+<li><a id="fn-sky-set_time_speed"></a><a id="fn-sky-get_time_speed"></a><code>sky.set_time_speed(x)</code> / <code>get_time_speed()</code>: 1 normal, 2 twice as fast, 0 stops time.</li>
+<li><a id="fn-sky-set_day_length"></a><a id="fn-sky-get_day_length"></a><code>sky.set_day_length(seconds)</code> / <code>get_day_length()</code>: a whole day lasts 1200 seconds (20 minutes) unless changed.</li>
+</ul>
+<p>The time is saved with the world and carries on where it was. <strong>On a server, the server's clock is the one everyone sees.</strong> It sends it to players when they join and every few seconds, and at once when it jumps. Server mods use the same <code>sky.get_time</code> / <code>set_time</code> / <code>add_time</code> / <code>set_time_speed</code> (the rest of <code>sky.*</code> does nothing on a server). A player's own mods can't change the time there: the next update from the server puts it back. When you host a LAN game, your game is the server. The moon's phase (<code>sky.get_moon_phase</code>) changes every day, so it's the same for everyone too.</p>
+<p>In chat: <code>/time</code> (what time and day it is), <code>/time set day|noon|night|midnight|sunrise|sunset|&lt;hh:mm&gt;</code>, <code>/time add &lt;hours&gt;</code>, <code>/time speed &lt;x&gt;</code>. On a dedicated server these go to the server (operators only); its console has the same <code>time</code> command.</p>
+</li>
+<li>
+<p><a id="fn-sky-get_moon_phase"></a><a id="fn-sky-set_moon_phase"></a><a id="fn-sky-set_moon_textures"></a><code>sky.set_moon_phase(n)</code> / <code>get_moon_phase()</code>, <code>sky.set_moon_textures({ ... })</code></p>
+</li>
+<li>
+<p><a id="fn-sky-set_stars"></a><a id="fn-sky-get_stars"></a><code>sky.set_stars(density [, brightness])</code> / <code>get_stars()</code>: how starry the night is. <code>density</code> 0–1 (default 0.06), <code>brightness</code> 0 = no stars (default 0.9). Stars are fixed, steady dots that fade in at dusk.</p>
+</li>
+<li>
+<p><a id="fn-sky-set_aurora"></a><a id="fn-sky-get_aurora"></a><strong>Aurora.</strong> <code>sky.set_aurora(def)</code> puts an aurora in this game's sky, drawn the way the real thing looks: thin, see-through sheets of light hanging high over the land like curtains - a ring of them all round the sky, folding in and out, and a ribbon curling overhead. A sheet seen face on is a faint veil; where it folds and is seen edge on it glows bright, and where sheets overlap they add up. Fine streaks run up through them, shimmering slowly, and their lower edge wanders up and down. Each glows in the low colour at its bright lower edge and fades up into the high colour (teal below, violet above, by default). Like the real thing it gives off light: a soft haze glows in the sky round the curtains, and the land below, wherever it's open to the sky (snow most of all), is faintly lit in its colour, with every Lighting setting. Caves and roofed rooms stay dark. <code>style = &quot;pixel&quot;</code> draws it on square sky pixels in a few flat steps of colour instead, for a pixel-art sky. Like the rest of <code>sky.*</code> it's what each player's own game shows, so mods decide when and where (the <a href="#aurora">aurora mod</a> is one way). Every field is optional; one left out keeps what's set:</p>
+<pre><code class="language-lua">sky.set_aurora({
+    strength = 1,                         -- 0 = none .. 1 strong (up to 2)
+    fade = 20,                            -- seconds to get there (default 0: at once)
+    colors = { &quot;#4cf2d1&quot;, &quot;#8c57ff&quot; },    -- the bottom of the curtains, the top (&quot;#rrggbb&quot; or {r, g, b})
+    speed = 1,                            -- how fast it ripples (0 = still)
+    size = 1,                             -- how big its folds are
+    direction = 0,                        -- turns it round the sky (compass degrees: where the overhead ribbon heads)
+    night_only = true,                    -- false: by day too (a strange dimension's sky)
+    style = &quot;smooth&quot;,                     -- &quot;smooth&quot; (the default), or &quot;pixel&quot;: square sky pixels and
+                                          -- flat steps of colour, for a pixel-art sky
+    pixels = 80,                          -- the pixel style's grid: sky pixels across 90 degrees
+    haze = 1,                             -- the soft glow it spreads into the sky round it (0 = none, up to 3)
+    light = 1,                            -- how much it lights the land below (0 = none, up to 3)
+})
+sky.set_aurora(0)                         -- a number is short for { strength = n }: off
+local a = sky.get_aurora()                -- the same fields, and `shown`: the strength on screen mid-fade
+</code></pre>
+<p>With <code>night_only</code> it fades out at dawn and back in at dusk by itself. The weather's sky tint covers it (clouds hide it), and it's in mirrors too. It isn't saved: mods set it again when a world loads.</p>
+</li>
+<li>
+<p><a id="fn-engine-set_moon_texture"></a><a id="fn-engine-set_sun_texture"></a><code>engine.set_sun_texture(path)</code>, <code>engine.set_moon_texture(path)</code></p>
+</li>
+<li>
+<p><a id="fn-sky-set_ambient_color"></a><a id="fn-sky-set_fog_color"></a><a id="fn-sky-set_sun_color"></a><code>sky.set_sun_color(r,g,b)</code>, <code>set_ambient_color(r,g,b)</code>, <code>set_fog_color(r,g,b)</code></p>
+</li>
+<li>
+<p><a id="fn-sky-set_ambient_intensity"></a><a id="fn-sky-set_sun_intensity"></a><code>sky.set_sun_intensity(v)</code>, <code>set_ambient_intensity(v)</code></p>
+</li>
+<li>
+<p><a id="fn-sky-reset"></a><code>sky.reset()</code></p>
+</li>
+</ul>
+<p><a id="fn-sky-get_rain_intensity"></a><a id="fn-sky-set_rain_intensity"></a><strong>Rain:</strong> <code>sky.set_rain_intensity(0..1)</code> / <code>get_rain_intensity()</code></p>
+<p><strong>Lights:</strong> torches, lamps, coloured light and moving lights are in <a href="10-light.html#10-light">section 10</a>.</p>
+<p><strong>Clouds:</strong></p>
+<ul>
+<li>
+<p><a id="fn-clouds-set_color"></a><a id="fn-clouds-set_night_color"></a><code>clouds.set_color(r,g,b)</code>, <code>set_night_color(r,g,b)</code></p>
+</li>
+<li>
+<p><a id="fn-clouds-set_cell_size"></a><a id="fn-clouds-set_height"></a><a id="fn-clouds-set_scroll_speed"></a><a id="fn-clouds-set_thickness"></a><a id="fn-clouds-set_threshold"></a><code>clouds.set_height(y)</code>, <code>set_thickness(t)</code>, <code>set_cell_size(c)</code>, <code>set_threshold(t)</code>, <code>set_scroll_speed(v)</code></p>
+</li>
+<li>
+<p><a id="fn-clouds-set_texture"></a><code>clouds.set_texture(path)</code></p>
+</li>
+<li>
+<p><a id="fn-clouds-set_weather"></a><code>clouds.set_weather(name, seconds)</code> fades to a weather's clouds over that many seconds, and returns false for an unknown name. During the change, clouds form or melt away cell by cell. The weathers:</p>
+<ul>
+<li><code>&quot;clear&quot;</code>: no clouds at all.</li>
+<li><code>&quot;cloudy&quot;</code>: scattered white clouds.</li>
+<li><code>&quot;rain&quot;</code>: thicker grey clouds.</li>
+<li><code>&quot;thunder&quot;</code> (or <code>&quot;storm&quot;</code>): one huge, dark, low, thick storm cloud over everything.</li>
+<li><code>&quot;snow&quot;</code>: clouds bunched together into big soft-grey masses.</li>
+<li><code>&quot;blizzard&quot;</code>: like snow, thicker and darker.</li>
+</ul>
+<p>The weather mod does this for you: each weather it registers names its clouds (<code>clouds = &quot;rain&quot;</code>).</p>
+</li>
+<li>
+<p><a id="fn-clouds-set_clump"></a><code>clouds.set_clump(0..1)</code>: how bunched together the clouds are, from 0 (scattered puffs) to 1 (big masses).</p>
+</li>
+</ul>
+<p><strong>Fog:</strong></p>
+<ul>
+<li><a id="fn-fog-set_enabled"></a><a id="fn-fog-set_exponential"></a><code>fog.set_enabled(bool)</code>, <code>set_exponential(bool)</code></li>
+<li><a id="fn-fog-set_density"></a><a id="fn-fog-set_rain_scale"></a><a id="fn-fog-set_range"></a><code>fog.set_range(start, end)</code>, <code>set_density(d)</code>, <code>set_rain_scale(s)</code></li>
+<li><a id="fn-fog-set_day_color"></a><a id="fn-fog-set_night_color"></a><a id="fn-fog-set_sunset_color"></a><code>fog.set_day_color(r,g,b)</code>, <code>set_sunset_color(r,g,b)</code>, <code>set_night_color(r,g,b)</code></li>
+</ul>
+<p><strong>Underwater:</strong></p>
+<ul>
+<li><a id="fn-underwater-set_deep_color"></a><a id="fn-underwater-set_shallow_color"></a><code>underwater.set_shallow_color(r,g,b)</code>, <code>set_deep_color(r,g,b)</code></li>
+<li><a id="fn-underwater-set_full_depth"></a><a id="fn-underwater-set_visibility"></a><code>underwater.set_visibility(shallow_blocks, deep_blocks)</code>, <code>set_full_depth(blocks)</code></li>
+<li><a id="fn-underwater-set_fade"></a><a id="fn-underwater-set_tint_strength"></a><code>underwater.set_fade(in_seconds, out_seconds)</code>, <code>set_tint_strength(0..1)</code>. The tint colours everything like the water, however close, so a small pool looks underwater too. The fog only shows on things far away. The default strength is 0.42.</li>
+</ul>
+<p><a id="particles"></a><strong>Particles</strong>. The engine makes these on its own:</p>
+<ul>
+<li><strong>Blocks:</strong> bits when a block breaks (also when another player breaks one), and chips flying off the face you're digging.</li>
+<li><strong>Movement:</strong> dust kicked up while sprinting, and a puff when you land from a fall (more the harder you land).</li>
+<li><strong>Water:</strong> a splash when you drop in, and bubbles while your head is under.</li>
+<li><strong>Mobs:</strong> crit sparks bursting round a mob when it's hit, and a white &quot;poof&quot; when one dies.</li>
+</ul>
+<p>The pictures are part of Craft &amp; Ruin's <code>core_blocks</code> (<code>games/craft_and_ruin/mods/core_blocks/textures/</code>: <code>particle_smoke_0.png</code> to <code>particle_smoke_7.png</code>, <code>particle_flame.png</code>, <code>_lava</code>, <code>_spark</code>, <code>_bubble</code>, <code>_splash</code>, <code>_drip</code>, <code>_crit</code>, <code>_heart</code>, <code>_happy</code>, <code>_note</code>), so a texture pack can replace them, and another game can ship its own with the same names. <code>core_blocks/particles.lua</code> also gives blocks effects of their own: torches flicker and smoke, lava pops, leaves drift down, and water drips through ceilings. Particles are drawn by each player's game only: they're lit by the light where they are (coloured light too) unless they glow, and fog and the underwater tint apply to them.</p>
+<p><a id="fn-particles-spawn"></a><code>particles.spawn{ ... }</code> makes some. Everything but <code>pos</code> and a picture is optional:</p>
+<pre><code class="language-lua">particles.spawn{
+    pos = { x, y, z },
+    velocity = { 0, 1, 0 },        -- blocks a second
+    gravity = 12,                  -- or acceleration = { x, y, z }
+    drag = 0,                      -- speed lost a second (air resistance)
+    life = 1, size = 0.1, size_end = 0.03,          -- seconds, blocks across
+    color = &quot;#ff8800&quot;, color_end = { 0.2, 0.2, 0.2 },
+    texture = &quot;particle_flame.png&quot;,                 -- or { frames... } played over its life
+    -- block = &quot;stone&quot;,            -- instead of a texture: bits of that block
+    glow = false,                  -- full bright, whatever the light
+    collide = true, bounce = false,                 -- stop on (or bounce off) blocks
+    amount = 1, spread = { 0.3, 0, 0.3 }, velocity_spread = { 1, 1, 1 },   -- several, scattered
+}
+</code></pre>
+<p><a id="fn-particles-add_spawner"></a><a id="fn-particles-remove_spawner"></a><code>particles.add_spawner{ ... }</code> keeps making them: the same fields, plus <code>rate</code> (per second), <code>time</code> (seconds, 0 means until removed), <code>follow_player</code>, and <code>life</code> and <code>size</code> as <code>{ min, max }</code>. It returns an id for <code>particles.remove_spawner(id)</code>.</p>
+<p><a id="fn-particles-register_ambient"></a><code>particles.register_ambient{ nodenames = { &quot;mymod:candle&quot; }, action = function(x, y, z, block) ... end }</code> is an &quot;animate tick&quot;. Each frame, random blocks near the player are looked at, roughly 3 times a second for each block within 16. For the listed kinds, <code>action</code> runs and can spawn particles (a candle's flame, a cauldron's bubbles). Use <code>math.random</code> in it to make effects rarer.</p>
+<p><a id="fn-particle_effects"></a>Ready-made effects from <code>core_blocks/particles.lua</code>: <code>particle_effects.hearts(x, y, z)</code>, <code>.happy</code>, <code>.smoke</code>, <code>.flame</code>, <code>.notes</code>, <code>.sparks</code>.</p>
+<p><a id="fn-hooks-get_water_color"></a>Define <code>get_water_color(x, z)</code> to return <code>{ r, g, b, deep_r, deep_g, deep_b }</code> per place, for example by biome.</p>
+<p><a id="fn-engine-is_third_person"></a><a id="fn-engine-set_fov"></a><a id="fn-engine-get_camera_mode"></a><a id="fn-engine-set_camera_mode"></a><strong>Camera:</strong> <code>engine.set_fov(degrees)</code>, <code>engine.is_third_person()</code> (true behind or in front). F5 cycles: first person, then behind the player, then in front of them looking back (no crosshair in that view). <code>engine.get_camera_mode()</code> returns <code>&quot;first&quot;</code>, <code>&quot;back&quot;</code> or <code>&quot;front&quot;</code>. <code>engine.set_camera_mode(mode)</code> switches to one of those and returns false for any other name.
+<a id="fn-engine-set_player_look"></a><a id="fn-engine-get_player_look"></a><a id="fn-engine-set_hud_visible"></a><a id="fn-engine-is_hud_visible"></a><code>engine.set_player_look(yaw, pitch)</code> turns the player's view, in degrees: yaw −90 looks north (−Z), 0 east (+X); pitch 90 is straight up, kept within ±89.9. <code>engine.get_player_look()</code> returns <code>yaw, pitch</code>. <strong>F1</strong> hides the HUD, crosshair and hand for screenshots. <code>engine.set_hud_visible(on)</code> and <code>engine.is_hud_visible()</code> do the same from a mod.</p>
+
+<nav class="prevnext"><a class="prev" href="8-chat-commands.html"><small>Previous</small>8. Chat commands</a><a class="next" href="10-light.html"><small>Next</small>10. Light</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

@@ -136,11 +136,17 @@ local LABELS = {
     vsync           = "VSync",
     main_hand       = "Main Hand",
     brightness      = "Brightness",
-    light_quality   = "Lighting",
+    light_quality   = "Shaders",
     bloom           = "Bloom",
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
+    waving          = "Waving Water, Leaves & Plants",
+    leaves          = "Leaves",
+    particles       = "Particles",
+    clouds          = "Clouds",
+    max_fps         = "Max Framerate",
+    graphics_preset = "Graphics Preset",
     udp_input       = "Network input (client mods)",
     volume_master   = "Master Volume",
     volume_music    = "Music",
@@ -173,6 +179,7 @@ local function value_text(s)
     if s.id == "vsync" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
     if s.id == "render_distance" then return s.value .. " chunks" end
+    if s.id == "max_fps" then return (s.value >= 260) and "Unlimited" or (s.value .. " fps") end
     if s.id == "brightness" then          -- Minecraft's words for the ends; the middle is the game's own
         if s.value <= 0 then return "Moody" elseif s.value >= 100 then return "Bright"
         elseif s.value == 50 then return "Default" end
@@ -370,6 +377,18 @@ local function refresh()
         state.voice_output = { id = "voice_output", kind = "dropdown", label = "Voice Chat Output", options = opts,
             value = dev.voice_output or "", note = "Players' voices play here. Send it to its own device and OBS can record it as a separate track." }
     end
+    -- The graphics presets (Fast / Balanced / Fancy): one row of buttons that sets many things at once.
+    -- None is lit while the settings are mixed ("Custom").
+    state.preset = nil
+    if engine and engine.get_graphics_presets then
+        local opts, current = {}, ""
+        for _, p in ipairs(engine.get_graphics_presets()) do
+            opts[#opts + 1] = { label = p.name, value = p.name, values = p.values }
+            if p.matches then current = p.name end
+        end
+        state.preset = { id = "graphics_preset", options = opts, value = current,
+            note = "Sets the view distance, leaves, particles, clouds and shaders together. Fast is for older computers. You can still change each one below" }
+    end
     state.video, state.sound = {}, {}
     for _, s in ipairs((engine and engine.get_video_settings and engine.get_video_settings()) or {}) do
         if s.id:find("^volume_") then state.sound[#state.sound + 1] = s
@@ -479,13 +498,21 @@ local function entries()
             end
         end
     elseif state.tab == "video" then
+        if state.preset then section("Graphics"); row(state.preset) end
         section("Display")
-        local lighting = { light_quality = true, bloom = true, filmic = true, mirrors = true, water_reflections = true }
-        for _, s in ipairs(state.video) do if s.id ~= "main_hand" and not lighting[s.id] then row(s) end end
+        local lighting = { light_quality = true, waving = true, bloom = true, filmic = true, mirrors = true, water_reflections = true }
+        local perf = { leaves = 1, particles = 2, clouds = 3 }          -- the Fast / Fancy switches: their own section
+        for _, s in ipairs(state.video) do if s.id ~= "main_hand" and not lighting[s.id] and not perf[s.id] then row(s) end end
+        do
+            local list = {}
+            for _, s in ipairs(state.video) do if perf[s.id] then list[#list + 1] = s end end
+            table.sort(list, function(a, b) return perf[a.id] < perf[b.id] end)
+            if #list > 0 then section("Performance"); for _, s in ipairs(list) do row(s) end end
+        end
         local any = false
         for _, s in ipairs(state.video) do
             if lighting[s.id] then
-                if not any then section("Lighting"); any = true end
+                if not any then section("Shaders"); any = true end
                 row(s)
             end
         end
@@ -558,6 +585,20 @@ end
 
 -- Saves a setting through the right engine function
 local function set_value(item, value)
+    if item.id == "graphics_preset" then
+        -- every setting of the preset; one this graphics card can't take is skipped (it says why)
+        local failed
+        for _, o in ipairs(item.options) do
+            if o.value == value then
+                for id, v in pairs(o.values) do
+                    local ok, err = engine.set_video_setting(id, v)
+                    if ok == false and id ~= "light_quality" and id ~= "bloom" and id ~= "filmic" and id ~= "water_reflections" then failed = err end
+                end
+            end
+        end
+        if failed then return false, failed end
+        return true
+    end
     if item.id == "auto_server_mods" then
         engine.set_ui_setting("auto_server_mods", (value ~= 0 and value ~= false) and "1" or "0")
         return true

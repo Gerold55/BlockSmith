@@ -90,14 +90,11 @@ local function tick()
     end
 end
 
+local events = rawget(_G, "events") or require("events")
 function A.install()
     if hooked then return end
     hooked = true
-    local prev = render_hud
-    function render_hud(W, H, ...)
-        if prev then prev(W, H, ...) end
-        tick()
-    end
+    events.on("render_hud", function() tick() end)
 end
 
 return A

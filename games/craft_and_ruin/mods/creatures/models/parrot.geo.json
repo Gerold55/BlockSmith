@@ -1,0 +1,201 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.parrot",
+    "texture_width": 64,
+    "texture_height": 16,
+    "visible_bounds_width": 4,
+    "visible_bounds_height": 3,
+    "visible_bounds_offset": [
+     0,
+     1,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "body",
+     "pivot": [
+      0,
+      5,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        -1.5,
+        4,
+        -1.5
+       ],
+       "size": [
+        3,
+        6,
+        3
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -1,
+        0,
+        1
+       ],
+       "size": [
+        2,
+        6,
+        1
+       ],
+       "uv": [
+        12,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -1.5,
+        0,
+        -0.5
+       ],
+       "size": [
+        1,
+        1,
+        1
+       ],
+       "uv": [
+        52,
+        0
+       ]
+      },
+      {
+       "origin": [
+        0.5,
+        0,
+        -0.5
+       ],
+       "size": [
+        1,
+        1,
+        1
+       ],
+       "uv": [
+        56,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "head",
+     "pivot": [
+      0,
+      10,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        -1.5,
+        10,
+        -2
+       ],
+       "size": [
+        3,
+        3,
+        3
+       ],
+       "uv": [
+        18,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -0.5,
+        10.5,
+        -3.5
+       ],
+       "size": [
+        1,
+        2,
+        1.5
+       ],
+       "uv": [
+        30,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wing_l",
+     "pivot": [
+      1.5,
+      9,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        1.5,
+        4,
+        -1
+       ],
+       "size": [
+        1,
+        5,
+        3
+       ],
+       "uv": [
+        36,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wing_r",
+     "pivot": [
+      -1.5,
+      9,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        -2.5,
+        4,
+        -1
+       ],
+       "size": [
+        1,
+        5,
+        3
+       ],
+       "uv": [
+        44,
+        0
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

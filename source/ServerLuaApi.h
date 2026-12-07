@@ -18,7 +18,7 @@
 // Each call is time-limited (luasandbox::TimeLimit) and errors are printed once until they change.
 //
 // Functions (engine.*): get_online_players, get_player_info, message_player, kick_player,
-// teleport_player, set_player_mode, get_player_mode, is_player_operator, get_server_info,
+// teleport_player, player_input (held keys + look of a player: riding), set_player_mode, get_player_mode, is_player_operator, get_server_info,
 // player_set_block (a change made for a joined player, checked like their own edits),
 // send_to_player / send_to_all (mod messages to players' games: on_server_message there).
 // Kicks from mods wait until flush() (after the network update), so a mod can never remove a
@@ -49,6 +49,7 @@ public:
         std::string name;
         std::string dimension;        // "" = the overworld
         glm::vec3 pos{0.0f};
+        float yaw = -90.0f, pitch = 0.0f;   // where they look (degrees): yaw 0 = east (+X), -90 = north (-Z); pitch 90 = straight up
         std::string mode;
         bool op = false;
     };
@@ -65,6 +66,8 @@ public:
     std::function<bool(PlayerInfo&)> localPlayer;
     std::function<void(const std::string&, const glm::vec3&)> localMessage;
     std::function<void(const glm::vec3&)> localTeleport;
+    // The local player's held movement keys (MoveInput bits)
+    std::function<uint8_t()> localKeys;
     // Dimensions: send a player to a dimension (the owner moves the local player, or asks the
     // server); make sure a dimension's world is loaded (dimensions.run_in)
     std::function<bool(const std::string& name, const std::string& dimension, const glm::vec3& pos)> changeDimension;
@@ -81,6 +84,7 @@ public:
     // Hurt a player (their game decides: the survival mod's damage) / give them a push
     std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
     std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
+    std::function<bool(const std::string& name, float speed, float jump, float gravity)> setPhysics;
 
     // ---- Events ----
     void playerJoined(const std::string& name, bool newAccount = false) {
@@ -246,6 +250,17 @@ public:
             if (!pushPlayer || !std::isfinite(x + y + z)) return false;
             return pushPlayer(name, glm::vec3(std::clamp(x, -40.0f, 40.0f), std::clamp(y, -40.0f, 40.0f), std::clamp(z, -40.0f, 40.0f)));
         };
+        // engine.set_player_physics(name, { speed = 1, jump = 1, gravity = 1 }): multipliers for how that player moves
+        // (the effects library uses it). Missing fields are 1. Works for the host / single player and for joined players.
+        engine["set_player_physics"] = [this](const std::string& name, sol::optional<sol::table> t) {
+            if (!setPhysics) return false;
+            auto get = [&](const char* k, float lo, float hi) {
+                float v = 1.0f;
+                if (t) { sol::optional<float> o = (*t)[k]; if (o && std::isfinite(*o)) v = *o; }
+                return std::clamp(v, lo, hi);
+            };
+            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f));
+        };
         // engine.set_pvp{ reach = 4.5, min_interval = 0.25 }: how far a player can hit (blocks) and the least time between
         // one player's hits (seconds). Whether a hit does anything is on_player_hit's business.
         engine["set_pvp"] = [this](sol::table t) {
@@ -363,6 +378,23 @@ public:
             }
             return server && server->running() && server->teleportPlayer(name, to);
         };
+        // engine.player_input(name) -> { forward, back, left, right, jump, sneak, sprint, yaw, pitch } (booleans, degrees) or nil:
+        // the keys that player holds now and where they look. Works for the local player and for joined players (riding uses it).
+        engine["player_input"] = [this](const std::string& name, sol::this_state ts) -> sol::object {
+            sol::state_view lv(ts);
+            uint8_t keys = 0; float yaw = 0.0f, pitch = 0.0f;
+            PlayerInfo local;
+            if (localPlayer && localPlayer(local) && local.name == name) {
+                keys = localKeys ? localKeys() : 0; yaw = local.yaw; pitch = local.pitch;
+            } else if (!(server && server->running() && server->playerInput(name, keys, yaw, pitch))) {
+                return sol::make_object(lv, sol::lua_nil);
+            }
+            sol::table t = lv.create_table();
+            t["forward"] = (keys & 1) != 0; t["back"] = (keys & 2) != 0; t["left"] = (keys & 4) != 0; t["right"] = (keys & 8) != 0;
+            t["jump"] = (keys & 16) != 0; t["sneak"] = (keys & 32) != 0; t["sprint"] = (keys & 64) != 0;
+            t["yaw"] = yaw; t["pitch"] = pitch;
+            return t;
+        };
         engine["set_player_mode"] = [this](const std::string& name, const std::string& modeIn) {
             const std::string mode = modeIn == "creative" ? "creative" : modeIn == "survival" ? "survival" : "";
             if (mode.empty() || !server || !server->running()) return false;
@@ -442,6 +474,7 @@ private:
                 PlayerInfo p;
                 p.name = name;
                 p.pos = place.pos;
+                p.yaw = place.yaw; p.pitch = place.pitch;
                 p.dimension = place.dimension;
                 p.mode = server->playerMode(name);
                 if (p.mode.empty()) p.mode = server->defaultMode();
@@ -459,6 +492,12 @@ private:
         sol::table t = lv.create_table();
         t["name"] = p.name;
         t["x"] = p.pos.x; t["y"] = p.pos.y; t["z"] = p.pos.z;
+        // Where they look: degrees, and the same as a unit vector (what a thrown thing flies along)
+        t["yaw"] = p.yaw; t["pitch"] = p.pitch;
+        {
+            const float ya = glm::radians(p.yaw), pi = glm::radians(p.pitch);
+            t["look"] = lv.create_table_with("x", std::cos(ya) * std::cos(pi), "y", std::sin(pi), "z", std::sin(ya) * std::cos(pi));
+        }
         t["dimension"] = p.dimension.empty() ? std::string(dims::kOverworld) : p.dimension;
         t["mode"] = p.mode;
         t["operator"] = p.op;

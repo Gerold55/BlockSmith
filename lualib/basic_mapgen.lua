@@ -1,3 +1,30 @@
+-- basic_mapgen.lua - the built-in "simple" terrain generator and its modding API.
+--
+-- WHAT IT IS FOR
+--   A game does not have to write a terrain generator. If it registers biomes (engine.register_biome) and has no
+--   generate_chunk function of its own, this file generates hills, oceans, a climate map and biome surfaces for it.
+--   A game that DOES define generate_chunk (like Craft & Ruin) keeps full control; this file stays out of the way.
+--   The world's chosen style ("v6", "v7", "superflat", set on the New World screen) can force this generator.
+--
+-- WHAT IT ADDS TO `engine` (all of it is called from a game's or mod's init.lua):
+--   engine.set_mapgen_style("v6" | "v7" | "superflat")  -- the game's preferred look; returns true, or false + why.
+--        A style the player saved with the world wins over the game's choice. "normal" means "no override".
+--   engine.set_superflat_layers({ {node="grass_block", depth=1}, {node="dirt", depth=2}, ... })  -- bottom to top, 1-16 layers
+--   engine.register_biome{ name=, node_top=, node_filler=, node_stone=, node_water=, depth_top=, depth_filler=,
+--                          heat_point=0..100, humidity_point=0..100, y_min=, y_max=, parameters={axis=range},
+--                          tags={...}, trees={...}, tree_chance=0.01 }
+--        The biome whose heat/humidity point is nearest to the spot's climate wins (see choose_biome).
+--        Registering the same name again replaces the biome. Returns true, or false + the reason.
+--
+-- HOW A COLUMN IS DECIDED (read in this order below)
+--   hash / value_noise  -> smooth pseudo-random numbers from the world seed (same seed, same world)
+--   surface_height(x,z) -> how high the ground is
+--   climate(x,z)        -> heat and humidity, 0..100
+--   choose_biome(x,z)   -> which registered biome fits that climate and height
+--   build_biome_generator -> fills a chunk: stone, filler, top block, water below sea level, trees
+--
+-- Everything is deterministic: never use math.random here, or a chunk would differ each time it is generated.
+
 local M = {}
 
 local floor = math.floor
@@ -11,10 +38,12 @@ local function finite(value)
 end
 
 function M.install(engine)
-    local biomes = {}
-    local biome_indices = {}
-    local biomes_dirty = true
+    -- State shared by the functions below (one set per engine; reset when the game is reloaded):
+    local biomes = {}            -- the registered biomes, in order
+    local biome_indices = {}     -- biome name -> position in `biomes` (so re-registering replaces)
+    local biomes_dirty = true    -- true when the generator must be rebuilt because a biome changed
     local world_seed = 0
+    -- the seed shifts every noise lookup by a fixed fraction, so two seeds give two different worlds
     local seed_offset_x, seed_offset_z = 0, 0
     local generator_installed = false
     local mod_mapgen_style
@@ -23,11 +52,13 @@ function M.install(engine)
 
     engine._basic_mapgen_biomes = biomes
 
+    -- World options live in the world's own storage under "world:<name>" (the New World screen writes them).
     local function read_world_option(name)
         if type(engine.get_storage) ~= "function" then return nil end
         return engine.get_storage("world:" .. name)
     end
 
+    -- The style string saved with this world, exactly as stored (or nil).
     local function saved_raw()
         local value = read_world_option("mapgen_style")
         if type(value) == "string" and value ~= "" then return value end
@@ -42,12 +73,7 @@ function M.install(engine)
         return value
     end
 
-    local function saved_style()
-        local value = saved_raw()
-        if value == nil or value == "normal" then return nil end
-        return value
-    end
-
+    -- The style in force: the world's saved choice first, then the one the game asked for.
     local function current_style()
         return saved_style() or mod_mapgen_style
     end
@@ -56,6 +82,7 @@ function M.install(engine)
         return current_style() == "superflat"
     end
 
+    -- Ask for a style from a game's init.lua. Refused after the generator has been installed (too late to change it).
     engine.set_mapgen_style = function(style)
         if generator_installed then
             return false, "the simple mapgen is already installed"
@@ -84,6 +111,7 @@ function M.install(engine)
         return true
     end
 
+    -- Superflat is just a stack of layers. Each is checked, so a bad mod cannot make an endless or empty world.
     engine.set_superflat_layers = function(layers)
         if type(layers) ~= "table" or #layers == 0 or #layers > 16 then
             return false, "superflat layers must contain 1 to 16 entries"
@@ -107,6 +135,8 @@ function M.install(engine)
         return true
     end
 
+    -- Register (or replace) a biome. Only name and node_top are required; everything else has a default shown in
+    -- the checks below. Every number is range-checked so one bad biome cannot break world generation.
     engine.register_biome = function(def)
         if type(def) ~= "table" then
             return false, "expected a biome definition table"
@@ -176,8 +206,27 @@ function M.install(engine)
             heat_point = heat,
             humidity_point = humidity,
             y_min = y_min,
-            y_max = y_max
+            y_max = y_max,
+            parameters = {},
+            tags = type(def.tags) == "table" and def.tags or nil,
+            -- trees: names registered with trees.register (a tree is a JSON file in a mod); tree_chance = per column
+            trees = type(def.trees) == "table" and def.trees or nil,
+            tree_chance = finite(def.tree_chance) and def.tree_chance or 0.01
         }
+        -- extra climate axes: parameters = { fertility = {20, 60}, magic = 80 }  (a range or a single point)
+        if def.parameters ~= nil then
+            if type(def.parameters) ~= "table" then return false, "parameters must be a table" end
+            for axis, want in pairs(def.parameters) do
+                if type(axis) ~= "string" then return false, "parameter names must be strings" end
+                if finite(want) then
+                    biome.parameters[axis] = { want, want }
+                elseif type(want) == "table" and finite(want[1]) and finite(want[2]) and want[1] <= want[2] then
+                    biome.parameters[axis] = { want[1], want[2] }
+                else
+                    return false, "parameter '" .. axis .. "' must be a number or { min, max }"
+                end
+            end
+        end
 
         local index = biome_indices[biome.name]
         if index then
@@ -190,6 +239,7 @@ function M.install(engine)
         return true
     end
 
+    -- Turn the world seed into two small offsets in 0..1 that shift all the noise.
     local function update_seed(seed)
         world_seed = finite(seed) and seed or 0
         local s1 = sin(world_seed * 0.00137) * 10000
@@ -198,12 +248,15 @@ function M.install(engine)
         seed_offset_z = s2 - floor(s2)
     end
 
+    -- A repeatable "random" number in 0..1 for a grid point. `salt` makes each use (height, heat...) independent.
     local function hash(x, z, salt)
         local value = sin((x + seed_offset_x) * 12.9898 +
                           (z + seed_offset_z) * 78.233 + salt) * 43758.5453
         return value - floor(value)
     end
 
+    -- Smooth noise in 0..1: the four grid points around (x, z), blended with a smoothstep curve so there are no
+    -- sharp edges. Small multipliers on x and z (0.003) give broad features, big ones (0.02) give fine detail.
     local function value_noise(x, z, salt)
         local ix, iz = floor(x), floor(z)
         local fx, fz = x - ix, z - iz
@@ -218,6 +271,7 @@ function M.install(engine)
         return a + (b - a) * fz
     end
 
+    -- Ground height (1..254) of a column. v6 is gentler; v7 adds continents and mountain ridges.
     local function surface_height(x, z)
         local broad = value_noise(x * 0.003, z * 0.003, 17) - 0.5
         local detail = value_noise(x * 0.02, z * 0.02, 39) - 0.5
@@ -232,12 +286,55 @@ function M.install(engine)
         return max(1, min(254, floor(height)))
     end
 
+    -- Heat and humidity (0..100) of a column. Two noise scales are mixed: broad regions plus local variety.
     local function climate(x, z)
         local heat = value_noise(x * 0.0008, z * 0.0008, 101) * 0.7 +
                      value_noise(x * 0.003, z * 0.003, 103) * 0.3
         local humidity = value_noise(x * 0.0008, z * 0.0008, 211) * 0.7 +
                          value_noise(x * 0.003, z * 0.003, 223) * 0.3
         return heat * 100, humidity * 100
+    end
+
+    -- Extra climate axes, defined by mods: engine.register_climate("fertility", { scale = 600, octaves = 2, offset = 0 })
+    -- The value runs 0..100 like heat and humidity; biomes ask for it in `parameters`.
+    local axes = {}
+    engine.register_climate = function(name, def)
+        if type(name) ~= "string" or name == "" or name == "heat" or name == "humidity" then
+            return false, "climate name must be a new, non-empty string"
+        end
+        def = def or {}
+        local scale = finite(def.scale) and def.scale > 0 and def.scale or 800
+        axes[name] = {
+            scale = scale,
+            octaves = math.max(1, math.min(6, floor(finite(def.octaves) and def.octaves or 2))),
+            salt = finite(def.seed) and def.seed or (#name * 37 + 300),
+            offset = finite(def.offset) and def.offset or 0,
+            factor = finite(def.factor) and def.factor or 1,
+            fn = type(def.fn) == "function" and def.fn or nil   -- or compute it yourself: fn(x, z) -> 0..100
+        }
+        biomes_dirty = true
+        return true
+    end
+
+    local function axis_value(name, x, z)
+        local a = axes[name]
+        if not a then return nil end
+        if a.fn then return a.fn(x, z) end
+        local f, amp, total, sum = 1 / a.scale, 1, 0, 0
+        for o = 1, a.octaves do
+            total = total + value_noise(x * f, z * f, a.salt + o * 13) * amp
+            sum = sum + amp
+            f, amp = f * 2, amp * 0.5
+        end
+        local v = (total / sum) * 100 * a.factor + a.offset
+        return v < 0 and 0 or (v > 100 and 100 or v)
+    end
+
+    engine.get_climate = function(x, z)
+        local heat, humidity = climate(x, z)
+        local out = { heat = heat, humidity = humidity }
+        for name in pairs(axes) do out[name] = axis_value(name, x, z) end
+        return out
     end
 
     local function choose_biome(x, z)
@@ -250,6 +347,13 @@ function M.install(engine)
             local dh = heat - biome.heat_point
             local du = humidity - biome.humidity_point
             local score = dh * dh + du * du
+            for axis, range in pairs(biome.parameters) do
+                local v = axis_value(axis, x, z)
+                if v then
+                    local d = (v < range[1]) and (range[1] - v) or ((v > range[2]) and (v - range[2]) or 0)
+                    score = score + d * d
+                end
+            end
             if not best_score or score < best_score then
                 chosen, best_score = biome, score
             end
@@ -411,6 +515,26 @@ function M.install(engine)
                     end
                     if ids.water and height < 62 then
                         for y = height + 1, 62 do chunk:set_block(lx, y, lz, ids.water) end
+                    end
+                end
+            end
+            -- trees (biomes with `trees`): every trunk within reach of this chunk, from every chunk the same way
+            if type(trees) == "table" and trees.place_in_chunk then
+                for wx = chunk_x * 16 - 6, chunk_x * 16 + 21 do
+                    for wz = chunk_z * 16 - 6, chunk_z * 16 + 21 do
+                        local roll = hash(wx, wz, 3.3)
+                        if roll < 0.12 then
+                            local biome = choose_biome(wx, wz)
+                            local list = biome and biome.trees
+                            if list and #list > 0 and roll < biome.tree_chance then
+                                local height = surface_height(wx, wz)
+                                local ok = not (biome.ids.water and height < 62)
+                                if ok then
+                                    local name = list[1 + floor(hash(wx, wz, 4.4) * #list)]
+                                    pcall(trees.place_in_chunk, chunk, chunk_x, chunk_z, name, wx, height + 1, wz, world_seed)
+                                end
+                            end
+                        end
                     end
                 end
             end

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>11. Survival: health, hunger, digging - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html" class="active" aria-current="page"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="11-survival-health-hunger-digging">11. Survival: health, hunger, digging<a class="hash" href="#11-survival-health-hunger-digging" aria-label="Link to this section">#</a></h2>
+<p>The engine has the mechanics; <strong><code>mods/survival</code></strong> has the rules (health, hunger, armour, digging), and a game can tune or replace them:</p>
+<ul>
+<li>10 hearts and 10 hunger (with saturation)</li>
+<li>fall damage, drowning (with air bubbles) and lava damage</li>
+<li>regeneration and starvation</li>
+<li>no sprinting when hungry</li>
+<li>eating, a death screen and respawning</li>
+<li><code>/gamemode survival|creative</code></li>
+</ul>
+<p><a id="fn-engine-set_creative"></a><strong>Creative or survival:</strong> <code>engine.set_creative(bool)</code>.</p>
+<ul>
+<li>Creative: blocks break with one click, placing is free, and the creative menu opens.</li>
+<li>Survival: you <strong>hold</strong> to dig, with a crack overlay that darkens in stages. Placing uses one from the stack, and dug blocks go into the hotbar.</li>
+</ul>
+<p><a id="fn-engine-override_block"></a><strong>How long a block takes to dig</strong>, as <code>register_block</code> properties or with <code>engine.override_block(name, {...})</code> for blocks another mod made:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>property</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hardness</code></td>
+<td>seconds to dig by hand (0 = instant, -1 = can't be dug). If it's not set, the engine guesses from the name: dirt 0.6, logs 2, stone 1.5...</td>
+</tr>
+<tr>
+<td><code>tool</code></td>
+<td>the tool type that digs it fastest: <code>&quot;pickaxe&quot;</code>, <code>&quot;axe&quot;</code>, <code>&quot;shovel&quot;</code></td>
+</tr>
+<tr>
+<td><code>needs_tool</code></td>
+<td>without that tool it's 3.3× slower and drops nothing (stone, ores)</td>
+</tr>
+<tr>
+<td><code>harvest_level</code></td>
+<td>the lowest tool level that gets the drops (0 = any tool of the <code>tool</code> type, 2 = a level 2 tool...). A tool's level comes from its tier (the <a href="28b-tools.html#28b-tools">tools API</a>).</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>the name players see (&quot;Acacia Log&quot;). Without one the engine makes a name from the id, in the same word order (<code>log_acacia</code> -&gt; &quot;Log Acacia&quot;): give your blocks and items a <code>description</code>.</td>
+</tr>
+<tr>
+<td><code>groups</code></td>
+<td>what the block is, as <code>{ name = level }</code>: see <a href="28c-block-groups-and-hardness.html#28c-block-groups-and-hardness">groups</a></td>
+</tr>
+<tr>
+<td><code>drops</code></td>
+<td>what it gives (<code>&quot;&quot;</code> = nothing). By default it drops itself.</td>
+</tr>
+<tr>
+<td><code>tool_type</code>, <code>tool_speed</code></td>
+<td>on an <strong>item</strong>: it's a tool of that type, and digs that many times faster</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-lua">engine.register_block(&quot;iron_pickaxe&quot;, 1, 1, 1, &quot;iron_pickaxe.png&quot;, nil,
+    { inventory_image = &quot;iron_pickaxe.png&quot;, tool_type = &quot;pickaxe&quot;, tool_speed = 6 })
+engine.override_block(&quot;grass&quot;, { drops = &quot;dirt&quot; })           -- dug grass gives dirt
+</code></pre>
+<p><strong>Hooks:</strong></p>
+<ul>
+<li><a id="fn-hooks-get_dig_time"></a><code>get_dig_time(block, item)</code> returns seconds, to replace the rule.</li>
+<li><a id="fn-hooks-on_dig_block"></a><code>on_dig_block(x, y, z, block, item)</code> returns true if you handled the drops (random drops, XP...).</li>
+<li><a id="fn-hooks-on_player_click"></a><code>on_player_click(button)</code> returns true to use a click before digging or placing.</li>
+</ul>
+<p><strong>Player functions:</strong></p>
+<ul>
+<li><a id="fn-engine-get_player_state"></a><code>engine.get_player_state()</code> gives position, velocity, <code>on_ground</code>, <code>sprinting</code>, <code>sneaking</code>, <code>jumping</code>, <code>flying</code>, and <code>feet_fluid</code> / <code>head_fluid</code>.</li>
+<li><strong>Flying (creative):</strong> double-tap Jump to fly. Jump rises, Sneak sinks, Sprint flies faster (21.6 blocks/s instead of 10.9), and landing or double-tapping again stops it. <a id="fn-engine-is_flying"></a><a id="fn-engine-set_flying"></a><a id="fn-engine-set_fly_allowed"></a><code>engine.is_flying()</code>, <code>engine.set_flying(on)</code> (false outside creative) and <code>engine.set_fly_allowed(false)</code> (no flying, e.g. on a parkour map; <code>true</code> allows it again). On a server, only players in creative mode can fly: the server ignores flying from anyone else.</li>
+<li><a id="fn-engine-set_player_controls"></a><code>engine.set_player_controls{ move, jump, sprint, sneak }</code> blocks keys. Prediction and the server stay in sync.</li>
+<li><a id="fn-engine-add_player_velocity"></a><a id="fn-engine-set_player_position"></a><code>engine.set_player_position(x, y, z)</code>, <code>engine.add_player_velocity(...)</code>.</li>
+<li><a id="fn-engine-respawn_player"></a><code>engine.respawn_player(x, y, z)</code>. On a server, the server's spawn is used.</li>
+<li><a id="fn-engine-get_player_position"></a><code>engine.get_player_position()</code> returns x, y, z of the feet (a quicker form of <code>get_player_state</code>).</li>
+</ul>
+<p><strong>Game mode and blocks:</strong></p>
+<ul>
+<li><a id="fn-engine-is_creative"></a><code>engine.is_creative()</code> says which mode is on (<code>engine.set_creative(bool)</code> changes it).</li>
+<li><a id="fn-engine-get_dig_progress"></a><code>engine.get_dig_progress()</code> returns progress (0..1), x, y, z while a block is being dug in survival, or nil.</li>
+<li><a id="fn-engine-get_block_def"></a><code>engine.get_block_def(name)</code> returns <code>{ name, hardness, tool, needs_tool, drops, pick, tool_type, tool_speed, solid, item, has_sounds }</code>.</li>
+<li><a id="fn-engine-list_blocks"></a><code>engine.list_blocks()</code> returns the names of every registered block and item.</li>
+</ul>
+<p><strong>Saving and drawing:</strong></p>
+<ul>
+<li><a id="fn-engine-get_storage"></a><a id="fn-engine-set_storage"></a><code>engine.get_storage(key)</code> / <code>set_storage(key, text)</code> keep text with the world, like Luanti's mod storage.</li>
+<li><a id="fn-engine-find_texture"></a><code>engine.find_texture(name)</code> returns a picture's full path (or nil) without loading it.</li>
+<li><a id="fn-hooks-render_hud"></a><a id="fn-hotbar-get_rect"></a><a id="fn-ui-draw_image"></a><code>render_hud(W, H)</code> draws your HUD. <code>ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])</code> draws a picture, and <code>hotbar.get_rect(W, H)</code> says where the hotbar is.</li>
+</ul>
+<p><strong>Your own inventory screen:</strong></p>
+<ul>
+<li><a id="fn-hooks-toggle_main_inventory"></a><code>toggle_main_inventory()</code> returns true when it's now open. While it's open the engine frees the mouse, and Escape closes it.</li>
+<li><a id="fn-engine-is_inventory_open"></a><a id="fn-hooks-render_inventory"></a><code>render_inventory(W, H)</code> draws it, with all the <code>ui.*</code> functions. <code>engine.is_inventory_open()</code> says whether it's showing.</li>
+<li><a id="fn-hooks-handle_inventory_click"></a>Clicks arrive in <code>handle_inventory_click(mx, my, W, H, button, shift)</code>.</li>
+<li><a id="fn-engine-set_inventory_open"></a><code>engine.set_inventory_open(bool)</code> closes it from Lua.</li>
+<li><a id="fn-hooks-on_hotbar_full"></a><code>on_hotbar_full(item, count)</code> takes items that don't fit in the hotbar.</li>
+</ul>
+<p><a id="fn-survival-inventory-add"></a>The survival mod has a complete one, drawn on the game's inventory picture (<code>survival_inventory.png</code>, or <code>inventory.png</code> to use your own). It has 8 equipment slots, a 2×2 crafting grid with its output, a bin, 27 storage slots and the hotbar, with click, right-click and shift-click. Other mods can use <code>survival.inventory.add(item, count)</code> (returns how many didn't fit), <a id="fn-survival-inventory-get"></a><a id="fn-survival-inventory-set"></a><a id="fn-survival-inventory-clear"></a><a id="fn-survival-inventory-size"></a><a id="fn-survival-inventory-is_open"></a><code>get(i)</code>, <code>set(i, item, count)</code>, <code>clear()</code>, <code>size()</code> and <code>is_open()</code>. <a id="fn-survival-inventory-pick"></a><code>survival.inventory.pick(item)</code> puts an item from the inventory in the player's hand, by the pick block rules below (returns false if they don't have it).</p>
+<p><a id="fn-engine-set_dig_crack_texture"></a><strong>The crack picture:</strong> <code>engine.set_dig_crack_texture(file [, stages])</code> takes a vertical strip of squares. Leave out <code>stages</code> to count them from the picture. A game's <code>crack_anylength.png</code>, Luanti's name for it, is used automatically.</p>
+<p><strong>Pictures are found by file name, Luanti style.</strong> At startup the engine indexes every <code>.png</code> in the game's folder and the mods folders, so <code>&quot;heart_bg.png&quot;</code> works wherever that file is: any mod, any subfolder, any capitalisation. A mod's own folder is checked first, so if two mods have a file with the same name, give yours a name only your mod uses (the survival mod's defaults are <code>survival_*.png</code>).</p>
+<p><strong>Survival mod API:</strong></p>
+<ul>
+<li><a id="fn-survival-damage"></a><a id="fn-survival-feed"></a><a id="fn-survival-heal"></a><code>survival.damage(amount, reason)</code>, <code>heal</code>, <code>feed</code></li>
+<li><a id="fn-survival-register_food"></a><code>survival.register_food(item, food, saturation)</code></li>
+<li><a id="fn-survival-on_damage"></a><a id="fn-survival-on_death"></a><a id="fn-survival-on_respawn"></a><code>survival.on_damage</code>, <code>on_death</code>, <code>on_respawn</code></li>
+<li><a id="fn-survival-set_mode"></a><a id="fn-survival-settings"></a><code>survival.set_mode</code>, and <code>survival.settings</code> (max health, fall distance, keep inventory, lava damage...)</li>
+<li><a id="fn-survival-get_hp"></a><a id="fn-survival-get_food"></a><a id="fn-survival-get_air"></a><a id="fn-survival-is_dead"></a><a id="fn-survival-get_mode"></a><code>survival.get_hp()</code>, <code>get_food()</code>, <code>get_air()</code>, <code>is_dead()</code>, <code>get_mode()</code>: read the player's state</li>
+<li><a id="fn-survival-set_armor"></a><a id="fn-survival-get_armor"></a><code>survival.set_armor(points)</code>, <code>get_armor()</code>: armour points for an armour mod; each point blocks 4% of damage</li>
+<li><a id="fn-survival-respawn"></a><code>survival.respawn()</code>: bring the player back at the world's spawn</li>
+<li><a id="fn-survival-register_craft"></a><code>survival.register_craft({ output = &quot;planks&quot;, count = 4, recipe = { { &quot;log_oak&quot; } } })</code>: a crafting recipe (rows of item names; mirrored shapes match too). Recipes up to 2×2 work in the inventory; anything up to 3×3 needs a workbench. Use <code>type = &quot;shapeless&quot;, recipe = { &quot;a&quot;, &quot;b&quot; }</code> for any arrangement. Shift-clicking the output crafts as many as possible.</li>
+<li><a id="fn-survival-register_workbench"></a><code>survival.register_workbench(&quot;my_table&quot;)</code>: right-clicking that block opens the 3×3 crafting screen (<code>survival_workbench.png</code>, or <code>workbench_gui.png</code> to use your own). Craft &amp; Ruin's <code>workbench</code> is made from 4 planks. Sneak + right-click with a block in hand places it against the workbench instead.</li>
+<li><a id="fn-survival-register_equipment"></a><a id="fn-survival-on_equip"></a><code>survival.register_equipment(&quot;iron_helmet&quot;, &quot;head&quot;, { armor = 2 })</code>: which items go in which equipment slot. Slots are <code>pet</code>, <code>head</code>, <code>glove_left</code>, <code>chest</code>, <code>glove_right</code>, <code>feet</code>, <code>legs</code> and <code>backpack</code>. Armour from everything worn is added up automatically. <code>survival.on_equip(function(slot, item) end)</code> runs when something is put on or taken off, and <code>survival.inventory.get_equipment(slot)</code> reads a slot.</li>
+</ul>
+
+<nav class="prevnext"><a class="prev" href="10-light.html"><small>Previous</small>10. Light</a><a class="next" href="12-sound.html"><small>Next</small>12. Sound</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

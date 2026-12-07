@@ -1,6 +1,8 @@
 #ifndef TYPES_H
 #define TYPES_H
 
+#include <vector>
+#include <algorithm>
 #include <glm/glm.hpp>
 #include <string>
 #include <cstdint>
@@ -62,6 +64,7 @@ struct BlockProperty {
     FaceDefinition faces[6]; // 0: +X, 1: -X, 2: +Y (Top), 3: -Y (Bottom), 4: +Z, 5: -Z
     bool isTransparent = false;
     bool isCutout = false;   // Alpha-tested (leaves, plants): opaque pass, shader discards transparent texels
+    bool isLeaves = false;   // waves like leaves (BlockDefs.cpp): "Fast leaves" hides the faces between them
     bool isWalkable = true;
     bool isSelectable = true;
     bool hasSelectionBox = false;   // selection_box (SelectionBox.h): aim at, and outline, only this part of the cell
@@ -138,9 +141,21 @@ struct BlockProperty {
     // block's 3D cube / face texture. Used for tools and items (stick, hoe, scythe...).
     std::string inventoryImage = "";
     int inventoryLayer = -1;      // texture array layer of inventoryImage (-1 = none)
+    // draw_images = { "bow_pull_0.png", ... }, draw_time = 1.0: while this item is held with right-click (a bow being drawn)
+    // the picture steps through these by how far the draw has got, in the hotbar, the hand and the dropped/third-person view.
+    std::vector<int> drawLayers;
+    float drawTime = 1.0f;
 
     // --- Custom 3D Model Support (.b3d files) ---
     std::string modelPath = "";
+    std::vector<std::string> modelByMeta;   // model_by_meta: the model for each meta value ("" = modelPath); lets ONE block have many looks
+    // Neighbour-aware models (fences, walls, wires, panes): `model` is the centre; one arm is drawn towards each side that has
+    // a neighbour this block joins. connectsTo: block names, "solid" (any full opaque block) or labels other blocks carry in `joins`.
+    std::vector<std::string> connectsTo;
+    std::string joins;                       // the label this block carries for other blocks' connects_to
+    std::string connectModel;                // one arm, written pointing north (-z); turned for east / south / west / up / down
+    std::string connectModels[6];            // an arm of its own per side: north east south west up down ("" = connect_model)
+    bool connects() const { return !connectsTo.empty(); }
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;
 
@@ -157,5 +172,19 @@ struct BlockProperty {
 
 // Keep an alias if other files expect BlockType
 using BlockType = BlockProperty;
+
+
+// What the right button is holding right now (set each frame by the game loop): the item name and for how long.
+inline std::string g_HeldPullItem;
+inline float g_HeldPullSeconds = 0.0f;
+// The picture layer to draw for an item: its inventory image, or while it is being drawn, the matching draw stage.
+inline int pictureLayerOf(const BlockProperty& p) {
+    if (!p.drawLayers.empty() && g_HeldPullSeconds > 0.02f && g_HeldPullItem == p.name) {
+        const float f = std::min(1.0f, g_HeldPullSeconds / (p.drawTime > 0.05f ? p.drawTime : 1.0f));
+        const int n = static_cast<int>(p.drawLayers.size());
+        return p.drawLayers[std::min(n - 1, static_cast<int>(f * n))];
+    }
+    return p.inventoryLayer;
+}
 
 #endif // TYPES_H

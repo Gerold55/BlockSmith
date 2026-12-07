@@ -25,10 +25,20 @@ struct MoveInput {
 // Movement keys the player may use (all by default); set with engine.set_player_controls
 extern uint8_t g_MoveKeyMask;
 
+// Multipliers mods can set (status effects: speed, jump boost, slow falling). 1 = normal.
+// The server keeps one per player and sends it with every position acknowledgement, so the client moves the same way.
+struct PhysicsMul {
+    float speed = 1.0f;     // walking, sprinting, sneaking, swimming speed
+    float jump = 1.0f;      // jump take-off speed
+    float gravity = 1.0f;   // 0 = floats, 0.2 = slow falling
+};
+extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
+
 struct MoveState {
     glm::vec3 position{0.0f};
     glm::vec3 velocity{0.0f};
     bool grounded = false;
+    PhysicsMul phys;
 };
 
 // Longest step allowed (longer frames are cut to this, on both client and server).

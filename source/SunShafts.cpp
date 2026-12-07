@@ -38,7 +38,7 @@ void main() {
     float maxDist = camWet ? 24.0 : 48.0;                  // (under water you can't see far)
     if (sky) dist = maxDist;
     dist = min(dist, maxDist);
-    const int kSteps = 20;
+    const int kSteps = 16;
     float stepLen = dist / float(kSteps);
     // interleaved gradient noise: an even spread of start points from pixel to pixel, which the
     // soft upscale below smooths into clean beams (no blotches)
@@ -58,7 +58,7 @@ void main() {
         ivec3 cell = ivec3(floor(p));
         float o = voxOpacity(cell);
         if (o > 0.9) break;                                 // inside a block: nothing past it
-        float T = voxTransmittance(p, p + sunDir * 80.0, 32);
+        float T = voxTransmittance(p, p + sunDir * 80.0, 24);
         if (abs(o - 0.094118) < 0.002) {
             // in water: blue-green beams, dimmer the deeper they are and the more water
             // between them and the eye

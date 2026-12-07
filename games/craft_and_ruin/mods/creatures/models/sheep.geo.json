@@ -1,0 +1,414 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.sheep",
+    "texture_width": 80,
+    "texture_height": 64,
+    "visible_bounds_width": 3,
+    "visible_bounds_height": 2.5,
+    "visible_bounds_offset": [
+     0,
+     0.75,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "body",
+     "parent": "root",
+     "pivot": [
+      0,
+      12,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -4,
+        12,
+        -8
+       ],
+       "size": [
+        8,
+        6,
+        16
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_body",
+     "parent": "body",
+     "pivot": [
+      0,
+      12,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -4,
+        12,
+        -8
+       ],
+       "size": [
+        8,
+        6,
+        16
+       ],
+       "uv": [
+        0,
+        42
+       ],
+       "inflate": 1.75
+      }
+     ]
+    },
+    {
+     "name": "head",
+     "parent": "body",
+     "pivot": [
+      0,
+      18,
+      -8
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -3,
+        15,
+        -14
+       ],
+       "size": [
+        6,
+        6,
+        8
+       ],
+       "uv": [
+        0,
+        24
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_head",
+     "parent": "head",
+     "pivot": [
+      0,
+      18,
+      -8
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -3,
+        15,
+        -11
+       ],
+       "size": [
+        6,
+        6,
+        6
+       ],
+       "uv": [
+        50,
+        0
+       ],
+       "inflate": 0.6
+      }
+     ]
+    },
+    {
+     "name": "ear_left",
+     "parent": "head",
+     "pivot": [
+      3,
+      20,
+      -10
+     ],
+     "cubes": [
+      {
+       "origin": [
+        3,
+        20,
+        -11
+       ],
+       "size": [
+        3,
+        1,
+        2
+       ],
+       "uv": [
+        66,
+        14
+       ]
+      }
+     ]
+    },
+    {
+     "name": "ear_right",
+     "parent": "head",
+     "pivot": [
+      -3,
+      20,
+      -10
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -6,
+        20,
+        -11
+       ],
+       "size": [
+        3,
+        1,
+        2
+       ],
+       "uv": [
+        66,
+        14
+       ],
+       "mirror": true
+      }
+     ]
+    },
+    {
+     "name": "leg_front_right",
+     "parent": "body",
+     "pivot": [
+      -3,
+      12,
+      -5
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -5,
+        0,
+        -7
+       ],
+       "size": [
+        4,
+        12,
+        4
+       ],
+       "uv": [
+        30,
+        24
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_leg_front_right",
+     "parent": "leg_front_right",
+     "pivot": [
+      -3,
+      12,
+      -5
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -5,
+        6,
+        -7
+       ],
+       "size": [
+        4,
+        6,
+        4
+       ],
+       "uv": [
+        50,
+        14
+       ],
+       "inflate": 0.5
+      }
+     ]
+    },
+    {
+     "name": "leg_front_left",
+     "parent": "body",
+     "pivot": [
+      3,
+      12,
+      -5
+     ],
+     "cubes": [
+      {
+       "origin": [
+        1,
+        0,
+        -7
+       ],
+       "size": [
+        4,
+        12,
+        4
+       ],
+       "uv": [
+        30,
+        24
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_leg_front_left",
+     "parent": "leg_front_left",
+     "pivot": [
+      3,
+      12,
+      -5
+     ],
+     "cubes": [
+      {
+       "origin": [
+        1,
+        6,
+        -7
+       ],
+       "size": [
+        4,
+        6,
+        4
+       ],
+       "uv": [
+        50,
+        14
+       ],
+       "inflate": 0.5
+      }
+     ]
+    },
+    {
+     "name": "leg_back_right",
+     "parent": "body",
+     "pivot": [
+      -3,
+      12,
+      6
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -5,
+        0,
+        4
+       ],
+       "size": [
+        4,
+        12,
+        4
+       ],
+       "uv": [
+        30,
+        24
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_leg_back_right",
+     "parent": "leg_back_right",
+     "pivot": [
+      -3,
+      12,
+      6
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -5,
+        6,
+        4
+       ],
+       "size": [
+        4,
+        6,
+        4
+       ],
+       "uv": [
+        50,
+        14
+       ],
+       "inflate": 0.5
+      }
+     ]
+    },
+    {
+     "name": "leg_back_left",
+     "parent": "body",
+     "pivot": [
+      3,
+      12,
+      6
+     ],
+     "cubes": [
+      {
+       "origin": [
+        1,
+        0,
+        4
+       ],
+       "size": [
+        4,
+        12,
+        4
+       ],
+       "uv": [
+        30,
+        24
+       ]
+      }
+     ]
+    },
+    {
+     "name": "wool_leg_back_left",
+     "parent": "leg_back_left",
+     "pivot": [
+      3,
+      12,
+      6
+     ],
+     "cubes": [
+      {
+       "origin": [
+        1,
+        6,
+        4
+       ],
+       "size": [
+        4,
+        6,
+        4
+       ],
+       "uv": [
+        50,
+        14
+       ],
+       "inflate": 0.5
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

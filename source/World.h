@@ -166,6 +166,10 @@ public:
 
     void setBlockAt(const glm::ivec3& loc, BlockId blockId);
 
+    // Told after every change of a block or its metadata made through the setters below (BlockUpdates.h listens: neighbour
+    // updates, observers). (position, old id, old meta, new id, new meta). Must be quick and must not edit the world.
+    std::function<void(const glm::ivec3&, BlockId, uint8_t, BlockId, uint8_t)> onBlockChanged;
+
     uint8_t getMetadataAt(const glm::ivec3& loc) const;
     void setMetadataAt(const glm::ivec3& loc, uint8_t meta);
     // Block and metadata in one change (one network update, one remesh).
@@ -310,6 +314,7 @@ private:
 
     ChunkData* chunkAt(const glm::ivec3& loc) const;
     void markDirty(int cx, int cz);
+    void remeshIfChiseled(const glm::ivec3& loc, bool skinChanged = false);   // (ChiselShape.h)
     void markBlockChanged(const glm::ivec3& loc);
     void markModified(const glm::ivec3& loc);
 

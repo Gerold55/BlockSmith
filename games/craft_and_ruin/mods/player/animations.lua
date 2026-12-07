@@ -142,16 +142,18 @@ if chat and chat.register_command then
     chat.register_command("sleep", "/sleep", "Lie down with your eyes shut; move to get up")
     chat.register_command("stand", "/stand", "Get up again")
 end
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply, ...)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, arg = text:match("^(%S+)%s*(%S*)")
     if engine.is_server and engine.is_server() then cmd = nil end
     if cmd == "sit" then player_anim.sit(arg ~= "" and arg or nil); return true end
     if cmd == "sleep" or cmd == "lay" or cmd == "lie" then player_anim.sleep(); return true end
     if cmd == "stand" then player_anim.stand(); return true end
-    if previous_command then return previous_command(text, player, is_operator, reply, ...) end
     return false
-end
+end)
 
 -- Eating (the survival mod) plays "eat" for a moment; getting hurt plays "hurt"
 local hooked, last_hp = false, nil

@@ -1194,7 +1194,8 @@ void World::noteFluidChange(const glm::ivec3& loc) {
 // Air, a fluid, or something you walk through (grass, flowers, torches - they're crushed)
 bool World::canFallInto(const glm::ivec3& p) const {
     if (p.y < 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) return false;   // unloaded: wait
-    const BlockId id = getBlockAt(p);
+    const BlockId id = getBlockAt(p);
+
     if (id == 0) return true;
     if (FluidRegistry::get().forBlock(id)) return true;
     return !BlockRegistry::getInstance().getBlock(id).isWalkable;
@@ -1209,7 +1210,8 @@ std::vector<World::FallingInfo> World::fallingBlocks() const {
     return out;
 }
 
-void World::addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta) {
+void World::addFallingVisual(const glm::ivec3& cell, BlockId id, uint8_t meta) {
+
     if (m_falling.size() >= 4096 || id == 0) return;
     m_falling.push_back(FallingBlock{ cell.x, cell.z, static_cast<float>(cell.y), 0.0f, id, meta, true, 0.0f });
 }
@@ -1269,7 +1271,8 @@ void World::updateFalling(float dt) {
         checks.swap(m_fallChecks);
         for (const auto& p : checks) {
             if (p.y <= 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) continue;
-            const BlockId id = getBlockAt(p);
+            const BlockId id = getBlockAt(p);
+
             if (id == 0 || !reg.getBlock(id).hasGravity) continue;
             if (!canFallInto(p + glm::ivec3(0, -1, 0))) continue;
             if (m_falling.size() >= 4096) break;
@@ -1311,7 +1314,8 @@ void World::finishFalling() {
 // Block and metadata access
 // ---------------------------------------------------------------------------
 
-BlockId World::getBlockAt(const glm::ivec3& loc) const {
+BlockId World::getBlockAt(const glm::ivec3& loc) const {
+
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return 0;
     const ChunkData* chunk = chunkAt(loc);
     if (!chunk) return 0;
@@ -1319,7 +1323,8 @@ BlockId World::getBlockAt(const glm::ivec3& loc) const {
                            positiveMod(loc.z, CHUNK_WIDTH));
 }
 
-void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
+void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
+
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
@@ -1338,6 +1343,7 @@ void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
     markModified(loc);
     noteFluidChange(loc);
     recordChange(loc);
+    if (onBlockChanged) onBlockChanged(loc, oldId, oldMeta, blockId, chunk->getMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH)));
     multipartChanged(loc, oldId, oldMeta);
 }
 
@@ -1349,7 +1355,8 @@ uint8_t World::getMetadataAt(const glm::ivec3& loc) const {
                               positiveMod(loc.z, CHUNK_WIDTH));
 }
 
-void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta) {
+void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta) {
+
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
@@ -1361,6 +1368,7 @@ void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t m
     markModified(loc);
     noteFluidChange(loc);
     recordChange(loc);
+    if (onBlockChanged) onBlockChanged(loc, oldId, oldMeta, blockId, meta);
     multipartChanged(loc, oldId, oldMeta);
 }
 
@@ -1451,12 +1459,17 @@ void World::setMetadataAt(const glm::ivec3& loc, uint8_t meta) {
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
 
+    const uint8_t oldMeta = chunk->getMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
     chunk->setMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y,
                        positiveMod(loc.z, CHUNK_WIDTH), meta);
     markBlockChanged(loc);
     markModified(loc);
     noteFluidChange(loc);    // (a slab or stairs may have been waterlogged or drained)
     recordChange(loc);
+    if (onBlockChanged && oldMeta != meta) {
+        const BlockId cur = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+        onBlockChanged(loc, cur, oldMeta, cur, meta);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1483,7 +1496,9 @@ bool World::setBlockTextAt(const glm::ivec3& loc, const BlockText& text) {
         for (auto& l : side->lines) if (l.size() > BlockText::kMaxLineBytes) l.resize(BlockText::kMaxLineBytes);
         side->color &= 0xFFFFFF;
     }
+    const bool hadSkin = !skinName(c->getText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH))).empty();
     c->setText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), t);
+    remeshIfChiseled(loc, hadSkin || !skinName(&t).empty());
     if (!m_remote) markModified(loc);
     if (m_recordChanges) m_textChanges.push_back(loc);
     return true;
@@ -1492,7 +1507,9 @@ bool World::setBlockTextAt(const glm::ivec3& loc, const BlockText& text) {
 bool World::clearBlockTextAt(const glm::ivec3& loc) {
     ChunkData* c = chunkAt(loc);
     if (!c || !getBlockTextAt(loc)) return false;
+    const bool hadSkin = !skinName(getBlockTextAt(loc)).empty();
     c->clearText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    remeshIfChiseled(loc, hadSkin);
     if (!m_remote) markModified(loc);
     if (m_recordChanges) m_textChanges.push_back(loc);
     return true;
@@ -1523,8 +1540,18 @@ bool World::clearBlockDataAt(const glm::ivec3& loc) {
 void World::applyNetworkText(const glm::ivec3& loc, const BlockText* text) {
     ChunkData* c = chunkAt(loc);
     if (!c) return;
+    const bool hadSkin = !skinName(c->getText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH))).empty();
     if (text) c->setText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), *text);
     else c->clearText(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
+    remeshIfChiseled(loc, hadSkin || (text && !skinName(text).empty()));
+}
+
+// A chiseled block's shape is its text (ChiselShape.h): when that changes, the chunk is drawn again
+// (and a block wearing a skin, ChunkData.h skinName: `skinChanged` says the skin was or is set)
+void World::remeshIfChiseled(const glm::ivec3& loc, bool skinChanged) {
+    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
+    const BlockId id = getBlockAt(loc);
+    if (id != 0 && (skinChanged || BlockRegistry::getInstance().getBlock(id).pattern == "chisel")) markBlockChanged(loc);
 }
 
 std::vector<World::BlockChange> World::takeBlockChanges() {
@@ -1568,7 +1595,8 @@ void World::removeChunk(int cx, int cz) {
     chunks.erase(it);
 }
 
-void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
+void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
+
     if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     // A falling block of ours (shown since the server said it started falling) has landed here:
     // the real block takes over from the moving copy
@@ -1587,7 +1615,8 @@ void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
     const int lx = positiveMod(loc.x, CHUNK_WIDTH);
     const int lz = positiveMod(loc.z, CHUNK_WIDTH);
     if (chunk->getLocalBlock(lx, loc.y, lz) == id && chunk->getLocalMetadata(lx, loc.y, lz) == meta) return;
-    const BlockId oldId = chunk->getLocalBlock(lx, loc.y, lz);
+    const BlockId oldId = chunk->getLocalBlock(lx, loc.y, lz);
+
     chunk->setBlockWithMeta(lx, loc.y, lz, id, meta);
     lightBlockChanged(loc, oldId);
     markBlockChanged(loc);
@@ -1617,7 +1646,8 @@ float World::areaLoadProgress(const glm::vec3& pos, int radius) const {
 // First air block above the highest walkable block in this column, or -1 if none is loaded.
 int World::groundHeightAt(int x, int z) const {
     for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
-        const BlockId id = getBlockAt(glm::ivec3(x, y, z));
+        const BlockId id = getBlockAt(glm::ivec3(x, y, z));
+
         if (id == 0) continue;
         if (BlockRegistry::getInstance().getBlock(id).isWalkable) {
             return y + 1;
@@ -1666,7 +1696,8 @@ void World::lightChunkAdded(ChunkData& chunk) {
     markLightTouched();
 }
 
-void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
+void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
+
     if (!m_light) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk || !chunk->hasLight()) return;

@@ -163,8 +163,9 @@ local function update_view()
 end
 
 -- Hooks (each keeps any other mod's version working)
-local previous_shared = on_shared_changed
-function on_shared_changed(key, value)
+events.on("shared_changed", function(e)
+    local key = e.key
+    local value = e.value
     if key == "aurora" then
         local was = state.active
         local s, p = value:match("^on;([%d%.]+);(%d+)")
@@ -179,30 +180,30 @@ function on_shared_changed(key, value)
             end
         end
     end
-    if previous_shared then return previous_shared(key, value) end
-end
+end)
 
 local check = 0
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
     check = check - dt
     if check > 0 then return end
     check = 2                                   -- (every 2 seconds is plenty)
     if authority() then decide() end
     update_view()                               -- (walking into or out of where it's seen)
-end
+end)
 
 -- /aurora [on [palette] | off]: see or change tonight's aurora
 if chat and chat.register_command then
     chat.register_command("aurora", "/aurora [on [palette] | off]", "Show or change tonight's aurora")
 end
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local args = {}
     for w in text:gmatch("%S+") do args[#args + 1] = w end
     if args[1] ~= "aurora" then
-        if previous_command then return previous_command(text, player, is_operator, reply) end
         return false
     end
     if not authority() then return false end           -- joined: the server answers
@@ -221,4 +222,4 @@ function on_chat_command(text, player, is_operator, reply)
         say("/aurora [on [palette] | off]")
     end
     return true
-end
+end)

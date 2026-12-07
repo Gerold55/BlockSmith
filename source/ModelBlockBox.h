@@ -12,7 +12,13 @@ namespace modelblock {
 inline void box(const BlockProperty& p, uint8_t meta, glm::vec3& mn, glm::vec3& mx) {
     mn = p.selMin; mx = p.selMax;
     if (p.modelPath.empty() || (p.rotation != 4 && p.rotation != 5)) return;
-    if (p.rotation == 5 && meta > 3) return;      // (facing_all: up and down aren't turns)
+    if (p.rotation == 5 && meta > 3) {            // facing_all: 4 = looks up, 5 = looks down (the same tip the model is drawn with)
+        if (meta > 5) return;
+        const float y0 = mn.y - 0.5f, y1 = mx.y - 0.5f, z0 = mn.z - 0.5f, z1 = mx.z - 0.5f;
+        if (meta == 4) { mn.y = -z1 + 0.5f; mx.y = -z0 + 0.5f; mn.z = y0 + 0.5f; mx.z = y1 + 0.5f; }
+        else           { mn.y = z0 + 0.5f;  mx.y = z1 + 0.5f;  mn.z = -y1 + 0.5f; mx.z = -y0 + 0.5f; }
+        return;
+    }
     // (facing: only the low two bits turn it - the rest can be a part's own state)
     for (int k = 0; k < (meta & 3); ++k) {
         // a quarter turn about the cell's middle: (dx, dz) -> (-dz, dx)

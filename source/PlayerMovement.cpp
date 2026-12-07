@@ -7,6 +7,8 @@
 #include <cmath>
 
 // Moved here from Player::update unchanged, so singleplayer movement feels exactly the same.
+PhysicsMul g_LocalPhysics;
+
 void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, const World& world) {
     if (deltaTime > kMaxMoveStep) deltaTime = kMaxMoveStep;
     if (deltaTime <= 0.0f) return;
@@ -20,7 +22,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     int headX = static_cast<int>(std::floor(position.x));
     int headY = static_cast<int>(std::floor(position.y + 1.0f));
     int headZ = static_cast<int>(std::floor(position.z));
-    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
+    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
+
     FluidRegistry::get().ensureFresh();
     if (const FluidDef* fluid = FluidRegistry::get().forBlock(blockAtHead)) {
         if (fluid->swimmable) {
@@ -28,7 +31,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             swimSpeed = fluid->swimSpeed;
         }
     }
-    auto isFluidBlock = [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; };
+    auto isFluidBlock = [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; };
+
     // The legs are in a swimmable fluid but the chest is not: at the surface, or wading. (The check above is a block
     // above the feet, so at the surface it already says "not in water" while the feet are still a block below it.)
     bool legsInFluid = false;
@@ -71,6 +75,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     } else if (!inWater && keySprint) {
         speed = 7.0f;
     }
+    speed *= std::clamp(state.phys.speed, 0.0f, 10.0f);
 
     if (glm::length(moveDir) > 0.0f) {
         moveDir = glm::normalize(moveDir);
@@ -100,13 +105,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             velocity.y = -3.0f;             // swim down
         }
     } else {
-        float gravity = -22.0f * world.dimensionType().gravity;   // (a dimension's own gravity)
+        float gravity = -22.0f * world.dimensionType().gravity * std::clamp(state.phys.gravity, -2.0f, 4.0f);   // (a dimension's own gravity)
         if (!grounded) {
             velocity.y += gravity * deltaTime;
         }
 
         if (keyJump && grounded) {
-            velocity.y = 8.0f;
+            velocity.y = 8.0f * std::clamp(state.phys.jump, 0.0f, 4.0f);
             grounded = false;
         } else if (keyJump && legsInFluid) {
             // At the surface: a strong kick that climbs out of the water onto a ledge (like Minecraft), instead of

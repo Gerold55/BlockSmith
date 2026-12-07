@@ -32,7 +32,7 @@ advancements = advancements or {}
 
 local ok_json, json = pcall(require, "json")
 if not ok_json then json = nil end
-if not engine.read_mod_file and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
+if rawget(engine, "read_mod_file") == nil and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
 
 local defs, order = {}, {}
 local by_trigger = {}            -- trigger -> { { id =, crit =, cond = }, ... }

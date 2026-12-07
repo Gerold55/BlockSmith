@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>13. Models - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html" class="active" aria-current="page"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="13-models">13. Models<a class="hash" href="#13-models" aria-label="Link to this section">#</a></h2>
+<p><a id="fn-engine-add_model"></a><a id="fn-engine-load_model"></a><a id="fn-engine-move_model"></a><a id="fn-engine-remove_model"></a><a id="fn-engine-set_model_visible"></a></p>
+<pre><code class="language-lua">local cow = engine.load_model(&quot;cow.bbmodel&quot; [, &quot;cow.png&quot; [, scale]])   -- .bbmodel, .json (Bedrock) or .b3d (Luanti)
+local id = engine.add_model(cow, x, y, z [, yaw [, scale]])          -- x, y, z = feet
+engine.move_model(id, x, y, z [, yaw])
+engine.set_model_visible(id, bool)
+engine.remove_model(id)
+</code></pre>
+<ul>
+<li><strong>Units:</strong> <code>yaw</code> is in degrees; 0 faces +x (east) and 90 faces +z.</li>
+<li><strong>Texture:</strong> for a <code>.bbmodel</code>, leave it out to use the picture saved inside the file. Give one to use another (a different skin on the same model): it replaces the file's first picture.</li>
+<li><strong>One pose per model:</strong> every copy placed with <code>add_model</code> shares the loaded model's pose. Load the model again for copies that animate separately.</li>
+</ul>
+<p><strong>Moving bones:</strong></p>
+<ul>
+<li><a id="fn-model-get_bone"></a><code>model:get_bone(name)</code> returns a bone, or nil.</li>
+<li><a id="fn-bone-set_rotation"></a><a id="fn-bone-get_rotation"></a><code>bone:set_rotation(x, y, z)</code> / <code>bone:get_rotation()</code>: degrees, relative to the model file's pose. For a Blockbench/Bedrock model these are Blockbench's numbers and behave exactly as Blockbench shows them:
+<ul>
+<li>an arm or leg at -X swings forward;</li>
+<li>a knee (lower leg) at +X bends back, and an elbow (lower arm) at -X bends forward;</li>
+<li>a head or body at +X leans or looks down;</li>
+<li>the right arm goes out to the side at +Z, the left at -Z.</li>
+</ul>
+</li>
+<li><a id="fn-bone-set_position"></a><code>bone:set_position(x, y, z)</code>: an offset from where the model file puts the bone, in the model's own coordinates, so the model's scale applies to it. For a Blockbench/Bedrock <code>.json</code> model, 1 is one block (its cubes' pixels are already divided by 16). For a <code>.b3d</code> model it's the file's units, shrunk by the model's scale (0.1 by default, so 10 units = 1 block). <code>model:reset_pose()</code> sets it back to 0; the file's own positions are never lost.</li>
+<li><a id="fn-model-reset_pose"></a><code>model:reset_pose()</code> puts every bone back to the model file's pose.</li>
+<li><a id="fn-model-is_loaded"></a><code>model:is_loaded()</code> is false when the file was missing or couldn't be read. <code>engine.load_model</code> still returns a model then, which draws nothing, so check this before relying on it. <code>g_PlayerModel</code> is the model drawn as the player in third person (F5). If it's nil or not loaded, the console says so once: <code>[Player] Third person: no player model to draw: ...</code>.</li>
+</ul>
+<p><a id="bbmodel"></a><strong>Blockbench files (<code>.bbmodel</code>).</strong> The file Blockbench saves (<em>File &gt; Save Model</em>) loads as it is, with no exporting. Its pictures and animations come with it:</p>
+<pre><code class="language-lua">local cow = engine.load_model(&quot;cow.bbmodel&quot;)          -- shapes and pictures
+local anims = engine.load_animations(&quot;cow.bbmodel&quot;)   -- the animations saved in it
+</code></pre>
+<ul>
+<li><strong>What's read:</strong>
+<ul>
+<li>cubes, at any angle, with box UV or per-face UV, inflate, mirrored UV and faces turned 90/180/270;</li>
+<li>groups, which become bones, named as in Blockbench's outliner (two groups with the same name: the second gets <code>_2</code>);</li>
+<li>free-form mesh elements, with triangles and four-sided faces;</li>
+<li>several pictures per model, each face drawn with its own.</li>
+</ul>
+</li>
+<li><strong>What's skipped:</strong> locators and null objects, and faces made see-through in Blockbench (they're not drawn). Cubes outside any group go in a bone called <code>bb_main</code>, as Blockbench's export does.</li>
+<li><strong>Pictures</strong> saved inside the file are read as pictures only: PNG, at most 4096 pixels a side and 8 MB. A picture that isn't inside the file (saved as a link to a file) is looked for by its file name, like any other model picture, so put it in your mod's <code>textures/</code> folder. If it can't be found, its faces use the first picture.</li>
+<li><strong>Animations:</strong>
+<ul>
+<li>keyframes are <code>linear</code>, <code>catmullrom</code>, <code>step</code> or <code>bezier</code> (Blockbench's curves, handles and all);</li>
+<li><em>Loop</em> loops, <em>Hold on last frame</em> and <em>Play once</em> stop at the end;</li>
+<li>the animation's length is the one set in Blockbench;</li>
+<li>sound, particle and instruction keyframes are skipped.</li>
+</ul>
+</li>
+<li><strong>Java block models</strong> made in Blockbench are moved so the middle of the block is where the model stands.</li>
+<li>It looks and moves exactly as the same model does exported as <code>.geo.json</code> and <code>.animation.json</code>, so you can switch between them.</li>
+<li><code>mods/model_showcase</code> tries all of this: <code>/models</code> puts a player model and a test model in front of you, and <code>/models test</code> checks the import.</li>
+</ul>
+<p><a id="fn-hooks-on_update"></a><a id="fn-hooks-update_player_animation"></a>Use <code>on_update(dt)</code> to move them every frame. The player model is the global <code>g_PlayerModel</code>, and the engine calls <code>update_player_animation(dt, is_moving, pitch)</code>.</p>
+<h3 id="first-person-hand">First-person hand<a class="hash" href="#first-person-hand" aria-label="Link to this section">#</a></h3>
+<p>In first person the engine shows what you're holding at the bottom of the screen. A block is a little cube; an item with an <code>inventory_image</code> (and plants) is a flat picture. With an empty hand it shows your arm, taken from the player model (<code>g_PlayerModel</code>) or a plain skin-coloured arm if the model has no arm bone. The hand sways as you walk, swings when you dig, place or use something, and dips and comes back up when you switch hotbar slots. The <strong>Main Hand</strong> setting (Settings &gt; Video &amp; Sound) moves it to the left for left-handed players.</p>
+<ul>
+<li><a id="fn-engine-set_first_person_arm"></a><code>engine.set_first_person_arm({ right = &quot;upper_arm_right&quot;, left = &quot;upper_arm_left&quot;, color = { 224, 176, 140 } })</code>: which bone of the player model is the arm (it's drawn with everything attached to it, in the model file's pose), and the plain arm's colour. Without this, common names such as <code>right_arm</code> and <code>arm_right</code> are tried.</li>
+<li><a id="fn-engine-set_first_person_hand"></a><code>engine.set_first_person_hand(false)</code> hides it, for example for a cutscene.</li>
+<li><a id="fn-engine-set_third_person_item"></a>In third person (F5), what you're holding shows in the player model's hand and moves with the arm through walking, swings and every other animation. A block is held as a small cube in the fist; an item picture (a tool, a stick) is held by its handle, pointing forward. The hand is the bottom of the model's forearm bone: the first of <code>lower_arm_right</code>, <code>right_hand</code>, <code>hand_right</code>, <code>forearm_right</code>, then the arm names <code>set_first_person_arm</code> accepts (the left side for left-handed players). <code>engine.set_third_person_item(false)</code> hides it. <code>engine.set_third_person_item(true, &quot;my_right_hand&quot;, &quot;my_left_hand&quot;)</code> names the bones of a model whose hands are called something else.</li>
+<li><a id="fn-engine-swing_hand"></a><code>engine.swing_hand()</code> plays the swing, for example when your mod's item is used.</li>
+<li><a id="fn-engine-get_swing"></a><code>engine.get_swing()</code> returns how far through the swing you are (0–1), or -1 when you're not swinging. The player mod uses it to swing the model's arm in third person.</li>
+<li><a id="fn-engine-is_left_handed"></a><code>engine.is_left_handed()</code> returns the player's Main Hand setting.</li>
+</ul>
+<h3 id="animations">Animations<a class="hash" href="#animations" aria-label="Link to this section">#</a></h3>
+<p>The engine plays <strong>Bedrock / Blockbench animation files</strong> (<code>.animation.json</code>): export from Blockbench with <em>File &gt; Export &gt; Export Bedrock Animations</em>. It also plays the animations saved in a <strong><code>.bbmodel</code></strong> (<code>engine.load_animations(&quot;mob.bbmodel&quot;)</code>, see <a href="#bbmodel">Blockbench files</a>). Put them in your mod's folder or its <code>models/</code> folder.</p>
+<p><a id="fn-engine-load_animations"></a><a id="fn-animation-apply"></a><a id="fn-animation-set_loop"></a><a id="fn-animationset-get"></a><a id="fn-animationset-names"></a></p>
+<pre><code class="language-lua">local anims = engine.load_animations(&quot;mob.animation.json&quot;)
+print(table.concat(anims:names(), &quot;, &quot;))     -- every animation in the file
+local walk = anims:get(&quot;animation.mob.walk&quot;)  -- or the short name &quot;walk&quot;, or anims:get() for the first
+walk:set_loop(true)                           -- the file's &quot;loop&quot;: true does the same
+
+local t = 0
+function on_update(dt)
+    t = t + dt
+    model:reset_pose()                        -- bones back to the model file's pose
+    walk:apply(model, t)                      -- pose it at t seconds
+    -- walk:apply(model, t, 0.5)              -- half strength: blend with what's there
+end
+</code></pre>
+<ul>
+<li><strong>What's supported:</strong> rotation (degrees), position (pixels, 16 per block) and scale per bone, as a constant or keyframes. Keyframes can be <code>linear</code>, <code>catmullrom</code> (smooth) or <code>step</code>, with <code>pre</code>/<code>post</code> values (and <code>bezier</code>, from a <code>.bbmodel</code>).</li>
+<li><strong>Blending:</strong> call <code>reset_pose()</code>, then <code>apply</code> each animation with a weight. For example idle at <code>1 - w</code> and walk at <code>w</code>, raising <code>w</code> while moving, gives smooth starts and stops.</li>
+<li><strong>Molang</strong> (expressions like <code>&quot;math.sin(query.anim_time * 360) * 20&quot;</code>) isn't supported yet. Those values count as 0, and the console says so. Use keyframes instead.</li>
+<li><a id="fn-animation-get_length"></a><a id="fn-animation-is_looping"></a><a id="fn-animation-get_name"></a><code>walk:get_length()</code>, <code>is_looping()</code> and <code>get_name()</code> tell you about an animation.</li>
+</ul>
+<p><strong>Exactly as in Blockbench.</strong> Bedrock models and animations look in the game just as they do in Blockbench: the same side is the right, and rotations turn the same way. Bedrock files store X mirrored and Blockbench flips it back when it shows them; the engine does the same.</p>
+<p><a id="player-animations"></a><strong>The Craft &amp; Ruin player</strong> (<code>mods/player/</code>) has a model with two joints in every limb, so knees and elbows bend. Its animations are in <code>models/player.animation.json</code>:</p>
+<ul>
+<li><strong>Movement:</strong> <code>idle</code> (breathing), <code>idle_look</code> (glancing about now and then), <code>walk</code>, <code>sprint</code>, <code>sneak</code>, <code>sneak_walk</code>, <code>jump</code>, <code>fall</code>, <code>land</code>, <code>swim</code>, <code>tread_water</code>, <code>fly</code> and <code>fly_move</code>.</li>
+<li><strong>Actions:</strong> <code>attack</code> (every swing: digging, hitting, placing), <code>use</code>, <code>eat</code>, <code>hurt</code>, <code>death</code>, <code>wave</code> and <code>blink</code>.</li>
+<li><strong>Poses:</strong> <code>sit</code> (as on a chair or seat), <code>sit_ground</code> (on the floor: leaning back on the hands, one knee up) and <code>sleep</code> (lying on the back, eyes shut, breathing slowly).</li>
+</ul>
+<p><code>animations.lua</code> picks the movement animation from what the player is doing and crossfades from one to the next. Walking and sprinting speed up or slow down with your speed. On top of that it plays the swing, <code>hurt</code> when you lose health, <code>eat</code> when the survival mod feeds you, <code>death</code> while you're dead, <code>land</code> after a fall, and a blink every few seconds. The head follows the camera.</p>
+<p><a id="fn-player_anim"></a>Other mods can play any of the actions on the player:</p>
+<ul>
+<li><code>player_anim.play(&quot;wave&quot;)</code> plays one once;</li>
+<li><code>player_anim.play(&quot;sit&quot;, true)</code> holds one until <code>player_anim.stop(&quot;sit&quot;)</code>;</li>
+<li><code>player_anim.is_playing(name)</code> and <code>player_anim.list()</code> tell you what's playing and what's available.</li>
+</ul>
+<p><a id="fn-player_anim-sit"></a><a id="fn-player_anim-sleep"></a><a id="fn-player_anim-stand"></a>Sitting and sleeping are poses: the whole body takes them, with no walking legs underneath, and they fade in. Only one pose plays at a time.</p>
+<ul>
+<li><code>player_anim.sit()</code> sits on the floor; <code>player_anim.sit(&quot;chair&quot;)</code> sits as on a seat. Put the player on the seat's top yourself.</li>
+<li><code>player_anim.sleep()</code> lies down on the back, centred where the player stands. The head doesn't follow the camera and the eyes stay shut.</li>
+<li><code>player_anim.stand()</code> gets up again. <code>player_anim.get_pose()</code> returns <code>&quot;sit&quot;</code>, <code>&quot;sit_ground&quot;</code>, <code>&quot;sleep&quot;</code> or nil.</li>
+<li>Started like this, a pose ends by itself when the player walks, jumps, flies or swims. Pass <code>true</code> as the last argument (<code>player_anim.sleep(true)</code>, <code>player_anim.sit(&quot;chair&quot;, true)</code>) to keep it until <code>player_anim.stand()</code>, for a bed or chair mod that holds the player in place. <code>player_anim.play(&quot;sleep&quot;)</code> also holds the pose.</li>
+<li>Players can type <code>/sit</code>, <code>/sit chair</code>, <code>/sleep</code> (or <code>/lay</code>) and <code>/stand</code>.</li>
+</ul>
+<p>The pose only changes how the model looks in third person (F5). The first-person camera stays at eye height.</p>
+<p>For mobs, use <code>entities</code> instead (<a href="13a-mobs-and-other-entities.html#13a-mobs-and-other-entities">§13a</a>). The engine places them, animates each one separately, and shows them to everyone in multiplayer.</p>
+
+<nav class="prevnext"><a class="prev" href="12-sound.html"><small>Previous</small>12. Sound</a><a class="next" href="13a-mobs-and-other-entities.html"><small>Next</small>13a. Mobs and other entities</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

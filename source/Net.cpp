@@ -115,7 +115,7 @@ enum Msg : uint8_t {
     S_SKIN    = 94,   // u16 id, u16 length, PNG bytes   what that player looks like
     S_MOD_MSG = 86,   // str channel, str data   a server mod's message to this game's mods (Lua:
                       // engine.send_to_player -> on_server_message). Text only, never run.
-    S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded  (your real position)
+    S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded, f32 speed jump gravity  (your real position)
 };
 
 constexpr int   kChunksPerUpdate     = 4;            // per client per frame
@@ -1075,6 +1075,7 @@ void GameServer::handleInputs(Client& c, const uint8_t* data, size_t size) {
     for (uint16_t i = 0; i < count; ++i) {
         MoveInput in;
         in.keys = r.u8();
+        c.lastKeys = in.keys;
         if (c.mode != "creative") in.keys &= static_cast<uint8_t>(~MoveInput::Fly);   // flying: creative only
         in.yaw = r.f32();
         in.pitch = std::clamp(r.f32(), -90.0f, 90.0f);
@@ -1711,6 +1712,15 @@ bool GameServer::setPlayerOperator(const std::string& name, bool op) {
     return false;
 }
 
+bool GameServer::playerInput(const std::string& name, uint8_t& keys, float& yaw, float& pitch) const {
+    for (const auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        keys = c.lastKeys; yaw = c.yaw; pitch = c.pitch;
+        return true;
+    }
+    return false;
+}
+
 bool GameServer::teleportPlayer(const std::string& name, const glm::vec3& pos) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
@@ -1809,7 +1819,7 @@ std::string GameServer::playerDimension(const std::string& name) const {
 
 std::vector<GameServer::Place> GameServer::playerPlaces() const {
     std::vector<Place> out;
-    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position});
+    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch});
     return out;
 }
 
@@ -2010,6 +2020,15 @@ bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) 
         c.sim.velocity += velocity;
         c.sim.grounded = false;
         c.moveBudget = std::max(c.moveBudget, 0.2f);
+        return true;
+    }
+    return false;
+}
+
+bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity) {
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        c.sim.phys = PhysicsMul{speed, jump, gravity};
         return true;
     }
     return false;
@@ -2317,6 +2336,7 @@ void GameServer::sendPositions() {
         ack.f32(c.sim.position.x); ack.f32(c.sim.position.y); ack.f32(c.sim.position.z);
         ack.f32(c.sim.velocity.x); ack.f32(c.sim.velocity.y); ack.f32(c.sim.velocity.z);
         ack.u8(c.sim.grounded ? 1 : 0);
+        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2389,6 +2409,8 @@ void GameServer::sendEntities() {
                 info.u8(v.hurtCount);
                 info.f32(v.width); info.f32(v.height);
                 info.f32(v.health); info.f32(v.maxHealth);
+                info.f32(v.scale); info.f32(v.pitch); info.f32(v.roll);
+                info.str(v.model); info.str(v.texture);
                 ++nInfo;
                 c.knownEntities[id] = {e.version, e.pos, e.yaw};
             } else if (glm::distance(known->second.pos, e.pos) > 0.002f || std::fabs(known->second.yaw - e.yaw) > 0.1f) {
@@ -3379,6 +3401,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             v.height = r.f32();
             v.health = r.f32();
             v.maxHealth = r.f32();
+            v.scale = r.f32(); v.pitch = r.f32(); v.roll = r.f32();
+            v.model = r.str(); v.texture = r.str();
             if (!r.ok) break;
             auto& snaps = m_entitySnaps[v.id];
             auto it = m_entityViews.find(v.id);
@@ -3431,6 +3455,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.position = r.vec3f();
         server.velocity = r.vec3f();
         server.grounded = r.u8() != 0;
+        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32();
+        if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;
     }

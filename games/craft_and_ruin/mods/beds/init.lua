@@ -195,10 +195,9 @@ function B.use(pos)
     return true
 end
 
-local previous_update = on_update
 local recipes_added = false
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
     if sleeping then
         sleeping.t = sleeping.t + dt
         if not sleeping.done and sleeping.t >= BLACK - 0.5 then
@@ -213,33 +212,32 @@ function on_update(dt)
     if survival and survival.register_craft then
         -- three cloth over three planks, like Minecraft's wool; this game has no wool yet, so reeds are the cloth
         if engine.get_block_id("planks_oak") ~= 0 and engine.get_block_id("reed") ~= 0 then
-            survival.register_craft({ output = "bed_red", count = 1,
+            survival.register_craft({ id = "beds:bed_red_from_reed", output = "bed_red", count = 1,
                 recipe = { { "reed", "reed", "reed" }, { "planks_oak", "planks_oak", "planks_oak" } } })
         end
         for _, c in ipairs(COLOURS) do
             local wool = "wool_" .. c[1]
             if engine.get_block_id(wool) ~= 0 and engine.get_block_id("planks_oak") ~= 0 then
-                survival.register_craft({ output = "bed_" .. c[1], count = 1,
+                survival.register_craft({ id = "beds:bed_" .. c[1], output = "bed_" .. c[1], count = 1,
                     recipe = { { wool, wool, wool }, { "planks_oak", "planks_oak", "planks_oak" } } })
             end
         end
     end
-end
+end)
 
-local previous_click = on_player_click
-function on_player_click(button, ...)
+events.on("player_click", function(e)
+    local button = e.button
     if sleeping and sleeping.t > 0.4 then B.wake(); return true end
-    if previous_click then return previous_click(button, ...) end
-end
+end)
 
-local previous_hud = render_hud
-function render_hud(W, H, ...)
-    if previous_hud then previous_hud(W, H, ...) end
+local events = rawget(_G, "events") or require("events")
+events.on("render_hud", function(e)
+    local W, H = e.W, e.H
     if not sleeping then return end
     local t, a = sleeping.t, 1
     if t < FADE_IN then a = t / FADE_IN
     elseif t > BLACK then a = 1 - (t - BLACK) / (FADE_OUT - BLACK) end
     ui.draw_rect(0, 0, W, H, 0, 0, 0.02, math.max(0, math.min(1, a)))
-end
+end)
 
 print("[Beds] Ready")

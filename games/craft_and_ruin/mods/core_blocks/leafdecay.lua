@@ -22,11 +22,22 @@ leafdecay = leafdecay or {}
 local settings = { distance = 6, delay = { 1, 12 }, checks_per_frame = 40,
                    drop_range = 32 }   -- decaying leaves give their drops to a player this close
 leafdecay.settings = settings
+if registry and registry.allow_namespace then registry.allow_namespace("leafdecay") end     -- loot tables "leafdecay:decay/..."
 
 local PERSISTENT = 128   -- metadata bit on leaves a player placed (bit 1 is "waterlogged")
 
-function leafdecay.is_leaves(name) return name ~= nil and name:find("leaves", 1, true) ~= nil end
-function leafdecay.is_log(name) return name ~= nil and name:find("log", 1, true) ~= nil end
+-- Which blocks count: anything in the tag #leaves / #log (blocks get those from groups = { leaves = 1 } / { log = 1 }, so a
+-- mod's own tree works by giving its blocks those groups, or with tags.add("leaves", "mymod:foliage")). Only if the tag
+-- system is missing, or nothing is in the tag at all, does it fall back to looking for "leaves" / "log" in the name.
+local function in_tag(tag, word)
+    return function(name)
+        if name == nil then return false end
+        if tags and tags.list and #tags.list(tag) > 0 then return tags.has(tag, name) end
+        return name:find(word, 1, true) ~= nil
+    end
+end
+leafdecay.is_leaves = in_tag("leaves", "leaves")
+leafdecay.is_log = in_tag("log", "log")
 
 -- ---------------------------------------------------------------------------
 -- Drops
@@ -41,12 +52,16 @@ local function sapling_for(leaves)
     return nil
 end
 
-local custom_drops = {}
-function leafdecay.register_drops(leaves, list) custom_drops[leaves] = list end
+-- The drops of a decaying (or hand-broken) leaf are a loot table, one per kind of leaves: "leafdecay:decay/<leaves>"
+-- (leafdecay:decay/leaves_oak). It is made the first time it is needed, from what the game has, so other mods can
+-- change it like any loot table:
+--   loot.add_entry("leafdecay:decay/leaves_oak", { item = "mymod:stick_bundle", chance = 0.02 })
+--   loot.remove_item("leafdecay:decay/leaves_oak", "apple")
+--   loot.set("leafdecay:decay/leaves_oak", { { "sapling_oak", 1, 1, chance = 0.2 } })       -- replace it all
+-- The older calls still work and fill the same table: leafdecay.register_drops(leaves, list), settings.drops.
+local function table_id(leaves) return "leafdecay:decay/" .. leaves end
 
-local function drops_for(leaves)
-    if custom_drops[leaves] then return custom_drops[leaves] end
-    if settings.drops then return settings.drops end
+local function default_list(leaves)
     local list = {
         { item = sapling_for(leaves), chance = 0.05 },
         { item = "stick", chance = 0.02, min = 1, max = 2 },
@@ -57,10 +72,43 @@ local function drops_for(leaves)
     return list
 end
 
+-- { { item=, chance=, min=, max= } } (the old way to write it) -> loot entries
+local function to_entries(list)
+    local entries = {}
+    for _, d in ipairs(list) do
+        if d.item and exists(d.item) then
+            local lo, hi = d.min or 1, d.max or d.min or 1
+            entries[#entries + 1] = { item = d.item, count = { lo, hi }, chance = d.chance or 0 }
+        end
+    end
+    return entries
+end
+
+local made, custom_drops = {}, {}
+local function ensure_table(leaves)
+    if made[leaves] or not loot then return made[leaves] end
+    local list = custom_drops[leaves] or settings.drops or default_list(leaves)
+    loot.register(table_id(leaves), { pools = { { each = true, entries = to_entries(list) } } })
+    made[leaves] = true
+    return true
+end
+
+function leafdecay.register_drops(leaves, list)
+    custom_drops[leaves] = list
+    if loot and made[leaves] then loot.set(table_id(leaves), { pools = { { each = true, entries = to_entries(list) } } }) end
+end
+
 -- Rolls the drops for one leaf: { { item, count }, ... }
 function leafdecay.roll_drops(leaves)
     local out = {}
-    for _, d in ipairs(drops_for(leaves)) do
+    if ensure_table(leaves) then
+        for _, s in ipairs(loot.roll(table_id(leaves), {}) or {}) do
+            if exists(s.item) then out[#out + 1] = { s.item, s.count } end
+        end
+        return out
+    end
+    -- no loot library (an old engine): the same rule written out
+    for _, d in ipairs(custom_drops[leaves] or settings.drops or default_list(leaves)) do
         if exists(d.item) and math.random() < (d.chance or 0) then
             local lo, hi = d.min or 1, d.max or d.min or 1
             out[#out + 1] = { d.item, math.random(lo, hi) }
@@ -130,43 +178,49 @@ local function schedule_around(x, y, z)
 end
 
 -- A player cut a log: the leaves around it may have lost their tree
-local previous_broken = on_block_broken
-function on_block_broken(x, y, z, block, meta, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local meta = e.meta
     if authority() and leafdecay.is_log(block) then schedule_around(x, y, z) end
-    if previous_broken then return previous_broken(x, y, z, block, meta, ...) end
-end
+end)
 
 -- A player breaks leaves (survival): no leaves, but a chance of a sapling, sticks or an apple.
 -- With shears the leaves themselves drop, like Minecraft.
-local previous_dig = on_dig_block
-function on_dig_block(x, y, z, block, item, ...)
+events.on("dig_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local item = e.item
     if leafdecay.is_leaves(block) then
         local def = item and engine.get_block_def and engine.get_block_def(item)
         local shears = def and def.tool_type == "shears"
         if not shears then
             give(leafdecay.roll_drops(block))
-            if previous_dig then previous_dig(x, y, z, block, item, ...) end
             return true   -- handled: the leaves don't drop themselves
         end
     end
-    if previous_dig then return previous_dig(x, y, z, block, item, ...) end
     return false
-end
+end)
 
 -- A player placed leaves: those stay forever
-local previous_placed = on_block_placed
-function on_block_placed(x, y, z, block, ...)
+events.on("block_placed", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     if authority() and leafdecay.is_leaves(block) then
         local meta = engine.get_metadata(x, y, z)
         if not has_bit(meta, PERSISTENT) then engine.set_block_meta(x, y, z, block, meta + PERSISTENT) end
     end
-    if previous_placed then return previous_placed(x, y, z, block, ...) end
-end
+end)
 
 -- Check the leaves that are due, a few per frame
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
     clock = clock + dt
     if not authority() or next(queue) == nil then return end
     local done = 0
@@ -200,6 +254,6 @@ function on_update(dt)
         end
     end
     for _, p in ipairs(later) do schedule(p[1], p[2], p[3]) end
-end
+end)
 
 print("[Leaf Decay] Ready")

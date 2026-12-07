@@ -23,6 +23,7 @@
 #include "ChunkData.h"
 #include "CaveGenerator.h"
 #include "CaveLua.h"
+#include "NoiseLua.h"
 #include "Block.h"
 #include "BlockDefs.h"
 #include "DimensionsLua.h"
@@ -38,12 +39,14 @@
 #include "ChunkGenerator.h"
 #include "Fluids.h"
 #include "ModOrder.h"
+#include "ModInfoLua.h"
 #include "ModSync.h"
 #include "LuaValueCodec.h"
 #include "SafeReplace.h"
 #include "ClientModRules.h"
 #include "Auth.h"
 #include "LuaSandbox.h"
+#include "BlockSearch.h"
 #include "ServerLuaApi.h"
 #include "ModApi.h"
 #include "EntityLua.h"
@@ -51,6 +54,7 @@
 #include "GroupsLua.h"  // groups.* and hardness.*
 #include "ToolsLua.h"   // the tools API (tools.*)
 #include "BlockModifiers.h"
+#include "BlockUpdates.h"
 #include "Light.h"
 #include "RemoteLua.h"
 #include "ConsoleInput.h"
@@ -305,7 +309,8 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# --- Mods ---\n"
         << "# The server loads the game's mods and everything in mods/, except these\n"
         << "# (comma separated mod folder names). Players need the same mods.\n"
-        << "disabled_mods = \n"
+        << "# luanti_compat is an optional import aid for ported Luanti mods: remove it from this list only if you run one.\n"
+        << "disabled_mods = luanti_compat\n"
         << "# Players' games take the mods this server runs: the ones they lack are downloaded from the\n"
         << "# server (after the player says yes), and their own mods are set aside while they play here,\n"
         << "# so everyone plays with the same mods. false: players must install the same mods themselves.\n"
@@ -1067,6 +1072,11 @@ _server_noop = noop_table
 for _, name in ipairs({ "ui", "hotbar", "sky", "clouds", "fog", "underwater", "menu", "sound", "remote" }) do
     _G[name] = noop_table()
 end
+-- The data-file reader is real on the server too (lang, trees and advancements read their .json files with it);
+-- it must be set before the fallback below, which would otherwise answer it with a function that returns nothing.
+if rawget(engine, "read_mod_file") == nil and structure and structure.read_mod_file then
+    engine.read_mod_file = structure.read_mod_file
+end
 local function fallback(t)
     return setmetatable(t, { __index = function(_, _) return function() return nil end end })
 end
@@ -1312,6 +1322,11 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
     );
 
     auto engine = lua.create_named_table("engine");
+    // engine.clock(): seconds since start, monotonic. Mods have no `os`, so this is their stopwatch (same call as in the game).
+    engine["clock"] = []() {
+        static const auto t0 = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
     if (worker) {
         engine["register_block"] = [](sol::variadic_args) {};   // already registered by the main thread
     } else {
@@ -1321,6 +1336,18 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         };
     }
     engine["get_block_id"] = [](const std::string& name) { return BlockRegistry::getInstance().getBlockId(name); };
+    // engine.list_blocks() -> { "stone", "dirt", ... } every registered block (and item): the same list the game gives
+    engine["list_blocks"] = [](sol::this_state ts) {
+        sol::state_view lv(ts);
+        sol::table t = lv.create_table();
+        auto& reg = BlockRegistry::getInstance();
+        int n = 1;
+        for (size_t id = 1; id < reg.getAllBlocks().size(); ++id) {
+            const auto& b = reg.getBlock(static_cast<BlockId>(id));
+            if (!b.name.empty() && b.name != "air" && reg.getBlockId(b.name) == id) t[n++] = b.name;
+        }
+        return t;
+    };
     // The engine modules that need no window (mod APIs, model helpers): mods that run here see the same
     // engine.register_api / get_api / has_api as in the game. (Models are drawn by the client: nothing to do for them here.)
     engine["register_model"] = [](sol::variadic_args) { return true; };
@@ -1373,6 +1400,11 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         engine["set_block"] = [&ctx](int x, int y, int z, const std::string& name) {
             ctx.here()->setBlockAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name));
         };
+        // engine.find_blocks(x1, y1, z1, x2, y2, z2, name [, max]) -> { {x,y,z}, ... }: the same search as in the game (BlockSearch.h)
+        engine["find_blocks"] = [&ctx](int x1, int y1, int z1, int x2, int y2, int z2, const std::string& name,
+                                       sol::optional<int> maxCount, sol::this_state ts) {
+            return blocksearch::findInBox(sol::state_view(ts), ctx.here(), x1, y1, z1, x2, y2, z2, name, maxCount.value_or(4096));
+        };
         engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
             const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
 
@@ -1396,6 +1428,8 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
         blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h
+        noiselua::install(lua);
+        blockupdates::install(engine, [&ctx]() { return ctx.here(); }, lua);   // BlockUpdates.h
     } else {
         engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
             const auto it = ctx.generatorStorage.find(key);
@@ -2001,7 +2035,9 @@ int main(int argc, char** argv) {
             return f->second;
         };
     }
-    for (const auto& file : findModFiles(config.game, config.disabledMods)) {
+    const auto serverModFiles = findModFiles(config.game, config.disabledMods);
+    modinfo::install(lua, serverModFiles);          // engine._mod_info(): names, versions, layers
+    for (const auto& file : serverModFiles) {
         lua["g_CurrentModPath"] = file.parent_path().string();
         try {
             lua.script_file(file.string());
@@ -2010,6 +2046,7 @@ int main(int argc, char** argv) {
             std::cerr << "[Mod] Failed to load " << file.string() << ": " << e.what() << std::endl;
         }
     }
+    modinfo::notifyModsLoaded(lua);                 // every mod has run: overrides can be applied
     if (failed) std::cerr << "[Mod] " << failed << " mod file(s) failed to load (see above)" << std::endl;
     basic_mapgen::installSimpleMapgen(lua, true);
     ctx.generatorStorage = ctx.storage;
@@ -2033,10 +2070,12 @@ int main(int argc, char** argv) {
         // Each thread runs its own copy of the mods (for generate_chunk). Their load errors are
         // the main thread's to report (it loads the same files, with the whole engine there);
         // here, where only world generation works, they'd be noise - kept quiet
+        modinfo::install(*workerLua, modFiles, true);
         for (const auto& file : modFiles) {
             (*workerLua)["g_CurrentModPath"] = file.parent_path().string();
             try { workerLua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
         }
+        modinfo::notifyModsLoaded(*workerLua);
         basic_mapgen::installSimpleMapgen(*workerLua, false);
         diag::installLuaTraceback(workerLua->lua_state());   // from now on (generating chunks): with the Lua stack
         return workerLua;
@@ -2098,6 +2137,7 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
+    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g) { return server.setPlayerPhysics(n, s, j, g); };
     ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
         return server.setPlayerDimension(name, d, pos);
@@ -3333,14 +3373,17 @@ int main(int argc, char** argv) {
             }
         }
         ctx.api.call("on_update", [](sol::protected_function_result&) {}, tickDt);
-        entityLua.step(tickDt);   // mobs move and think, items get picked up, new mobs spawn
         {                         // ABMs near players, LBMs on chunks that just loaded (each dimension's own)
             blockMods.update(tickDt, world, playersByDim[std::string()]);
+            blockupdates::update(tickDt, world);
             dimWorlds.forEach([&](const std::string& d, World& w) {
                 dims::InDimension here(d);
                 blockMods.update(tickDt, w, playersByDim[d]);
+                blockupdates::update(tickDt, w);
             });
         }
+        // (Luanti's order in a step: global steps above, then ABMs, then block updates, then mobs)
+        entityLua.step(tickDt);   // mobs move and think, items get picked up, new mobs spawn
         remoteContent.update();   // finished downloads -> mods' callbacks
         updates.update(std::chrono::duration<double>(Clock::now() - serverStart).count());
         if (updates.takeNews()) {

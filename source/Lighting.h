@@ -62,6 +62,7 @@ public:
 
     GLuint sunTextureID = 0;
     GLuint moonTextureIDs[8] = { 0 };
+    float moonScale = 1.0f;          // sky.set_moon_size(scale): how big the moon is drawn (1 = the usual size)
 
 private:
     std::vector<PointLight> m_PointLights;

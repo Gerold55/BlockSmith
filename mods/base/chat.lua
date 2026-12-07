@@ -118,9 +118,9 @@ local function is_target(word)
     return engine.get_player_name and word == engine.get_player_name()
 end
 local TIMES = { "day", "noon", "night", "midnight", "sunrise", "sunset" }
-local previous_complete = on_chat_complete
-function on_chat_complete(words, word, ...)
-    local out = previous_complete and previous_complete(words, word, ...) or {}
+local events = rawget(_G, "events") or require("events")
+events.on("chat_complete", function(e)
+    local words, word, out = e.words, e.word, {}
     local function add(list) for _, v in ipairs(list) do out[#out + 1] = v end end
     local cmd, n = (words[1] or ""):lower(), #words
     if cmd == "time" then
@@ -138,8 +138,8 @@ function on_chat_complete(words, word, ...)
     elseif cmd == "tp" or cmd == "teleport" then
         if n <= 3 then add({ "~" }) end
     end
-    return out
-end
+    e:add(out)
+end)
 
 if chat and chat.register_command then
     chat.register_command("time", "/time [set|add|speed|query] [value]", "Show or change the time of day")
@@ -149,6 +149,7 @@ if chat and chat.register_command then
     chat.register_command("kill", "/kill", "Die and respawn")
     chat.register_command("tp", "/tp <x y z>", "Teleport (~ = where you are)")
     chat.register_command("rain", "/rain", "Make it rain for a bit")
+    chat.register_command("loot", "/loot [table|item:<item>]", "Browse loot tables: what chests, blocks and mobs can drop")
     chat.register_command("reload", "/reload", "Reload every mod and reopen this world where you are (your own world)")
 end
 
@@ -187,6 +188,12 @@ function on_chat_command(cmd, player, is_operator, reply)
             sky.set_time_speed(v)
             report(reply)
         end
+        return true
+    end
+
+    if name == "loot" then
+        if engine.is_authority and not engine.is_authority() then return false end
+        for _, line in ipairs(loot.browse(args)) do reply(line) end
         return true
     end
 

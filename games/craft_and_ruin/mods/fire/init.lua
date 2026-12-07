@@ -11,8 +11,8 @@ engine.register_block("fire", 1.0, 0.5, 0.1, "fire_flames.png", nil, {
 })
 
 local timer = 0
-local previous_update = on_update
-function on_update(dt, ...)
+events.on("update", function(e)
+    local dt = e.dt
     timer = timer + dt
     if timer >= 0.5 then
         timer = 0
@@ -24,7 +24,6 @@ function on_update(dt, ...)
             end
         end
     end
-    if previous_update then return previous_update(dt, ...) end
-end
+end)
 
 print("[Fire] ready")

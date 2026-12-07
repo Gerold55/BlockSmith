@@ -52,6 +52,7 @@
 weather = weather or {}
 
 local types, order = {}, {}
+weather.fade_scale = 1      -- multiplies every weather's fade time (the clouds, rain and light blend over this long)
 local change_callbacks, lightning_callbacks = {}, {}
 local cycle_enabled = true
 local current = nil          -- name everyone agreed on (from the shared value)
@@ -129,19 +130,19 @@ end
 weather.register("clear", {
     chance = 0,                     -- the cycle comes back to clear by itself (see pick_next)
     duration = { 600, 1500 },       -- 10 - 25 minutes
-    fade = 15,
+    fade = 90,
     clouds = "clear",               -- the clouds melt away
 })
 weather.register("cloudy", {
     light = 0.85, rain = 0.1, sky_tint = { 0.62, 0.66, 0.7, 0.3 },
-    chance = 30, duration = { 240, 600 }, fade = 20,
+    chance = 30, duration = { 240, 600 }, fade = 70,
     clouds = "cloudy",
 })
 weather.register("rain", {
     light = 0.68, rain = 0.75, sky_tint = { 0.45, 0.5, 0.55, 0.55 },
     precipitation = { type = "rain", intensity = 0.75 },
     wind = { 0.6, 0.3 },
-    chance = 45, duration = { 180, 540 }, fade = 12,
+    chance = 45, duration = { 180, 540 }, fade = 55,
     cold_variant = "snow",
     sound = "weather_rain", sound_gain = 0.55,   -- looped, fades with the weather
     clouds = "rain",
@@ -154,21 +155,21 @@ weather.register("thunder", {
     wind = { 2.5, 1.2 },
     lightning = 7,
     sound = "weather_rain", sound_gain = 0.9,
-    chance = 12, duration = { 120, 360 }, fade = 10,
+    chance = 12, duration = { 120, 360 }, fade = 40,
     cold_variant = "blizzard",
 })
 weather.register("snow", {
     light = 0.82, rain = 0.45, sky_tint = { 0.78, 0.8, 0.84, 0.45 },
     precipitation = { type = "snow", intensity = 0.7 },
     wind = { 0.4, 0.2 },
-    chance = 0, duration = { 240, 600 }, fade = 15,      -- comes from rain's cold_variant
+    chance = 0, duration = { 240, 600 }, fade = 60,      -- comes from rain's cold_variant
     clouds = "snow",                                     -- the clouds bunch together
 })
 weather.register("blizzard", {
     light = 0.6, rain = 0.9, sky_tint = { 0.8, 0.82, 0.86, 0.75 },
     precipitation = { type = "snow", intensity = 1.0, fall_speed = 4, sway = 1.2 },
     wind = { 5, 2 },
-    chance = 0, duration = { 120, 300 }, fade = 10,
+    chance = 0, duration = { 120, 300 }, fade = 35,
     clouds = "blizzard",
 })
 
@@ -268,7 +269,18 @@ local function apply_look()
     local l = on_screen()
     sky.set_light(l.light)
     sky.set_rain_intensity(l.rain)
-    sky.set_sky_tint(l.tint[1], l.tint[2], l.tint[3], l.tint[4])
+    -- the biome's / dimension's sky colour (the skycolors mod) is mixed under the weather's own tint
+    local t1, t2, t3, ta = l.tint[1], l.tint[2], l.tint[3], l.tint[4]
+    if skycolors and skycolors.tint then
+        local r, g, b, a = skycolors.tint()
+        local out = 1 - (1 - ta) * (1 - a)
+        if out > 0.001 then
+            local w = ta / out
+            t1, t2, t3 = t1 * w + r * (1 - w), t2 * w + g * (1 - w), t3 * w + b * (1 - w)
+        end
+        ta = out
+    end
+    sky.set_sky_tint(t1, t2, t3, ta)
     if l.precip then
         local s = {}
         for k, v in pairs(l.precip) do s[k] = v end
@@ -300,7 +312,7 @@ local function show(name, fade)
     vis_from = on_screen() or look_of(types.clear or def)
     vis_to = look_of(def)
     shown_name = def.name
-    vis_fade = math.max(fade or 0, 0)
+    vis_fade = math.max((fade or 0) * (weather.fade_scale or 1), 0)     -- weather.fade_scale = 0.5 makes every change twice as fast
     vis_t = vis_fade > 0 and 0 or 1
     clouds_shown = nil
     if def.clouds and clouds and clouds.set_weather then
@@ -434,15 +446,14 @@ end
 -- ---------------------------------------------------------------------------
 -- Hooks (each keeps any other mod's version working)
 -- ---------------------------------------------------------------------------
-local previous_shared = on_shared_changed
-function on_shared_changed(key, value)
+events.on("shared_changed", function(e)
+    local key = e.key
+    local value = e.value
     if key == "weather" then on_weather_value(value) end
-    if previous_shared then return previous_shared(key, value) end
-end
+end)
 
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
 
     -- Whoever runs the world decides
     if engine.is_authority() then
@@ -471,16 +482,18 @@ function on_update(dt)
     catch_up_clouds()
     lightning(dt)
     weather_sounds(dt)
-end
+end)
 
 -- /weather [type [seconds]] | list | cycle on|off
 chat.register_command("weather", "/weather [type [seconds]] | list | cycle on|off", "Show or change the weather")
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local args = {}
     for w in text:gmatch("%S+") do args[#args + 1] = w end
     if args[1] ~= "weather" then
-        if previous_command then return previous_command(text, player, is_operator, reply) end
         return false
     end
     if not engine.is_authority() then return false end      -- joined: the server answers
@@ -506,12 +519,12 @@ function on_chat_command(text, player, is_operator, reply)
         say(err)
     end
     return true
-end
+end)
 
 -- Tab completion: /weather <type|list|cycle>, /weather cycle on|off
-local previous_complete = on_chat_complete
-function on_chat_complete(words, word, ...)
-    local out = previous_complete and previous_complete(words, word, ...) or {}
+local events = rawget(_G, "events") or require("events")
+events.on("chat_complete", function(e)
+    local words, out = e.words, {}
     if (words[1] or ""):lower() == "weather" then
         if #words == 1 then
             for _, n in ipairs(order) do out[#out + 1] = n end
@@ -520,8 +533,8 @@ function on_chat_complete(words, word, ...)
             out[#out + 1] = "on"; out[#out + 1] = "off"
         end
     end
-    return out
-end
+    e:add(out)
+end)
 
 -- ---------------------------------------------------------------------------
 -- The game's moon: its 8 phase pictures (the sky cycles through them, one per day)
@@ -540,3 +553,5 @@ if not is_server and sky and sky.set_moon_textures then
 end
 
 print("[Weather] Ready: " .. table.concat(order, ", "))
+-- (the skycolors mod calls this as its colours fade, so the mixed tint follows)
+weather.reapply_sky = apply_look

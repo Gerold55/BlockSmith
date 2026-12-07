@@ -55,6 +55,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #include "ModApi.h"
 inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig_block: dug by the main loop (api/ModApi.h)
 #include "ModOrder.h"
+#include "ModInfoLua.h"
 #include "SafeReplace.h"
 #include "ClientMods.h"
 #include "SelectionBox.h"
@@ -78,6 +79,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "SignText.h"
 #include "BlockTextLua.h"
 #include "BlockDataLua.h"
+#include "BlockUpdates.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
 #include "server/Narrator.h"
@@ -115,11 +117,13 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "ChunkMesh.h"
 #include "Model.h"
 #include "Clouds.h"
+#include "GraphicsOptions.h"
 #include "Fog.h"
 #include "MainMenu.h"
 #include "Inventory.h" // Include your new dedicated Inventory module
 #include "CaveGenerator.h"
 #include "CaveLua.h"
+#include "NoiseLua.h"
 #include "ChunkGenerator.h"
 #include "Fluids.h"
 #include "WeatherEffects.h"
@@ -180,6 +184,9 @@ struct UnderwaterSettings {
 inline std::string g_CurrentModPath = "";
 inline std::string g_ActiveGameFolder = "craft_and_ruin";
 inline std::string g_ActiveWorldName = "world_alpha";
+// The first session of a launch loads only the base mod (the menus), not a game: a game (and the
+// other mods) is loaded when a world is opened. Many games installed = no slower start.
+inline bool g_MenuOnlySession = false;
 inline std::string g_LoadedGameFolder;   // the game whose mods were loaded at startup (worlds are tied to it)
 inline std::map<std::string, std::string> g_ModFileStatus;   // mod .lua file (canonical path) -> "" if it ran OK, else the error
 inline Hotbar* g_Hotbar = nullptr;
@@ -198,6 +205,7 @@ inline GpuCaps g_GpuCaps;
 inline bool g_PlayerSettingsClick = false;
 inline int g_LightQuality = 0;
 inline bool g_BloomOn = false;
+inline bool g_WavingOn = true;       // Settings > Shaders: water, leaves and plants move in the wind
 inline int  g_WaterReflections = 1;   // Settings (Lighting High): 0 = water reflects the sky only, 1 = the world too
 inline bool g_MirrorsOn = true;     // Settings: Mirror Reflections (the player's choice only)
 // The aurora (sky.set_aurora): what's shown now fades toward the target at `rate` per second
@@ -473,8 +481,11 @@ struct EntityVisual {                            // a registered type's looks (l
     std::shared_ptr<AnimatedModel> model;
     std::shared_ptr<AnimationSet> anims;
     float scale = 1.0f;
+    std::string modelRef, texture;               // what it was built from (a per-entity override keeps whichever it doesn't change)
 };
 inline std::map<std::string, EntityVisual> g_EntityVisuals;
+// A model / texture chosen for one entity (self:set_model): built on first use, then kept. Defined in EngineLua.cpp.
+const EntityVisual* entityVisualFor(const std::string& type, const std::string& model, const std::string& texture);
 struct EntityLook {                              // per entity, this game only: animation clock, red flash
     uint8_t hurtCount = 0;
     double hurtUntil = 0.0;
@@ -621,6 +632,10 @@ struct GameInfo {
     std::string title = "Unnamed Game";
     std::string author = "Unknown";
     std::string description = "";
+    // Declared in game.conf so the menus know them BEFORE the game's Lua is loaded:
+    std::string modes;                 // modes = survival, creative   (the buttons on the New World screen)
+    std::string defaultMode;           // default_mode = survival
+    bool superflat = false;            // superflat = true             (the game has blocks for a flat world)
 };
 
 inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
@@ -657,6 +672,9 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
             if (key == "title" || key == "name") info.title = val;
             else if (key == "author") info.author = val;
             else if (key == "description") info.description = val;
+            else if (key == "modes") info.modes = val;
+            else if (key == "default_mode") info.defaultMode = val;
+            else if (key == "superflat") info.superflat = (val == "true" || val == "1" || val == "yes");
         }
     }
     return info;
@@ -1335,7 +1353,7 @@ inline void beginLoadingWorld(GLFWwindow* win) {
     g_HudHidden = false;
     // This world runs other mods (or is another game's): load those first, then open it
     const std::string game = worldGame(g_ActiveWorldName);
-    if (!g_Reload.pending && (game != g_LoadedGameFolder || resolveGlobalMods(game, g_ActiveWorldName) != g_LoadedGlobalMods)) {
+    if (!g_Reload.pending && (g_MenuOnlySession || game != g_LoadedGameFolder || resolveGlobalMods(game, g_ActiveWorldName) != g_LoadedGlobalMods)) {
         std::cout << "[Mods] '" << g_ActiveWorldName << "' needs other mods than the ones loaded: reloading for it" << std::endl;
         g_Reload = ReloadRequest{ true, g_ActiveWorldName, game };
     }
@@ -1984,20 +2002,24 @@ inline GLuint g_AnimTableTex = 0;
 inline void uploadAnimTable() {
     if (!layerAnimationsChanged() && g_AnimTableTex != 0) return;
     layerAnimationsChanged() = false;
-    std::vector<float> row(static_cast<size_t>(MAX_TEXTURE_LAYERS) * 3, 0.0f);   // frames, frame time, fluid
+    std::vector<float> row(static_cast<size_t>(MAX_TEXTURE_LAYERS) * 4, 0.0f);   // frames, frame time, fluid, how it waves
     const auto& v = layerAnimations();
     for (size_t i = 0; i < v.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) {
-        row[i * 3] = static_cast<float>(v[i].frames);
-        row[i * 3 + 1] = v[i].frameTime;
+        row[i * 4] = static_cast<float>(v[i].frames);
+        row[i * 4 + 1] = v[i].frameTime;
     }
     {   // which layers are fluids
         const auto& fl = layerFluids();
-        for (size_t i = 0; i < fl.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) row[i * 3 + 2] = fl[i] ? 1.0f : 0.0f;
+        for (size_t i = 0; i < fl.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) row[i * 4 + 2] = fl[i] ? 1.0f : 0.0f;
+    }
+    {   // how each layer waves (TextureAnim.h)
+        const auto& wv = layerWaves();
+        for (size_t i = 0; i < wv.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) row[i * 4 + 3] = static_cast<float>(wv[i]);
     }
     if (g_AnimTableTex == 0) glGenTextures(1, &g_AnimTableTex);
     glActiveTexture(GL_TEXTURE4);
     glBindTexture(GL_TEXTURE_2D, g_AnimTableTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB32F, MAX_TEXTURE_LAYERS, 1, 0, GL_RGB, GL_FLOAT, row.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, MAX_TEXTURE_LAYERS, 1, 0, GL_RGBA, GL_FLOAT, row.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -2199,8 +2221,14 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     std::string path = pathIn;
     float animTime = 0.0f;
     bool animLength = false;
+    std::vector<int> animOrder;            // animation = { frames = {...} }: which frame of the strip each step shows
     if (const size_t m = path.find(kAnimMark); m != std::string::npos) {
-        try { animTime = std::stof(path.substr(m + sizeof(kAnimMark) - 1)); } catch (...) { animTime = 0.0f; }
+        std::string rest = path.substr(m + sizeof(kAnimMark) - 1);
+        if (const size_t o = rest.find("\x1f" "order="); o != std::string::npos) {
+            animOrder = parseAnimOrder(rest.substr(o + 7));
+            rest = rest.substr(0, o);
+        }
+        try { animTime = std::stof(rest); } catch (...) { animTime = 0.0f; }
         if (animTime < 0.0f) { animLength = true; animTime = -animTime; }   // animation = { length = s }: the whole strip takes that long
         path = path.substr(0, m);
     }
@@ -2243,8 +2271,14 @@ inline int loadTextureToLayer(const std::string& pathIn) {
         if (!file.empty() && !stbi_info(file.c_str(), &w, &h, &n)) {
             if (found && packOverride(path).empty()) return -1;   // unreadable image
         }
-        // animated: as many frames as the strip has squares (2 to 64)
-        if (animTime > 0.0f && w > 0 && h > w && h % w == 0) frames = std::min(h / w, 64);
+        // animated: as many frames as the strip has squares (2 to 64), or as many steps as `frames` lists
+        if (animTime > 0.0f && w > 0 && h > w && h % w == 0) {
+            frames = std::min(h / w, 64);
+            if (!animOrder.empty()) {
+                for (int& f : animOrder) f %= frames;          // (a number past the strip's last frame wraps round)
+                frames = static_cast<int>(animOrder.size());
+            }
+        }
         if (animLength && frames > 1) animTime /= static_cast<float>(frames);
     }
     // The same picture file used by several blocks (or particles) shares one layer
@@ -2252,7 +2286,10 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     static int layerGen = -1;                       // (a mod reload starts the layers again)
     if (layerGen != g_SessionGeneration) { layerOfFile.clear(); layerGen = g_SessionGeneration; }
     std::string fileKey = found ? fs::path(finalPath).lexically_normal().generic_string() : ("?" + path);
-    if (frames > 1) fileKey += "#anim";      // (the same picture used still elsewhere: its own layer)
+    if (frames > 1) {
+        fileKey += "#anim";                  // (the same picture used still elsewhere: its own layer)
+        for (int f : animOrder) fileKey += "," + std::to_string(f);
+    }
     if (auto it = layerOfFile.find(fileKey); it != layerOfFile.end() && it->second < g_NextTextureLayer) return it->second;
     if (g_NextTextureLayer + frames > MAX_TEXTURE_LAYERS) {
         std::cerr << "[Texture] Out of texture layers (max " << MAX_TEXTURE_LAYERS << "): " << path << std::endl;
@@ -2264,7 +2301,7 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     layerOfFile[fileKey] = layer;
     if (static_cast<int>(g_LayerSources.size()) < layer + frames) g_LayerSources.resize(layer + frames);
     for (int f = 0; f < frames; ++f) {
-        g_LayerSources[layer + f] = TextureSource{ path, found ? finalPath : "", f };
+        g_LayerSources[layer + f] = TextureSource{ path, found ? finalPath : "", animOrder.empty() ? f : animOrder[f] };
         uploadLayer(layer + f, g_LayerSources[layer + f]);
     }
     setLayerAnimation(layer, frames, animTime);
@@ -2602,21 +2639,27 @@ struct BlockModelEntry {
 };
 
 // The block's model, loaded on first use (nullptr if it can't be loaded)
-inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::string& explicitTex = "", bool forItem = false) {
-    const std::string& path = forItem && !prop.itemModelPath.empty() ? prop.itemModelPath : prop.modelPath;
-    if (path.empty()) return nullptr;
+inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::string& explicitTex = "", bool forItem = false, uint8_t meta = 0,
+                                        const std::string* armPath = nullptr, int armSide = -1) {
+    std::string path = forItem && !prop.itemModelPath.empty() ? prop.itemModelPath : prop.modelPath;
+    if (armPath) { path = *armPath; forItem = false; }      // one arm of a neighbour-aware model (connect_model): cached under its own key
     forItem = forItem && !prop.itemModelPath.empty();     // (no item model: the block's own)
-    static std::unordered_map<BlockId, BlockModelEntry> s_BlockModels, s_ItemModels;
-    static std::unordered_set<BlockId> s_FailedBlockModels, s_FailedItemModels;
+    // model_by_meta: this meta value has its own model (the others use `model`)
+    if (!armPath && !forItem && meta < prop.modelByMeta.size() && !prop.modelByMeta[meta].empty()) path = prop.modelByMeta[meta];
+    if (path.empty()) return nullptr;
+    uint32_t key = (static_cast<uint32_t>(prop.id) << 8) | (prop.modelByMeta.empty() || forItem ? 0u : meta);
+    if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 4) | static_cast<uint32_t>(armSide);
+    static std::unordered_map<uint32_t, BlockModelEntry> s_BlockModels, s_ItemModels;
+    static std::unordered_set<uint32_t> s_FailedBlockModels, s_FailedItemModels;
     auto& s_BlockModelsRef = forItem ? s_ItemModels : s_BlockModels;
     auto& s_FailedRef = forItem ? s_FailedItemModels : s_FailedBlockModels;
-    if (s_FailedRef.count(prop.id)) return nullptr;
-    auto it = s_BlockModelsRef.find(prop.id);
+    if (s_FailedRef.count(key)) return nullptr;
+    auto it = s_BlockModelsRef.find(key);
     if (it != s_BlockModelsRef.end()) return &it->second;
 
     auto loadedModel = std::make_shared<AnimatedModel>();
     if (!loadModelRef(*loadedModel, path, "block '" + prop.name + "'")) {
-        s_FailedRef.insert(prop.id);
+        s_FailedRef.insert(key);
         return nullptr;
     }
     std::string tex = explicitTex;
@@ -2643,18 +2686,31 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
             BlockRegistry::getInstance().setAutoSelectionBox(prop.id, mn, mx);
     }
     e.model = std::move(loadedModel);
-    return &(s_BlockModelsRef[prop.id] = std::move(e));
+    return &(s_BlockModelsRef[key] = std::move(e));
 }
 
 inline GLuint g_ModelShader = 0;   // the model shader (set by main), for items drawn outside the world pass
+
+// Does a neighbour-aware block (connects_to) join this neighbour? The same block, a name in its list, "solid" (a full opaque
+// block), or a block that carries one of the listed labels in `joins`.
+inline bool blockConnectsTo(const BlockProperty& self, const BlockProperty& nb) {
+    if (nb.id == self.id) return true;
+    for (const std::string& c : self.connectsTo) {
+        if (c == nb.name) return true;
+        if (c == "solid") { if (nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube") return true; }
+        else if (!nb.joins.empty() && c == nb.joins) return true;
+    }
+    return false;
+}
 
 inline void loadAndDrawBlockModel(const BlockProperty& prop,
                                    int bx, int by, int bz,
                                    uint8_t meta,
                                    GLuint modelShaderProgram,
                                    GLint localLight,
-                                   const std::string& explicitTex = "") {
-    BlockModelEntry* e = blockModelEntry(prop, explicitTex);
+                                   const std::string& explicitTex = "",
+                                   const std::function<BlockId(int, int, int)>* blockAt = nullptr) {
+    BlockModelEntry* e = blockModelEntry(prop, explicitTex, false, meta);
     if (!e) return;
     const auto& model = e->model;
 
@@ -2674,8 +2730,37 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
     // rotation = "facing": the model's front (north, -z, in the file) turns to face the way the block was placed
     if (prop.rotation == 4 || (prop.rotation == 5 && meta <= 3))
         world = glm::rotate(world, glm::radians(-90.0f * static_cast<float>(meta & 3)), glm::vec3(0.0f, 1.0f, 0.0f));
+    // rotation = "facing_all", meta 4 / 5: the front looks up / down (a tip about the cell's middle, front = north in the file)
+    if (prop.rotation == 5 && (meta == 4 || meta == 5)) {
+        world = glm::translate(world, glm::vec3(0.0f, 0.5f, 0.0f));
+        world = glm::rotate(world, glm::radians(meta == 4 ? 90.0f : -90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        world = glm::translate(world, glm::vec3(0.0f, -0.5f, 0.0f));
+    }
     world = glm::scale(world, glm::vec3(blockModelScale));
     model->draw(modelShaderProgram, world);
+
+    // Neighbour-aware models (connects_to): an arm towards every side whose neighbour this block joins
+    if (prop.connects() && blockAt) {
+        static const int kOff[6][3] = { {0,0,-1}, {1,0,0}, {0,0,1}, {-1,0,0}, {0,1,0}, {0,-1,0} };   // north east south west up down
+        auto& reg = BlockRegistry::getInstance();
+        for (int side = 0; side < 6; ++side) {
+            const std::string& armPath = !prop.connectModels[side].empty() ? prop.connectModels[side] : prop.connectModel;
+            if (armPath.empty()) continue;
+            const BlockId nid = (*blockAt)(bx + kOff[side][0], by + kOff[side][1], bz + kOff[side][2]);
+            if (nid == 0 || !blockConnectsTo(prop, reg.getBlock(nid))) continue;
+            BlockModelEntry* ae = blockModelEntry(prop, explicitTex, false, 0, &armPath, side);
+            if (!ae) continue;
+            glm::mat4 am = glm::translate(glm::mat4(1.0f), worldPos);
+            if (side < 4) am = glm::rotate(am, glm::radians(-90.0f * static_cast<float>(side)), glm::vec3(0.0f, 1.0f, 0.0f));
+            else {   // up / down: tipped about the cell's middle, like facing_all
+                am = glm::translate(am, glm::vec3(0.0f, 0.5f, 0.0f));
+                am = glm::rotate(am, glm::radians(side == 4 ? 90.0f : -90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+                am = glm::translate(am, glm::vec3(0.0f, -0.5f, 0.0f));
+            }
+            am = glm::scale(am, glm::vec3(ae->model->isB3D ? 1.0f / 16.0f : 1.0f));
+            ae->model->draw(modelShaderProgram, am);
+        }
+    }
 }
 
 // Installs modelitem::g_draw (ModelItem.h): the model as an item - in the hand, hotbar, inventory
@@ -3376,6 +3461,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     engine["get_block_name"] = [](sol::variadic_args) { return std::string("air"); };
     engine["is_server"] = []() { return false; };
     engine["is_world_generator"] = []() { return true; };
+    noiselua::install(*lua);
     // The world's storage as it is NOW (not as it was when this thread started: the world may be
     // opened after the threads are made, and another world may be opened later)
     engine["get_storage"] = [](const std::string& key, sol::this_state ts) -> sol::object {
@@ -3392,6 +3478,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     world["set_cave_settings"] = [](sol::variadic_args) {};   // same
     world["get_cave_settings"] = [](sol::this_state ts) { return caveSettingsTable(ts); };
     dims::installLua(*lua);   // (before the noop tables: dimensions.register is real here)
+    structure::installData(*lua, true);   // structure.read_mod_file (JSON trees, structures, loot...) works on the generator threads too
     lua->script(kWorkerNoopLua);
     for (const auto& file : modFiles) {
         (*lua)["g_CurrentModPath"] = file.parent_path().string();
@@ -3828,7 +3915,13 @@ const VideoSetting kVideoSettings[] = {
     { "bloom",            0,   1, 1 },   // bright things glow
     { "filmic",           0,   1, 1 },   // filmic exposure for Lighting Low/High (a film curve; the eye adjusts)
     { "mirrors",          0,   1, 1 },   // mirror blocks reflect (Mirrors.h); off: plain silvered glass
+    { "waving",           0,   1, 1 },   // water, leaves and plants wave (vertex shader); 0 = still
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
+    // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
+    { "leaves",           0,   1, 1 },   // 0 = Fast (no faces between leaf blocks), 1 = Fancy
+    { "particles",        0,   2, 1 },   // 0 = All, 1 = Decreased, 2 = Minimal
+    { "clouds",           0,   2, 1 },   // 0 = Off, 1 = Fast, 2 = Fancy
+    { "max_fps",         30, 260, 10 },  // frame limit while VSync is off; 260 = no limit
     { "udp_input",        0,   2, 1 },   // network input for client mods: 0 off, 1 this computer only, 2 the network
     { "volume_master",    0, 100, 5 },
     { "volume_music",     0, 100, 5 },
@@ -3870,7 +3963,13 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "bloom") return g_GpuCaps.bloom ? std::clamp(settingInt(id, 0), 0, 1) : 0;
     if (id == "udp_input") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "mirrors") return std::clamp(settingInt(id, 1), 0, 1);
-    if (id == "water_reflections") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "waving") return std::clamp(settingInt(id, 1), 0, 1);
+    // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
+    if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "leaves") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "particles") return std::clamp(settingInt(id, 0), 0, 2);
+    if (id == "clouds") return std::clamp(settingInt(id, 2), 0, 2);
+    if (id == "max_fps") return std::clamp(settingInt(id, 260), 30, 260);
     if (id == "filmic") return g_GpuCaps.maxLightQuality > 0 ? std::clamp(settingInt(id, 1), 0, 1) : 0;
     if (id == "volume_music") return settingInt(id, 60);
     if (id.rfind("volume_", 0) == 0) return settingInt(id, 100);
@@ -3886,7 +3985,18 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "bloom") g_BloomOn = value != 0 && g_GpuCaps.bloom;
     else if (id == "filmic") g_FilmicOn = value != 0;
     else if (id == "mirrors") g_MirrorsOn = value != 0;
+    else if (id == "waving") g_WavingOn = value != 0;
     else if (id == "water_reflections") g_WaterReflections = value;
+    else if (id == "leaves") {
+        const bool fast = value == 0;
+        if (fast != g_FastLeaves) {
+            g_FastLeaves = fast;
+            if (g_WorldInstance) g_WorldInstance->markAllDirty();   // the leaves' faces change: mesh the world again
+        }
+    }
+    else if (id == "particles") { g_ParticleKeep = particleKeepFor(value); g_WeatherKeep = weatherKeepFor(value); }
+    else if (id == "clouds") g_CloudsMode = std::clamp(value, 0, 2);
+    else if (id == "max_fps") g_MaxFps = value >= 260 ? 0 : value;
     else if (id == "udp_input") g_UdpInput.setMode(static_cast<UdpInput::Mode>(std::clamp(value, 0, 2)), udpInputPorts());
     else if (id.rfind("volume_", 0) == 0) g_Audio.setVolume(id.substr(7), value / 100.0f);   // master, music...
 }
@@ -3899,7 +4009,8 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     // A game's or server's mods (which run in the player's game too) can't switch them on.
     // (network input opens a port: the player's choice only, too)
     if ((id == "light_quality" || id == "bloom" || id == "filmic" ||
-         id == "udp_input" || id == "mirrors" || id == "water_reflections") && !g_PlayerSettingsClick) {
+         id == "udp_input" || id == "mirrors" || id == "water_reflections" || id == "waving" ||
+         id == "leaves" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
         error = "Only the player can change this, in Settings";
         return false;
     }
@@ -3908,8 +4019,12 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
         error = g_GpuCaps.lightReason.empty() ? "Not available on this graphics card" : g_GpuCaps.lightReason;
         return false;
     }
+    if (id == "water_reflections" && value != 0 && g_GpuCaps.maxLightQuality < 2) {
+        error = "Needs Shaders High, which this graphics card can't run";
+        return false;
+    }
     if (id == "filmic" && value != 0 && g_GpuCaps.maxLightQuality <= 0) {
-        error = "Works with Lighting Low or High, which this graphics card can't run";
+        error = "Works with Shaders Low or High, which this graphics card can't run";
         return false;
     }
     if (id == "bloom" && value != 0 && !g_GpuCaps.bloom) {
@@ -3922,8 +4037,38 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     return true;
 }
 
+// The graphics presets of Settings > Video (Fast / Balanced / Fancy): the value each setting
+// gets. A setting this computer can't do (Shaders on a weak card) is refused by setVideoSetting
+// and left as it was. The Lua settings screen reads this through engine.get_graphics_presets().
+struct GraphicsPreset { const char* name; std::vector<std::pair<const char*, int>> values; };
+inline const std::vector<GraphicsPreset>& graphicsPresets() {
+    static const std::vector<GraphicsPreset> p = {
+        { "Fast",     { {"render_distance", 6},  {"leaves", 0}, {"particles", 2}, {"clouds", 1}, {"waving", 0},
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0} } },
+        { "Balanced", { {"render_distance", 10}, {"leaves", 1}, {"particles", 1}, {"clouds", 2}, {"waving", 1},
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0} } },
+        { "Fancy",    { {"render_distance", 14}, {"leaves", 1}, {"particles", 0}, {"clouds", 2}, {"waving", 1},
+                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1} } },
+    };
+    return p;
+}
+// A computer whose graphics card can't run the Shaders (old, integrated or software drawing) gets
+// the light settings the first time the game starts: Fast leaves, fewer particles, fewer clouds,
+// a shorter view. Once only (settings.txt: graphics_defaults = 1); the player changes anything after.
+inline void applyLowSpecDefaultsOnce() {
+    if (g_Settings.count("graphics_defaults")) return;
+    g_Settings["graphics_defaults"] = "1";
+    if (g_GpuCaps.maxLightQuality > 0) { saveSettings(); return; }
+    const char* ids[] = { "leaves", "particles", "clouds", "render_distance", "waving" };
+    const int vals[]  = { 0,        1,           1,        6,                 0 };
+    for (int i = 0; i < 5; ++i) if (!g_Settings.count(ids[i])) g_Settings[ids[i]] = std::to_string(vals[i]);
+    saveSettings();
+    std::cout << "[Graphics] this graphics card can't run the Shaders: starting with the light settings (Fast leaves, fewer particles and clouds, view 6)" << std::endl;
+}
+
 // Re-applies saved video settings (after mods, so the player's choices win).
 inline void applyStoredVideoSettings() {
+    applyLowSpecDefaultsOnce();
     for (const auto& s : kVideoSettings) {
         if (g_Settings.count(s.id)) applyVideoSetting(s.id, std::clamp(settingInt(s.id, s.minV), s.minV, s.maxV));
     }
@@ -4189,6 +4334,9 @@ inline bool isWaterBlockName(const std::string& name) {
 
 // engine.register_item_use(item, fn): what right-clicking with an item does (buckets etc.)
 inline std::unordered_map<std::string, sol::protected_function> g_ItemUseHandlers;
+// engine.register_item_release(item, fn): called when right-click is let go (or the item is taken out of the hand)
+inline std::unordered_map<std::string, sol::protected_function> g_ItemReleaseHandlers;
+inline float g_ItemHoldSeconds = 0.0f;       // how long the current hold has lasted (engine.get_item_hold), 0 = not holding
 
 // A player broke the block at pos: air - or, for a waterlogged slab or stairs, the water it
 // held (a source) (BlockShape.h)
@@ -4541,6 +4689,43 @@ uniform vec3 u_SunDir;
 uniform int u_Unlit;
 uniform float u_Time;
 uniform vec4 u_ClipPlane;     // a mirror's reflection: what's behind the glass is cut away (Mirrors.h)
+uniform sampler2D u_AnimTable;   // per texture layer: frames, frame time, fluid, how it waves (TextureAnim.h)
+uniform float u_WaveStrength;    // 0 = everything still (Settings > Shaders > Waving, and everything that isn't the world)
+
+// ---- Waving water, leaves and plants ------------------------------------------------------------------------
+// Every wave is a smooth function of the WORLD position and the time only, so two vertices in the same place
+// (a chunk border, two faces of one block, the two halves of a tall plant) always move together: no cracks, no
+// gaps, no pieces drifting through each other, and the same coplanar faces stay coplanar (no z-fighting).
+// Lighting, shadows and fog use the position the block really has; only the picture on screen moves.
+//   water:  the surface only sinks (never rises above its block), the sides follow it; the bottom stays
+//   leaves: the whole block drifts a few centimetres; trunks and neighbours are not touched
+//   plants: the top sways, the base stays rooted in the ground (so nothing clips into the soil)
+vec3 waveOffset(vec3 w, float kind, float v, float depth) {
+    float t = u_Time;
+    if (kind < 0.5) return vec3(0.0);
+    if (kind < 1.5) {                                          // water surface
+        if (fract(w.y + 0.001) < 0.02) return vec3(0.0);       // a vertex at the bottom of a block stays
+        float h = sin(w.x * 1.7 + t * 1.3) * cos(w.z * 1.3 + t * 1.1) * 0.5
+                + sin((w.x + w.z) * 2.9 + t * 2.1) * 0.25 + 0.75;          // 0 .. 1.5, never below 0
+        return vec3(0.0, -h * 0.045, 0.0);                     // 0 .. -0.07 (a source's surface sits 1/9 below the top)
+    }
+    if (kind < 2.5) {                                          // leaves
+        float a = t * 1.1 + w.x * 0.9 + w.y * 0.7 + w.z * 0.6;
+        float b = t * 0.9 + w.z * 1.1 - w.x * 0.8 + w.y * 0.5;
+        return vec3(sin(a), sin(a * 1.3 + b) * 0.5, sin(b)) * 0.03;
+    }
+    // plants: all of one plant moves together (its cell), so the quads never shear apart
+    vec2 cell = floor(w.xz);
+    float gust = sin(t * 0.55 + (cell.x + cell.y) * 0.35) * 0.5 + 0.5;            // slow gusts travelling over the land
+    vec2 sway = vec2(sin(t * 1.7 + cell.x * 0.8 + cell.y * 0.6), cos(t * 1.4 + cell.y * 0.9 - cell.x * 0.5)) * (0.035 + 0.045 * gust);
+    float top = 1.0 - v;                                       // 0 at the picture's bottom, 1 at its top
+    float k = top * top;
+    if (kind > 3.5) {                                          // a stalk: height above the ground in blocks (depth = blocks under it)
+        float h = depth + top;                                 // the same number where one block ends and the next starts
+        k = min(0.3 * h * h, 3.0);
+    }
+    return vec3(sway.x, 0.0, sway.y) * k;
+}
 
 void main() {
     vec3 pos = aPos;
@@ -4561,7 +4746,15 @@ void main() {
     }
     VoxelLight = aLight;
 
-    vec4 viewPos = view * model * vec4(pos, 1.0);
+    vec4 viewPos;
+    if (u_WaveStrength > 0.0 && u_Unlit == 0 && aBaseLayer >= 0.0) {
+        vec4 row = texelFetch(u_AnimTable, ivec2(int(aBaseLayer + 0.5), 0), 0);
+        float kind = row.b > 0.5 ? 1.0 : row.a;               // (a fluid layer is water whatever else is set)
+        vec3 off = waveOffset(WorldPos, kind, aTexCoord.y, aTintOverlay) * u_WaveStrength;
+        viewPos = view * vec4(WorldPos + off, 1.0);          // (the model matrix of the world's chunks is a plain move)
+    } else {
+        viewPos = view * model * vec4(pos, 1.0);
+    }
     FragPos = viewPos.xyz;
     gl_Position = projection * viewPos;
     gl_ClipDistance[0] = dot(vec4(WorldPos, 1.0), u_ClipPlane);
@@ -4735,7 +4928,8 @@ void main() {
     surfN = dot(surfN, surfN) > 1e-12 ? normalize(surfN) : vec3(0.0, 1.0, 0.0);
 
     if (u_Unlit == 0 && u_IsGUI == 0 && u_ChunkFade < 1.0) {
-        float threshold = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        // (interleaved gradient noise: no sin(), and an even spread of dither across the screen)
+        float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (threshold > u_ChunkFade) discard;
     }
 
@@ -4808,7 +5002,7 @@ void main() {
 
     // The face's direction, from how the position changes across the screen (flat faces), turned
     // toward the camera: for spotlights and shadows traced through the blocks (VoxelVolume.h)
-    vec3 faceN = normalize(cross(dFdx(WorldPos), dFdy(WorldPos)));
+    vec3 faceN = surfN;           // (the same direction as surfN above: no second cross product)
     if (dot(faceN, u_CameraPos - WorldPos) < 0.0) faceN = -faceN;
     // Block faces are all along the axes: snapped to the nearest one. (Far away a face is only a
     // pixel or two, and the screen-space estimate wobbles there: unsnapped, distant sunlit faces
@@ -4856,7 +5050,8 @@ void main() {
         bool waterFace = voxIsWater(ivec3(floor(WorldPos + faceN * 0.02))) || voxIsWater(ivec3(floor(WorldPos - faceN * 0.02)));
         bool plant = selfO < 0.01 && !waterFace && u_Detached == 0;
         vec3 n = plant ? vec3(0.0, 1.0, 0.0) : faceN;
-        float ao = vao * ((plant || !voxColumnReady(ivec3(floor(WorldPos)))) ? 1.0 : voxAO(WorldPos, faceN));
+        bool ready = voxColumnReady(ivec3(floor(WorldPos)));      // (asked once: the AO and the shadows below both need it)
+        float ao = vao * ((plant || !ready) ? 1.0 : voxAO(WorldPos, faceN));
         vec3 sd = normalize(u_SunDir);
         float sunUp = smoothstep(-0.02, 0.10, sd.y);
         float dayAmt = smoothstep(-0.18, 0.25, sd.y);
@@ -4864,7 +5059,6 @@ void main() {
         float near_ = 1.0 - smoothstep(u_ShadowFadeStart, u_ShadowFadeEnd, length(WorldPos - u_CameraPos));
         // (blocks here not traced yet - just joined, or just came into range: lit like far-off
         // land until they are, instead of flashing bright and then darkening)
-        bool ready = voxColumnReady(ivec3(floor(WorldPos)));
         if (!ready) near_ = 0.0;
         float clearSky = clamp(u_WeatherLight, 0.0, 1.0);
         clearSky = clearSky * clearSky * clearSky;         // (clouds and rain: hardly any direct sun)
@@ -5141,7 +5335,7 @@ void main() {
     vec3 fogC = u_FogColor;
     // under water, the water around you is only as bright as the light that reaches it
     if (realistic && u_CamWaterDepth > 0.0) fogC *= underwaterLight();
-    if (u_SkyFog > 0.0 && fogFactor < 1.0) {
+    if (u_SkyFog > 0.0 && fogFactor < 0.995) {          // (nearly no fog here: the sky behind it would change nothing)
         vec3 vd = normalize(WorldPos - u_CameraPos);
         vec3 sk = blocksmithSky(normalize(vec3(vd.x, max(vd.y, 0.0) * 0.6 + 0.01, vd.z)), normalize(u_SunDir), u_SkyHalo);
         if (u_SkyBrightness < 0.999) {
@@ -5528,7 +5722,7 @@ inline void resetForReload() {
     std::cout << "[ReloadDiag] resetForReload cleared block/fluid/light/cave" << std::endl; std::cout.flush();
     // Textures: the block texture array and every picture loaded by name
     if (g_TextureArrayID) { glDeleteTextures(1, &g_TextureArrayID); g_TextureArrayID = 0; }
-    layerAnimations().clear(); layerFluids().clear();          // (the layers are given out again)
+    layerAnimations().clear(); layerFluids().clear(); layerWaves().clear();          // (the layers are given out again)
     layerAnimationsChanged() = true;
     g_NextTextureLayer = 0;
     g_LayerSources.clear();
@@ -5546,6 +5740,8 @@ inline void resetForReload() {
     g_CurrentModPath.clear();
     g_BlockMod.clear();
     g_ItemUseHandlers.clear();
+    g_ItemReleaseHandlers.clear();
+    g_ItemHoldSeconds = 0.0f;
     g_SharedValues.clear();
     g_SharedChanged.clear();
     g_ModToOwnGame.clear();

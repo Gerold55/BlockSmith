@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N6. Loot tables - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html" class="active" aria-current="page"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n6-loot-tables">N6. Loot tables<a class="hash" href="#n6-loot-tables" aria-label="Link to this section">#</a></h2>
+<p>What a block, a mob or a chest gives you, in one place. Nothing to migrate: <code>drops = "item"</code> on a block and
+<code>drops = { { "item", fewest, most } }</code> on a mob keep working. Loot tables are what they turn into, and what other mods can change.</p>
+<p>Module: <code>lualib/loot.lua</code> (global <code>loot</code>). Example: <code>examples/loot_basics/</code>. Test: <code>tests/loot_test.lua</code>.
+It does not need a survival mod.</p>
+<h3 id="n6-the-short-ways">The short ways<a class="hash" href="#n6-the-short-ways" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">engine.register_block(&quot;ruby_ore&quot;, 1,1,1, &quot;ruby_ore.png&quot;, nil, { drops = &quot;ruby&quot; })             -- one thing (already worked)
+entities.register(&quot;mymod:boar&quot;, { drops = { { &quot;pork&quot;, 1, 3 }, { &quot;leather&quot;, 0, 2 } } })        -- { item, fewest, most } (already worked)
+-- new: a block can list drops too, each line with its own chance and conditions
+engine.register_block(&quot;leaves&quot;, 1,1,1, &quot;leaves.png&quot;, nil, { drops = {
+    { &quot;stick&quot;, 1, 2 }, { &quot;apple&quot;, 1, 1, chance = 0.05 } } })
+</code></pre>
+<h3 id="n6-changing-someone-elses-loot-this-is-why-it-exists">Changing someone else's loot (this is why it exists)<a class="hash" href="#n6-changing-someone-elses-loot-this-is-why-it-exists" aria-label="Link to this section">#</a></h3>
+<p>Targets are <code>"block:&lt;name&gt;"</code>, <code>"entity:&lt;name&gt;"</code> (the name the mob was registered with, e.g. <code>entity:creatures:pig</code>)
+or the id of a table of your own. Works from any mod, also one loaded before the game (override layers: see overrides.md).</p>
+<pre><code class="language-lua">loot.add_entry(&quot;block:iron_ore&quot;, { item = &quot;flint&quot;, count = { 1, 3 }, chance = 0.25 })
+loot.remove_item(&quot;block:gravel&quot;, &quot;flint&quot;)         -- a name, or &quot;#tag&quot;
+loot.set(&quot;block:stone&quot;, &quot;cobble&quot;)                 -- replace everything
+</code></pre>
+<h3 id="n6-full-tables-chests-fishing-bosses">Full tables (chests, fishing, bosses)<a class="hash" href="#n6-full-tables-chests-fishing-bosses" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">loot.register(&quot;mymod:chests/dungeon&quot;, {
+    pools = {
+        { rolls = { 2, 4 }, entries = {          -- roll 2 to 4 times, pick ONE entry per roll by weight
+            { item = &quot;bread&quot;, count = { 1, 3 }, weight = 10 },
+            { item = &quot;diamond&quot;, weight = 1 },
+            { empty = true, weight = 4 },
+        } },
+        { each = true, entries = { { item = &quot;torch&quot;, count = { 2, 6 } } } },   -- each = every entry on its own
+    },
+})
+local stacks = loot.roll(&quot;mymod:chests/dungeon&quot;, { luck = 1 })   -- { { item = &quot;bread&quot;, count = 2 }, ... }
+</code></pre>
+<p>An entry: <code>item = "name"</code>, <code>item = "#tag"</code> (one random member), <code>loot = "other:table"</code> (roll that one too) or <code>empty = true</code>;
+<code>count = 3</code> or <code>{ min, max }</code>, <code>weight = 1</code>.
+A pool: <code>rolls</code> (number or <code>{ min, max }</code>), <code>bonus_rolls</code> (extra rolls per point of <code>luck</code>), <code>each = true</code>, <code>chance</code>, <code>when</code>.</p>
+<h3 id="n6-conditions-all-must-hold">Conditions (all must hold)<a class="hash" href="#n6-conditions-all-must-hold" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>chance = 0.25</code></td>
+<td>or <code>{ base = 0.05, per_level = 0.02, enchant = "looting" }</code></td>
+</tr>
+<tr>
+<td><code>tool = "pickaxe"</code></td>
+<td>tool type, item name or <code>#tag</code>; <code>not_tool</code> is the opposite</td>
+</tr>
+<tr>
+<td><code>min_level = 2</code></td>
+<td>tool harvest level</td>
+</tr>
+<tr>
+<td><code>enchant = "silk_touch"</code></td>
+<td>needs it (a list means any of them); <code>no_enchant</code> is the opposite</td>
+</tr>
+<tr>
+<td><code>killer = "player"</code></td>
+<td>mobs killed by a player only</td>
+</tr>
+<tr>
+<td><code>bonus = { enchant = "fortune", per_level = 1 }</code></td>
+<td>adds 0..level*per_level to the count</td>
+</tr>
+<tr>
+<td><code>when = function(ctx) ... end</code></td>
+<td>anything else</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>ctx</code>: <code>tool</code>, <code>tool_type</code>, <code>tool_level</code>, <code>enchants</code>, <code>luck</code>, <code>killer_is_player</code>, <code>pos</code>, <code>block</code>, <code>random</code>.
+The engine fills it in when a block is dug or a mob dies; when you call <code>loot.roll</code> yourself pass what matters.</p>
+<h3 id="n6-json">JSON<a class="hash" href="#n6-json" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-json">{ &quot;block:coal_ore&quot;: [[&quot;coal&quot;, 1, 2], { &quot;item&quot;: &quot;diamond&quot;, &quot;chance&quot;: 0.01 }],
+  &quot;mymod:fishing&quot;: { &quot;pools&quot;: [ { &quot;entries&quot;: [ { &quot;item&quot;: &quot;raw_fish&quot;, &quot;weight&quot;: 60 } ] } ] } }
+</code></pre>
+<p><code>loot.load_file("loot.json")</code> (relative to your mod). <code>when</code> functions are Lua only.</p>
+<h3 id="n6-changing-a-table-that-does-not-exist-yet">Changing a table that does not exist yet<a class="hash" href="#n6-changing-a-table-that-does-not-exist-yet" aria-label="Link to this section">#</a></h3>
+<p><code>loot.set("creatures:shear/white", ...)</code> from a mod that loads <em>before</em> the game's mods is fine: your change is kept
+and applied on top once the table is registered, whichever mod registers it. A table nobody ever registers is created
+from your <code>set</code> when loading finishes. (<code>block:</code> and <code>entity:</code> targets are made at once.)</p>
+<h3 id="n6-looking">Looking<a class="hash" href="#n6-looking" aria-label="Link to this section">#</a></h3>
+<p><code>loot.describe("block:iron_ore")</code> returns <code>{ { item, min, max, chance, note, by } ... }</code> (for tooltips or a recipe book),
+<code>loot.targets()</code> lists everything with a table, <code>/explain</code> and <code>registry.explain</code> work on table ids.</p>
+<h3 id="n6-how-it-hooks-in">How it hooks in<a class="hash" href="#n6-how-it-hooks-in" aria-label="Link to this section">#</a></h3>
+<p>Blocks and mobs are only asked when something changed them (a list <code>drops</code>, <code>add_entry</code>, <code>set</code>...). Otherwise the engine
+does what it always did, so nothing existing is slower or different. Tool strength rules ("stone by hand gives nothing") are
+checked first, then loot. A block's own <code>on_dig</code> or the global <code>on_dig_block</code> can still handle the drops itself.</p>
+<h3 id="n6-craft--ruins-own-loot-tables-what-you-can-change">Craft &amp; Ruin's own loot tables (what you can change)<a class="hash" href="#n6-craft--ruins-own-loot-tables-what-you-can-change" aria-label="Link to this section">#</a></h3>
+<p>Besides every block's and mob's own drops (<code>block:&lt;name&gt;</code>, <code>entity:&lt;name&gt;</code>, as above), the game has a few tables of its own.
+All of them are ordinary loot tables: <code>loot.add_entry</code>, <code>loot.remove_item</code>, <code>loot.set</code> and <code>/explain &lt;id&gt;</code> work on them.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table id</th>
+<th>When it rolls</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>leafdecay:decay/&lt;leaves&gt;</code> (e.g. <code>leafdecay:decay/leaves_oak</code>)</td>
+<td>a leaf decays, or is broken by hand</td>
+<td>5% sapling of that tree, 2% 1-2 sticks, oak only: 0.5% apple (only items the game has)</td>
+</tr>
+<tr>
+<td><code>creatures:shear/&lt;colour&gt;</code> (e.g. <code>creatures:shear/red</code>)</td>
+<td>a sheep of that colour is sheared</td>
+<td>1-3 wool of that colour</td>
+</tr>
+<tr>
+<td><code>block:&lt;plant&gt;</code></td>
+<td>a plant pops off because its support went away</td>
+<td>what breaking it gives (usually itself)</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-lua">-- Oak leaves also drop a feather sometimes:
+loot.add_entry(&quot;leafdecay:decay/leaves_oak&quot;, { item = &quot;feather&quot;, chance = 0.01 })
+-- No sticks from leaves at all:
+for _, id in ipairs({ &quot;leaves_oak&quot;, &quot;leaves_birch&quot;, &quot;leaves_spruce&quot;, &quot;leaves_jungle&quot;, &quot;leaves_acacia&quot; }) do
+    loot.remove_item(&quot;leafdecay:decay/&quot; .. id, &quot;stick&quot;)
+end
+-- Shearing gives 2-5 wool:
+loot.set(&quot;creatures:shear/white&quot;, { { &quot;wool_white&quot;, 2, 5 } })
+</code></pre>
+<p>A leaf table is made the first time it is needed, so changes made at load time are applied on top of it. The older
+<code>leafdecay.register_drops(leaves, list)</code> and <code>leafdecay.settings.drops</code> still work and fill the same table.
+(Why a table per kind of leaves: a birch leaf and an oak leaf drop different saplings.)</p>
+<h3 id="n6-chests-fishing-and-disabled-blocks">Chests, fishing and disabled blocks<a class="hash" href="#n6-chests-fishing-and-disabled-blocks" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">loot.fill(x, y, z, &quot;mymod:chest/hut&quot;)            -- fills the container block there (a chest from containers.lua) from a loot table
+loot.fill(x, y, z, &quot;mymod:chest/hut&quot;, { list = &quot;main&quot;, ctx = { luck = 1 }, random = my_seeded_random })
+</code></pre>
+<p>The stacks go into random free slots (a stack bigger than one slot is split). A container block placed by a script has no slots
+until something sets them up; <code>loot.fill</code> makes them from the container's definition. It writes block data, so it needs the
+running world - not the world generator.</p>
+<p>In a structure template, <code>"@loot:mymod:chest/hut"</code> as a palette entry puts <code>structures.loot_container</code> (default <code>"chest"</code>; set it to
+your container block) there and fills it the first time the area is loaded near a player, so every chest differs:</p>
+<pre><code class="language-lua">structures.register(&quot;mymod:hut&quot;, { template = { palette = { [&quot;#&quot;] = &quot;planks&quot;, c = &quot;@loot:mymod:chest/hut&quot; }, layers = { { &quot;#c#&quot; } } } })
+</code></pre>
+<p><strong>Fishing.</strong> <code>loot.fish{ luck = 0 }</code> returns what a line pulls out: it first picks the kind (fish 85, junk 10, treasure 5 - each
+level of luck moves chance from junk to treasure), then an item from <code>loot.fishing .. "/fish"</code>, <code>"/junk"</code> or <code>"/treasure"</code>
+(default <code>"gameplay:fishing/..."</code>; Craft &amp; Ruin registers all three, change them with <code>loot.add_entry</code>). This is only the catch:
+the rod, the bobber and the bite are the game's - call <code>loot.fish</code> when the bite happens.</p>
+<p><strong>Disabled blocks</strong> (<code>registry.disable("block", name)</code>) drop nothing when dug - not even themselves - and a block whose <code>drops</code> item is
+disabled drops nothing either.</p>
+<h3 id="n6-when-marker-chests-fill-render-distance">When marker chests fill (render distance)<a class="hash" href="#n6-when-marker-chests-fill-render-distance" aria-label="Link to this section">#</a></h3>
+<p>The generator only places an invisible marker; the world turns it into a chest and fills it. That runs as an ABM, which works only
+near players - by default <code>structures.marker_radius = 8</code> chunks around each player (about the render distance), so a chest is real
+and full before it can come into view. Set <code>structures.marker_radius</code> in your game before the first <code>@loot:</code> template is used to
+change it (higher = work further out). Any ABM can take its own <code>radius = &lt;chunks&gt;</code> too:</p>
+<pre><code class="language-lua">engine.register_abm{ nodenames = { &quot;mymod:thing&quot; }, interval = 5, chance = 1, radius = 10, action = function(x, y, z) end }
+</code></pre>
+<p>A chunk nobody is near stays as the generator left it (markers and all) until a player walks within the radius; nothing can open a
+chest there, so nothing is lost.</p>
+<h3 id="n6-the-loot-browser">The loot browser<a class="hash" href="#n6-the-loot-browser" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><code>/loot</code> lists every loot table; <code>/loot &lt;part of a name&gt;</code> filters; with one match (or an exact name) it prints what that table drops,
+  with counts, chances and conditions; <code>/loot item:&lt;item&gt;</code> says which tables can give an item.</li>
+<li>From Lua: <code>loot.browse(query)</code> returns the lines, <code>loot.where(item)</code> the tables that can give it, <code>loot.describe(table)</code> the rows.</li>
+<li>With the JEI mod switched on, every item that a loot table can give shows a "Loot: <div class="table-wrap"><table>" card (chance in the note) next to its
+  crafting recipes - a recipe-book style "where do I find it".</li>
+</ul>
+<h3 id="n6-not-yet">Not yet<a class="hash" href="#n6-not-yet" aria-label="Link to this section">#</a></h3>
+<p>Nothing is open here. (The fishing rod and bobber are in the <code>ranged</code> library.)</p>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n5-recipes.html"><small>Previous</small>N5. Recipes</a><a class="next" href="n7-block-updates-neighbours-ticks-observers.html"><small>Next</small>N7. Block updates: neighbours, ticks, observers</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

@@ -329,6 +329,7 @@ local function check_key(key)
     assert(type(key) == "string" and key:match("^[%w_%.]+$"), "a data key is letters, digits, \"_\" and \".\"")
 end
 function T.read_data(meta) return decode(meta).data end
+function T.read_wear(meta) return decode(meta).wear or 0 end     -- uses spent, from a stack's data text
 function T.with_data(meta, key, value)
     check_key(key)
     local m = decode(meta)

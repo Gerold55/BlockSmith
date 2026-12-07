@@ -2,6 +2,7 @@
 #include "World.h"
 #include "Types.h"
 #include "Block.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -186,7 +187,8 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
     m_surfaceAge += dt;
     if (m_surfaceAge > 0.5f) { m_surface.clear(); m_surfaceAge = 0.0f; }
 
-    const size_t want = static_cast<size_t>(m_precip.intensity * static_cast<float>(m_precip.maxParticles));
+    // (Settings > Video > Particles also thins out rain and snow)
+    const size_t want = static_cast<size_t>(m_precip.intensity * static_cast<float>(m_precip.maxParticles) * g_WeatherKeep);
     if (m_particles.size() > want) m_particles.resize(want);
     while (m_particles.size() < want) {
         Particle p{};

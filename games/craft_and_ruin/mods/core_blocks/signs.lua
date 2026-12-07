@@ -186,8 +186,14 @@ function S.open_editor(x, y, z, side, fresh)
 end
 
 -- Right-clicking a sign: a style item styles it; otherwise the side you're facing is edited
-local prev_click = on_right_click_block
-function on_right_click_block(x, y, z, block, held, sneaking, repeat_, ...)
+events.on("right_click_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local held = e.item
+    local sneaking = e.sneaking
+    local repeat_ = e.repeating
     if S.by_block[block] and not sneaking and not repeat_ then
         local style = held and S.style_items[held]
         if style then
@@ -205,13 +211,14 @@ function on_right_click_block(x, y, z, block, held, sneaking, repeat_, ...)
         end
         return true
     end
-    if prev_click then return prev_click(x, y, z, block, held, sneaking, repeat_, ...) end
     return false
-end
+end)
 
 -- Styling, where the world runs: checked (next to them, a sign, not waxed), then one item used up
-local prev_msg = on_mod_message
-function on_mod_message(name, channel, data, ...)
+events.on("mod_message", function(e)
+    local name = e.player
+    local channel = e.channel
+    local data = e.data
     if channel == "signs:click" then
         S._click(name, tostring(data))
         return
@@ -232,12 +239,14 @@ function on_mod_message(name, channel, data, ...)
         engine.set_block_text(x, y, z, t)
         return
     end
-    if prev_msg then return prev_msg(name, channel, data, ...) end
-end
+end)
 
 -- A sign whose support goes drops as its item
-local prev_broken = on_block_broken
-function on_block_broken(x, y, z, block, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     if is_authority() and next(S.by_block) then
         -- standing sign on top, wall signs on the sides facing away
         local checks = { { 0, 1, 0, false }, { 0, 0, -1, 0 }, { 1, 0, 0, 1 }, { 0, 0, 1, 2 }, { -1, 0, 0, 3 } }
@@ -256,8 +265,7 @@ function on_block_broken(x, y, z, block, ...)
             end
         end
     end
-    if prev_broken then return prev_broken(x, y, z, block, ...) end
-end
+end)
 
 -- ===========================================================================
 -- Clickable signs: actions
@@ -418,8 +426,9 @@ function S._click(name, data)
 end
 
 -- ---- This game's player: the answers
-local prev_server_msg = on_server_message
-function on_server_message(channel, data, ...)
+events.on("server_message", function(e)
+    local channel = e.channel
+    local data = e.data
     if channel == "signs:edit" then
         local x, y, z, side = tostring(data):match("^(%-?%d+) (%-?%d+) (%-?%d+) (%a+)$")
         if x then S.open_editor(tonumber(x), tonumber(y), tonumber(z), side) end
@@ -428,8 +437,7 @@ function on_server_message(channel, data, ...)
         S.show_text(tostring(data))
         return
     end
-    if prev_server_msg then return prev_server_msg(channel, data, ...) end
-end
+end)
 
 -- A window with a title and lines of text (the "show" action)
 local viewer
@@ -461,11 +469,13 @@ if chat and chat.register_command then
     chat.register_command("sign", "/sign <action> [args] | clear | info | edit | setwarp <name> | warps",
         "Give the next sign you right-click an action (operators)")
 end
-local prev_cmd = on_chat_command
-function on_chat_command(text, player, is_operator, reply, ...)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, rest = tostring(text):match("^(%S+)%s*(.-)%s*$")
     if cmd ~= "sign" then
-        if prev_cmd then return prev_cmd(text, player, is_operator, reply, ...) end
         return false
     end
     if not is_authority() then return false end       -- joined to a server: it handles /sign
@@ -512,21 +522,22 @@ function on_chat_command(text, player, is_operator, reply, ...)
     pending[player] = { op = "set", action = action, args = args }
     say("Now right-click the sign to give it: " .. action .. (args ~= "" and (" " .. args) or ""))
     return true
-end
+end)
 
 -- An action sign that's broken loses its action
-local prev_broken2 = on_block_broken
-function on_block_broken(x, y, z, block, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     if is_authority() and S.by_block[block] then
         load()
         local k = key(dim_here(), x, y, z)
         if placed[k] then placed[k] = nil; save() end
     end
-    if prev_broken2 then return prev_broken2(x, y, z, block, ...) end
-end
+end)
 
-local prev_update = on_update
-function on_update(dt, ...)
+events.on("update", function(e)
+    local dt = e.dt
     clock = clock + (dt or 0)
-    if prev_update then return prev_update(dt, ...) end
-end
+end)

@@ -2,6 +2,7 @@
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max below)
 #endif
 #include "BlockShape.h"
+#include "TextureAnim.h"
 #include "ChunkMesh.h"
 #include "ChunkData.h"
 #include "Block.h"
@@ -11,6 +12,7 @@
 #include "DoorShape.h"
 #include "SignShape.h"
 #include "MirrorShape.h"
+#include "GraphicsOptions.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -173,7 +175,7 @@ inline bool holdsWater(const BlockProperty& p, uint8_t meta) {
 // lower than a full block, so the faces behind must still be drawn)
 inline bool isOpaqueSolid(const BlockProperty& p) {
     // (slabs and stairs don't fill their cell: what's next to them still shows)
-    return !p.isTransparent && !isPlantLike(p) && !isCutout(p) && !fluidOf(p.id) && !shape::isPartial(p);
+    return !p.isTransparent && !isPlantLike(p) && !isCutout(p) && !fluidOf(p.id) && !shape::isPartial(p) && p.pattern != "chisel";
 }
 
 // A cell of `fluid` (local coords, may be in a neighbouring chunk): is it that fluid, and
@@ -243,6 +245,8 @@ bool isFaceHidden(const BlockProperty& self, BlockId selfId, const FluidDef* ren
             || isOpaqueSolid(nb);
     }
     if (isCutout(self)) {
+        // Fast leaves (Settings > Video): the face between two leaf blocks is never seen from outside
+        if (g_FastLeaves && self.isLeaves && nb.isLeaves) return true;
         return isOpaqueSolid(nb);
     }
     if (self.isTransparent) {
@@ -309,6 +313,8 @@ ChunkMesh::~ChunkMesh() {
     if (transparentVBO != 0) glDeleteBuffers(1, &transparentVBO);
     if (liquidVAO != 0)      glDeleteVertexArrays(1, &liquidVAO);
     if (liquidVBO != 0)      glDeleteBuffers(1, &liquidVBO);
+    if (blendVAO != 0)       glDeleteVertexArrays(1, &blendVAO);
+    if (blendVBO != 0)       glDeleteBuffers(1, &blendVBO);
     if (tintVAO != 0)        glDeleteVertexArrays(1, &tintVAO);
     if (tintVBO != 0)        glDeleteBuffers(1, &tintVBO);
 }
@@ -419,7 +425,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     };
 
     auto emitPlant = [&](int x, int y, int z, const BlockProperty& prop) {
-        const FaceStyle style{
+        FaceStyle style{
             prop.defaultTint.r, prop.defaultTint.g, prop.defaultTint.b,
             static_cast<float>(prop.faces[0].baseLayer >= 0 ? prop.faces[0].baseLayer
                                                             : prop.faces[2].baseLayer),
@@ -428,6 +434,22 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             tintFlag(prop.faces[0].tintOverlay),
             1.0f
         };
+        // A stalk (wave kind 4): how many stalk blocks stand under this one. The shader bends the whole stack as
+        // one plant, so a block's bottom must start exactly where the block under it ends. The count travels in
+        // the overlay tint, which plants without an overlay picture never read.
+        {
+            auto isStalk = [](const BlockProperty& q) {
+                const int l = q.faces[0].baseLayer >= 0 ? q.faces[0].baseLayer : q.faces[2].baseLayer;
+                const auto& w = layerWaves();
+                return q.pattern == "plantlike" && l >= 0 && l < static_cast<int>(w.size()) && w[l] == 4;
+            };
+            if (style.overlayLayer < 0.0f && isStalk(prop)) {
+                int depth = 0;
+                const auto& reg = BlockRegistry::getInstance();
+                while (depth < 8 && isStalk(reg.getBlock(data.getBlock(x, y - 1 - depth, z)))) ++depth;
+                style.tintOverlay = static_cast<float>(depth);
+            }
+        }
 
         const float fx = static_cast<float>(x);
         const float fy = static_cast<float>(y);
@@ -536,8 +558,10 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     // every face (liquids look like their surface all round). Faces on the cell's edge next to a
     // solid block are skipped; `doubleSided` also draws the inside (the far glass of a tank).
     auto emitBox = [&](int x, int y, int z, const glm::vec3& mn, const glm::vec3& mx, const BlockProperty& texProp,
-                       bool allTop, bool doubleSided, std::vector<Vertex>& buf, bool tintView, bool skipTop, bool skipBottom) {
+                       bool allTop, bool doubleSided, std::vector<Vertex>& buf, bool tintView, bool skipTop, bool skipBottom,
+                       int onlyFace = -1) {
         for (int f = 0; f < 6; ++f) {
+            if (onlyFace >= 0 && f != onlyFace) continue;
             if ((f == 2 && skipTop) || (f == 3 && skipBottom)) continue;
             // on the cell's edge, against a solid block: hidden
             const bool onEdge = (f == 0 && mx.x >= 1.0f) || (f == 1 && mn.x <= 0.0f) || (f == 2 && mx.y >= 1.0f) ||
@@ -580,6 +604,28 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             lightCell(q, 4, x, y, z);
             if (doubleSided) pushDoubleSided(buf, q); else pushQuad(buf, q);
             if (tintView) pushQuad(cpuTintVertices, q);
+        }
+    };
+
+    // Chiseled blocks (pattern "chisel", ChiselShape.h): the shape is in the block's text; each exposed face of the bits
+    // (merged into rectangles) is drawn with its material's pictures. A block with no shape yet is a plain cube.
+    auto emitChisel = [&](int x, int y, int z, const BlockProperty& prop) {
+        chisel::Grid g;
+        if (!chisel::parse(data.getText(x, y, z), g)) {
+            emitBox(x, y, z, glm::vec3(0.0f), glm::vec3(1.0f), prop, false, false, cpuOpaqueVertices, false, false, false);
+            return;
+        }
+        std::vector<const BlockProperty*> mats(g.palette.size() + 1, &prop);
+        for (size_t i = 0; i < g.palette.size(); ++i) {
+            const BlockId mid = registry.getBlockId(g.palette[i]);
+            if (mid != 0) mats[i + 1] = &registry.getBlock(mid);
+        }
+        std::vector<chisel::Quad> quads;
+        chisel::quads(g, [&](int m) { const BlockProperty& mp = *mats[std::min<size_t>(m, mats.size() - 1)]; return isOpaqueSolid(mp); }, quads);
+        for (const chisel::Quad& q : quads) {
+            const BlockProperty& mp = *mats[std::min<size_t>(q.material, mats.size() - 1)];
+            const bool blended = mp.isTransparent && !isCutout(mp);
+            emitBox(x, y, z, q.mn, q.mx, mp, false, false, blended ? cpuTransparentVertices : cpuOpaqueVertices, false, false, false, q.face);
         }
     };
 
@@ -870,6 +916,20 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
                 const auto& prop = registry.getBlock(blockId);
                 const bool waterlogged = holdsWater(prop, data.getLocalMetadata(x, y, z));
 
+                // A skinned block (ChunkData.h skinName): drawn as the plain block it wears, so it blends into the wall
+                if (prop.pattern.empty() || prop.pattern == "cube") {
+                    const std::string skin = skinName(data.getText(x, y, z));
+                    if (!skin.empty()) {
+                        const BlockId skinId = registry.getBlockId(skin);
+                        if (skinId != 0) {
+                            const auto& sp = registry.getBlock(skinId);
+                            if (sp.modelPath.empty() && (sp.pattern.empty() || sp.pattern == "cube") && sp.rotation == 0 && isOpaqueSolid(sp)) {
+                                emitCube(x, y, z, skinId, sp, sp, nullptr);
+                                continue;
+                            }
+                        }
+                    }
+                }
                 if (!prop.modelPath.empty()) {   // a model block: no cube here, the model is drawn on its own
                     cpuModelBlocks.push_back(glm::ivec4(x, y, z, data.getLocalMetadata(x, y, z)));
                     continue;
@@ -884,6 +944,10 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
                 }
                 if (prop.pattern == "mirror") {
                     emitMirror(x, y, z, prop);
+                    continue;
+                }
+                if (prop.pattern == "chisel") {
+                    emitChisel(x, y, z, prop);
                     continue;
                 }
                 if (prop.pattern == "sign" || prop.pattern == "wall_sign") {
@@ -919,6 +983,20 @@ void ChunkMesh::uploadMesh() {
     transparentVertexCount = static_cast<GLsizei>(cpuTransparentVertices.size());
     liquidVertexCount      = static_cast<GLsizei>(cpuLiquidVertices.size());
     tintVertexCount        = static_cast<GLsizei>(cpuTintVertices.size());
+
+    // Water together with ice / glass: one list that is drawn sorted (drawBlendSorted)
+    blendCpu.clear();
+    blendCount = 0;
+    if (liquidVertexCount > 0 && transparentVertexCount > 0 && liquidVertexCount % 6 == 0 && transparentVertexCount % 6 == 0) {
+        blendCpu.reserve(cpuLiquidVertices.size() + cpuTransparentVertices.size());
+        blendCpu.insert(blendCpu.end(), cpuLiquidVertices.begin(), cpuLiquidVertices.end());
+        blendCpu.insert(blendCpu.end(), cpuTransparentVertices.begin(), cpuTransparentVertices.end());
+        blendCount = static_cast<GLsizei>(blendCpu.size());
+        blendEye = glm::vec3(1e9f);        // sorted the first time it is drawn
+        uploadBuffer(blendVAO, blendVBO, blendCpu);
+    } else {
+        std::vector<Vertex>().swap(blendCpu);
+    }
 
     uploadBuffer(opaqueVAO,      opaqueVBO,      cpuOpaqueVertices);
     uploadBuffer(transparentVAO, transparentVBO, cpuTransparentVertices);
@@ -968,4 +1046,36 @@ void ChunkMesh::drawTransparent() const {
     glBindVertexArray(transparentVAO);
     glDrawArrays(GL_TRIANGLES, 0, transparentVertexCount);
     glBindVertexArray(0);
+}
+
+bool ChunkMesh::drawBlendSorted(const glm::vec3& eyeLocal, bool allowSort) {
+    if (blendCount == 0 || blendVAO == 0) return false;
+    bool sorted = false;
+    const glm::vec3 d = eyeLocal - blendEye;
+    const bool first = blendEye.x > 1e8f;
+    if ((first || glm::dot(d, d) > 0.25f) && (allowSort || first)) {
+        // groups of 6 vertices (a quad = 2 triangles; a two-sided quad is 2 groups): far to near
+        const size_t groups = blendCpu.size() / 6;
+        std::vector<std::pair<float, uint32_t>> order(groups);
+        for (size_t g = 0; g < groups; ++g) {
+            glm::vec3 c(0.0f);
+            for (int k = 0; k < 6; ++k) { const Vertex& v = blendCpu[g * 6 + k]; c += glm::vec3(v.posX, v.posY, v.posZ); }
+            c /= 6.0f;
+            const glm::vec3 e = c - eyeLocal;
+            order[g] = { glm::dot(e, e), static_cast<uint32_t>(g) };
+        }
+        std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        std::vector<Vertex> out;
+        out.reserve(blendCpu.size());
+        for (const auto& o : order) out.insert(out.end(), blendCpu.begin() + o.second * 6, blendCpu.begin() + o.second * 6 + 6);
+        blendCpu.swap(out);
+        glBindBuffer(GL_ARRAY_BUFFER, blendVBO);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, blendCpu.size() * sizeof(Vertex), blendCpu.data());
+        blendEye = eyeLocal;
+        sorted = true;
+    }
+    glBindVertexArray(blendVAO);
+    glDrawArrays(GL_TRIANGLES, 0, blendCount);
+    glBindVertexArray(0);
+    return sorted;
 }

@@ -122,7 +122,7 @@ void FirstPersonView::buildMesh(BlockId id) {
         if (flat) {
             // An item picture (stick, tool, door...) or a plant: a card, both sides
             m_meshIsFlat = true;
-            int layer = p.inventoryLayer;
+            int layer = pictureLayerOf(p);
             bool tint = false;
             if (layer < 0) {
                 for (int f : { 0, 2, 4, 1, 5, 3 }) if (layer < 0 && p.faces[f].baseLayer >= 0) { layer = p.faces[f].baseLayer; tint = p.faces[f].tintBase; }
@@ -233,7 +233,11 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
     cam = glm::rotate(cam, glm::radians(m_yawLag * 0.1f), glm::vec3(0, 1, 0));
     const glm::mat4 base = cam * mirror;
 
-    if (m_meshFor != m_held || m_vao == 0) buildMesh(m_held);
+    {   // the held picture changes while a bow is drawn: rebuild the card when its stage changes
+        int pl = -1;
+        if (m_held != 0) pl = pictureLayerOf(BlockRegistry::getInstance().getBlock(m_held));
+        if (m_meshFor != m_held || m_vao == 0 || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
+    }
 
     if (m_held != 0) {
         glUseProgram(blockShader);
@@ -291,7 +295,18 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
             glUniformMatrix4fv(glGetUniformLocation(modelShader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
             for (const std::string& bone : leftHanded ? leftArmBones : rightArmBones) {
                 // The left arm is already the mirror of the right one: mirror it back
-                const glm::mat4 armM = leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m;
+                glm::mat4 armM = leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m;
+                // Minecraft shows the BACK and OUTER sides of the arm in first person (checked against its first-person transform: the
+                // same hand direction on screen, the opposite two faces from before), so the arm is rolled half a turn about its own
+                // long axis - through the middle of its cubes, not the shoulder pivot.
+                if (const std::shared_ptr<Bone> ab = playerModel->getBone(bone)) {
+                    glm::vec2 c(0.0f);
+                    if (ab->hasBounds) c = glm::vec2((ab->boundsMin.x + ab->boundsMax.x) * 0.5f - ab->pivot.x,
+                                                     (ab->boundsMin.z + ab->boundsMax.z) * 0.5f - ab->pivot.z) * playerModel->scale;
+                    armM = glm::translate(armM, glm::vec3(c.x, 0.0f, c.y));
+                    armM = glm::rotate(armM, glm::radians(180.0f), glm::vec3(0, 1, 0));
+                    armM = glm::translate(armM, glm::vec3(-c.x, 0.0f, -c.y));
+                }
                 if (playerModel->drawBone(modelShader, bone, armM)) {
                     drawn = true;
                     equip::drawSleeve(playerModel.get(), modelShader, bone, armM);      // the chestplate's sleeve and the glove over your arm
@@ -336,20 +351,35 @@ void FirstPersonView::renderThirdPerson(GLuint blockShader, GLuint textureArray,
         hand = glm::vec3(c.x, bone->boundsMin.y, c.z);
     }
 
-    if (m_meshFor != m_held || m_vao == 0) buildMesh(m_held);
+    {   // the held picture changes while a bow is drawn: rebuild the card when its stage changes
+        int pl = -1;
+        if (m_held != 0) pl = pictureLayerOf(BlockRegistry::getInstance().getBlock(m_held));
+        if (m_meshFor != m_held || m_vao == 0 || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
+    }
 
     // In the arm's own frame: down the arm is -Y and the model's front is -Z, as it hangs at rest
     glm::mat4 m = arm * glm::translate(glm::mat4(1.0f), hand);
+    const bool isTool = !BlockRegistry::getInstance().getBlock(m_held).toolType.empty();
     if (m_meshIsFlat) {
         // Like Minecraft: the picture stands on its edge beside the hand, the handle in the fist
         // and the tip pointing forward and a little up
+        // The hand bone's frame is mirrored (Bedrock models are stored mirrored on X): its X is the model's -X, its Z points to the
+        // back. Mirror it back first, so that -Z is forward, +Y up and +X outward (to the player's right), a proper right-handed frame.
+        m = glm::scale(m, glm::vec3(-1.0f, 1.0f, 1.0f));
         m = glm::translate(m, glm::vec3(0.0f, -0.0625f, -0.06f));
-        m = glm::rotate(m, glm::radians(180.0f), glm::vec3(0, 1, 0));   // the head end to the front
-        m = glm::rotate(m, glm::radians(-70.0f), glm::vec3(1, 0, 0));   // picture's up -> forward
-        m = glm::rotate(m, glm::radians(90.0f), glm::vec3(0, 1, 0));    // seen from the side
-        m = glm::rotate(m, glm::radians(45.0f), glm::vec3(0, 0, 1));    // its diagonal along the arm
+        if (isTool) {
+            // A tool (Minecraft's "handheld"): the picture stands in the vertical plane that faces outward (its right edge forward,
+            // its top edge up), so its handle-to-tip diagonal points forward and up at 45 degrees:
+            // picture x -> forward (-Z), picture y -> up (+Y), picture normal -> outward (+X) = a quarter turn about Y.
+            m = glm::rotate(m, glm::radians(90.0f), glm::vec3(0, 1, 0));
+        } else {
+            // Any other flat item (food, a bucket, a stick...): lies flat in the fist, its face up, its top edge pointing forward -
+            // picture y -> forward (-Z), picture normal -> up (+Y) = a quarter turn about X; shifted so its bottom edge is in the hand
+            m = glm::rotate(m, glm::radians(-90.0f), glm::vec3(1, 0, 0));
+            m = glm::translate(m, glm::vec3(0.0f, 0.3f, 0.0f));
+        }
         m = glm::scale(m, glm::vec3(0.55f));
-        m = glm::translate(m, glm::vec3(0.25f, 0.25f, 0.0f));           // the handle end in the hand
+        if (isTool) m = glm::translate(m, glm::vec3(0.25f, 0.25f, 0.0f));   // the handle end in the hand
     } else {
         // A block: a small cube held in the fist, turned a little
         m = glm::translate(m, glm::vec3(0.0f, -0.09f, -0.06f));

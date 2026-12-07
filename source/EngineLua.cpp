@@ -1,5 +1,6 @@
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include <chrono>
 #include "EngineCore.h"
 #include "LuaJson.h"
 #include "MultiblockLua.h"
@@ -542,6 +543,9 @@ void registerEngineLua(EngineLuaCtx& c) {
         skyTable["get_stars"] = []() -> std::tuple<float, float> {
             return g_Skybox ? std::make_tuple(g_Skybox->starDensity, g_Skybox->starBrightness) : std::make_tuple(0.0f, 0.0f);
         };
+        // sky.set_moon_size(scale): the moon's size on screen, 1 = the usual (0.2 .. 8)
+        skyTable["set_moon_size"] = [](float s) { if (g_LightingSystem) g_LightingSystem->moonScale = s; };
+        skyTable["get_moon_size"] = []() { return g_LightingSystem ? g_LightingSystem->moonScale : 1.0f; };
         skyTable["set_moon_phase"] = [](int phase) { if (g_LightingSystem) g_LightingSystem->forcedMoonPhase = phase; };
         skyTable["get_moon_phase"] = []() { return g_LightingSystem ? g_LightingSystem->getMoonPhase() : 0; };
         skyTable["set_moon_textures"] = [](sol::table paths) {
@@ -557,6 +561,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         skyTable["set_sun_color"] = [](float r, float g, float b) { if (g_LightingSystem) g_LightingSystem->setSunColor(r, g, b); };
         skyTable["set_ambient_color"] = [](float r, float g, float b) { if (g_LightingSystem) g_LightingSystem->setAmbientColor(r, g, b); };
         skyTable["set_fog_color"] = [](float r, float g, float b) { if (g_LightingSystem) g_LightingSystem->setFogColor(r, g, b); };
+        // sky.clear_fog_color(): back to the fog the engine works out itself (after set_fog_color)
+        skyTable["clear_fog_color"] = []() { if (g_LightingSystem) g_LightingSystem->setFogColor(-1.0f, -1.0f, -1.0f); };
         skyTable["set_sun_intensity"] = [](float intensity) { if (g_LightingSystem) g_LightingSystem->setSunIntensity(intensity); };
         skyTable["set_ambient_intensity"] = [](float intensity) { if (g_LightingSystem) g_LightingSystem->setAmbientIntensity(intensity); };
         skyTable["reset"] = []() { if (g_LightingSystem) g_LightingSystem->resetToDefaults(); };
@@ -1216,6 +1222,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_CurrentGameState != GameState::PLAYING && g_CurrentGameState != GameState::LOADING) return false;
             p.name = playerName();
             p.pos = g_PlayerInstance->position;
+            p.yaw = g_PlayerInstance->yaw;
+            p.pitch = g_PlayerInstance->pitch;
             p.mode = g_Creative ? "creative" : "survival";
             p.op = true;
             p.dimension = g_WorldInstance->dimension();
@@ -1253,6 +1261,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_ModToOwnGame.push_back({ channel, data });
             return true;
         };
+        g_ServerApi.localKeys = [] { return g_LastMoveKeys; };
         g_ServerApi.localTeleport = [](const glm::vec3& pos) {
             if (!g_PlayerInstance) return;
             g_PlayerInstance->position = pos;
@@ -1265,6 +1274,10 @@ void registerEngineLua(EngineLuaCtx& c) {
                 return true;
             }
             return g_Server.running() && g_Server.pushPlayer(name, v);
+        };
+        g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g) {
+            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g}; return true; }
+            return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g);
         };
         g_ServerApi.fillServerInfo = [](sol::table& t) {
             t["name"] = playerName();
@@ -1299,6 +1312,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         // edits go to the server when joined, else through the same checks here
         blockstate::install(engineTable, []() { return apiWorld(); });   // BlockStateLua.h
         blockdata::install(engineTable, []() { return apiWorld(); }, []() { return !g_Client.active(); });   // BlockDataLua.h
+        noiselua::install(lua);   // NoiseLua.h: noise.new / noise.hash
+        blockupdates::install(engineTable, []() { return apiWorld(); }, lua);   // BlockUpdates.h: neighbour updates, scheduled ticks
         blocktext::install(engineTable, []() { return apiWorld(); }, []() { return !g_Client.active(); },
             [](const glm::ivec3& pos, int side, const std::vector<std::string>& linesIn) {
                 if (g_Client.state() == GameClient::State::Joined) return g_Client.sendBlockText(pos, side, linesIn);
@@ -1321,6 +1336,12 @@ void registerEngineLua(EngineLuaCtx& c) {
                 return w->setBlockTextAt(pos, t);
             });
         engineTable["register_block"] = &registerBlockFromLua;
+        // engine.clock(): seconds since the program started, from a monotonic clock. Mods have no `os` (the sandbox), so this is how
+        // they time their own work (profiling, stress tests). It reveals nothing about the real date or time.
+        engineTable["clock"] = []() {
+            static const auto t0 = std::chrono::steady_clock::now();
+            return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        };
         engineTable["get_block_id"] = &getBlockIdLua;
         engineTable["set_fov"] = [](float fov) { g_FieldOfView = fov; };
         // engine.is_server() -> false here, true on BlockSmithServer (for mods that run on both)
@@ -1477,11 +1498,13 @@ void registerEngineLua(EngineLuaCtx& c) {
                 sol::object modelObj = def["model"];
                 std::string modelRef = modelFile;
                 if (modelObj.is<sol::table>()) modelRef = "inline:" + luajson::toJson(modelObj).dump();
+                v.modelRef = modelRef;
+                v.texture = def.get_or("texture", std::string());
                 if (!modelRef.empty()) {
                     auto am = std::make_shared<AnimatedModel>();
                     if (loadModelRef(*am, modelRef, "entity " + name)) {
                         v.model = am;
-                        loadModelTextures(*v.model, def.get_or("texture", std::string()));
+                        loadModelTextures(*v.model, v.texture);
                     }
                 }
                 const std::string animFile = def.get_or("animations", std::string());
@@ -1628,6 +1651,18 @@ void registerEngineLua(EngineLuaCtx& c) {
         engineTable["register_item_use"] = [](const std::string& item, sol::protected_function fn) {
             g_ItemUseHandlers[item] = std::move(fn);
         };
+        // engine.register_item_release(item, function(info) ... end)
+        //   The other half of holding right-click with `item` in the hand (a bow, a fishing rod, a spyglass...).
+        //   Called once when the button is let go, or when the hold is broken (another slot, a screen opens).
+        //   info = { item, slot, count, held = seconds the button was held, cancelled = true when it was broken
+        //            rather than let go, sneaking, player = {x,y,z} (feet) }
+        //   The hold starts on the right-click press, before/alongside engine.register_item_use's handler.
+        //   Client-side like register_item_use: send the shot to the server yourself (engine.send_to_server).
+        engineTable["register_item_release"] = [](const std::string& item, sol::protected_function fn) {
+            g_ItemReleaseHandlers[item] = std::move(fn);
+        };
+        // engine.get_item_hold() -> seconds the right button has been held on an item that has a release handler (0 = not holding)
+        engineTable["get_item_hold"] = []() { return g_ItemHoldSeconds; };
         // ---- Shared values: decided by whoever runs the world, seen by every player ----
         // engine.is_authority() -> true in singleplayer and when hosting; false when joined to
         //   someone else's world/server (then their Lua decides, e.g. the weather)
@@ -1993,6 +2028,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             t["tool_type"] = b.toolType;
             t["tool_speed"] = b.toolSpeed;
             t["solid"] = b.isWalkable;
+            t["pattern"] = b.pattern;
+            t["transparent"] = b.isTransparent;
             t["item"] = !b.inventoryImage.empty();
             t["has_sounds"] = !b.soundFootstep.name.empty() || !b.soundDig.name.empty() ||
                               !b.soundDug.name.empty() || !b.soundPlace.name.empty();
@@ -2286,8 +2323,8 @@ void registerEngineLua(EngineLuaCtx& c) {
                     }
                     e["options"] = opts;
                     e["note"] = std::string(g_GpuCaps.maxLightQuality <= 0
-                        ? "Needs Lighting Low or High, which this graphics card can't run"
-                        : "With Lighting Low or High: a film-like curve and exposure that adjusts to day and night");
+                        ? "Needs Shaders Low or High, which this graphics card can't run"
+                        : "With Shaders Low or High: a film-like curve and exposure that adjusts to day and night");
                 }
                 if (std::string(s.id) == "water_reflections") {
                     sol::table opts = lua.create_table();
@@ -2301,8 +2338,46 @@ void registerEngineLua(EngineLuaCtx& c) {
                     }
                     e["options"] = opts;
                     e["note"] = std::string(g_GpuCaps.maxLightQuality < 2
-                        ? "Needs Lighting High, which this graphics card can't run"
-                        : "With Lighting High: water also reflects the world. Sky only is faster");
+                        ? "Needs Shaders High, which this graphics card can't run"
+                        : "With Shaders High: water also reflects the world. Sky only is faster");
+                }
+                // Fast / Fancy choices (GraphicsOptions.h): the first label is value 0
+                {
+                    const std::string sid = s.id;
+                    std::vector<std::string> names;
+                    std::string note;
+                    if (sid == "leaves") {
+                        names = { "Fast", "Fancy" };
+                        note = "Fast: leaves are drawn without the faces inside the tree. Far fewer triangles, nearly the same look";
+                    } else if (sid == "particles") {
+                        names = { "All", "Decreased", "Minimal" };
+                        note = "How many particles are made: block bits, smoke, sparks, rain and snow. Fewer is faster";
+                    } else if (sid == "clouds") {
+                        names = { "Off", "Fast", "Fancy" };
+                        note = "Fast draws fewer clouds around you. Off draws none";
+                    }
+                    if (!names.empty()) {
+                        sol::table opts = lua.create_table();
+                        for (size_t v = 0; v < names.size(); ++v) {
+                            sol::table o = lua.create_table();
+                            o["label"] = names[v];
+                            o["value"] = static_cast<int>(v);
+                            opts[v + 1] = o;
+                        }
+                        e["options"] = opts;
+                        e["note"] = note;
+                    }
+                }
+                if (std::string(s.id) == "waving") {
+                    sol::table opts = lua.create_table();
+                    for (int v = 0; v < 2; ++v) {
+                        sol::table o = lua.create_table();
+                        o["label"] = std::string(v ? "On" : "Off");
+                        o["value"] = v;
+                        opts[v + 1] = o;
+                    }
+                    e["options"] = opts;
+                    e["note"] = std::string("Water, leaves and plants move in the wind. Works at every Shaders level. Off: everything stands still");
                 }
                 if (std::string(s.id) == "mirrors") {
                     sol::table opts = lua.create_table();
@@ -2337,6 +2412,33 @@ void registerEngineLua(EngineLuaCtx& c) {
                         e["note"] = note;
                     }
                 }
+                t[idx++] = e;
+            }
+            return t;
+        };
+        // engine.get_graphics_presets() -> { { name = "Fast", values = { render_distance = 6, ... }, matches = true }, ... }
+        // The presets of Settings > Video. `matches` is true when every setting is at the preset's
+        // value now (a setting this graphics card can't take counts as matching when it is at its limit).
+        engineTable["get_graphics_presets"] = [&lua]() {
+            sol::table t = lua.create_table();
+            int idx = 1;
+            for (const auto& p : graphicsPresets()) {
+                sol::table e = lua.create_table();
+                sol::table values = lua.create_table();
+                bool matches = true;
+                for (const auto& kv : p.values) {
+                    values[kv.first] = kv.second;
+                    const std::string id = kv.first;
+                    int want = kv.second;
+                    if (id == "light_quality") want = std::min(want, g_GpuCaps.maxLightQuality);
+                    else if (id == "bloom") want = g_GpuCaps.bloom ? want : 0;
+                    else if (id == "filmic") want = g_GpuCaps.maxLightQuality > 0 ? want : 0;
+                    else if (id == "water_reflections") want = std::min(want, g_GpuCaps.maxLightQuality >= 2 ? 1 : 0);
+                    if (currentVideoSetting(id) != want) matches = false;
+                }
+                e["name"] = std::string(p.name);
+                e["values"] = values;
+                e["matches"] = matches;
                 t[idx++] = e;
             }
             return t;
@@ -2495,9 +2597,22 @@ void registerEngineLua(EngineLuaCtx& c) {
         engineTable["get_game_info"] = [&lua]() {
             sol::table t = lua.create_table();
             std::string title = g_ActiveGameFolder;
+            sol::table modes = lua.create_table();
             for (const auto& g : getAvailableGames()) {
-                if (g.folderName == g_ActiveGameFolder) { title = g.title; break; }
+                if (g.folderName != g_ActiveGameFolder) continue;
+                title = g.title;
+                // game.conf: modes = survival, creative / default_mode / superflat (known before the game's Lua loads)
+                std::string cur;
+                int n = 1;
+                for (char c : g.modes + ",") {
+                    if (c == ',') { if (!cur.empty()) modes[n++] = cur; cur.clear(); }
+                    else if (c != ' ' && c != '\t') cur += c;
+                }
+                t["default_mode"] = g.defaultMode;
+                t["superflat"] = g.superflat;
+                break;
             }
+            t["modes"] = modes;
             t["selected"] = g_ActiveGameFolder;
             t["loaded"] = g_LoadedGameFolder;
             t["title"] = title;
@@ -3285,7 +3400,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                 e["default"] = required || (d != defaults.end() && d->second);
                 if (c != choices.end() && !required) e["choice"] = c->second;
                 e["enabled"] = globalModOn(game, worldName, id, &defaults, &choices);
-                e["loaded"] = g_LoadedGlobalMods.count(id) > 0 && game == g_LoadedGameFolder;
+                e["loaded"] = (!g_MenuOnlySession || id == "base") && g_LoadedGlobalMods.count(id) > 0 && game == g_LoadedGameFolder;
                 list[i++] = e;
             }
             for (const auto& m : listModsForGame(game)) {
@@ -3293,7 +3408,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                 sol::table e = lua.create_table();
                 e["id"] = m.id; e["title"] = m.title; e["description"] = m.description;
                 e["source"] = "Game"; e["required"] = true; e["enabled"] = true; e["default"] = true;
-                e["loaded"] = (game == g_LoadedGameFolder);
+                e["loaded"] = !g_MenuOnlySession && (game == g_LoadedGameFolder);
                 list[i++] = e;
             }
             t["game"] = game;
@@ -3346,3 +3461,30 @@ std::string blockFullName(const BlockProperty& b) {
     return mod.empty() ? b.name : mod + ":" + b.name;
 }
 
+
+// A per-entity model / texture (Entity::model / texture; "" keeps the type's): one cached visual per combination
+const EntityVisual* entityVisualFor(const std::string& type, const std::string& model, const std::string& texture) {
+    auto base = g_EntityVisuals.find(type);
+    if (base == g_EntityVisuals.end()) return nullptr;
+    if (model.empty() && texture.empty()) return &base->second;
+    static std::map<std::string, EntityVisual> cache;
+    static size_t generation = 0;
+    const std::string key = type + "\x1f" + model + "\x1f" + texture;
+    auto it = cache.find(key);
+    if (it != cache.end() && it->second.model) return &it->second;
+    if (it != cache.end()) return &base->second;             // it failed to load once: the type's own
+    if (cache.size() > 200) cache.clear();                    // (a mod that makes a new texture per mob)
+    (void)generation;
+    EntityVisual v = base->second;
+    v.modelRef = model.empty() ? base->second.modelRef : model;
+    v.texture = texture.empty() ? base->second.texture : texture;
+    auto am = std::make_shared<AnimatedModel>();
+    if (!v.modelRef.empty() && loadModelRef(*am, v.modelRef, "entity " + type + " (per-mob model)")) {
+        v.model = am;
+        loadModelTextures(*v.model, v.texture);
+    } else {
+        v.model = nullptr;
+    }
+    auto ins = cache.emplace(key, v);
+    return ins.first->second.model ? &ins.first->second : &base->second;
+}

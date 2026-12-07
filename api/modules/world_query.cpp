@@ -1,5 +1,5 @@
 // World queries for mods: what the crosshair is on, rays, searching an area.
-//   engine.get_pointed_block([range])                -> { x, y, z, nx, ny, nz, name, meta, distance } or nil
+//   engine.get_pointed_block([range])                -> { x, y, z, nx, ny, nz, name, meta, distance, hx, hy, hz } or nil
 //   engine.raycast(ox, oy, oz, dx, dy, dz [, range]) -> the same table for any ray (the direction needn't be unit length)
 //   engine.find_blocks(x1, y1, z1, x2, y2, z2, name [, max]) -> { {x,y,z}, ... }   in a box of at most 32768 blocks;
 //                                                    name may be "air" or any block name; "*" = anything but air
@@ -8,6 +8,7 @@
 #include "Player.h"
 #include "Raycast.h"
 #include "Block.h"
+#include "BlockSearch.h"
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +24,7 @@ sol::object hitTable(sol::state_view lv, World& w, const glm::vec3& origin, cons
     t["name"] = BlockRegistry::getInstance().getBlock(id).name;
     t["meta"] = static_cast<int>(w.getMetadataAt(hit.blockPos));
     t["distance"] = glm::distance(origin, hit.hitPoint);
+    t["hx"] = hit.hitPoint.x; t["hy"] = hit.hitPoint.y; t["hz"] = hit.hitPoint.z;   // where the ray met the block (a chisel picks the bit from it)
     return sol::make_object(lv, t);
 }
 }   // namespace
@@ -47,26 +49,7 @@ MODAPI_MODULE(world_query, [](sol::table& engine, modapi::Host& host) {
     };
     engine["find_blocks"] = [&host](int x1, int y1, int z1, int x2, int y2, int z2, const std::string& name,
                                     sol::optional<int> maxCount, sol::this_state ts) {
-        sol::state_view lv(ts);
-        sol::table out = lv.create_table();
-        World* w = host.world ? host.world() : nullptr;
-        if (!w) return out;
-        if (x1 > x2) std::swap(x1, x2);
-        if (y1 > y2) std::swap(y1, y2);
-        if (z1 > z2) std::swap(z1, z2);
-        const long long volume = static_cast<long long>(x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1);
-        if (volume > 32768) throw sol::error("engine.find_blocks: at most 32768 blocks in the box");
-        const int limit = std::clamp(maxCount.value_or(4096), 1, 32768);
-        const bool any = name == "*";
-        const BlockId want = any ? 0 : BlockRegistry::getInstance().getBlockId(name);
-        if (!any && want == 0 && name != "air") return out;
-        int n = 0;
-        for (int x = x1; x <= x2 && n < limit; ++x)
-            for (int y = y1; y <= y2 && n < limit; ++y)
-                for (int z = z1; z <= z2 && n < limit; ++z) {
-                    const BlockId id = w->getBlockAt(glm::ivec3(x, y, z));
-                    if (any ? id != 0 : id == want) { sol::table c = lv.create_table(); c["x"] = x; c["y"] = y; c["z"] = z; out[++n] = c; }
-                }
-        return out;
+        return blocksearch::findInBox(sol::state_view(ts), host.world ? host.world() : nullptr, x1, y1, z1, x2, y2, z2, name,
+                                      maxCount.value_or(4096));
     };
 });

@@ -190,7 +190,7 @@ void WorldRenderer::drawOpaque(GLuint shaderProgram, std::vector<Visible>& list)
 // far side (an ice block's bottom, lit from below) could be drawn after its near side and cover
 // it - ice came out dark, with bright strips where the near face showed past the far one.
 // Liquids are meshed with both sides (ChunkMesh), so their surface still shows from underwater.
-// Liquids go first (every chunk), then the other see-through blocks: the faces aren't sorted by
+// Chunks go far to near; inside a chunk water and ice/glass are sorted together (ChunkMesh::drawBlendSorted). Before: liquids first, then the other see-through blocks, since faces were not sorted by
 // depth, so water drawn after the ice on top of it covered the ice in lines and patches.
 void WorldRenderer::drawTransparent(GLuint shaderProgram, const std::vector<Visible>& list) const {
     const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
@@ -207,17 +207,20 @@ void WorldRenderer::drawTransparent(GLuint shaderProgram, const std::vector<Visi
     // (counter-clockwise as set now: a mirror's reflection (Mirrors.h) has it the other way round)
     glFrontFace(frontWas == GL_CW ? GL_CW : GL_CCW);
     glCullFace(GL_BACK);
+    // Far chunks first. In each chunk the water and the other see-through blocks go together: a chunk that
+    // has both draws one list sorted by distance (water in front of ice and ice in front of water both
+    // blend the right way round); the others draw their water, then their glass. A few re-sorts a frame.
+    int sortBudget = 4;
     for (auto it = list.rbegin(); it != list.rend(); ++it) {
-        if (it->mesh->liquidVertexCount > 0 && it->mesh->liquidVAO != 0) {
-            setChunkUniforms(modelLoc, fadeLoc, it->origin, it->fade);
-            it->mesh->drawLiquid();
+        ChunkMesh* mesh = it->mesh;
+        setChunkUniforms(modelLoc, fadeLoc, it->origin, it->fade);
+        if (mesh->hasBlend()) {
+            const bool closeEnough = it->dist2 < 96.0f * 96.0f;
+            if (mesh->drawBlendSorted(m_eye - it->origin, closeEnough && sortBudget > 0)) --sortBudget;
+            continue;
         }
-    }
-    for (auto it = list.rbegin(); it != list.rend(); ++it) {
-        if (it->mesh->transparentVertexCount > 0 && it->mesh->transparentVAO != 0) {
-            setChunkUniforms(modelLoc, fadeLoc, it->origin, it->fade);
-            it->mesh->drawTransparent();
-        }
+        if (mesh->liquidVertexCount > 0 && mesh->liquidVAO != 0) mesh->drawLiquid();
+        if (mesh->transparentVertexCount > 0 && mesh->transparentVAO != 0) mesh->drawTransparent();
     }
     if (!cullWas) glDisable(GL_CULL_FACE);
     glFrontFace(static_cast<GLenum>(frontWas));
@@ -275,6 +278,7 @@ void WorldRenderer::drawList(GLuint shaderProgram, std::vector<Visible>& list) c
 }
 
 void WorldRenderer::collectVisible(const glm::mat4& viewProj, const glm::vec3& eye, std::vector<Visible>& list) {
+    m_eye = eye;
     const Frustum frustum = makeFrustum(viewProj);
     list.clear();
     list.reserve(m_meshes.size());

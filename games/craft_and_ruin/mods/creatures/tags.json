@@ -1,0 +1,8 @@
+{
+  "wool":         { "title": "Wool", "values": ["wool_*"] },
+  "raw_meat":     { "title": "Raw meat", "values": ["raw_porkchop", "raw_beef", "raw_mutton"] },
+  "cooked_meat":  { "title": "Cooked meat", "values": ["cooked_porkchop", "cooked_beef", "cooked_mutton"] },
+  "meat":         { "title": "Meat", "values": ["#raw_meat", "#cooked_meat"] },
+  "fish":         { "title": "Fish and seafood", "values": ["raw_fish", "raw_salmon", "cooked_fish", "raw_crab", "cooked_crab"] },
+  "animal_drops": { "title": "Animal drops", "values": ["leather", "feather", "ink_sac", "#meat", "#fish"] }
+}

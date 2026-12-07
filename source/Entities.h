@@ -81,6 +81,17 @@ struct Entity {
     float animSpeed = 1.0f;
     bool animLoop = true;
     std::string nametag;
+    // Per-instance look (self:set_scale / set_rotation): scale multiplies the type's, 1 = as registered; pitch and roll in degrees
+    float scale = 1.0f, pitch = 0.0f, roll = 0.0f;
+    // The hitbox is the type's times this (self:set_scale(f, true) sets it with the model's size: a baby is small to hit and to fit through gaps)
+    float hitScale = 1.0f;
+    // Per-instance model / texture ("" = the type's own): a mob variant without registering a second type
+    std::string model, texture;
+    // Attached to another entity (a rider, a parrot on a shoulder-high mob...): each step it is put at the parent's
+    // position + offset (turned with the parent's yaw), and it does not walk, fall or get pushed by itself.
+    uint32_t attachedTo = 0;
+    glm::vec3 attachOffset{0.0f};
+    bool attachFollowYaw = true;
     std::string item;            // dropped items: what it is
     int itemCount = 0;
     uint8_t hurtCount = 0;       // goes up each time it's hit (the red flash)
@@ -105,6 +116,8 @@ struct EntityView {
     int itemCount = 0;
     uint8_t hurtCount = 0;
     float width = 0.6f, height = 1.0f;   // the hitbox (clicking it; a box if the model is unknown)
+    float scale = 1.0f, pitch = 0.0f, roll = 0.0f;   // per-instance look
+    std::string model, texture;                       // per-instance model / texture overrides ("" = the type's)
     float health = 0.0f, maxHealth = 0.0f;
     uint32_t version = 0;
 };
@@ -157,6 +170,12 @@ public:
     // The nearest entity the ray hits within maxDist (and how far), or 0
     uint32_t raycast(const glm::vec3& origin, const glm::vec3& dir, float maxDist, float* dist = nullptr) const;
 
+    // The type with this entity's hitScale applied: `tmp` is filled and returned only when it differs (no copy otherwise)
+    const EntityType& effective(const Entity& e, const EntityType& base, EntityType& tmp) const;
+    // Attach `child` to `parent` at an offset (feet-relative, turned with the parent's yaw); false if either is gone or it would loop
+    bool attach(uint32_t child, uint32_t parent, const glm::vec3& offset, bool followYaw = true);
+    void detach(uint32_t child);
+
     // The view players get
     EntityView view(const Entity& e) const;
 
@@ -204,6 +223,18 @@ public:
     bool randomDestination(const World& world, const Entity& e, float radius, glm::vec3& out);
     // Can you see from a to b? (a ray through the blocks: anything solid or opaque stops it)
     static bool lineOfSight(const World& world, const glm::vec3& a, const glm::vec3& b);
+
+    // Moves a free box (feet position `pos`, `width` x `height` x `width`) by `delta` through the blocks:
+    // swept in pieces so nothing tunnels, per axis, stopped by every collision shape (slabs, stairs, doors...).
+    // `step` > 0 lets it climb ledges that low. Used by the Lua physics bodies (physics.lua).
+    struct BoxMove {
+        glm::vec3 pos{0.0f};
+        bool hit[3] = { false, false, false };   // stopped along x / y / z
+        bool onGround = false;                   // resting on something (it moved down and was stopped, or is touching below)
+        float submerged = 0.0f;                  // 0..1: how much of the box is in a fluid
+        bool unloaded = false;                   // its chunk isn't loaded: it did not move
+    };
+    static BoxMove moveBox(const World& world, glm::vec3 pos, float width, float height, glm::vec3 delta, float step);
 
     // Dropped items a player is close enough to pick up: { item entity, index into players }
     std::vector<std::pair<uint32_t, size_t>> itemsInReach(const std::vector<glm::vec3>& players) const;

@@ -247,6 +247,10 @@ end
 
 -- Superflat worlds: the layers (from the top down) and biome are chosen on the Customize screen below
 local function block_exists(name)
+    -- The game's blocks are only known once its Lua has loaded. A game that declares `superflat = true` in game.conf
+    -- is trusted before that: the flat world is built after the game loads, and a missing block falls back then.
+    local g = state and state.game
+    if g and g.superflat and not g.can_play then return true end
     if not engine.get_block_id then return false end
     local id = engine.get_block_id(name)
     return type(id) == "number" and id > 0
@@ -393,7 +397,13 @@ local function all_blocks()
 end
 
 local function has_game_modes()
-    return type(survival) == "table" and survival.set_mode ~= nil
+    if type(survival) == "table" and survival.set_mode ~= nil then return true end
+    -- the game's Lua is not loaded yet in the menus: its game.conf says which modes it has (modes = survival, creative)
+    local m = state and state.game and state.game.modes
+    if type(m) ~= "table" then return false end
+    local have = {}
+    for _, id in ipairs(m) do have[id] = true end
+    return have.survival and have.creative or false
 end
 
 local function shown_worlds()
@@ -448,7 +458,7 @@ local function open_create()
     te.reset("world:name")
     te.reset("world:seed")
     state.message = nil
-    state.game_mode = (has_game_modes() and survival.settings and survival.settings.default_mode) or "survival"
+    state.game_mode = (has_game_modes() and ((survival and survival.settings and survival.settings.default_mode) or (state.game and state.game.default_mode ~= "" and state.game.default_mode))) or "survival"
     state.world_type = "default"
     state.flat_layers, state.flat_biome = flat_default()
 end
