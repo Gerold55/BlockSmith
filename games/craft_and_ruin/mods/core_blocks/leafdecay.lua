@@ -66,7 +66,7 @@ local function default_list(leaves)
         { item = sapling_for(leaves), chance = 0.05 },
         { item = "stick", chance = 0.02, min = 1, max = 2 },
     }
-    if leaves:find("oak", 1, true) and not leaves:find("dark", 1, true) then
+    if leaves:find("oak", 1, true) then            -- (oak and dark oak: an apple now and then)
         list[#list + 1] = { item = "apple", chance = 0.005 }
     end
     return list

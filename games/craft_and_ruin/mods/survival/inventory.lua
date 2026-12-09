@@ -75,6 +75,13 @@ local SCREENS = {
         output = { x = 124, y = 32, size = 24 },
         title = "Crafting",
     },
+    -- the blacksmith's anvil (mods/blacksmith): the same 3x3 grid, recipes with station = "anvil" work only here
+    anvil = {
+        pictures = { "workbench_gui.png", "survival_workbench.png", "inventory_workbench.png" },
+        grid_w = 3, grid_x = 30, grid_y = 17,
+        output = { x = 124, y = 32, size = 24 },
+        title = "Forging",
+    },
 }
 local screen = "inventory"
 local STORAGE = { x = 9, y = 81 }      -- 9 x 3, 18 pixels apart
@@ -600,9 +607,9 @@ local function creative_button(L)
 end
 
 -- The workbench screen (3x3 crafting). Called when a workbench block is right-clicked.
-function inv.open_workbench()
+function inv.open_workbench(which)
     if open then inv.set_open(false) end
-    screen = "workbench"
+    screen = SCREENS[which or "workbench"] and (which or "workbench") or "workbench"
     open = true
     if engine.set_inventory_open then engine.set_inventory_open(true) end
     return true
@@ -866,7 +873,10 @@ end
 -- hand places it against the workbench instead, like Minecraft)
 -- ---------------------------------------------------------------------------
 local workbenches = {}
-function survival.register_workbench(block) workbenches[block] = true end
+-- survival.register_workbench("my_table")            opens the 3x3 crafting screen
+-- survival.register_workbench("anvil", "anvil")       opens a station screen of its own (SCREENS: "workbench", "anvil"); recipes
+--                                                       registered with station = "anvil" are craftable only there
+function survival.register_workbench(block, screen_id) workbenches[block] = screen_id or true end
 survival.register_workbench("workbench")
 
 events.on("right_click_block", function(e)
@@ -880,7 +890,7 @@ events.on("right_click_block", function(e)
     if workbenches[block] and not survival.is_dead() then
         local holding_something = held and held ~= "" and held ~= "air"
         if not (sneaking and holding_something) then
-            if not repeat_click then inv.open_workbench() end
+            if not repeat_click then inv.open_workbench(workbenches[block] ~= true and workbenches[block] or nil) end
             return true
         end
     end
@@ -951,7 +961,7 @@ end)
 -- Starting recipes, only for items this game has (games add their own with register_craft)
 -- ---------------------------------------------------------------------------
 local function has(name) return engine.get_block_id and engine.get_block_id(name) ~= 0 end
-local woods = { "oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "cherry" }
+local woods = { "oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "balsa" }
 local planks_any = nil
 for _, wood in ipairs(woods) do
     -- 1 log -> 4 planks of the same wood ("log_oak" or "oak_log" -> "planks_oak" or "oak_planks")

@@ -20,6 +20,9 @@ public:
     // walking bob, `yaw` / `pitch` = where the camera looks (degrees; the hand trails behind it
     // when you turn).
     void update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch);
+    // The camera part of the walking bob (Minecraft sways the whole view, not just the hand): multiply it onto the view matrix.
+    glm::mat4 cameraBob() const;
+    bool bobEnabled = true;             // the View Bobbing setting: off = steady hand and camera
     void swing();                       // dig / place / use: a swing (restarts if one is going)
     bool swinging() const { return m_swing >= 0.0f; }
     float swingProgress() const { return m_swing; }   // 0..1 while swinging, -1 when not

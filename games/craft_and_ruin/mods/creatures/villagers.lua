@@ -182,6 +182,18 @@ local function judge_cell(v, ix, iz)
     return ox, hs[5], oz
 end
 
+-- What the builders look at to decide which home to build on this plot (see homes.lua)
+local function home_context(v, ox, level, oz)
+    local near_water = false
+    for x = -9, 15, 3 do for z = -9, 15, 3 do
+        if C.is_water(ox + x, level - 1, oz + z) or C.is_water(ox + x, level - 2, oz + z) then near_water = true end
+    end end
+    local under = C.block(ox + 3, level - 1, oz + 3)
+    local stone = under == "stone" or under == "cobble" or under == "andesite" or under == "granite" or under == "diorite" or level > 85
+    return { biome = get_biome and get_biome(ox + 3, oz + 3) or "", pop = v.pop or #(v.houses or {}), beds = #v.houses, built = v.built or 0,
+             near_water = near_water, stone = stone, rift = false, planks = v.planks }
+end
+
 -- Make a queue of blocks for a project: level the plot, then the building
 local function make_project(v, kind)
     local bp = BLUEPRINT[kind]
@@ -211,22 +223,36 @@ local function make_project(v, kind)
                     end
                     blocks[#blocks + 1] = { ox + x, level - 1, oz + z, "grass", true }
                 end end
-                local base = {}
-                for _, e in ipairs(bp[1]()) do
-                    local rx, rz = rot(e[1] - 2, e[3] - 2, k)
-                    blocks[#blocks + 1] = { ox + 2 + rx, level + e[2], oz + 2 + rz, e[4] }
-                end
-                -- bed inside a house, after the shell
-                local bed
-                if kind == "house" then
-                    local rx, rz = rot(1 - 2, 1 - 2, k)
-                    bed = { ox + 2 + rx, level, oz + 2 + rz, (1 + k) % 4 }
+                local c = 2                                  -- the turning point of the blueprint
+                local beds, home_name, tid = {}, nil, nil
+                if kind == "house" and C.homes then
+                    c = 3
+                    tid = C.homes.pick(home_context(v, ox, level, oz))
+                    local h = C.homes.make(tid, get_biome and get_biome(ox + 3, oz + 3) or nil)
+                    home_name = h.name
+                    for _, e in ipairs(h.blocks) do
+                        local rx, rz = rot(e[1] - 3, e[3] - 3, k)
+                        blocks[#blocks + 1] = { ox + 3 + rx, level + e[2], oz + 3 + rz, e[4], nil, C.homes.turn(e[5], k) }   -- stairs, doors... turn with the house
+                    end
+                    for _, b in ipairs(h.beds) do
+                        local rx, rz = rot(b[1] - 3, b[3] - 3, k)
+                        beds[#beds + 1] = { ox + 3 + rx, level + b[2], oz + 3 + rz, (b[4] + k) % 4 }
+                    end
+                else
+                    for _, e in ipairs(bp[1]()) do
+                        local rx, rz = rot(e[1] - 2, e[3] - 2, k)
+                        blocks[#blocks + 1] = { ox + 2 + rx, level + e[2], oz + 2 + rz, e[4] }
+                    end
+                    if kind == "house" then
+                        local rx, rz = rot(1 - 2, 1 - 2, k)
+                        beds[1] = { ox + 2 + rx, level, oz + 2 + rz, (1 + k) % 4 }
+                    end
                 end
                 v.cells[key] = kind
                 v.spiral = v.spiral + 1
-                local sx, sz = rot(0, 4, k)
-                return { kind = kind, blocks = blocks, idx = 1, level = level, bed = bed,
-                         site = { ox + 2 + sx, level, oz + 2 + sz }, centre = { ox + 2, level, oz + 2 }, k = k }
+                local sx, sz = rot(0, c + 2, k)
+                return { kind = kind, blocks = blocks, idx = 1, level = level, beds = beds, template = tid, home_name = home_name,
+                         site = { ox + c + sx, level, oz + c + sz }, centre = { ox + c, level, oz + c }, k = k }
             else
                 v.cells[key] = "bad"
                 v.spiral = v.spiral + 1
@@ -304,7 +330,7 @@ events.on("update", function(e)
         end
         if near then
             local list = villagers_of(v)
-            local pop = #list
+            local pop = #list; v.pop = pop
             v.food = math.max(0, v.food - pop * FOOD_USE * step)
             local nb = 0
             for _, h in ipairs(v.houses) do nb = nb + 1 end
@@ -353,17 +379,19 @@ local function build_step(v, self, dt)
             local cost = b[5] and 0.25 or 1                                       -- levelling the ground goes quicker
             if self.build_acc < cost then break end
             self.build_acc = self.build_acc - cost
-            engine.set_block(b[1], b[2], b[3], b[4])
+            if b[6] then C.homes.place(b[1], b[2], b[3], b[4], b[6]) else engine.set_block(b[1], b[2], b[3], b[4]) end
             pr.idx = pr.idx + 1
         end
     end
     if pr.idx > #pr.blocks then
         -- finished
         if pr.kind == "house" then
-            if pr.bed and engine.place_multiblock then
-                local ok = engine.place_multiblock("bed_red", pr.bed[1], pr.bed[2], pr.bed[3], pr.bed[4])
+            -- one bed (and one entry in the village's list of homes) for each bed the template has
+            for _, b in ipairs(pr.beds or {}) do
+                if engine.place_multiblock then engine.place_multiblock("bed_red", b[1], b[2], b[3], b[4]) end
+                v.houses[#v.houses + 1] = { b[1], b[2] + 1, b[3], pr.k }
             end
-            v.houses[#v.houses + 1] = { pr.centre[1], pr.centre[2] + 1, pr.centre[3], pr.k }
+            if not pr.beds or #pr.beds == 0 then v.houses[#v.houses + 1] = { pr.centre[1], pr.centre[2] + 1, pr.centre[3], pr.k } end
         elseif pr.kind == "farm" then v.farms[#v.farms + 1] = { pr.centre[1], pr.centre[2], pr.centre[3] }
         elseif pr.kind == "tower" then v.tower = pr.centre end
         v.built = v.built + 1
@@ -522,6 +550,21 @@ JOBS.farmer = function(self, v, dt)
     return false
 end
 -- guard: patrol; set upon monsters
+-- blacksmith and cleric: they keep to the middle of the village and busy themselves at their craft (their forge and chapel come with the community buildings)
+local function craftsman(self, v, dt)
+    local x, y, z = self:get_pos()
+    self.busy = (self.busy or random(4, 9)) - dt
+    if self.working then
+        self:stop(); self:set_animation("work"); self.working = self.working - dt
+        if self.working <= 0 then self.working = nil; self.busy = random(6, 14) end
+        return true
+    end
+    if self.busy <= 0 and self:path_state() ~= "following" then self.working = random(4, 8); return true end
+    if sqrt((x - v.cx) ^ 2 + (z - v.cz) ^ 2) > 14 and self:path_state() ~= "following" then self:go_to(v.cx + random(-5, 5) + 0.5, v.cy, v.cz + random(-5, 5) + 0.5, 1.6); self:set_animation("walk"); return true end
+    return false
+end
+JOBS.blacksmith, JOBS.cleric = craftsman, craftsman
+
 JOBS.guard = function(self, v, dt)
     local x, y, z = self:get_pos()
     self.scan = (self.scan or 0) - dt
@@ -547,11 +590,13 @@ JOBS.guard = function(self, v, dt)
 end
 
 local function villager_def(prof, skin)
-    local child = prof == "child"
-    local tex = "villager_" .. prof .. "_" .. (skin or 0) .. ".png"
+    local toddler, youth = prof == "child", prof == "youth"
+    local child = toddler or youth                    -- the young ones don't work yet: a toddler plays, a youth (apprentice) tags along
+    local name = "villager_" .. prof .. "_" .. (skin or 0)       -- model and picture made by tools/villagers2.py
     return {
-        hitbox = child and { 0.4, 1.1 } or { 0.6, 1.95 }, health = 20, scale = child and 0.6 or 1, step_height = 1.0,
-        model = "villager.geo.json", texture = tex, animations = "villager.animation.json",
+        hitbox = toddler and { 0.4, 1.1 } or youth and { 0.5, 1.6 } or { 0.6, 1.95 }, health = 20,
+        scale = toddler and 0.55 or youth and 0.82 or 1, step_height = 1.0,
+        model = name .. ".geo.json", texture = name .. ".png", animations = "villager.animation.json",
         on_spawn = function(self, saved)
             setup(self, saved, child)
             self.job = prof
@@ -562,7 +607,7 @@ local function villager_def(prof, skin)
             local v = self.vid and V.list[self.vid]
             if not v then C.say(player, self.vname .. ": I'm just wandering, looking for a place to settle."); return end
             local list = villagers_of(v)
-            local say = string.format("%s of %s (%s): %d folk, %d homes, %d food, %d planks.", self.vname, v.name, prof, #list, #v.houses, floor(v.food), floor(v.planks))
+            local say = string.format("%s of %s (%s): %d folk, %d homes, %d food, %d planks.", self.vname, v.name, (prof == "forager" and "lumberjack" or prof == "child" and "toddler" or prof == "youth" and "apprentice" or prof), #list, #v.houses, floor(v.food), floor(v.planks))
             if v.project then say = say .. " Building a " .. v.project.kind .. " (" .. floor(100 * v.project.idx / #v.project.blocks) .. "%)." end
             C.say(player, say)
             -- gifts: wood, wheat and bread go to the village stores
@@ -571,12 +616,13 @@ local function villager_def(prof, skin)
         end,
         on_step = function(self, dt)
             self.age = self.age + dt
-            if child then
-                if self.age > 240 then
-                    local pick = ({ "farmer", "builder", "forager", "guard" })[random(4)]
-                    C.swap(self, "creatures:villager_" .. pick, { vid = self.vid, name = self.vname, home = self.home })
-                    return
-                end
+            if toddler and self.age > 120 then            -- toddler -> youth -> adult with a trade
+                C.swap(self, "creatures:villager_youth" .. (random() < 0.5 and "_b" or ""), { vid = self.vid, name = self.vname, home = self.home })
+                return
+            elseif youth and self.age > 120 then
+                local pick = ({ "farmer", "builder", "forager", "guard" })[random(4)]
+                C.swap(self, "creatures:villager_" .. pick .. (random() < 0.5 and "_b" or ""), { vid = self.vid, name = self.vname, home = self.home })
+                return
             end
             local v = self.vid and V.list[self.vid]
             if self.scare and self.scare > 0 then
@@ -609,7 +655,7 @@ local function villager_def(prof, skin)
                     self:stop(); self:set_animation("idle"); return
                 end
             end
-            if prof ~= "child" and JOBS[prof] and JOBS[prof](self, v, dt) then return end
+            if not child and JOBS[prof] and JOBS[prof](self, v, dt) then return end
             self.timer = self.timer - dt
             if self.timer <= 0 and self:path_state() ~= "following" then
                 self.timer = random(3, 8)
@@ -619,9 +665,9 @@ local function villager_def(prof, skin)
         end,
     }
 end
-for _, prof in ipairs({ "farmer", "builder", "forager", "guard", "elder", "child" }) do
+for _, prof in ipairs({ "farmer", "builder", "forager", "guard", "elder", "blacksmith", "cleric", "youth", "child" }) do
     entities.register("creatures:villager_" .. prof, villager_def(prof, 0))
-    if prof ~= "child" then entities.register("creatures:villager_" .. prof .. "_b", villager_def(prof, 1)) end
+    entities.register("creatures:villager_" .. prof .. "_b", villager_def(prof, 1))
 end
 -- the plain name makes a settler of no particular trade (the brain gives it a job)
 entities.register("creatures:villager", villager_def("elder", 0))

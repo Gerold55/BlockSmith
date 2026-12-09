@@ -70,7 +70,14 @@ local function modifiers_of(stack)
     if not (slot and tools and tools.get_modifiers) then return nil end
     local ok, m = pcall(tools.get_modifiers, slot)
     if not ok or type(m) ~= "table" or next(m) == nil then return nil end
-    return m
+    -- (a modifier registered with hidden = true does its work but is never listed: forgecraft keeps a tool's part stats this way)
+    local shown = {}
+    for name, level in pairs(m) do
+        local def = tools.get_modifier and tools.get_modifier(name)
+        if not (def and def.hidden) then shown[name] = level end
+    end
+    if next(shown) == nil then return nil end
+    return shown
 end
 
 -- ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@
 //   selection_box = { type = "fixed", fixed = { -0.25, -0.5, -0.25,  0.25, 0.25, 0.25 } }   -- Luanti's form (-0.5 to 0.5)
 //   selection_box = false                                       -- back to the whole cell
 //   collision_box = true                                        -- collide with only that box too (a bed is 9/16 high)
+//   collision_height = 1.5                                      -- (with collision_box) that tall to walk into: a fence you can't jump over
 // Blocks with their own shape (slabs, stairs, doors, signs, mirrors) keep it.
 
 #include "Types.h"
@@ -16,6 +17,8 @@ inline void applySelectionBox(BlockProperty& b, const sol::table& props) {
     {   // collision_box = true: you walk into only the selection box (a bed), not the whole cell around it
         sol::object cb = props["collision_box"];
         if (cb.is<bool>()) b.collideBox = cb.as<bool>();
+        sol::object ch = props["collision_height"];
+        if (ch.is<double>()) b.collisionHeight = std::clamp(static_cast<float>(ch.as<double>()), 1.0f, 4.0f);
     }
     sol::object o = props["selection_box"];
     if (!o.valid() || o.get_type() == sol::type::lua_nil) return;

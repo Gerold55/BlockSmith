@@ -25,12 +25,14 @@
 --
 -- Settings (everything is optional except block, from and to):
 --   block           the portal block (your game registers it: transparent, walkable = false).
---                   Its metadata is which way it faces: 0 along x, 1 along z, 2 flat.
+--                   Its metadata is which way it faces: 0 along x, 4 along z, 2 flat (never an odd number: a see-through block with bit 0 set is drawn as waterlogged). Old worlds' 1 still reads as z.
 --   from, to        the two dimensions it links. one_way = true: it only goes from -> to.
 --   frame           a block name, or a list of them: what a lit frame is made of. Without a frame,
 --                   portals only appear where your code puts them (portals.create).
 --   orientations    { "x", "z" } (default: standing, either way), { "y" } (flat on the ground), or any mix
 --   min_size, max_size   the inside, { width, height }: default { 2, 3 } .. { 21, 21 }
+--   keep            blocks that may stand inside the frame (a pedestal in the middle of a pool): they count as open for the shape and the portal leaves them alone
+--   can_light(shape, x, y, z) -> ok, message   a rule for lighting (e.g. open sky needed); false keeps the portal dark
 --   igniters        items that light a frame when used on its inside (or call portals.light)
 --   delay           seconds standing in it before it takes you (0 = at once); creative_delay for
 --                   creative players (default: delay)
@@ -105,6 +107,8 @@ function P.register(name, def)
     def.arrive = def.arrive or "find_or_build"
     def.search_radius = def.search_radius or "scaled"
     if def.build == nil then def.build = true end
+    def.keep_set = {}
+    for _, k in ipairs(type(def.keep) == 'table' and def.keep or (def.keep and { def.keep } or {})) do def.keep_set[k] = true end
     def.build_radius = tonumber(def.build_radius) or 16
     if def.mobs == nil then def.mobs = true end
     def.mob_cooldown = tonumber(def.mob_cooldown) or 15
@@ -153,7 +157,7 @@ end
 -- The directions of a portal's inside: u (width), v (height), n (out of it)
 local AXES = {
     x = { u = { 1, 0, 0 }, v = { 0, 1, 0 }, n = { 0, 0, 1 }, meta = 0 },
-    z = { u = { 0, 0, 1 }, v = { 0, 1, 0 }, n = { 1, 0, 0 }, meta = 1 },
+    z = { u = { 0, 0, 1 }, v = { 0, 1, 0 }, n = { 1, 0, 0 }, meta = 4 },
     y = { u = { 1, 0, 0 }, v = { 0, 0, 1 }, n = { 0, 1, 0 }, meta = 2 },
 }
 local function at(s, i, j) -- the cell i along, j up, of a shape
@@ -188,7 +192,9 @@ local function shape_on(def, x, y, z, axis)
     local a = AXES[axis]
     if not a or not def.frames then return nil end
     local u, v = a.u, a.v
-    local function open(n) return n == "air" or n == def.block or n == "fire" end
+    -- (water inside a frame counts as open: a frame built at a shore or in a pond is lit and the water is pushed out
+    -- by the portal; lava and every other block still stop it)
+    local function open(n) return n == "air" or n == def.block or n == "fire" or n == "water" or n == "flowing_water" or def.keep_set[n] == true end
     local function frame(n) return def.frame_set[n] == true end
     local maxw, maxh = def.max_size[1], def.max_size[2]
     if not open(block_at(x, y, z)) then return nil end
@@ -258,10 +264,14 @@ local function fill(def, s, blockname)
     for i = 0, s.w - 1 do
         for j = 0, s.h - 1 do
             local x, y, z = at(s, i, j)
+            if def.keep_set[block_at(x, y, z)] then goto skip end
             if blockname == def.block and engine.set_block_meta then engine.set_block_meta(x, y, z, blockname, meta)
             else engine.set_block(x, y, z, blockname) end
+            ::skip::
         end
     end
+    -- def.on_fill(shape, lit): a hook for decoration around the portal (e.g. beams of light) when it lights up or goes out
+    if def.on_fill then local ok, err = pcall(def.on_fill, s, blockname ~= "air"); if not ok then print("[Portals] on_fill failed: " .. tostring(err)) end end
 end
 
 -- portals.light(x, y, z [, name]) -> true: a frame around x, y, z was lit (where the world runs)
@@ -270,7 +280,11 @@ function P.light(x, y, z, name)
     local here = dim_name(dimensions.current())
     for kind, def in pairs(P.defs) do
         if (not name or kind == name) and def.frames and (def.from == here or (def.to == here and not def.one_way)) then
-            local s = P.shape_at(kind, x, y, z)
+            local s = P.shape_at(kind, x, y, z) or P.shape_at(kind, x, y - 1, z)      -- (the lens used on the pedestal in the middle: the cell below)
+            if s and def.can_light then
+                local ok, why = def.can_light(s, x, y, z)
+                if ok == false then if why and chat and chat.send then chat.send(why, 1, 0.8, 0.5) end return false end
+            end
             if s then
                 fill(def, s, def.block)
                 remember(here, s)
@@ -506,7 +520,7 @@ local function portal_at(x, y, z)
     for _, def in pairs(P.defs) do
         if def.block == n then
             local meta = engine.get_metadata and engine.get_metadata(x, y, z) or 0
-            return def, (meta == 2 and "y") or (meta == 1 and "z") or "x"
+            return def, (meta == 2 and "y") or ((meta == 4 or meta == 1) and "z") or "x"
         end
     end
     return nil

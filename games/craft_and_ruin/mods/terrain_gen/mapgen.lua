@@ -601,7 +601,8 @@ local function ids()
         leaves_birch = id("leaves_birch", "leaves_oak"), log_spruce = id("log_spruce", "log_oak"),
         leaves_spruce = id("leaves_spruce", "leaves_oak"), log_jungle = id("log_jungle", "log_oak"),
         leaves_jungle = id("leaves_jungle", "leaves_oak"), log_acacia = id("log_acacia", "log_oak"),
-        leaves_acacia = id("leaves_acacia", "leaves_oak"),
+        leaves_acacia = id("leaves_acacia", "leaves_oak"), leaves_dark_oak = id("leaves_dark_oak", "leaves_oak"),
+        leaves_mangrove = id("leaves_mangrove", "leaves_oak"), leaves_cherry = id("leaves_cherry", "leaves_oak"), leaves_balsa = id("leaves_balsa", "leaves_oak"),
         mushroom_red = id("mushroom_red"), mushroom_brown = id("mushroom_brown"),
         basalt = id("basalt", "stone"), obsidian = id("obsidian", "stone"), magma = id("magma_block", "stone"),
         ash = id("volcanic_ash", "gravel"), lava = id("lava", "magma_block"),
@@ -620,7 +621,7 @@ local function ids()
     for _, k in ipairs({ "short_grass", "tall_grass", "tall_grass_top", "large_fern", "large_fern_top", "fern",
                          "rose_bush", "rose_bush_top", "peony", "peony_top", "lilac", "lilac_top",
                          "sunflower", "sunflower_top", "dead_bush", "leaves_oak", "leaves_birch", "leaves_spruce", "leaves_jungle",
-                         "leaves_acacia", "mushroom_red", "mushroom_brown" }) do
+                         "leaves_acacia", "leaves_dark_oak", "leaves_mangrove", "leaves_cherry", "leaves_balsa", "mushroom_red", "mushroom_brown" }) do
         if B[k] ~= 0 then B.soft[B[k]] = true end
     end
     -- flowers, by how common they are (poppies and the yellow ones everywhere, tulips, bluets and

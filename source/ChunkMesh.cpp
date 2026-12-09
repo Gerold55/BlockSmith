@@ -676,6 +676,36 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
         }
     };
 
+    // Sheets (pattern "sheet"): a thin see-through panel standing in the middle of the cell, like a glass pane
+    // without arms: its picture (which can be an animated strip) on both big faces. Meta bit 2 (value 4) turns it
+    // along z instead of along x; meta 2 lays it flat (horizontal). Used by the Rift portal. Both faces blend like glass.
+    auto emitSheet = [&](int x, int y, int z, const BlockProperty& prop) {
+        int layer = prop.faces[4].baseLayer;
+        for (int f : { 0, 2, 1, 5, 3 }) if (layer < 0) layer = prop.faces[f].baseLayer;
+        if (layer < 0) return;
+        const uint8_t sheetMeta = data.getLocalMetadata(x, y, z);
+        const bool alongZ = (sheetMeta & 4) != 0;
+        // Meta 2 (and not 4): lying FLAT, like a pool surface (the Light-Weaving Portal): a horizontal panel a little below the top of the cell
+        const bool flat = (sheetMeta & 2) != 0 && !alongZ;
+        const float mid = flat ? 0.8125f : 0.5f;
+        const float t0 = mid - 0.0625f, t1 = mid + 0.0625f;
+        const FaceStyle style{ prop.defaultTint.r, prop.defaultTint.g, prop.defaultTint.b,
+                               static_cast<float>(layer), -1.0f, 0.0f, 0.0f, 1.0f };
+        for (int side = 0; side < 2; ++side) {
+            const float o = side ? t1 : t0;
+            glm::vec3 c[4];     // bottom-left, bottom-right, top-right, top-left as seen from the +normal side
+            if (flat)         { c[0] = { 0, o, 1 }; c[1] = { 1, o, 1 }; c[2] = { 1, o, 0 }; c[3] = { 0, o, 0 }; }
+            else if (!alongZ) { c[0] = { 0, 0, o }; c[1] = { 1, 0, o }; c[2] = { 1, 1, o }; c[3] = { 0, 1, o }; }
+            else         { c[0] = { o, 0, 1 }; c[1] = { o, 0, 0 }; c[2] = { o, 1, 0 }; c[3] = { o, 1, 1 }; }
+            if (!side) std::swap(c[0], c[1]), std::swap(c[2], c[3]);      // the other face looks the other way (UVs mirrored)
+            const float uv[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
+            Vertex q[4];
+            for (int i = 0; i < 4; ++i) q[i] = makeVertex(x + c[i].x, y + c[i].y, z + c[i].z, uv[i][0], uv[i][1], style);
+            lightCell(q, 4, x, y, z);
+            pushDoubleSided(cpuTransparentVertices, q);
+        }
+    };
+
     // Mirrors (pattern "mirror", MirrorShape.h): a thin panel against the back of the block. Its
     // front is marked as glass (overlay layer -2): the shader shows the reflection where the
     // picture is see-through, the picture (the frame) where it isn't. The edges and back are a
@@ -861,9 +891,32 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
                 }
             }
             const auto& faceProp = renderProp.faces[texFace];
+            float baseLayerF = static_cast<float>(faceProp.baseLayer);
+            if (g_ConnectedGlass && renderProp.connectedTexture && !renderingWater && !turned) {
+                // Connected glass: which of the four neighbours in this face's plane are the same glass
+                // (picture sides: 1 left, 2 right, 4 top, 8 bottom; see GraphicsOptions.h)
+                static const int kSide[6][4][3] = {   // [face][left, right, top, bottom] -> neighbour offset
+                    { {0,0,1}, {0,0,-1}, {0,1,0}, {0,-1,0} },    // +X
+                    { {0,0,-1}, {0,0,1}, {0,1,0}, {0,-1,0} },    // -X
+                    { {-1,0,0}, {1,0,0}, {0,0,-1}, {0,0,1} },    // +Y
+                    { {-1,0,0}, {1,0,0}, {0,0,1}, {0,0,-1} },    // -Y
+                    { {-1,0,0}, {1,0,0}, {0,1,0}, {0,-1,0} },    // +Z
+                    { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0} },    // -Z
+                };
+                int mask = 0;
+                for (int k = 0; k < 4; ++k) {
+                    const BlockId oid = data.getBlock(x + kSide[f][k][0], y + kSide[f][k][1], z + kSide[f][k][2]);
+                    if (oid == 0) continue;
+                    if (oid == blockId || registry.getBlock(oid).connectedTexture) mask |= 1 << k;
+                }
+                if (mask) {
+                    if (auto it = g_ConnectedBase.find(faceProp.baseLayer); it != g_ConnectedBase.end())
+                        baseLayerF = static_cast<float>(it->second + mask);
+                }
+            }
             const FaceStyle style{
                 renderProp.defaultTint.r, renderProp.defaultTint.g, renderProp.defaultTint.b,
-                static_cast<float>(faceProp.baseLayer),
+                baseLayerF,
                 faceProp.overlayLayer >= 0 ? static_cast<float>(faceProp.overlayLayer) : -1.0f,
                 tintFlag(faceProp.tintBase),
                 tintFlag(faceProp.tintOverlay),
@@ -944,6 +997,10 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
                 }
                 if (prop.pattern == "mirror") {
                     emitMirror(x, y, z, prop);
+                    continue;
+                }
+                if (prop.pattern == "sheet") {
+                    emitSheet(x, y, z, prop);
                     continue;
                 }
                 if (prop.pattern == "chisel") {

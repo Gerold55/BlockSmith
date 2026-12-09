@@ -135,6 +135,7 @@ local LABELS = {
     render_distance = "Render Distance",
     vsync           = "VSync",
     main_hand       = "Main Hand",
+    view_bobbing    = "View Bobbing",
     brightness      = "Brightness",
     light_quality   = "Shaders",
     bloom           = "Bloom",
@@ -142,6 +143,7 @@ local LABELS = {
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
     waving          = "Waving Water, Leaves & Plants",
+    connected_glass = "Connected Glass",
     leaves          = "Leaves",
     particles       = "Particles",
     clouds          = "Clouds",
@@ -176,7 +178,7 @@ local CONTROL_SECTIONS = {
 local function value_text(s)
     if s.gp and s.suffix then return tostring(s.value) .. s.suffix end
     if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
-    if s.id == "vsync" then return (s.value ~= 0) and "On" or "Off" end
+    if s.id == "vsync" or s.id == "view_bobbing" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
     if s.id == "render_distance" then return s.value .. " chunks" end
     if s.id == "max_fps" then return (s.value >= 260) and "Unlimited" or (s.value .. " fps") end
@@ -502,7 +504,7 @@ local function entries()
         section("Display")
         local lighting = { light_quality = true, waving = true, bloom = true, filmic = true, mirrors = true, water_reflections = true }
         local perf = { leaves = 1, particles = 2, clouds = 3 }          -- the Fast / Fancy switches: their own section
-        for _, s in ipairs(state.video) do if s.id ~= "main_hand" and not lighting[s.id] and not perf[s.id] then row(s) end end
+        for _, s in ipairs(state.video) do if s.id ~= "main_hand" and s.id ~= "view_bobbing" and not lighting[s.id] and not perf[s.id] then row(s) end end
         do
             local list = {}
             for _, s in ipairs(state.video) do if perf[s.id] then list[#list + 1] = s end end
@@ -518,6 +520,9 @@ local function entries()
         end
         for _, s in ipairs(state.video) do
             if s.id == "main_hand" then section("Hand"); row(s) end
+        end
+        for _, s in ipairs(state.video) do
+            if s.id == "view_bobbing" then row(s) end
         end
     elseif state.tab == "sound" then
         section("Volume")
@@ -740,7 +745,7 @@ local function widget(L, item, ry, rh)
         local w = math.min((item.wide and Theme.wide_field_w or Theme.field_w) * S, L.listW * 0.6)
         return { kind = "field", x = right - w, y = cy, w = w, h = ch }
     end
-    if item.id == "vsync" or item.kind == "switch" or item.kind == "toggle" then
+    if item.id == "vsync" or item.id == "view_bobbing" or item.kind == "switch" or item.kind == "toggle" then
         local w = 26 * S
         return { kind = "switch", x = right - w, y = ry + math.floor((rh - 13 * S) / 2), w = w, h = 13 * S }
     end
@@ -891,7 +896,7 @@ local function draw_list(L, mx, my)
             text_mid(fit(label, wdg.x - L.listX - 20 * S, fs), L.listX + 8 * S, ry, rh, fs, item.kind == "note" and C.detail or C.text, false, S)
             if narrator and narrator.hover and inside(mx, my, L.listX, ry, L.listW, rh) and item.kind ~= "note" then
                 local said = tr(label)
-                if item.kind == "switch" or item.id == "vsync" then said = said .. ", " .. tr((item.value ~= 0) and "On" or "Off")
+                if item.kind == "switch" or item.id == "vsync" or item.id == "view_bobbing" then said = said .. ", " .. tr((item.value ~= 0) and "On" or "Off")
                 elseif item.kind == "cycle" then said = said .. ", " .. ((item.value ~= "" and item.value) or tr("Default"))
                 elseif item.kind == "action" then said = said .. ", " .. narrator.word("button")
                 elseif item.kind == "lang" then said = said .. ((lang and lang.get and lang.get() == item.code) and (", " .. tr("In use")) or "")

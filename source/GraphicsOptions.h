@@ -8,6 +8,9 @@
 //   g_FastLeaves   true: leaves hide the faces between two leaf blocks (a tree is a hollow
 //                  shell instead of a solid lump of quads). Far fewer triangles; from outside it
 //                  looks nearly the same. Changing it re-meshes the world.
+//   g_ConnectedGlass  true: a block registered with connected_texture = true (glass) draws each face
+//                  from one of 16 pictures chosen by which of its four in-plane neighbours are the same
+//                  glass, so the frame vanishes between joined blocks. Changing it re-meshes the world.
 //   g_ParticleKeep fraction of particles that are actually made: 1 = all, 0.5 = decreased,
 //                  0.15 = minimal. Applies to everything: breaking bits, mod particles, spawners.
 //   g_CloudsMode   0 = off, 1 = fast (fewer cloud tiles), 2 = fancy.
@@ -17,12 +20,18 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
+#include <unordered_map>
 
 inline bool  g_FastLeaves   = false;
+inline bool  g_ConnectedGlass = false;   // Settings > Video "Connected Glass": blocks with connected_texture lose their frame between neighbours
 inline float g_ParticleKeep = 1.0f;
 inline int   g_CloudsMode   = 2;
 inline int   g_MaxFps       = 0;
 inline float g_WeatherKeep  = 1.0f;
+
+// texture layer -> first of its 16 "connected" variants (layer + mask; mask bits: 1 left, 2 right,
+// 4 top, 8 bottom of the picture = the sides that touch the same glass). Filled by makeConnectedLayers.
+inline std::unordered_map<int, int> g_ConnectedBase;
 
 // The three levels of "particles" (0 = all, 1 = decreased, 2 = minimal)
 inline float particleKeepFor(int level) { return level <= 0 ? 1.0f : (level == 1 ? 0.5f : 0.15f); }

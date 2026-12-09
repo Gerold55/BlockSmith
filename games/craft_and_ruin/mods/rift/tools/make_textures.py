@@ -142,8 +142,8 @@ def pnoise(x, y, f, n, k, s):               # periodic value noise (tiles every 
 def cloud(x, y, f, n):                      # a puffy cumulus: bright rounded tops, lilac shadows, soft see-through edges, drifting sideways
     v = 0.55 * pnoise(x, y, f, n, 2, 1) + 0.3 * pnoise(x, y, f, n, 4, 2) + 0.15 * pnoise(x, y, f, n, 8, 3)
     puff = max(0.0, min(1.0, (v - 0.22) * 2.6))
-    c = mix((215, 185, 250), (255, 252, 255), puff ** 0.6)
-    return c[:3] + (int(170 + 80 * puff),)
+    c = mix((118, 84, 196), (196, 160, 244), puff ** 0.7)       # deep violet vapour, not white: it reads as depth
+    return c[:3] + (int(190 + 60 * puff),)
 strip("rift_cloud.png", 8, cloud)
 
 def waterfall(x, y, f, n):                  # falling water: bright streaks that run down and wrap, so the strip loops
@@ -224,3 +224,106 @@ def beam(x, y, f, n):                       # a column of violet-white light wit
     return c[:3] + (int(90 + 140 * b),)
 strip("rift_beam.png", 4, beam)
 print("beam written")
+
+# ---- Rift materials: luminescent moss, soil, Void Timber, glow-leaves, hanging roots ------------------------------------------------
+def moss_top(x, y):                         # dark teal moss with bright spots of glow
+    c = mul((38, 120, 110), 0.7 + 0.5 * h("mt", x, y))
+    if h("mg", x, y) > 0.9: return mix(c, (150, 255, 220), 0.8)
+    return c
+save("rift_moss.png", moss_top)
+def soil(x, y):                              # dark violet earth with pale grit
+    c = mul((52, 40, 66), 0.8 + 0.4 * h("so", x, y))
+    if h("sg", x, y) > 0.93: return mix(c, (140, 120, 170), 0.6)
+    return c
+save("rift_soil.png", soil)
+def timber(x, y):                            # Void Timber: near-black wood with violet grain
+    c = mul((58, 46, 76), 0.75 + 0.5 * h("tm", x // 2, y))
+    if x % 4 == 1: c = mul(c, 0.7)
+    if h("tv", x, y) > 0.94: return mix(c, VEIN, 0.7)
+    return c
+save("rift_timber.png", timber)
+def timber_planks(x, y):
+    c = mul((74, 58, 96), 0.85 + 0.3 * h("tp", x, y // 4))
+    if y % 4 == 3: c = mul(c, 0.55)
+    if x in (0, 8) and y % 8 < 4: c = mul(c, 0.7)
+    return c
+save("rift_timber_planks.png", timber_planks)
+def glowleaf(x, y):                          # leaves that glow: teal-violet with bright tips, see-through gaps
+    if h("gl", x, y) > 0.82: return (0, 0, 0, 0)
+    c = mix((40, 150, 140), (140, 90, 230), h("gl2", x // 2, y // 2))
+    if h("gl3", x, y) > 0.88: c = mix(c, (210, 255, 240), 0.8)
+    return mul(c, 0.8 + 0.4 * h("gl4", x, y))
+save("rift_glowleaf.png", glowleaf)
+def root(x, y):                              # a hanging root / vine with the odd glowing bulb
+    import math
+    cx = 8 + int(math.sin(y * 0.6) * 2)
+    if abs(x - cx) <= 1:
+        c = mul((70, 50, 84), 0.8 + 0.4 * h("rt", x, y))
+        if y % 5 == 2 and x == cx: return mix(c, (150, 255, 220), 0.9)
+        return c
+    return (0, 0, 0, 0)
+save("rift_root.png", root)
+print("materials written")
+
+def crystal_ore(x, y):                       # plain grey stone with veins of violet crystal (the overworld's way to the Rift)
+    c = mul((128, 128, 132), 0.85 + 0.3 * h("co", x, y))
+    for cx, cy in ((4, 4), (11, 6), (6, 11), (12, 12)):
+        d = abs(x - cx) + abs(y - cy) * 0.8
+        if d < 2.4: return mix((125, 60, 235), (235, 200, 255), 1 - d / 2.4)
+    return c
+save("rift_crystal_ore.png", crystal_ore)
+
+# ---- the Hollow Abyss: crystals lit by the lava, mushrooms, vents, lantern, geode, forge ----------------------------------------------
+def warm(name_in, name_out, amount=0.5):     # the same picture, glowing pink-orange as if lava light fell on it
+    im = Image.open(os.path.join(OUT, name_in)).convert("RGBA")
+    out = Image.new("RGBA", im.size)
+    for y in range(im.size[1]):
+        for x in range(im.size[0]):
+            r, g, b, a = im.getpixel((x, y))
+            if a == 0: continue
+            glow = 0.55 + 0.45 * (y / (im.size[1] - 1))          # hotter towards the bottom, nearest the lava
+            t = amount * glow
+            out.putpixel((x, y), (min(255, int(r + (255 - r) * t * 0.9)), min(255, int(g + (150 - g) * t)), min(255, int(b + (120 - b) * t * 0.7)), a))
+    out.save(os.path.join(OUT, name_out))
+warm("rift_cluster.png", "rift_cluster_hot.png"); warm("rift_crystal.png", "rift_crystal_hot.png"); warm("rift_crystal_ore.png", "rift_crystal_ore_hot.png", 0.5)
+
+def geode(x, y):                              # raw crystal: faceted violet, bright
+    c = mix((95, 45, 200), (215, 160, 255), 0.5 + 0.5 * h("ge", x // 3, y // 3))
+    if (x + y) % 5 == 0: c = mix(c, (255, 255, 255), 0.35)
+    return c
+save("rift_geode.png", geode)
+def stem(x, y):                               # pale mushroom stem with soft rings
+    c = mul((205, 195, 225), 0.85 + 0.2 * h("st", x, y // 2))
+    if y % 5 == 0: c = mul(c, 0.8)
+    return c
+save("rift_mushroom_stem.png", stem)
+def cap(x, y):                                # glowing violet cap with pale spots
+    c = mix((120, 50, 200), (190, 110, 255), h("cp", x // 2, y // 2))
+    if h("cs", x, y) > 0.9: c = mix(c, (240, 220, 255), 0.85)
+    return c
+save("rift_mushroom_cap.png", cap)
+def spore(x, y):                              # a small glowing mushroom (a card)
+    for cx, top, w in ((4, 8, 3), (9, 4, 4), (13, 9, 2)):
+        if y >= top and y < top + 3 and abs(x - cx) <= w - (y - top) * 0.3: return mix((130, 60, 220), (215, 150, 255), h("sp", x, y))
+        if y >= top + 3 and abs(x - cx) < 1 and y < 16: return (215, 205, 230, 255)
+    return (0, 0, 0, 0)
+save("rift_spore.png", spore)
+def vent(x, y):                               # dark basalt with glowing orange cracks
+    c = mul((38, 34, 44), 0.8 + 0.4 * h("vn", x, y))
+    if (x * 5 + y * 3) % 9 == 0 or (x + y * 7) % 13 == 0: return mix((255, 120, 20), (255, 210, 90), h("vc", x, y))
+    return c
+save("rift_vent.png", vent)
+def lantern(x, y):                            # an iron cage round a glowing violet-orange flame (a card)
+    if 3 <= x <= 12 and 3 <= y <= 13:
+        edge = x in (3, 12) or y in (3, 13) or x == 8
+        if edge: return (50, 46, 60, 255)
+        return mix((255, 150, 60), (255, 230, 150), 1 - abs(y - 8) / 5.0)
+    if 6 <= x <= 9 and 0 <= y < 3: return (50, 46, 60, 255)
+    return (0, 0, 0, 0)
+save("rift_lantern.png", lantern)
+def forge_top(x, y):                          # molten rim stones with a glowing seam
+    c = bricks(x, y)
+    if 4 <= x <= 11 and 4 <= y <= 11: return mix((255, 110, 20), (255, 215, 80), h("fg", x, y))
+    return c
+save("rift_forge_top.png", forge_top)
+print("abyss textures written")

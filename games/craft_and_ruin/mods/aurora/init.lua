@@ -156,7 +156,8 @@ local function update_view()
         sky.set_aurora({ strength = state.strength, fade = options.fade, colors = { pal[1], pal[2] },
                          speed = options.speed, size = options.size, direction = options.direction,
                          style = options.style, pixels = options.pixels,
-                         haze = options.haze, light = options.light })
+                         haze = options.haze, light = options.light,
+                         night_only = options.night_only ~= false })   -- (the engine keeps old values: say it every time)
     else
         sky.set_aurora({ strength = 0, fade = options.fade })
     end

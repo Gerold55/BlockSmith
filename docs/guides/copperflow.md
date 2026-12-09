@@ -183,3 +183,16 @@ copperflow/
   in a real hand, a joined client, Windows/OpenBSD.
 * **Known limits:** wire arms are not drawn up or down a step; the pressure plates, signal plate and tripline ignore mobs; the analyzer does not
   read chests; one hand-controller channel per world; the echo sensor hears blocks only; a gripping actuator pulls one block.
+
+## Note blocks
+
+A **Note Block** plays a note each time it gets power (a rising edge: it sounds once, then again after the power goes off and on). It is a full block, so it carries power like stone.
+- **Tune it:** right-click. It steps 0 → 24 and round (two octaves), and plays the note so you can hear it. The note is saved in the block.
+- **Instrument:** the block **under** it picks the sound: planks/logs = bass, stone/cobble/brick/ore/obsidian = bass drum, sand/gravel = snare, glass = click, gold/copper/charged block = bell, anything else = harp.
+- **Add your own instrument:** `table.insert(copperflow.instruments, 1, { "slime", "bell" })` (a piece of the block name below, and the sound: harp, bass, drum, snare, click or bell). `copperflow.instrument_below(x, y, z)` tells you what a spot would play.
+- **Craft:** a copper ore ringed by 8 planks. `/copperflow` gives one.
+- The sounds are six synthesised samples (`sounds/copperflow_note_*.ogg`, made by `tools/make_sounds.py`), registered as sound events `copperflow:note_harp` ... and played at pitch `2^((note-12)/12)`, so note 12 is the sample as written. Dedicated servers play them with `sounds.play` and show a `copperflow:note` particle above the block.
+
+## The Copperflow creative tab
+
+Every Copperflow part now has its own **Copperflow** tab in the creative inventory (its items are not repeated in the other tabs). The tab lists the same parts as `/copperflow`.

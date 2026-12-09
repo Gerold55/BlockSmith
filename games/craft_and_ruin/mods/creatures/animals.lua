@@ -42,13 +42,11 @@ local function grazer(p)
     }
 end
 
-entities.register("creatures:pig", grazer{ hitbox = { 0.9, 0.9 }, health = 10, model = "pig.geo.json", texture = "pig.png",
-    animations = "pig.animation.json", drops = { { "raw_porkchop", 1, 3 } } })
 
 entities.register("creatures:cow", grazer{ hitbox = { 0.9, 1.4 }, health = 10, model = "cow.geo.json", texture = "cow.png",
-    animations = "cow.animation.json", drops = { { "raw_beef", 1, 3 }, { "leather", 0, 2 } } })
+    animations = "cow.animation.json", drops = { { "raw_beef", 1, 3 }, { "leather", 0, 2 }, { "bone", 0, 2 } } })
 entities.register("creatures:cow_brown", grazer{ hitbox = { 0.9, 1.4 }, health = 10, model = "cow.geo.json", texture = "cow_brown.png",
-    animations = "cow.animation.json", drops = { { "raw_beef", 1, 3 }, { "leather", 0, 2 } } })
+    animations = "cow.animation.json", drops = { { "raw_beef", 1, 3 }, { "leather", 0, 2 }, { "bone", 0, 2 } } })
 
 -- The golden apple cow: five golden apples grow on its back. Shear them off (right-click with shears) and they
 -- grow back after a few minutes. Hurt it and it drops beef, leather and (if it still has them) the apples.
@@ -82,62 +80,43 @@ entities.register("creatures:golden_cow_bare", golden(true))
 
 
 -- ---------------------------------------------------------------------------
--- Riding (singleplayer / hosting: the rider's game moves the player). Right-click an empty-handed horse to mount.
--- W/S go forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
--- While you ride, your own movement keys are switched off and the horse carries you.
+-- Riding: a horse or a pig needs a SADDLE (right-click it with a saddle, then right-click with an empty hand to get on).
+-- W/S/A/D move, the mouse steers, Ctrl gallops, Space jumps, Shift gets off. The work is done by the riding library
+-- (docs/guides/entities_ext.md, "Riding"): it also works for joined players on a server. The saddle item is made by the furnishings mod.
 -- ---------------------------------------------------------------------------
-local function key(name)
-    if not (ui and ui.is_key_down and ui.keys and ui.keys[name]) then return false end
-    return ui.is_key_down(ui.keys[name])
+if breeding then
+    breeding.consume = function(player, held)
+        if C.is_creative and C.is_creative() then return true end
+        C.consume_held(held); return true
+    end
 end
-local function dismount(self)
-    if not self.rider then return end
-    self.rider = nil
-    local x, y, z = self:get_pos()
-    if engine.set_player_controls then engine.set_player_controls{ move = true, jump = true, sprint = true, sneak = true } end
-    if engine.set_player_position then engine.set_player_position(x + 1.2, y + 0.3, z) end
+local function rideable(def, o)
+    if not (riding and riding.apply) then return def end
+    o.saddle = o.saddle or "saddle"
+    return riding.apply(def, o)
 end
-creatures.dismount = dismount
-local function ride_step(self, dt)
-    if not self.rider then return false end
-    self.mount_t = (self.mount_t or 0) + dt
-    if self.mount_t > 0.5 and key("LEFT_SHIFT") then dismount(self); return true end
-    local yaw = engine.get_player_look and engine.get_player_look() or 0
-    self:set_yaw(yaw)
-    local fwd = (key("W") and 1 or 0) - (key("S") and 0.4 or 0)
-    local side = (key("D") and 1 or 0) - (key("A") and 1 or 0)
-    local speed = key("LEFT_CONTROL") and 11 or 6.5
-    local r = yaw * math.pi / 180
-    local vx = math.cos(r) * fwd * speed + (-math.sin(r)) * side * speed * 0.6
-    local vz = math.sin(r) * fwd * speed + math.cos(r) * side * speed * 0.6
-    local _, vy = self:get_velocity()
-    if key("SPACE") and self:is_on_ground() then vy = 9 end
-    self:set_velocity(vx, vy, vz)
-    self:set_animation((fwd ~= 0 or side ~= 0) and (speed > 8 and "run" or "walk") or "idle", speed > 8 and 1 or 1)
-    local x, y, z = self:get_pos()
-    engine.set_player_position(x, y + 1.3, z)
-    return true
-end
-local function horse_click(self, player, held)
-    if self.rider then return end
-    if held ~= "" and held ~= nil then return end                    -- empty hand: ride
-    if not (engine.set_player_position and engine.set_player_controls) then return end
-    self.rider = player; self.mount_t = 0; self.panic = 0; self.graze = 0
-    engine.set_player_controls{ move = false, jump = false, sprint = false, sneak = false }
-end
+C.rideable = rideable
+creatures.dismount = function(self) if riding and riding.dismount then riding.dismount(self) end end
+
+-- Pigs can be saddled and ridden too (slowly)
+entities.register("creatures:pig", rideable(grazer{ hitbox = { 0.9, 0.9 }, health = 10, model = "pig.geo.json", texture = "pig.png",
+    animations = "pig.animation.json", drops = { { "raw_porkchop", 1, 3 }, { "bone", 0, 1 } } },
+    { seat_height = 0.95, speed = 3.2, sprint_speed = 4.5, jump = 6,
+      animate = function(self, fwd, side) self:set_animation((fwd ~= 0 or side ~= 0) and "walk" or "idle", 1.6) end }))
 
 -- Horses (six coats)
 for _, coat in ipairs({ "chestnut", "bay", "black", "white", "palomino", "gray" }) do
-    entities.register("creatures:horse_" .. coat, grazer{ hitbox = { 1.3, 1.9 }, health = 22, step_height = 1.0, has_run = true,
+    entities.register("creatures:horse_" .. coat, rideable(grazer{ hitbox = { 1.3, 1.9 }, health = 22, step_height = 1.0, has_run = true,
         model = "horse.geo.json", texture = "horse_" .. coat .. ".png", animations = "horse.animation.json",
-        drops = { { "leather", 0, 2 } }, run_speed = 6, speed = 1.4, graze_chance = 0.4,
-        on_step = ride_step, on_right_click = horse_click, on_death = function(self) dismount(self) end })
+        drops = { { "leather", 0, 2 }, { "bone", 0, 2 } }, run_speed = 6, speed = 1.4, graze_chance = 0.4,
+        }, { seat_height = 1.3, speed = 6.5, sprint_speed = 11, jump = 9,
+             animate = function(self, fwd, side, sprint) self:set_animation((fwd ~= 0 or side ~= 0) and (sprint and "run" or "walk") or "idle", 1) end }))
 end
 
 -- Polar bear: leaves you alone until you hurt it (or come very close to a hurt one); then it chases you.
 entities.register("creatures:polar_bear", {
     hitbox = { 1.4, 1.4 }, health = 30, model = "polar_bear.geo.json", texture = "polar_bear.png", animations = "polar_bear.animation.json",
-    drops = { { "raw_fish", 0, 2 } },
+    drops = { { "raw_fish", 0, 2 }, { "bone", 1, 3 } },
     on_spawn = function(self) self.timer = random(2, 6); self.rage = 0; self.hit_cd = 0 end,
     on_punch = function(self, player) self.rage = 30; self.target = player end,
     on_step = function(self, dt)

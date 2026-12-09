@@ -1829,6 +1829,7 @@ end
 ```
 
 - Build a frame of obsidian 4 wide and 5 tall (or up to 23 x 23), stand back and use the flint and steel on the inside.
+- A frame with water inside (shore, pond) still lights: the portal pushes the water out. Lava or any other block inside stops it.
 - **Several players:** each is in their own dimension. Someone in the overworld doesn't see someone in the depths, and both worlds keep running. A dimension nobody is in is saved and unloaded after 30 seconds.
 - **Saving:** the dimension is saved in the world's folder (`saves/<world>/dimensions/ashlands_depths/`), and players come back in the dimension they left in.
 - **Dying** sends you back to the overworld's spawn (or your own spawn point), wherever you died.
@@ -3301,7 +3302,11 @@ aurora.on_change(function(active) end)
 
   With `night_only` it fades out at dawn and back in at dusk by itself. The weather's sky tint covers it (clouds hide it), and it's in mirrors too. It isn't saved: mods set it again when a world loads.
 - <a id="fn-engine-set_moon_texture"></a><a id="fn-engine-set_sun_texture"></a>`engine.set_sun_texture(path)`, `engine.set_moon_texture(path)`
-- <a id="fn-sky-set_ambient_color"></a><a id="fn-sky-set_fog_color"></a><a id="fn-sky-set_sun_color"></a>`sky.set_sun_color(r,g,b)`, `set_ambient_color(r,g,b)`, `set_fog_color(r,g,b)`
+- <a id="fn-sky-set_ambient_color"></a><a id="fn-sky-set_fog_color"></a><a id="fn-sky-set_sun_color"></a>`sky.set_sun_color(r,g,b)`, `set_ambient_color(r,g,b)`, `set_fog_color(r,g,b)`, `sky.clear_fog_color()` (back to the engine's own fog)
+- <a id="fn-sky-set_palette"></a>`sky.set_palette({ zenith, mid, horizon, below })` - the sky's own colours from straight up down to the horizon (`"#rrggbb"` or `{r,g,b}`; fields left out keep what is set). It replaces the day/night sky **and** the colour the fog fades to, so distant land melts into the same colours. A glowing haze band is drawn along the horizon in the `horizon` colour. `sky.clear_palette()` goes back to the normal sky. Stars always show while a palette is set.
+- <a id="fn-sky-set_nebula"></a>`sky.set_nebula({ strength = 0..2, colors = { a, b }, scale = 1, speed = 1 })` - soft drifting nebula clouds in two colours (a bare number is the strength; 0 = off).
+- <a id="fn-sky-set_vortex"></a>`sky.set_vortex({ strength = 0..1.5, direction = compass degrees (0 north = -z, 90 east = +x), elevation = degrees up, size = degrees (outer radius, 2..80), colors = { arm, bright }, spin = 1 })` - a black core with a bright rim and spiral arms of colour winding in (a bare number is the strength; 0 = off). None of the three is saved: mods set them again when a world loads, per dimension (the `skycolors` mod does this for you with a look's `sky = { palette = ..., nebula = ..., vortex = ... }`).
+- <a id="fn-sky-set_layer"></a>`sky.set_layer(id, def)` - a **picture in the sky**, drawn over the sky and under the world, so a mod can paint its own moons, planets, galaxies, a vortex, or a whole sky. Same `id` again = change that layer (fields left out keep what is set); at most 32 layers. Fields: `texture` (`"textures/x.png"`, found like any mod picture; needed the first time), `mode` = `"sprite"` (default: a picture of a set size in one place) or `"dome"` (an equirectangular picture wrapped round the whole sky: left edge = north, width = 360 degrees, top = straight up), `direction` (compass degrees, 0 north = -z, 90 east = +x) and `elevation` (degrees up) for a sprite, `size` (a sprite's width in degrees, default 24), `aspect` (width / height, default the picture's), `rotation` (degrees) and `spin` (degrees per second), `color` (a tint), `strength` (brightness, default 1), `blend` = `"add"` (default: adds light: glows, stars, nebulae) or `"alpha"` (normal transparency: planets, silhouettes), `pulse` (0..1, how much the brightness breathes) with `pulse_speed`, `frame_time` (seconds per frame for a vertical strip of square frames) and `order` (draw order, lowest first). `sky.remove_layer(id)`, `sky.clear_layers()`, `sky.get_layers()` (a list of ids). Not saved: mods set them again when a world loads; in a skycolors look use `sky = { layers = { ["my:layer"] = {...} } }`.
 - <a id="fn-sky-set_ambient_intensity"></a><a id="fn-sky-set_sun_intensity"></a>`sky.set_sun_intensity(v)`, `set_ambient_intensity(v)`
 - <a id="fn-sky-reset"></a>`sky.reset()`
 
@@ -5414,7 +5419,7 @@ portals.create("mymod:mirror", "overworld", 100, 64, 20, "x", 1, 2)
 
 | setting | default | |
 |---|---|---|
-| `block` | (needed) | the portal block. Register it `transparent = true, walkable = false`. Its metadata is which way it faces: 0 along x, 1 along z, 2 flat. |
+| `block` | (needed) | the portal block. Register it `transparent = true, walkable = false`. Its metadata is which way it faces: 0 along x, 4 along z, 2 flat. |
 | `from`, `to` | (needed) | the two dimensions. `one_way = true`: it only goes from `from` to `to`. |
 | `frame` | none | a block name or a list: what a frame is made of. Without one, portals only exist where your code makes them. |
 | `orientations` | `{ "x", "z" }` | standing along x or z, and/or `"y"`: flat on the ground (you stand on it) |
@@ -10899,3 +10904,21 @@ copperflow/
 * **Known limits:** wire arms are not drawn up or down a step; the pressure plates, signal plate and tripline ignore mobs; the analyzer does not
   read chests; one hand-controller channel per world; the echo sensor hears blocks only; a gripping actuator pulls one block.
 <!-- /NEW:PART4 -->
+
+
+## Dimension loading screens
+
+Going into another dimension shows a loading screen while the new dimension's chunks build, like Minecraft's (the screen is the engine's loading state: the game waits until the ground around you is ready, then lets you move). `engine.get_loading_info()` has three extra fields for it: `travel` (true on such a trip), `dimension` and `from_dimension` (names, `"overworld"` for the overworld). The base mod's `loading.lua` draws it, and any mod gives its dimension a look:
+
+```lua
+loading.register_dimension("mymod:caves", {
+    title = "Entering The Caves", subtitle = "Deep and dark",
+    gradient = { {0.12, 0.10, 0.08}, {0.02, 0.02, 0.02} },     -- top and bottom colour of the backdrop
+    theme = { accent = {1, 0.7, 0.3}, bar_fill = {0.3, 0.2, 0.1}, bar_top = {0.9, 0.6, 0.2} },
+    icon = "mymod:glow_stone",                                 -- the block that bobs above the title
+    motes = {1, 0.8, 0.4},                                     -- drifting specks (omit for none)
+    tips = { "Bring torches." }, tip_title = "TIP",
+})
+```
+
+A dimension without a look gets a plain dark screen saying "Entering <name>". Only a trip made in your own game shows it (a player joined to someone else's server does not yet). The Rift's look is at the end of `mods/rift/init.lua`.

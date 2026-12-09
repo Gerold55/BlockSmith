@@ -66,6 +66,8 @@ function effects.register(id, def, opts)
     return Kind.register(id, def, opts)
 end
 function effects.get_def(id) return Kind.get(id) end
+-- effects.alias("strength", "mymod:strength"): a short name that answers to the full id (for commands and recipes)
+function effects.alias(short, full) return Kind.alias(short, full) end
 function effects.defs(filter) return Kind.list(filter) end
 function effects.override(id, changes) return Kind.override(id, changes) end
 

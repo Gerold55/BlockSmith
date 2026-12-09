@@ -1,0 +1,10 @@
+{
+ "templates": [
+  "cottage",
+  "duplex",
+  "lodge",
+  "stilt",
+  "cavern",
+  "sanctum"
+ ]
+}

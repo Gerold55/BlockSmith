@@ -604,6 +604,8 @@ inline bool g_SpawnPlaced = false;
 inline double g_LoadStartTime = 0.0;
 inline double g_LoadBoostUntil = 0.0;      // after loading: faster meshing until then
 inline float g_LoadingProgress = 0.0f;
+inline bool g_LoadingTravel = false;          // this wait is a trip to another dimension (loading.lua shows that dimension's own screen)
+inline std::string g_LoadingDim, g_LoadingFromDim;   // ...to and from ("" = the overworld)
 constexpr int kSpawnReadyRadius = 2;        // chunks around the spawn that must be ready
 constexpr int kServerLoadRadius = 3;       // chunks around you that must be ready before you are let into a server (7 x 7)
 constexpr double kLoadTimeoutSec = 120.0;   // start anyway after this long
@@ -1362,6 +1364,7 @@ inline void beginLoadingWorld(GLFWwindow* win) {
     g_SpawnPlaced = false;
     g_LoadStartTime = glfwGetTime();
     g_LoadingProgress = 0.0f;
+    g_LoadingTravel = false;
     g_Paused = false;
     glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 }
@@ -1921,6 +1924,29 @@ inline bool globalModOn(const std::string& game, const std::string& world, const
     return false;
 }
 
+// Every mods/ folder mod found in ANY of the global mods folders (the exe's own mods/, ../mods, ../../mods ...), not just the one globalModsFolder()
+// picks: with two mods folders (an empty one next to the exe, the real one two levels up) a single-folder scan could find nothing, and then
+// every mod - the base mod too - counted as "off for this game" and no screen (Mods, Worlds, Settings ...) existed.
+inline std::vector<std::string> installedGlobalModIdsAnywhere() {
+    std::set<std::string> ids;
+    for (const auto& r : modRoots()) {
+        if (r.source != "Global") continue;
+        std::error_code ec;
+        for (const auto& entry : fs::directory_iterator(r.path, ec)) {
+            const std::string name = entry.path().filename().string();
+            if (entry.is_directory(ec)) {
+                if (name == "clientmods") continue;
+                for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
+                    if (f.is_regular_file() && f.path().extension() == ".lua") { ids.insert(name); break; }
+                }
+            } else if (entry.is_regular_file(ec) && entry.path().extension() == ".lua") {
+                ids.insert(name);
+            }
+        }
+    }
+    return std::vector<std::string>(ids.begin(), ids.end());
+}
+
 inline std::set<std::string> resolveGlobalMods(const std::string& game, const std::string& world) {
     if (g_ServerMods.active && g_ServerMods.thin) return std::set<std::string>{ "base" };   // (the engine's own screens only)
     if (g_ServerMods.active) {           // everything in the server's mirror runs
@@ -1930,9 +1956,10 @@ inline std::set<std::string> resolveGlobalMods(const std::string& game, const st
     const auto g = loadGameModDefaults(game);
     const auto w = loadWorldModChoices(world);
     std::set<std::string> on;
-    for (const auto& id : installedGlobalModIds()) {
+    for (const auto& id : installedGlobalModIdsAnywhere()) {
         if (globalModOn(game, world, id, &g, &w)) on.insert(id);
     }
+    on.insert("base");   // the base mod holds every screen and library: it always runs (modIsRequired says the same)
     return on;
 }
 
@@ -2053,7 +2080,26 @@ struct TextureSource {
     std::string requested;   // name the game asked for, e.g. "stone.png"
     std::string resolved;    // file it was found at without a pack ("" = not found)
     int frame = 0;           // an animated picture's frame (a vertical strip: 0 = the top one)
+    int connMask = 0;        // connected glass: edge strips to clear (1 left, 2 right, 4 top, 8 bottom)
 };
+
+// Connected glass: clears the frame along the sides that touch the same glass. The frame is as
+// thick as the picture's left edge (measured on the middle row); a corner goes only when both of
+// its sides are joined.
+inline void clearConnectedEdges(std::vector<unsigned char>& px, int S, int mask) {
+    if (!mask) return;
+    int t = 0;
+    while (t < S / 2 && px[(static_cast<size_t>(S / 2) * S + t) * 4 + 3] > 127) ++t;
+    if (t == 0) t = 1;
+    auto clear = [&](int x0, int x1, int y0, int y1) {
+        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) px[(static_cast<size_t>(y) * S + x) * 4 + 3] = 0;
+    };
+    const bool L = mask & 1, R = mask & 2, T = mask & 4, B = mask & 8;
+    if (L) clear(0, t, T ? 0 : t, B ? S : S - t);
+    if (R) clear(S - t, S, T ? 0 : t, B ? S : S - t);
+    if (T) clear(L ? 0 : t, R ? S : S - t, 0, t);
+    if (B) clear(L ? 0 : t, R ? S : S - t, S - t, S);
+}
 
 inline std::vector<TextureSource> g_LayerSources;                 // block texture layer -> source
 inline std::map<GLuint, TextureSource> g_StandardTextureSources;  // 2D UI textures (hotbar, etc.)
@@ -2150,6 +2196,7 @@ inline void uploadLayer(int layer, const TextureSource& src) {
     bool ok = !override.empty() && loadImageScaled(override, TEX_SIZE, px, src.frame);
     if (!ok && !src.resolved.empty()) ok = loadImageScaled(src.resolved, TEX_SIZE, px, src.frame);
     if (!ok) px.assign(static_cast<size_t>(TEX_SIZE) * TEX_SIZE * 4, 255);   // missing texture: white
+    if (src.connMask) clearConnectedEdges(px, TEX_SIZE, src.connMask);
 
     glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -2307,6 +2354,27 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     setLayerAnimation(layer, frames, animTime);
     if (frames > 1) std::cout << "[Texture] " << path << ": animated, " << frames << " frames of " << animTime << " s" << std::endl;
     return layer;
+}
+
+// The 16 connected variants of a block texture layer (layer + mask). Returns the first, -1 if out of layers.
+inline int makeConnectedLayers(int layer) {
+    if (layer < 0 || layer >= static_cast<int>(g_LayerSources.size())) return -1;
+    if (auto it = g_ConnectedBase.find(layer); it != g_ConnectedBase.end() && it->second < g_NextTextureLayer) return it->second;
+    if (g_NextTextureLayer + 16 > MAX_TEXTURE_LAYERS) {
+        std::cerr << "[Texture] Out of texture layers: connected glass needs 16 more" << std::endl;
+        return -1;
+    }
+    const int base = g_NextTextureLayer;
+    g_NextTextureLayer += 16;
+    if (static_cast<int>(g_LayerSources.size()) < base + 16) g_LayerSources.resize(base + 16);
+    const TextureSource original = g_LayerSources[layer];
+    for (int m = 0; m < 16; ++m) {
+        g_LayerSources[base + m] = original;
+        g_LayerSources[base + m].connMask = m;
+        uploadLayer(base + m, g_LayerSources[base + m]);
+    }
+    g_ConnectedBase[layer] = base;
+    return base;
 }
 
 // (Re)uploads a 2D texture at its own size: pack image, else the original.
@@ -2638,6 +2706,14 @@ struct BlockModelEntry {
     bool hasBox = false;
 };
 
+// The models of model blocks, by block id. Cleared when the mods reload (ids start again from 1 and the textures are
+// deleted and made again: a kept model would show another block's shape, or draw with a texture that no longer exists).
+struct BlockModelCacheT {
+    std::unordered_map<uint32_t, BlockModelEntry> block, item;
+    std::unordered_set<uint32_t> failedBlock, failedItem;
+};
+inline BlockModelCacheT g_BlockModelCache;
+
 // The block's model, loaded on first use (nullptr if it can't be loaded)
 inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::string& explicitTex = "", bool forItem = false, uint8_t meta = 0,
                                         const std::string* armPath = nullptr, int armSide = -1) {
@@ -2648,9 +2724,9 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
     if (!armPath && !forItem && meta < prop.modelByMeta.size() && !prop.modelByMeta[meta].empty()) path = prop.modelByMeta[meta];
     if (path.empty()) return nullptr;
     uint32_t key = (static_cast<uint32_t>(prop.id) << 8) | (prop.modelByMeta.empty() || forItem ? 0u : meta);
-    if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 4) | static_cast<uint32_t>(armSide);
-    static std::unordered_map<uint32_t, BlockModelEntry> s_BlockModels, s_ItemModels;
-    static std::unordered_set<uint32_t> s_FailedBlockModels, s_FailedItemModels;
+    if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 5) | static_cast<uint32_t>(armSide);   // (sides 0-5 are arms, 16+mask the centres)
+    auto& s_BlockModels = g_BlockModelCache.block; auto& s_ItemModels = g_BlockModelCache.item;
+    auto& s_FailedBlockModels = g_BlockModelCache.failedBlock; auto& s_FailedItemModels = g_BlockModelCache.failedItem;
     auto& s_BlockModelsRef = forItem ? s_ItemModels : s_BlockModels;
     auto& s_FailedRef = forItem ? s_FailedItemModels : s_FailedBlockModels;
     if (s_FailedRef.count(key)) return nullptr;
@@ -2710,7 +2786,24 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
                                    GLint localLight,
                                    const std::string& explicitTex = "",
                                    const std::function<BlockId(int, int, int)>* blockAt = nullptr) {
-    BlockModelEntry* e = blockModelEntry(prop, explicitTex, false, meta);
+    // connect_center_models: the centre depends on which of the four sides are joined (a pane's post leaves out the faces an arm covers)
+    int joinedMask = 0;
+    if (prop.connects() && blockAt) {
+        static const int kOffH[4][3] = { {0,0,-1}, {1,0,0}, {0,0,1}, {-1,0,0} };
+        auto& regH = BlockRegistry::getInstance();
+        for (int side = 0; side < 4; ++side) {
+            const std::string& ap = !prop.connectModels[side].empty() ? prop.connectModels[side] : prop.connectModel;
+            if (ap.empty()) continue;
+            const BlockId nid = (*blockAt)(bx + kOffH[side][0], by, bz + kOffH[side][2]);
+            if (nid != 0 && blockConnectsTo(prop, regH.getBlock(nid))) joinedMask |= 1 << side;
+        }
+    }
+    BlockModelEntry* e = nullptr;
+    if (joinedMask != 0 && !prop.centerModels[joinedMask].empty())
+        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[joinedMask], 16 + joinedMask);
+    else if (joinedMask == 0 && !prop.centerModels[0].empty())
+        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[0], 16);
+    if (!e) e = blockModelEntry(prop, explicitTex, false, meta);
     if (!e) return;
     const auto& model = e->model;
 
@@ -3910,6 +4003,7 @@ const VideoSetting kVideoSettings[] = {
     { "render_distance",  2,  16, 1 },
     { "vsync",            0,   1, 1 },
     { "main_hand",        0,   1, 1 },   // 0 = right, 1 = left (left-handed players)
+    { "view_bobbing",     0,   1, 1 },   // 1 = the camera and hand sway while walking (Minecraft View Bobbing); 0 = steady
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
     { "bloom",            0,   1, 1 },   // bright things glow
@@ -3918,6 +4012,7 @@ const VideoSetting kVideoSettings[] = {
     { "waving",           0,   1, 1 },   // water, leaves and plants wave (vertex shader); 0 = still
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
     // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
+    { "connected_glass",  0,   1, 1 },   // 1 = glass blocks join their neighbours (no frame between them); 0 = every block framed
     { "leaves",           0,   1, 1 },   // 0 = Fast (no faces between leaf blocks), 1 = Fancy
     { "particles",        0,   2, 1 },   // 0 = All, 1 = Decreased, 2 = Minimal
     { "clouds",           0,   2, 1 },   // 0 = Off, 1 = Fast, 2 = Fancy
@@ -3956,6 +4051,7 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "render_distance") return g_WorldInstance ? g_WorldInstance->renderDistance() : settingInt(id, 10);
     if (id == "vsync") return settingInt(id, 1);
     if (id == "main_hand") return settingInt(id, 0);
+    if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
     // (never more than this graphics card can take: GpuCheck.h)
     // (Off unless the player chose a level: the standard look by default, the realistic one opt-in)
@@ -3966,6 +4062,7 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "waving") return std::clamp(settingInt(id, 1), 0, 1);
     // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
     if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "connected_glass") return std::clamp(settingInt(id, 0), 0, 1);
     if (id == "leaves") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "particles") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "clouds") return std::clamp(settingInt(id, 2), 0, 2);
@@ -3987,6 +4084,13 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "mirrors") g_MirrorsOn = value != 0;
     else if (id == "waving") g_WavingOn = value != 0;
     else if (id == "water_reflections") g_WaterReflections = value;
+    else if (id == "connected_glass") {
+        const bool on = value != 0;
+        if (on != g_ConnectedGlass) {
+            g_ConnectedGlass = on;
+            if (g_WorldInstance) g_WorldInstance->markAllDirty();   // each glass face picks another picture: mesh the world again
+        }
+    }
     else if (id == "leaves") {
         const bool fast = value == 0;
         if (fast != g_FastLeaves) {
@@ -4010,7 +4114,7 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     // (network input opens a port: the player's choice only, too)
     if ((id == "light_quality" || id == "bloom" || id == "filmic" ||
          id == "udp_input" || id == "mirrors" || id == "water_reflections" || id == "waving" ||
-         id == "leaves" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
+         id == "leaves" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
         error = "Only the player can change this, in Settings";
         return false;
     }
@@ -4292,6 +4396,7 @@ std::string blockFullName(const BlockProperty& b);
 
 inline void registerBlockFromLua(const std::string& name, float r, float g, float b, sol::object texObj, sol::object overlayObj, sol::optional<sol::table> propsTable) {
     if (!g_CurrentModPath.empty()) g_BlockMod[name] = fs::path(g_CurrentModPath).filename().string();
+    g_MakeConnectedLayers = [](int layer) { return makeConnectedLayers(layer); };
     registerBlockDefinition(name, r, g, b, texObj, overlayObj, propsTable,
                             [](const std::string& path) { return loadTextureToLayer(path); });
 }
@@ -5726,6 +5831,8 @@ inline void resetForReload() {
     layerAnimationsChanged() = true;
     g_NextTextureLayer = 0;
     g_LayerSources.clear();
+    g_ConnectedBase.clear();
+    g_BlockModelCache = BlockModelCacheT{};   // (before the pictures go: the models hold them)
     for (const auto& [tex, src] : g_StandardTextureSources) { GLuint t = tex; glDeleteTextures(1, &t); }
     g_StandardTextureSources.clear();
     g_TextureIndex.clear();
@@ -5767,6 +5874,9 @@ inline void resetForReload() {
     g_FirstPerson = FirstPersonView{};
     g_LightSettings = LightSettings{};
     g_Aurora = AuroraState{};            // (mods set it again)
+    g_SkyLook = SkyLook{};
+    for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
+    g_SkyLayers.clear();
     g_HeldLight = HeldLight{};
     g_Fog = FogSettings{};
     g_Underwater = UnderwaterSettings{};
@@ -5784,6 +5894,7 @@ inline void resetForReload() {
     g_SessionWorld = g_Reload.world;
     g_CurrentGameState = GameState::LOADING;
     g_LoadingProgress = 0.0f;
+    g_LoadingTravel = false;
 }
 
 // Builds the server's blocks from the definitions it sent (no scripts of the server run). The mods' folders are

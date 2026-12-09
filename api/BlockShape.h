@@ -219,7 +219,30 @@ bool bounds(const BlockProperty& p, uint8_t meta, Get&& get, glm::vec3& mn, glm:
 // getBlockAt / getMetadataAt (World). Walk-through blocks (air, fluids, plants, not walkable)
 // have none. `isFluid(id)` says whether an id is a fluid.
 template <class W, class FluidTest>
+int worldBoxesCell(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]);
+
+// Like worldBoxesCell, plus the part of a TALL block below that reaches up into this cell (a fence or wall, `collision_height`
+// 1.5: its collision box is the block's own box, stretched to that height, so you can't jump over it).
+template <class W, class FluidTest>
 int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
+    int n = worldBoxesCell(world, x, y, z, isFluid, out);
+    if (n < kMaxBoxes) {
+        const BlockId below = world.getBlockAt({x, y - 1, z});
+        if (below != 0 && !isFluid(below)) {
+            const BlockProperty& bp = BlockRegistry::getInstance().getBlock(below);
+            if (bp.collisionHeight > 1.0f && bp.isWalkable && bp.collideBox && bp.hasSelectionBox) {
+                glm::vec3 mn, mx;
+                modelblock::box(bp, world.getMetadataAt({x, y - 1, z}), mn, mx);
+                out[n++] = { glm::vec3(static_cast<float>(x) + mn.x, static_cast<float>(y), static_cast<float>(z) + mn.z),
+                             glm::vec3(static_cast<float>(x) + mx.x, static_cast<float>(y - 1) + bp.collisionHeight, static_cast<float>(z) + mx.z) };
+            }
+        }
+    }
+    return n;
+}
+
+template <class W, class FluidTest>
+int worldBoxesCell(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
     const BlockId id = world.getBlockAt({x, y, z});
 
     if (id == 0 || isFluid(id)) return 0;

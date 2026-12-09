@@ -64,10 +64,13 @@ struct BlockProperty {
     FaceDefinition faces[6]; // 0: +X, 1: -X, 2: +Y (Top), 3: -Y (Bottom), 4: +Z, 5: -Z
     bool isTransparent = false;
     bool isCutout = false;   // Alpha-tested (leaves, plants): opaque pass, shader discards transparent texels
+    bool connectedTexture = false;   // connected_texture = true: glass whose frame joins its neighbours (Settings > Connected Glass)
     bool isLeaves = false;   // waves like leaves (BlockDefs.cpp): "Fast leaves" hides the faces between them
     bool isWalkable = true;
     bool isSelectable = true;
+    bool blendModel = false;   // a model block with see-through texels (glass pane, light ray): drawn blended, last, far to near, without depth writes
     bool hasSelectionBox = false;   // selection_box (SelectionBox.h): aim at, and outline, only this part of the cell
+    float collisionHeight = 1.0f;   // collision_height = 1.5: with collision_box, the block is that tall to walk into (a fence)
     bool collideBox = false;        // collision_box = true: it collides with only that box too (a bed is 9/16 high), not the whole cell
     glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
@@ -141,6 +144,7 @@ struct BlockProperty {
     // block's 3D cube / face texture. Used for tools and items (stick, hoe, scythe...).
     std::string inventoryImage = "";
     int inventoryLayer = -1;      // texture array layer of inventoryImage (-1 = none)
+    bool placeable = true;        // right-click puts it down as a block. Default: no inventory_image (an item); placeable = true/false overrides (iron bars have a flat picture and are placed)
     // draw_images = { "bow_pull_0.png", ... }, draw_time = 1.0: while this item is held with right-click (a bow being drawn)
     // the picture steps through these by how far the draw has got, in the hotbar, the hand and the dropped/third-person view.
     std::vector<int> drawLayers;
@@ -155,6 +159,7 @@ struct BlockProperty {
     std::string joins;                       // the label this block carries for other blocks' connects_to
     std::string connectModel;                // one arm, written pointing north (-z); turned for east / south / west / up / down
     std::string connectModels[6];            // an arm of its own per side: north east south west up down ("" = connect_model)
+    std::string centerModels[16];            // the centre model for each combination of joined sides (bit 1 north, 2 east, 4 south, 8 west); "" = model
     bool connects() const { return !connectsTo.empty(); }
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;

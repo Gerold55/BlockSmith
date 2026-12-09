@@ -563,6 +563,162 @@ void registerEngineLua(EngineLuaCtx& c) {
         skyTable["set_fog_color"] = [](float r, float g, float b) { if (g_LightingSystem) g_LightingSystem->setFogColor(r, g, b); };
         // sky.clear_fog_color(): back to the fog the engine works out itself (after set_fog_color)
         skyTable["clear_fog_color"] = []() { if (g_LightingSystem) g_LightingSystem->setFogColor(-1.0f, -1.0f, -1.0f); };
+        // ---- the game's own sky (see SkyLook in Skybox.h) -------------------------------------------------------
+        // sky.set_palette({ zenith, mid, horizon, below }): the sky's colours from straight up down to the horizon ("#rrggbb" or
+        //   {r,g,b}); fields left out keep what is set. Replaces the day/night sky and the fog's idea of it (so distant land melts
+        //   into the same colours). sky.clear_palette() goes back to the normal sky.
+        // sky.set_nebula({ strength = 0..1, colors = { a, b }, scale = 1, speed = 1 }): soft drifting nebula clouds. strength 0 = off.
+        // sky.set_vortex({ strength = 0..1, direction = compass degrees (0 north = -z, 90 east = +x), elevation = degrees up,
+        //   size = degrees (its outer radius), colors = { arm, bright }, spin = 1 }): a black core with a bright rim and spiral arms.
+        // None of it is saved: mods set it again when a world loads (and per dimension: see the skycolors mod).
+        auto skyColor3 = [](const sol::object& o, glm::vec3& out, const char* fn) {
+            if (o.is<std::string>()) {
+                std::string hex = o.as<std::string>();
+                if (!hex.empty() && hex[0] == '#') hex = hex.substr(1);
+                if (hex.size() != 6 || hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+                    throw sol::error(std::string(fn) + ": a colour is \"#rrggbb\" or { r, g, b }");
+                const unsigned long v = std::strtoul(hex.c_str(), nullptr, 16);
+                out = glm::vec3(((v >> 16) & 255) / 255.0f, ((v >> 8) & 255) / 255.0f, (v & 255) / 255.0f);
+            } else if (o.is<sol::table>()) {
+                const sol::table t = o.as<sol::table>();
+                const float r = t.get_or(1, -1.0f), g = t.get_or(2, -1.0f), b = t.get_or(3, -1.0f);
+                if (!(r >= 0.0f && g >= 0.0f && b >= 0.0f)) throw sol::error(std::string(fn) + ": a colour is \"#rrggbb\" or { r, g, b }");
+                out = glm::clamp(glm::vec3(r, g, b), 0.0f, 1.0f);
+            }
+        };
+        auto skyNum = [](const sol::table& t, const char* k, float lo, float hi, float& out) {
+            const sol::optional<float> v = t[k];
+            if (v && std::isfinite(*v)) out = std::clamp(*v, lo, hi);
+        };
+        skyTable["set_palette"] = [skyColor3](sol::table t) {
+            SkyLook& k = g_SkyLook;
+            k.palette = true;
+            if (sol::object o = t["zenith"]; o.valid()) skyColor3(o, k.zenith, "sky.set_palette");
+            if (sol::object o = t["mid"]; o.valid()) skyColor3(o, k.mid, "sky.set_palette");
+            if (sol::object o = t["horizon"]; o.valid()) skyColor3(o, k.horizon, "sky.set_palette");
+            if (sol::object o = t["below"]; o.valid()) skyColor3(o, k.below, "sky.set_palette");
+        };
+        skyTable["clear_palette"] = []() { g_SkyLook.palette = false; };
+        skyTable["set_nebula"] = [skyColor3, skyNum](sol::object arg) {
+            SkyLook& k = g_SkyLook;
+            if (arg.is<double>()) { k.nebula = std::clamp(static_cast<float>(arg.as<double>()), 0.0f, 2.0f); return; }
+            if (!arg.is<sol::table>()) throw sol::error("sky.set_nebula({ strength = ..., colors = { a, b } })");
+            const sol::table t = arg.as<sol::table>();
+            skyNum(t, "strength", 0.0f, 2.0f, k.nebula);
+            skyNum(t, "scale", 0.2f, 8.0f, k.nebulaScale);
+            skyNum(t, "speed", 0.0f, 20.0f, k.nebulaSpeed);
+            if (sol::optional<sol::table> c = t["colors"]) {
+                if (sol::object a = (*c)[1]; a.valid()) skyColor3(a, k.nebulaA, "sky.set_nebula");
+                if (sol::object b = (*c)[2]; b.valid()) skyColor3(b, k.nebulaB, "sky.set_nebula");
+            }
+        };
+        skyTable["set_vortex"] = [skyColor3, skyNum](sol::object arg) {
+            SkyLook& k = g_SkyLook;
+            if (arg.is<double>()) { k.vortex = std::clamp(static_cast<float>(arg.as<double>()), 0.0f, 1.5f); return; }
+            if (!arg.is<sol::table>()) throw sol::error("sky.set_vortex({ strength = ..., direction = ..., size = ... })");
+            const sol::table t = arg.as<sol::table>();
+            skyNum(t, "strength", 0.0f, 1.5f, k.vortex);
+            skyNum(t, "spin", -10.0f, 10.0f, k.vortexSpin);
+            float sizeDeg = glm::degrees(k.vortexSize);
+            skyNum(t, "size", 2.0f, 80.0f, sizeDeg);
+            k.vortexSize = glm::radians(sizeDeg);
+            if (t["direction"].valid() || t["elevation"].valid()) {
+                float compass = 0.0f, elev = 35.0f;
+                skyNum(t, "direction", -3600.0f, 3600.0f, compass);
+                skyNum(t, "elevation", -89.0f, 89.0f, elev);
+                const float az = glm::radians(compass), el = glm::radians(elev);
+                // 0 = north (-z), 90 = east (+x)
+                k.vortexDir = glm::normalize(glm::vec3(std::sin(az) * std::cos(el), std::sin(el), -std::cos(az) * std::cos(el)));
+            }
+            if (sol::optional<sol::table> c = t["colors"]) {
+                if (sol::object a = (*c)[1]; a.valid()) skyColor3(a, k.vortexA, "sky.set_vortex");
+                if (sol::object b = (*c)[2]; b.valid()) skyColor3(b, k.vortexB, "sky.set_vortex");
+            }
+        };
+        // sky.set_layer(id, def): a PICTURE in the sky, drawn over the sky and under the world (so mods can paint their own moons,
+        //   planets, vortexes, a whole sky). Calling it again with the same id changes that layer (fields left out keep what is set).
+        //   texture   = "textures/x.png" (found like any mod picture; required the first time)
+        //   mode      = "sprite" (default: a picture of a set size in one place) or "dome" (an equirectangular picture wrapped round
+        //               the whole sky: left edge = north, width = 360 degrees, top = straight up)
+        //   direction = compass degrees (0 north = -z, 90 east = +x), elevation = degrees up   (sprite)
+        //   size      = the sprite's width in degrees (default 24); aspect = width / height (default: the picture's)
+        //   rotation  = degrees, spin = degrees per second (a dome turns round the sky)
+        //   color     = tint ("#rrggbb" or {r,g,b}), strength = brightness (default 1)
+        //   blend     = "add" (default: adds light, good for glows, stars, nebulae) or "alpha" (normal transparency: planets, silhouettes)
+        //   pulse     = how much the brightness breathes (0..1), pulse_speed = radians per second
+        //   frame_time = seconds per frame for a vertical strip of square frames (0 = first frame only)
+        //   order     = drawing order, lowest first (default 0)
+        // sky.remove_layer(id), sky.clear_layers(), sky.get_layers() -> { id, ... }. Not saved: mods set them again when a world loads.
+        skyTable["set_layer"] = [skyColor3, skyNum](const std::string& id, sol::table t) {
+            if (id.empty()) throw sol::error("sky.set_layer(id, { texture = ... }): the id can't be empty");
+            SkyLayer* L = nullptr;
+            for (SkyLayer& l : g_SkyLayers) if (l.id == id) L = &l;
+            if (!L) { g_SkyLayers.push_back(SkyLayer{}); L = &g_SkyLayers.back(); L->id = id; L->size = glm::radians(24.0f); }
+            if (g_SkyLayers.size() > 32) { g_SkyLayers.pop_back(); throw sol::error("sky.set_layer: at most 32 layers"); }
+            if (sol::optional<std::string> tex = t["texture"]) {
+                const std::string file = findTextureFile(*tex);
+                if (file.empty()) throw sol::error("sky.set_layer: picture '" + *tex + "' not found (put it in the mod's textures/ folder)");
+                int w = 0, h = 0, n = 0;
+                stbi_set_flip_vertically_on_load(false);
+                unsigned char* px = stbi_load(file.c_str(), &w, &h, &n, 4);
+                if (!px) throw sol::error("sky.set_layer: can't read picture '" + *tex + "'");
+                if (L->tex) { GLuint old = L->tex; glDeleteTextures(1, &old); }
+                GLuint g = 0;
+                glGenTextures(1, &g);
+                glBindTexture(GL_TEXTURE_2D, g);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                stbi_image_free(px);
+                L->tex = g; L->texW = w; L->texH = h;
+                L->frames = (h > w && h % w == 0) ? h / w : 1;
+                L->aspect = static_cast<float>(w) / static_cast<float>(h / L->frames);
+            }
+            if (!L->tex) { g_SkyLayers.erase(std::remove_if(g_SkyLayers.begin(), g_SkyLayers.end(), [&](const SkyLayer& l) { return l.id == id; }), g_SkyLayers.end());
+                           throw sol::error("sky.set_layer: the first call for a layer needs a texture"); }
+            if (sol::optional<std::string> m = t["mode"]) {
+                if (*m == "dome") L->dome = true; else if (*m == "sprite") L->dome = false;
+                else throw sol::error("sky.set_layer: mode is \"sprite\" or \"dome\"");
+            }
+            if (sol::optional<std::string> b = t["blend"]) {
+                if (*b == "add") L->blend = 0; else if (*b == "alpha") L->blend = 1;
+                else throw sol::error("sky.set_layer: blend is \"add\" or \"alpha\"");
+            }
+            if (t["direction"].valid() || t["elevation"].valid()) {
+                float compass = 0.0f, elev = 35.0f;
+                skyNum(t, "direction", -3600.0f, 3600.0f, compass);
+                skyNum(t, "elevation", -89.0f, 89.0f, elev);
+                const float az = glm::radians(compass), el = glm::radians(elev);
+                L->dir = glm::normalize(glm::vec3(std::sin(az) * std::cos(el), std::sin(el), -std::cos(az) * std::cos(el)));
+            }
+            { float sizeDeg = glm::degrees(L->size); skyNum(t, "size", 0.5f, 170.0f, sizeDeg); L->size = glm::radians(sizeDeg); }
+            skyNum(t, "aspect", 0.05f, 20.0f, L->aspect);
+            skyNum(t, "rotation", -36000.0f, 36000.0f, L->rotation);
+            skyNum(t, "spin", -3600.0f, 3600.0f, L->spin);
+            skyNum(t, "strength", 0.0f, 10.0f, L->strength);
+            skyNum(t, "pulse", 0.0f, 1.0f, L->pulse);
+            skyNum(t, "pulse_speed", 0.0f, 100.0f, L->pulseSpeed);
+            skyNum(t, "frame_time", 0.0f, 3600.0f, L->frameTime);
+            float ord = static_cast<float>(L->order); skyNum(t, "order", -1000.0f, 1000.0f, ord); L->order = static_cast<int>(ord);
+            if (sol::object c = t["color"]; c.valid()) skyColor3(c, L->color, "sky.set_layer");
+        };
+        skyTable["remove_layer"] = [](const std::string& id) {
+            for (auto it = g_SkyLayers.begin(); it != g_SkyLayers.end(); ++it)
+                if (it->id == id) { if (it->tex) { GLuint g = it->tex; glDeleteTextures(1, &g); } g_SkyLayers.erase(it); return; }
+        };
+        skyTable["clear_layers"] = []() {
+            for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
+            g_SkyLayers.clear();
+        };
+        skyTable["get_layers"] = [](sol::this_state ts) {
+            sol::state_view lv(ts); sol::table out = lv.create_table();
+            for (const SkyLayer& l : g_SkyLayers) out.add(l.id);
+            return out;
+        };
         skyTable["set_sun_intensity"] = [](float intensity) { if (g_LightingSystem) g_LightingSystem->setSunIntensity(intensity); };
         skyTable["set_ambient_intensity"] = [](float intensity) { if (g_LightingSystem) g_LightingSystem->setAmbientIntensity(intensity); };
         skyTable["reset"] = []() { if (g_LightingSystem) g_LightingSystem->resetToDefaults(); };
@@ -1335,7 +1491,17 @@ void registerEngineLua(EngineLuaCtx& c) {
                 (side == 1 ? t.back : t.front).lines = lines;
                 return w->setBlockTextAt(pos, t);
             });
-        engineTable["register_block"] = &registerBlockFromLua;
+        // engine.register_block(name, def): one table of settings (texture, color, overlay, and everything else), any order.
+        // The old engine.register_block(name, r, g, b, texture, overlay, props) form still works.
+        engineTable["register_block"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, false);
+            registerBlockFromLua(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props);
+        };
+        // engine.register_item(name, def): a flat item that is never put down: { image = "apple.png", description = ... }
+        engineTable["register_item"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, true);
+            registerBlockFromLua(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props);
+        };
         // engine.clock(): seconds since the program started, from a monotonic clock. Mods have no `os` (the sandbox), so this is how
         // they time their own work (profiling, stress tests). It reveals nothing about the real date or time.
         engineTable["clock"] = []() {
@@ -2113,7 +2279,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             return true;
         };
         // engine.get_loading_info() -> the numbers and names the loading screen (loading.lua) shows:
-        //   { progress 0..1, elapsed, world, game, multiplayer, address, spawn_placed, spawn_waiting, reloading, backdrop, chunks_done, chunks_total, radius }
+        //   { progress 0..1, elapsed, world, game, multiplayer, address, spawn_placed, spawn_waiting, reloading, backdrop, chunks_done, chunks_total, radius,
+        //     travel (true while crossing into another dimension), dimension, from_dimension }
         engineTable["get_loading_info"] = [&lua]() {
             sol::table t = lua.create_table();
             t["progress"] = g_LoadingProgress;
@@ -2127,6 +2294,9 @@ void registerEngineLua(EngineLuaCtx& c) {
             t["spawn_waiting"] = g_SpawnChunkWaiting;
             t["reloading"] = g_Reload.pending;
             t["backdrop"] = g_LoadingBackdrop;
+            t["travel"] = g_LoadingTravel;                 // a trip to another dimension
+            t["dimension"] = g_LoadingDim.empty() ? std::string(dims::kOverworld) : g_LoadingDim;
+            t["from_dimension"] = g_LoadingFromDim.empty() ? std::string(dims::kOverworld) : g_LoadingFromDim;
             const int lr = loadingRadius();
             t["chunks_total"] = (2 * lr + 1) * (2 * lr + 1);
             t["chunks_done"] = static_cast<int>(std::floor(g_LoadingProgress * (2 * lr + 1) * (2 * lr + 1) + 0.5f));
@@ -2349,6 +2519,9 @@ void registerEngineLua(EngineLuaCtx& c) {
                     if (sid == "leaves") {
                         names = { "Fast", "Fancy" };
                         note = "Fast: leaves are drawn without the faces inside the tree. Far fewer triangles, nearly the same look";
+                    } else if (sid == "connected_glass") {
+                        names = { "Off", "On" };
+                        note = "Glass blocks join up: the frame is drawn only around the edge of a whole wall, window or dome, not around every block";
                     } else if (sid == "particles") {
                         names = { "All", "Decreased", "Minimal" };
                         note = "How many particles are made: block bits, smoke, sparks, rain and snow. Fewer is faster";
@@ -2450,7 +2623,25 @@ void registerEngineLua(EngineLuaCtx& c) {
             return std::make_tuple(ok, error);
         };
 
-        engineTable["quit_to_menu"] = [window, &lua]() {
+        // Leaving a world takes its sky with it: a dimension (the Rift) or a mod may have set the aurora, stars, moon, palette, nebula,
+        // picture layers, weather tint and light, clouds and fog, and the next world would start in them. Back to the engine's own.
+        // (Mods that set a look do so again when their world loads; the weather and sky colour mods run on every load.)
+        auto resetSkyForNextWorld = []() {
+            g_Aurora = AuroraState{};
+            g_SkyLook = SkyLook{};
+            for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
+            g_SkyLayers.clear();
+            g_LightSettings = LightSettings{};
+            g_Fog = FogSettings{};
+            if (g_Skybox) { g_Skybox->starDensity = 0.06f; g_Skybox->starBrightness = 0.9f; }
+            if (g_LightingSystem) { g_LightingSystem->resetToDefaults(); g_LightingSystem->moonScale = 1.0f; g_LightingSystem->forcedMoonPhase = -1; }
+            g_Weather.setSkyTint(glm::vec4(0.0f));
+            g_Weather.setLight(1.0f);
+            g_Weather.setPrecipitation(PrecipitationSettings{});
+            if (g_Clouds) g_Clouds->setWeather("clear", 0.0f);
+        };
+        engineTable["quit_to_menu"] = [window, &lua, resetSkyForNextWorld]() {
+            resetSkyForNextWorld();
             g_SettingsInGame = false;
             g_HudHidden = false;   // (F1 is for the world you were in: the next one shows the HUD)
             // Save, then unload the world so the next one starts clean (blocks still falling

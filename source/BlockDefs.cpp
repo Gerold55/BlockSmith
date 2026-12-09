@@ -13,6 +13,7 @@
 #include <iostream>
 #include <map>
 #include <set>
+#include <stdexcept>
 
 namespace {
 unsigned g_NextBlockId = 1;   // 0 is air; ids go up to kMaxBlockId (65535)
@@ -210,7 +211,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     std::string modelPath, itemModelPath;
     std::vector<std::string> modelByMeta;
     std::vector<std::string> connectsTo;
-    std::string joinsLabel, connectModel, connectModels_[6];
+    std::string joinsLabel, connectModel, connectModels_[6], centerModels_[16];
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
         {   // item_model: the same forms as model
@@ -254,6 +255,16 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             static const char* kSide[6] = { "north", "east", "south", "west", "up", "down" };
             sol::table t = cms.as<sol::table>();
             for (int i = 0; i < 6; ++i) connectModels_[i] = modelForm(t[kSide[i]]);
+        }
+        // connect_center_models = { [0] = "post_alone", [1] = "post_n", ... [15] = ... }: the CENTRE changes with the joined sides
+        // (bit 1 = north, 2 = east, 4 = south, 8 = west), so a pane can leave out the post faces that an arm covers, like Minecraft
+        sol::object ccm = props["connect_center_models"];
+        if (ccm.is<sol::table>()) {
+            for (const auto& kv : ccm.as<sol::table>()) {
+                if (!kv.first.is<double>()) continue;
+                const int m = static_cast<int>(kv.first.as<double>());
+                if (m >= 0 && m < 16) centerModels_[m] = modelForm(kv.second);
+            }
         }
         if (connectsTo.empty() && (!connectModel.empty() || cms.is<sol::table>()))
             std::cerr << "[Block] " << name << ": connect_model needs connects_to (what the block joins), e.g. connects_to = { \"solid\", \"" << name << "\" }" << std::endl;
@@ -342,6 +353,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     block.modelByMeta = modelByMeta;
     block.connectsTo = connectsTo; block.joins = joinsLabel; block.connectModel = connectModel;
     for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
+    for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
     block.itemModelPath = itemModelPath;
 
     bool shouldTint = (name == "grass" || name == "short_grass");
@@ -351,6 +363,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         const bool hasModel = !block.modelPath.empty();
         block.isTransparent = props.get_or("transparent", hasModel);
         block.isCutout      = props.get_or("cutout", false);
+        block.blendModel    = props.get_or("blend", false);
         block.isWalkable    = props.get_or("walkable", (name != "air" && name != "water" && name != "flowing_water" && name != "short_grass" && name != "flower_red"));
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
         {
@@ -432,6 +445,10 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.inventoryImage = invImage.value();
             block.inventoryLayer = loadTextureToLayer(block.inventoryImage);
         }
+        {   // placeable: a block with a flat picture is an item (a stick) unless the game says it is placed (iron bars)
+            sol::optional<bool> pl = props["placeable"];
+            block.placeable = pl.has_value() ? *pl : block.inventoryImage.empty();
+        }
         {   // draw_images: pictures for the stages of a draw (a bow), chosen by how long right-click has been held
             sol::optional<sol::table> di = props["draw_images"];
             if (di) {
@@ -481,6 +498,15 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         if (shouldTint) {
             if (name == "grass") block.faces[2].tintBase = true;
             else { for (int f = 0; f < 6; ++f) block.faces[f].tintBase = true; }
+        }
+    }
+
+    // connected_texture = true (glass): 16 pictures per face, one for every combination of joined sides;
+    // the mesher uses them while Settings > Connected Glass is on (ChunkMesh.cpp)
+    if (propsTable.has_value() && propsTable.value().get_or("connected_texture", false)) {
+        block.connectedTexture = true;
+        for (int f = 0; f < 6; ++f) {
+            if (block.faces[f].baseLayer >= 0) { if (g_MakeConnectedLayers) g_MakeConnectedLayers(block.faces[f].baseLayer); }
         }
     }
 
@@ -552,4 +578,56 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         }
     }
     BlockRegistry::getInstance().registerBlock(block);
+}
+
+// ---------------------------------------------------------------------------
+// engine.register_block(name, def) / engine.register_item(name, def): everything in one table.
+// The old positional form engine.register_block(name, r, g, b, texture, overlay, props) still works.
+// ---------------------------------------------------------------------------
+RegisterCall parseRegisterArgs(sol::variadic_args va, bool item) {
+    const std::string fn = item ? "engine.register_item" : "engine.register_block";
+    RegisterCall c;
+    if (va.size() < 2 || va.get_type(0) != sol::type::string)
+        throw std::runtime_error(fn + "(name, def): the first argument is the name, the second a table of settings");
+    c.name = va.get<std::string>(0);
+    if (va.get_type(1) == sol::type::table) {
+        sol::table def = va.get<sol::table>(1);
+        sol::state_view sv(def.lua_state());
+        // color = { 0.5, 0.8, 0.3 } or { r = .., g = .., b = .. } (0..1, or 0..255); default white
+        sol::object col = def["color"];
+        if (col.is<sol::table>()) {
+            sol::table t = col.as<sol::table>();
+            c.r = t.get_or(1, t.get_or("r", 1.0f)); c.g = t.get_or(2, t.get_or("g", 1.0f)); c.b = t.get_or(3, t.get_or("b", 1.0f));
+        } else if (col.valid() && col.get_type() != sol::type::lua_nil) {
+            throw std::runtime_error(fn + "('" + c.name + "'): color must be a table like { 0.5, 0.8, 0.3 }");
+        }
+        sol::object image = def["image"];
+        if (item) {   // an item is a flat picture that is never put down
+            if (!image.is<std::string>()) image = def["inventory_image"];
+            if (!image.is<std::string>() && def["texture"].is<std::string>()) image = def["texture"];
+            if (!image.is<std::string>())
+                throw std::runtime_error(fn + "('" + c.name + "'): an item needs image = \"name.png\"");
+            def["inventory_image"] = image;
+            def["placeable"] = false;
+        } else if (image.is<std::string>() && !def["inventory_image"].valid()) {
+            def["inventory_image"] = image;   // image = the short name for inventory_image
+        }
+        c.tex = def["texture"];
+        if (!c.tex.valid() || c.tex.get_type() == sol::type::lua_nil) c.tex = def["textures"];
+        if ((!c.tex.valid() || c.tex.get_type() == sol::type::lua_nil) && item) c.tex = def["inventory_image"];
+        if (!c.tex.valid()) c.tex = sol::make_object(sv, sol::lua_nil);
+        c.overlay = def["overlay"];
+        if (!c.overlay.valid()) c.overlay = sol::make_object(sv, sol::lua_nil);
+        c.props = def;
+        return c;
+    }
+    if (item) throw std::runtime_error(fn + "(name, def): the second argument must be a table");
+    // the old form: (name, r, g, b, texture, overlay, props)
+    if (va.size() < 4 || va.get_type(1) != sol::type::number)
+        throw std::runtime_error(fn + "(name, def): the second argument must be a table (or the old form: name, r, g, b, texture, overlay, props)");
+    c.r = va.get<float>(1); c.g = va.get<float>(2); c.b = va.get<float>(3);
+    if (va.size() > 4) c.tex = va.get<sol::object>(4);
+    if (va.size() > 5) c.overlay = va.get<sol::object>(5);
+    if (va.size() > 6 && va.get_type(6) == sol::type::table) c.props = va.get<sol::table>(6);
+    return c;
 }

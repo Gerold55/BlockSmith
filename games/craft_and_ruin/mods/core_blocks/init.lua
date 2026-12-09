@@ -456,10 +456,15 @@ engine.register_block("cactus", 0.3, 0.7, 0.3, {
 dofile(g_CurrentModPath .. "/ui.lua")
 dofile(g_CurrentModPath .. "/pause_menu.lua")
 dofile(g_CurrentModPath .. "/leafdecay.lua")
+-- Torch (light, model, recipe)
+dofile(g_CurrentModPath .. "/torch.lua")
 -- Particles: torches smoking, lava popping, leaves falling, and the pictures the engine uses
 dofile(g_CurrentModPath .. "/particles.lua")
 -- Biome blocks: spruce, jungle and acacia trees, snow and ice, terracotta and red sand
 dofile(g_CurrentModPath .. "/biome_blocks.lua")
+-- Glass (frame texture, optional connected look)
+dofile(g_CurrentModPath .. "/glass.lua")
+dofile(g_CurrentModPath .. "/panes.lua")
 -- Slabs, stairs and signs
 dofile(g_CurrentModPath .. "/building_blocks.lua")
 -- Random ticks: grass spreading and dying. World-generator Lua states have no random-tick API.

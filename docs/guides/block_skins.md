@@ -39,3 +39,7 @@ Checked: in the real client a lamp, a sensor and a lamp with planks drew as cobb
 refusal of a stick, glass and an unknown name, removal with an empty hand; the clicks went through the parts' real `on_rightclick`.
 **Not checked:** a joined client seeing the skin change (uses the sign text path), saving and reloading a world with skins, real
 mouse clicks, Windows and OpenBSD. Model blocks (transmitters, receivers) are not disguisable.
+
+## Skins and changing blocks (Copperflow fix)
+
+The engine keeps a block's skin in its block text, and drops the text when the block id changes. Copperflow parts change state by swapping to another block (`lamp_off` -> `lamp_on`), so the skin used to vanish at the first signal. `W.set` in `mods/copperflow/init.lua` now reads the skin before the swap and puts it back after. If your own mod swaps ids of a skinned block, do the same (`engine.get_block_skin` before, `engine.set_block_skin` after). Not covered yet: a piston/actuator pushing a skinned block, which moves it to a new cell without its skin.

@@ -55,8 +55,8 @@ local SENSOR_POLL, PLATE_POLL = 5, 4   -- how often (game ticks) sensors and pla
 -- What a block name means:  kind, number, on
 --   dust_7 -> "dust", 7        relay_3_on -> "relay", 3, true       transmitter_5_off -> "transmitter", 5, false
 --   switch_on -> "switch", 0, true   charged -> "charged", 0, true              gripper_ext -> "gripper", 0, true
-local TWO_STATE = { echo = true, signalplate = true, tripline = true, rotary = true, switch = true, button = true, plate = true, sensor = true, doorsense = true, torch = true, inverter = true,
-                    lamp = true, resonance = true }
+local TWO_STATE = { echo = true, signalplate = true, tripline = true, rotary = true, switch = true, button = true, plate = true, sensor = true, doorsense = true, torch = true, inverter = true, booster = true,
+                    lamp = true, resonance = true, note = true }
 local RADIO = { transmitter = true, receiver = true, lantern = true }
 function C.kind(name)
     local rest = name:match("^copperflow:(.+)$")
@@ -155,7 +155,7 @@ function C.new(W, opts)
         local nx, ny, nz = at(x, y, z, d)
         local k = kind_at(nx, ny, nz)
         if JOINS[k] then return true end
-        if k == "relay" or k == "inverter" or k == "analyzer" then local f = facing_dir(nx, ny, nz); return f == d or f == OPP[d] end
+        if k == "relay" or k == "inverter" or k == "booster" or k == "analyzer" then local f = facing_dir(nx, ny, nz); return f == d or f == OPP[d] end
         if not W.opaque(x, y + 1, z) and (kind_at(nx, ny + 1, nz) == "dust" or kind_at(nx, ny + 1, nz) == "conduit") then return true end
         if not W.opaque(nx, ny, nz) and (kind_at(nx, ny - 1, nz) == "dust" or kind_at(nx, ny - 1, nz) == "conduit") then return true end
         return false
@@ -185,7 +185,7 @@ function C.new(W, opts)
             if d == 3 then return 0, false, false end        -- not into the block it stands on
             return 15, d == 4, false                           -- strongly up, weakly to the sides
         end
-        if (k == "relay" or k == "inverter") and on then
+        if (k == "relay" or k == "inverter" or k == "booster") and on then
             if d == facing_dir(nx, ny, nz) then return 15, true, false end
             return 0, false, false
         end
@@ -251,7 +251,7 @@ function C.new(W, opts)
             if W.opaque(nx, ny, nz) then best = math.max(best, block_power(nx, ny, nz, OPP[d], true)) end
         end
         if conduit then best = best * 2 end
-        local function from(k, v)                                   -- what a neighbouring wire piece gives to me
+        local function from(k, v)                       -- what a neighbouring wire piece gives to me
             if k == "dust" then return conduit and 2 * (v - 1) or v - 1 end
             if k == "conduit" then return conduit and v - 1 or (v + 1) // 2 - 1 end
             return 0
@@ -300,12 +300,21 @@ function C.new(W, opts)
             if powered ~= (select(4, C.kind(name)) ~= "off") then W.schedule(x, y, z, 1) end
         elseif k == "torch" then
             if torch_wanted_on(x, y, z) ~= on then W.schedule(x, y, z, 2) end
+        elseif k == "note" then                       -- sounds when it gets power (a rising edge), once; meta = the note 0..24
+            local powered = input(x, y, z) > 0
+            if powered and not on then
+                put(x, y, z, "copperflow:note_on", W.meta(x, y, z))
+                if W.play_note then W.play_note(x, y, z, W.meta(x, y, z)) end
+            elseif not powered and on then put(x, y, z, "copperflow:note_off", W.meta(x, y, z)) end
         elseif k == "lamp" then
             local powered = input(x, y, z) > 0
-            if powered and not on then set_name(x, y, z, "copperflow:lamp_on")
+            if info == nil then W.schedule(x, y, z, 1)               -- just placed: the engine is still placing it, so look a tick later
+            elseif powered and not on then set_name(x, y, z, "copperflow:lamp_on")
             elseif not powered and on then W.schedule(x, y, z, 4) end
         elseif k == "relay" then
             if (back_input(x, y, z) > 0) ~= on then W.schedule(x, y, z, v * 2) end
+        elseif k == "booster" then                   -- one-way signal booster: any live wire at its back -> full strength at its front
+            if (back_input(x, y, z) > 0) ~= on then W.schedule(x, y, z, 1) end
         elseif k == "inverter" then
             if (back_input(x, y, z) == 0) ~= on then W.schedule(x, y, z, 2) end      -- lit while its back is NOT powered
         elseif k == "resonance" then
@@ -404,7 +413,9 @@ function C.new(W, opts)
                 set_name(x, y, z, want and "copperflow:torch_on" or "copperflow:torch_off")
             end
         elseif k == "lamp" then
-            if on and input(x, y, z) == 0 then set_name(x, y, z, "copperflow:lamp_off") end
+            local powered = input(x, y, z) > 0
+            if on and not powered then set_name(x, y, z, "copperflow:lamp_off")
+            elseif not on and powered then set_name(x, y, z, "copperflow:lamp_on") end
         elseif k == "relay" then
             local powered = back_input(x, y, z) > 0
             local base = "copperflow:relay_" .. v .. "_"
@@ -413,6 +424,9 @@ function C.new(W, opts)
                 put(x, y, z, base .. "on", W.meta(x, y, z))                          -- turns on even if the input has gone again ...
                 if not powered then W.schedule(x, y, z, v * 2) end                     -- ... and then turns off after another delay
             end
+        elseif k == "booster" then
+            local want = back_input(x, y, z) > 0
+            if want ~= on then set_name(x, y, z, want and "copperflow:booster_on" or "copperflow:booster_off") end
         elseif k == "inverter" then
             local want = back_input(x, y, z) == 0
             if want ~= on then set_name(x, y, z, want and "copperflow:inverter_on" or "copperflow:inverter_off") end
@@ -523,6 +537,12 @@ function C.new(W, opts)
         if k == "router" then                      -- split (every output) <-> rotate (one output at a time)
             local sel = select(4, C.kind(W.name(x, y, z)))
             put(x, y, z, "copperflow:router_" .. (3 - v) .. "_" .. sel .. "_" .. (on and "on" or "off"), W.meta(x, y, z))
+            return true
+        end
+        if k == "note" then                          -- right-click: the next note (0..24 and round), and it plays so you can hear it
+            local nxt = (W.meta(x, y, z) + 1) % 25
+            put(x, y, z, W.name(x, y, z), nxt)
+            if W.play_note then W.play_note(x, y, z, nxt) end
             return true
         end
         if k == "switch" then set_name(x, y, z, on and "copperflow:switch_off" or "copperflow:switch_on"); return true end

@@ -42,6 +42,7 @@ only for settings the player hasn't set. Everything stays changeable afterwards.
 
 ```
 leaves = 0            # 0 = Fast, 1 = Fancy (default 1)
+connected_glass = 0     # 1 = glass blocks join up, no frame between them (default 0; see glass.md)
 particles = 0         # 0 = All, 1 = Decreased, 2 = Minimal (default 0)
 clouds = 2            # 0 = Off, 1 = Fast, 2 = Fancy (default 2)
 max_fps = 260         # 30..260, 260 = no limit (default 260)
@@ -80,3 +81,7 @@ graphics_defaults = 1 # written after the first-start check; delete the line to 
 2. Turn **VSync** on and leave Max Framerate alone, or set it to 30-60 on a laptop.
 3. Render distance is worth more than everything else together: each step out is a ring of chunks.
 4. Keep Shaders **Off**; they need a graphics card that can trace light.
+
+## View Bobbing (Settings > Video > Hand)
+
+Like Minecraft: while you walk on the ground the whole view sways a little with your steps (a small up-and-down, side-to-side and tilt), and the hand swings with it. It follows how fast you walk, fades out in the air and while flying, and is off in third person and when paused. Switch it off for a steady camera and hand. The setting id is `view_bobbing` (0/1, default 1; `engine.get_video_settings()` lists it). Only what is drawn moves: where you aim, dig and place is not affected. Code: `FirstPersonView::cameraBob()` in `source/FirstPerson.cpp`, applied to the view matrix in `source/main.cpp`.

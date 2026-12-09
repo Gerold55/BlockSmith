@@ -75,6 +75,14 @@ void setupAttributes() {
 
 } // namespace
 
+glm::mat4 FirstPersonView::cameraBob() const {
+    const float ph = m_walkDist * kPi;
+    glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(std::sin(ph) * m_bob * 0.5f, -std::fabs(std::cos(ph) * m_bob), 0.0f));
+    m = glm::rotate(m, glm::radians(std::sin(ph) * m_bob * 3.0f), glm::vec3(0, 0, 1));
+    m = glm::rotate(m, glm::radians(std::fabs(std::cos(ph - 0.2f) * m_bob) * 5.0f), glm::vec3(1, 0, 0));
+    return m;
+}
+
 void FirstPersonView::update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch) {
     // Switching what's in the hand: it dips out of view and comes back up
     if (held != m_held || slot != m_slot) {
@@ -92,7 +100,7 @@ void FirstPersonView::update(float dt, BlockId held, int slot, float speed, bool
     // Walking bob, Minecraft's way: the phase follows the distance walked (0.6 per block), the
     // strength eases towards min(0.1, speed per tick) on the ground and to 0 in the air
     const float perTick = speed / 20.0f;
-    const float target = onGround ? std::min(0.1f, perTick) : 0.0f;
+    const float target = (onGround && bobEnabled) ? std::min(0.1f, perTick) : 0.0f;
     m_bob += (target - m_bob) * std::min(1.0f, dt * 8.0f);
     m_walkDist += speed * dt * 0.6f;
 

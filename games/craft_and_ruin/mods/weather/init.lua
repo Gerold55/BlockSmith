@@ -264,9 +264,15 @@ local function on_screen()
     return blend(vis_from or vis_to, vis_to, vis_t)
 end
 
+-- Dimensions where the weather must not touch the sky (the Rift: no rain, no grey light, no fog). weather.suppress_in(dim, true)
+local suppressed = {}
+function weather.suppress_in(dim, on) suppressed[dim] = on and true or nil end
+local CLEAR_LOOK = { light = 1, rain = 0, tint = { 0, 0, 0, 0 }, wind = { 0, 0 }, precip_amount = 0 }
+
 local function apply_look()
     if is_server or not vis_to then return end
     local l = on_screen()
+    if next(suppressed) and dimensions and dimensions.current and suppressed[dimensions.current()] then l = CLEAR_LOOK end
     sky.set_light(l.light)
     sky.set_rain_intensity(l.rain)
     -- the biome's / dimension's sky colour (the skycolors mod) is mixed under the weather's own tint
@@ -555,3 +561,11 @@ end
 print("[Weather] Ready: " .. table.concat(order, ", "))
 -- (the skycolors mod calls this as its colours fade, so the mixed tint follows)
 weather.reapply_sky = apply_look
+-- coming back from a dimension that hid the weather: put it back at once (nothing else re-applies a look that is not changing)
+if not is_server then
+    local prev_dim_change = on_dimension_change
+    function on_dimension_change(to, from, ...)
+        apply_look()
+        if prev_dim_change then return prev_dim_change(to, from, ...) end
+    end
+end

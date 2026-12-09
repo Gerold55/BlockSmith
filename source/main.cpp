@@ -5,6 +5,7 @@
 #include "EngineCore.h"
 #include "BlockCallbacks.h"
 
+static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 int main(int argc, char** argv) {
     // Remember where the game's .exe is: BlockSmithServer is built next to it (My Servers screen)
     if (argc > 0 && argv[0]) {
@@ -578,7 +579,7 @@ int main(int argc, char** argv) {
                     if (modId == "clientmods") continue;   // mods/clientmods/: the player's client mods, not game mods
                     if (!modId.empty()) {
                         // On for this game and the world being opened (Luanti-style world mods)
-                        const bool on = sessionGlobalMods.count(modId) > 0;
+                        const bool on = modId == "base" || sessionGlobalMods.count(modId) > 0;   // (base always runs: it holds the screens and libraries)
                         g_ModEnabledAtStartup[modId] = on;
                         if (g_MenuOnlySession && modId != "base") continue;   // (loaded when a world is opened)
                         if (!on) {
@@ -1515,6 +1516,7 @@ int main(int argc, char** argv) {
                 if (g_SpawnPlaced && spawnChunkReady && (g_LoadingProgress >= 1.0f || timedOut)) {
                     std::cout << "[Load] World ready after " << (glfwGetTime() - g_LoadStartTime) << " s" << (timedOut ? " (timed out)" : "") << std::endl;
                     g_SpawnChunkWaiting = false;
+                    g_LoadingTravel = false;
                     // The rest of the chunks keep coming in: meshed faster for the first few seconds
                     world.setLoadBudgetMs(16.0f);
                     worldRenderer.setMeshBudgetMs(14.0f);
@@ -2197,7 +2199,7 @@ int main(int argc, char** argv) {
 
                                 // Items (anything with an inventory picture: sticks, tools, buckets)
                                 // are never put down as blocks
-                                if (selectedBlock != 0 && !BlockRegistry::getInstance().getBlock(selectedBlock).inventoryImage.empty() &&
+                                if (selectedBlock != 0 && !BlockRegistry::getInstance().getBlock(selectedBlock).placeable &&
                                     multiblock::Registry::get().groupPlacedBy(selectedBlock) < 0) {   // (a bed has a flat picture and is still placed)
                                     selectedBlock = 0;
                                 }
@@ -2316,7 +2318,7 @@ int main(int argc, char** argv) {
                                         // ceiling: toward the player (MirrorShape.h)
                                         placeMeta = static_cast<uint8_t>(clickN.y == 0 ? mirror::facingOf(clickN) : (lookDir + 2) & 3);
                                     } else if (placeProp.rotation == shape::kRotAxis) {
-                                        placeMeta = clickN.y != 0 ? 0 : clickN.x != 0 ? 1 : 2;      // along the face it went on
+                                        placeMeta = clickN.x != 0 ? 1 : clickN.z != 0 ? 2 : 0;      // along the face it went on (upright if the face is unknown)
                                     } else if (placeProp.rotation == shape::kRotFacing) {
                                         placeMeta = static_cast<uint8_t>((lookDir + 2) & 3);         // its front toward the player
                                     } else if (placeProp.rotation == shape::kRotFacingAll) {
@@ -2353,8 +2355,9 @@ int main(int argc, char** argv) {
                                             const FluidCell wc = FluidRegistry::get().cell(world.getBlockAt(cell), world.getMetadataAt(cell));
                                             if (wc && wc.source && wc.fluid->name == "water") placeMeta |= shape::kWaterlogged;
                                         }
-                                        if (placeMeta != 0 || mergeSlab) world.setBlockWithMetaAt(cell, selectedBlock, placeMeta);
-                                        else world.setBlockAt(cell, selectedBlock);
+                                        // Always with its own meta: setBlockAt keeps what the cell held before, so a log put where a lying
+                                        // log was dug (the air kept its meta) came out lying too
+                                        world.setBlockWithMetaAt(cell, selectedBlock, placeMeta);
                                         recordPlacedModelBlock(cell, placeMeta, placeProp);
                                         g_FirstPerson.swing();
                                         gamepad::haptic("place");
@@ -2391,6 +2394,11 @@ int main(int argc, char** argv) {
             float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
             glm::mat4 proj = glm::perspective(glm::radians(g_FieldOfView), aspectRatio, 0.1f, 500.0f);
             glm::mat4 view = player.getViewMatrix();
+            // View bobbing (like Minecraft): the whole camera sways with the steps, not only the hand. The pick ray and
+            // the player's real position are untouched: only what is drawn moves.
+            g_FirstPerson.bobEnabled = settingInt("view_bobbing", 1) != 0;
+            if (!g_ThirdPerson && g_CurrentGameState == GameState::PLAYING && !g_Paused && g_FirstPerson.bobEnabled)
+                view = g_FirstPerson.cameraBob() * view;
 
             // Third-person camera (F5): behind the player (or in front, looking back at them), pulled
             // in so it never goes through blocks
@@ -2584,6 +2592,7 @@ int main(int argc, char** argv) {
                     glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyFog"), skyFog);
                     glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyBrightness"), g_LightQuality > 0 ? 0.86f : 1.0f);
                     glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyHalo"), g_LightQuality > 0 ? 1.0f : 0.0f);
+                    setSkyLookUniforms(shaderProgram);
                     // An aurora's glow on the land (night only, unless it's set to show by day; none
                     // where the dimension draws no sky): mostly its low colour, a little of the high
                     {
@@ -2642,6 +2651,16 @@ int main(int argc, char** argv) {
                         if (now != lastDim) {
                             const std::string from = lastDim;
                             lastDim = now;
+                            // Like Minecraft: a loading screen while the new dimension's chunks build (loading.lua draws it
+                            // from the dimension's own look). The wait below ends it once the ground around the player is ready.
+                            if (g_CurrentGameState == GameState::PLAYING && !g_Client.active()) {
+                                g_LoadingTravel = true; g_LoadingDim = now; g_LoadingFromDim = from;
+                                g_CurrentGameState = GameState::LOADING;
+                                g_LoadStartTime = glfwGetTime();
+                                g_LoadingProgress = 0.0f;
+                                g_SpawnPlaced = true;
+                                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+                            }
                             sol::protected_function hook = lua["on_dimension_change"];
                             if (hook.valid()) {
                                 auto r = hook(now.empty() ? std::string(dims::kOverworld) : now,
@@ -3148,6 +3167,7 @@ int main(int argc, char** argv) {
                     const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
                     auto& reg = BlockRegistry::getInstance();
                     static std::vector<glm::ivec4> modelCells;
+                    g_SeeModelCells.clear();
                     worldRenderer.collectModelBlocks(glm::vec3(glm::inverse(view)[3]), 96.0f, modelCells);
                     const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
                     for (const glm::ivec4& cell : modelCells) {
@@ -3155,7 +3175,16 @@ int main(int argc, char** argv) {
                         if (id == 0) continue;
                         const BlockProperty& prop = reg.getBlock(id);
                         if (prop.modelPath.empty()) continue;
+                        // Glass-like model blocks (panes): a see-through texel must blend with what is behind it, and a thin sheet is seen from both sides
+                        // (no culling, so no arm vanishes from one side); without depth writes its faces can't z-fight with each other or the post.
+                        const bool see = prop.blendModel;
+                        // Drawn later, in the see-through pass, far to near: whatever is behind the glass (mobs, water, other glass) is already
+                        // in the picture when the pane is blended over it, instead of being drawn on top of it afterwards.
+                        if (see) { g_SeeModelCells.push_back(cell); continue; }
+                        const GLboolean blendWas = glIsEnabled(GL_BLEND), cullWas = glIsEnabled(GL_CULL_FACE);
+                        if (see) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE); }
                         loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
+                        if (see) { glDepthMask(GL_TRUE); if (cullWas) glEnable(GL_CULL_FACE); if (!blendWas) glDisable(GL_BLEND); }
                     }
                 }
 
@@ -3409,6 +3438,37 @@ int main(int argc, char** argv) {
                     glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), g_WavingOn ? 1.0f : 0.0f);
                     worldRenderer.renderTransparent(shaderProgram);
                     glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), 0.0f);
+                    // See-through model blocks (glass panes, light rays, mirrors), far to near, over everything drawn so far
+                    if (!g_SeeModelCells.empty()) {
+                        const glm::vec3 eye3 = glm::vec3(glm::inverse(view)[3]);
+                        std::sort(g_SeeModelCells.begin(), g_SeeModelCells.end(), [&](const glm::ivec4& a, const glm::ivec4& b) {
+                            const glm::vec3 da = glm::vec3(a.x + 0.5f, a.y + 0.5f, a.z + 0.5f) - eye3, db = glm::vec3(b.x + 0.5f, b.y + 0.5f, b.z + 0.5f) - eye3;
+                            return glm::dot(da, da) > glm::dot(db, db);
+                        });
+                        glUseProgram(modelShaderProgram);
+                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
+                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
+                        glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LightDir"), sunDir.x, sunDir.y, sunDir.z);
+                        glUniform3f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterTint"), underwaterTint.r, underwaterTint.g, underwaterTint.b);
+                        glUniform1f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterAmount"), tintAmount);
+                        glUniform1f(glGetUniformLocation(modelShaderProgram, "u_WeatherLight"), g_Weather.worldLight());
+                        const glm::vec4 noClipSee(0.0f, 0.0f, 0.0f, 1.0f);
+                        glUniform4fv(glGetUniformLocation(modelShaderProgram, "u_ClipPlane"), 1, glm::value_ptr(noClipSee));
+                        const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
+                        auto& reg = BlockRegistry::getInstance();
+                        const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
+                        const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
+                        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE);
+                        for (const glm::ivec4& cell : g_SeeModelCells) {
+                            const BlockId id = world.getBlockAt(glm::ivec3(cell.x, cell.y, cell.z));
+                            if (id == 0) continue;
+                            const BlockProperty& prop = reg.getBlock(id);
+                            if (prop.modelPath.empty()) continue;
+                            loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
+                        }
+                        glDepthMask(GL_TRUE); if (cullWas) glEnable(GL_CULL_FACE);
+                        glUseProgram(shaderProgram);
+                    }
                     // Spotlight beams in the air (Spotlights.h), over everything
                     g_Spotlights.drawBeams(proj * view, glm::vec3(glm::inverse(view)[3]), g_Voxels,
                                            static_cast<float>(glfwGetTime()), g_TextureArrayID);

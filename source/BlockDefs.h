@@ -13,6 +13,8 @@
 #include <sol/sol.hpp>
 
 using TextureLoader = std::function<int(const std::string& path)>;   // -> texture layer, or -1
+// connected_texture: layer -> first of its 16 joined-side variants (set by EngineCore.h, which owns the layers)
+inline std::function<int(int)> g_MakeConnectedLayers;
 
 struct BlockProperty;
 
@@ -49,3 +51,13 @@ bool blockNeedsTool(const BlockProperty& block);
 void registerBlockDefinition(const std::string& name, float r, float g, float b,
                              sol::object texObj, sol::object overlayObj,
                              sol::optional<sol::table> propsTable, const TextureLoader& loadTexture);
+
+// What a call to engine.register_block / engine.register_item asked for, in either form
+struct RegisterCall {
+    std::string name;
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+    sol::object tex, overlay;
+    sol::optional<sol::table> props;
+};
+// Throws (a Lua error with a readable message) when the call is wrong
+RegisterCall parseRegisterArgs(sol::variadic_args va, bool item);

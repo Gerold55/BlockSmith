@@ -1,0 +1,138 @@
+-- Effects for Craft & Ruin. Every effect is `effects.register(id, {...})`; the ones here need no engine support, only the hooks below.
+-- Apply them with  effects.apply(name, "night_vision", { duration = 120, level = 1 })  or the /effect command.
+-- Ids are short ("strength") and also answer to "magic:strength".
+local function me() return engine.get_player_name and engine.get_player_name() end
+local function lvl(player, id) return effects.has(player, id) or 0 end
+local function mine() return lvl(me(), "magic:strength") end
+
+local function reg(id, def)
+    def.stack = def.stack or "stronger"
+    effects.register("magic:" .. id, def, { override = true })
+    if effects.alias then pcall(effects.alias, id, "magic:" .. id) end
+end
+magic.effect_ids = {}
+local function add(id, def) reg(id, def); magic.effect_ids[#magic.effect_ids + 1] = id end
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- The effects
+-- ---------------------------------------------------------------------------------------------------------------------------
+add("night_vision",   { title = "Night Vision",   color = { 0.6, 0.6, 1.0 } })               -- seen by the screen code below
+add("strength",       { title = "Strength",       color = { 0.7, 0.15, 0.15 } })             -- +3 attack damage per level (hook below)
+add("weakness",       { title = "Weakness",       color = { 0.4, 0.4, 0.4 }, harmful = true }) -- -2 attack damage per level
+add("resistance",     { title = "Resistance",     color = { 0.6, 0.35, 0.2 } })              -- 20% less damage per level
+add("fire_resistance",{ title = "Fire Resistance",color = { 1.0, 0.6, 0.1 } })               -- fire and lava hurt nothing
+add("water_breathing",{ title = "Water Breathing",color = { 0.2, 0.5, 0.9 } })               -- no drowning
+add("invisibility",   { title = "Invisibility",   color = { 0.8, 0.8, 0.9 } })               -- mobs only notice you from very close
+add("glowing",        { title = "Glowing",        color = { 1.0, 1.0, 0.6 },
+    on_apply = function(c) if c.player == me() and sky and sky.add_light and not magic._glow then
+        local x, y, z = engine.get_player_position(); magic._glow = sky.add_light(x, y + 1, z, 1.0, 0.95, 0.7, 7, 0.9) end end,
+    on_remove = function(c) if c.player == me() and magic._glow then pcall(sky.remove_light, magic._glow); magic._glow = nil end end })
+add("hunger",         { title = "Hunger",         color = { 0.5, 0.6, 0.2 }, harmful = true, tick_every = 1,
+    on_tick = function(c) if survival and survival.feed and c.player == me() then survival.feed(-0.4 * c.level, -0.4 * c.level) end end })
+add("saturation",     { title = "Saturation",     color = { 1.0, 0.8, 0.4 }, tick_every = 1,
+    on_tick = function(c) if survival and survival.feed and c.player == me() then survival.feed(1, 1) end end })
+add("blindness",      { title = "Blindness",      color = { 0.1, 0.1, 0.1 }, harmful = true })
+add("nausea",         { title = "Nausea",         color = { 0.4, 0.6, 0.2 }, harmful = true })
+add("levitation",     { title = "Levitation",     color = { 0.8, 0.9, 1.0 }, modifiers = { gravity = -1.35 }, harmful = true })
+add("mining_fatigue", { title = "Mining Fatigue", color = { 0.5, 0.5, 0.35 }, harmful = true, modifiers = { dig_speed = -0.25 } })
+add("wither",         { title = "Wither",         color = { 0.2, 0.2, 0.2 }, harmful = true, tick_every = 1.5,
+    on_tick = function(c) effects.damage_fn(c.player, c.level, "withered away") end })
+add("absorption",     { title = "Absorption",     color = { 1.0, 0.85, 0.2 },
+    on_apply = function(c) magic.absorb = (c.level or 1) * 4 end,
+    on_remove = function(c) magic.absorb = 0 end })
+add("luck",           { title = "Luck",           color = { 0.3, 0.8, 0.3 }, modifiers = { luck = 1 } })
+add("bad_luck",       { title = "Bad Luck",       color = { 0.5, 0.4, 0.2 }, harmful = true, modifiers = { luck = -1 } })
+add("instant_health", { title = "Instant Health", color = { 1.0, 0.3, 0.4 }, stack = "replace", instant = true,
+    on_apply = function(c) effects.heal_fn(c.player, 4 * (2 ^ ((c.level or 1) - 1))); effects.remove(c.player, "magic:instant_health") end })
+add("instant_damage", { title = "Instant Damage", color = { 0.5, 0.1, 0.1 }, harmful = true, stack = "replace", instant = true,
+    on_apply = function(c) effects.damage_fn(c.player, 6 * (2 ^ ((c.level or 1) - 1)), "was hurt by magic"); effects.remove(c.player, "magic:instant_damage") end })
+magic.absorb = magic.absorb or 0
+
+-- The library's own ones belong in the list too
+for _, id in ipairs({ "speed", "slowness", "haste", "jump_boost", "slow_falling", "regeneration", "poison" }) do
+    table.insert(magic.effect_ids, id)
+end
+magic.has = function(player, id) return effects.has(player or me(), id) end
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- Hooks: what the effects do to the rules of the game
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- 1. Damage you TAKE (the survival mod's survival.damage): resistance, fire resistance, water breathing, absorption.
+if survival and survival.damage and not magic._damage_wrapped then
+    magic._damage_wrapped = true
+    local base = survival.damage
+    survival.damage = function(amount, reason, ...)
+        local who = me()
+        reason = reason or ""
+        if effects.has(who, "magic:fire_resistance") and (reason:find("fire") or reason:find("burn") or reason:find("lava") or reason:find("flame")) then return false end
+        if effects.has(who, "magic:water_breathing") and reason:find("drown") then return false end
+        local r = lvl(who, "magic:resistance")
+        if r > 0 and reason ~= "starved" then amount = amount * math.max(0, 1 - 0.2 * r) end
+        if (magic.absorb or 0) > 0 and amount > 0 then
+            local soak = math.min(magic.absorb, amount); magic.absorb = magic.absorb - soak; amount = amount - soak
+            if amount <= 0 then return false end
+        end
+        return base(amount, reason, ...)
+    end
+end
+
+-- 2. Damage you DEAL (entities.get_attack_damage, which the tools library already wraps): strength and weakness.
+if entities and entities.get_attack_damage and not magic._attack_wrapped then
+    magic._attack_wrapped = true
+    local base = entities.get_attack_damage
+    entities.get_attack_damage = function(...)
+        local dmg = base(...) or 1
+        dmg = dmg + 3 * lvl(me(), "magic:strength") - 2 * lvl(me(), "magic:weakness")
+        return math.max(0.5, dmg)
+    end
+end
+
+-- 3. Digging speed (haste / mining fatigue): the engine asks tools._dig_time for the seconds a block takes.
+if tools and tools._dig_time and not magic._dig_wrapped then
+    magic._dig_wrapped = true
+    local base = tools._dig_time
+    tools._dig_time = function(block, item)
+        local t = base(block, item)
+        local f = effects.value(me(), "dig_speed")
+        if t and f and f ~= 1 and f > 0 then return t / f end
+        return t
+    end
+end
+
+-- 4. Invisibility: monsters only notice you from very close (entities.nearest_player is what every mob asks).
+if entities and entities.nearest_player and not magic._near_wrapped then
+    magic._near_wrapped = true
+    local base = entities.nearest_player
+    entities.nearest_player = function(x, y, z, max, ...)
+        if effects.has(me(), "magic:invisibility") then max = math.min(max or 32, 3) end
+        return base(x, y, z, max, ...)
+    end
+end
+
+-- 5. What you see: night vision (full brightness), blindness (dark screen), nausea (wobbling view). Only the local player's screen.
+local NORMAL_BRIGHTNESS, seeing, t_nausea = 0.35, false, 0
+if events and events.on then
+    events.on("update", function(e)
+        if engine.is_server and engine.is_server() then return end
+        local who = me()
+        if not who then return end
+        local nv = effects.has(who, "magic:night_vision")
+        if nv and not seeing then seeing = true; if sky and sky.set_brightness then sky.set_brightness(1.0) end
+        elseif not nv and seeing then seeing = false; if sky and sky.set_brightness then sky.set_brightness(NORMAL_BRIGHTNESS) end end
+        if effects.has(who, "magic:nausea") then
+            t_nausea = t_nausea + (e.dt or 0.016)
+            if engine.set_fov then engine.set_fov(70 + math.sin(t_nausea * 1.7) * 9 + math.sin(t_nausea * 0.6) * 5) end
+        elseif t_nausea > 0 then
+            t_nausea = 0; if engine.set_fov then engine.set_fov(70) end
+        end
+        -- a glowing player carries the light along
+        if magic._glow and sky and sky.move_light then local x, y, z = engine.get_player_position(); sky.move_light(magic._glow, x, y + 1, z) end
+    end)
+    events.on("render_hud", function(e)
+        local who = me()
+        if who and ui and ui.draw_rect and e and e.W then
+            if effects.has(who, "magic:blindness") then ui.draw_rect(0, 0, e.W, e.H, 0, 0, 0, 0.9)
+            elseif effects.has(who, "magic:nausea") then ui.draw_rect(0, 0, e.W, e.H, 0.2, 0.5, 0.1, 0.12) end
+        end
+    end)
+end

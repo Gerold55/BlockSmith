@@ -840,6 +840,7 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
         t["inventory_image"] = b.inventoryImage;
         t["in_creative"] = b.in_creative;
         t["item"]        = !b.inventoryImage.empty();
+        t["placeable"]   = b.placeable;
         t["tool_type"]   = b.toolType;
         t["tool"]        = b.tool;
         t["light"]       = static_cast<int>(std::max(b.lightEmit[0], std::max(b.lightEmit[1], b.lightEmit[2])));

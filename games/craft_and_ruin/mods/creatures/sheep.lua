@@ -44,7 +44,7 @@ if entities and entities.register then
             model = "sheep.geo.json",
             texture = "sheep_" .. colour .. ".png",
             animations = "sheep.animation.json",
-            drops = { { "wool_" .. colour, 1, 1 }, { "raw_mutton", 1, 2 } },
+            drops = { { "wool_" .. colour, 1, 1 }, { "raw_mutton", 1, 2 }, { "bone", 0, 1 } },
 
             on_spawn = function(self)
                 self.timer = math.random(1, 4)
@@ -102,7 +102,7 @@ if entities and entities.register then
     -- A shorn sheep (remembers its colour; the wool grows back after a while, quicker if it eats grass)
     entities.register("sheep:shorn", {
         hitbox = { 0.9, 1.3 }, health = 8, model = "sheep.geo.json", texture = "sheep_shorn.png", animations = "sheep.animation.json",
-        drops = { { "raw_mutton", 1, 2 } },
+        drops = { { "raw_mutton", 1, 2 }, { "bone", 0, 1 } },
         on_spawn = function(self, saved)
             self.colour = (type(saved) == "string" and saved:match("^%a[%a_]*") or "white")
             self.regrow = 240; self.timer = math.random(1, 4); self.graze = 0

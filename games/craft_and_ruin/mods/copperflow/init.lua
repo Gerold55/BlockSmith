@@ -13,6 +13,7 @@
 --   copperflow:torch_on/off              inverter on a block: lit unless the block it stands on is powered. Burns out when toggled too fast
 --   copperflow:lamp_off/on               lit by power from any side
 --   copperflow:relay_<1-4>_off/on     meta = facing. Right-click: delay. Refreshes the signal to 15
+--   copperflow:booster_off/on           Conduit Booster: any live wire at its back -> full strength out of its front (one way, so it cannot echo back)
 --   copperflow:inverter_off/on           like a relay, but lit while its back is NOT powered
 --   copperflow:resonance_off/on            meta = the side it WATCHES; gives a 2-tick pulse out of its back when that block changes
 --   copperflow:charged                   a block that is always 15
@@ -65,6 +66,7 @@ for _, st in ipairs({ "off", "on" }) do
             box({ 0, 0, 0 }, { 16, 2, 16 }, tops("#top", "#side")),
             box({ 4, 2, 5 }, { 12, 2 + d * 2, 11 }, all("#coil")) })
     end
+    model("copperflow_booster_" .. st, { top = "copperflow_booster_" .. st, side = "copperflow_relay_side" }, { box({ 0, 0, 0 }, { 16, 3, 16 }, tops("#top", "#side")) })
     model("copperflow_inverter_" .. st, { top = "copperflow_inverter_" .. st, side = "copperflow_relay_side" }, { box({ 0, 0, 0 }, { 16, 2, 16 }, tops("#top", "#side")) })
     model("copperflow_resonance_" .. st, { front = "copperflow_resonance_front", back = "copperflow_resonance_back_" .. st, side = "copperflow_resonance_side" }, {
         box({ 0, 0, 0 }, { 16, 16, 16 }, { north = { texture = "#front" }, south = { texture = "#back" }, east = { texture = "#side" },
@@ -123,7 +125,7 @@ local DISPLAY = { dust = "CopperFlow Dust", conduit = "Copper Conduit", relay = 
     resonance = "Resonance Sensor", echo = "Echo Sensor", plate = "Pressure Plate", signalplate = "Signal Plate", tripline = "Tripline Hook",
     actuator = "Actuator", gripper = "Gripping Actuator", heavy = "Heavy Actuator", rotary = "Rotary Actuator", lamp = "Copper Lamp",
     beacon = "Beacon Lamp", warning = "Warning Lamp", lantern = "Crystal Lantern", transmitter = "Signal Transmitter", receiver = "Signal Receiver",
-    switch = "Switch", button = "Button", torch = "Copper Torch", inverter = "Inverter", charged = "Charged Block", sensor = "Proximity Sensor",
+    switch = "Switch", button = "Button", torch = "Copper Torch", inverter = "Inverter", booster = "Conduit Booster", charged = "Charged Block", sensor = "Proximity Sensor",
     doorsense = "Door Sensor", head = "Actuator Head" }
 local function reg(name, mdl, props, base, texture)
     props = props or {}
@@ -175,6 +177,7 @@ for _, st in ipairs({ "off", "on" }) do
     cube("copperflow:doorsense_" .. st, "copperflow_doorsense_" .. st .. ".png", nil, on and "copperflow:doorsense_off" or nil)
     local wp = callbacks({ rotation = "facing" }); SOLID["copperflow:resonance_" .. st] = true
     reg("copperflow:resonance_" .. st, "copperflow_resonance_" .. st, wp, on and "copperflow:resonance_off" or nil)
+    reg("copperflow:booster_" .. st, "copperflow_booster_" .. st, callbacks({ rotation = "facing", walkable = true }), on and "copperflow:booster_off" or nil)
     reg("copperflow:inverter_" .. st, "copperflow_inverter_" .. st, callbacks({ rotation = "facing", walkable = true }), on and "copperflow:inverter_off" or nil)
     for d = 1, 4 do
         reg("copperflow:relay_" .. d .. "_" .. st, "copperflow_relay_" .. d .. "_" .. st, callbacks({ rotation = "facing", walkable = true }),
@@ -215,6 +218,39 @@ for _, k in ipairs({ "beacon", "warning" }) do
             { light = (st == "lit") and (k == "beacon" and 15 or 12) or (st == "dim" and 3 or 0) }, st == "off" and nil or "copperflow:" .. k .. "_off")
     end
 end
+-- Note block: plays a note when it gets power. Right-click tunes it (0..24, two octaves). The block UNDER it picks the instrument.
+for _, st in ipairs({ "off", "on" }) do
+    local n = "copperflow:note_" .. st
+    local p = callbacks(); SOLID[n] = true
+    reg(n, nil, p, st == "on" and "copperflow:note_off" or nil, "copperflow_note_" .. st .. ".png")
+end
+local INSTRUMENTS = {      -- pattern in the name of the block below -> sound event (first match wins)
+    { "plank", "bass" }, { "log", "bass" }, { "wood", "bass" }, { "stone", "drum" }, { "cobble", "drum" }, { "brick", "drum" }, { "obsidian", "drum" },
+    { "ore", "drum" }, { "sand", "snare" }, { "gravel", "snare" }, { "glass", "click" }, { "gold", "bell" }, { "copper", "bell" }, { "charged", "bell" } }
+local INSTRUMENT_NAMES = { harp = "Harp", bass = "Bass", drum = "Bass Drum", snare = "Snare", click = "Click", bell = "Bell" }
+if sounds and sounds.register then
+    for id, label in pairs(INSTRUMENT_NAMES) do
+        sounds.register("copperflow:note_" .. id, { files = { "copperflow_note_" .. (id == "harp" and "harp" or id) }, gain = 1, group = "effects", max_distance = 48, subtitle = "Note block (" .. label .. ")" })
+    end
+end
+copperflow = copperflow or {}
+copperflow.instruments = INSTRUMENTS          -- add your own:  table.insert(copperflow.instruments, 1, { "slime", "bell" })
+function copperflow.instrument_below(x, y, z)
+    local below = engine.get_block_name(x, y - 1, z) or "air"
+    for _, e in ipairs(copperflow.instruments) do if below:find(e[1], 1, true) then return e[2] end end
+    return "harp"
+end
+local function play_note(x, y, z, note)
+    local inst = copperflow.instrument_below(x, y, z)
+    local pitch = 2 ^ (((note or 0) - 12) / 12)
+    if sounds and sounds.play then sounds.play("copperflow:note_" .. inst, { pos = { x + 0.5, y + 0.5, z + 0.5 }, pitch = pitch }) end
+    if particles and particles.emit then pcall(particles.emit, "copperflow:note", { pos = { x + 0.5, y + 1.2, z + 0.5 }, amount = 1 }) end
+end
+if particles and particles.register then
+    particles.register("copperflow:note", { texture = "copperflow_note_on.png", color = "#ffffff", life = 1.0, size = 0.3, size_end = 0.15,
+        velocity = { 0, 1.2, 0 }, velocity_spread = { 0.2, 0.1, 0.2 }, spread = { 0.2, 0, 0.2 }, gravity = 0, glow = true, amount = 1 })
+end
+
 SOLID["copperflow:heavy"] = true; SOLID["copperflow:heavy_ext"] = true
 reg("copperflow:heavy", "copperflow_heavy", callbacks({ rotation = "facing" }))
 reg("copperflow:heavy_ext", "copperflow_heavy_ext", callbacks({ rotation = "facing" }), "copperflow:heavy")
@@ -238,7 +274,15 @@ function W.replaceable(x, y, z) return engine.is_replaceable(x, y, z) end
 function W.has_data(x, y, z) return engine.get_block_data and engine.get_block_data(x, y, z) ~= nil end
 function W.now() local i = engine.tick_info and engine.tick_info(); return i and i.tick or 0 end
 function W.schedule(x, y, z, t) engine.schedule_tick(x, y, z, t) end
-function W.set(x, y, z, name, meta) engine.set_block_meta(x, y, z, name, meta or 0) end
+-- A part changes by swapping to another block (lamp_off -> lamp_on), and the engine drops a block's text, and so its skin
+-- (camouflage), whenever the block id changes. So the skin is read first and put back after: a disguised lamp stays disguised.
+function W.set(x, y, z, name, meta)
+    local skin = engine.get_block_skin and engine.get_block_skin(x, y, z)
+    engine.set_block_meta(x, y, z, name, meta or 0)
+    if skin and engine.set_block_skin and not engine.get_block_skin(x, y, z) and name ~= "air" then
+        engine.set_block_skin(x, y, z, skin)
+    end
+end
 function W.update_around(x, y, z)
     for _, d in ipairs(C.DIR) do
         local nx, ny, nz = x + d[1], y + d[2], z + d[3]
@@ -248,7 +292,7 @@ end
 function W.rotatable(x, y, z)
     local n = W.name(x, y, z)
     if n == "air" then return false end
-    if n:find("^copperflow:") then local k = C.kind(n); return k == "analyzer" or k == "router" or k == "relay" or k == "inverter" or k == "rotary" or k == "actuator" or k == "gripper" or k == "heavy" end
+    if n:find("^copperflow:") then local k = C.kind(n); return k == "analyzer" or k == "router" or k == "relay" or k == "inverter" or k == "booster" or k == "rotary" or k == "actuator" or k == "gripper" or k == "heavy" end
     local ok, def = pcall(engine.get_block_def, n)
     return ok and def ~= nil and (def.rotation == "facing" or def.rotation == 4 or def.rotatable == true)
 end
@@ -283,6 +327,7 @@ end
 
 copperflow = copperflow or {}
 copperflow.immovable = { bedrock = true, obsidian = true }       -- add yours:  copperflow.immovable["mymod:vault"] = true
+W.play_note = play_note
 copperflow.core = C.new(W, { immovable = copperflow.immovable,
     push_limit = tonumber(engine.get_setting and engine.get_setting("copperflow_push_limit")),
     range = tonumber(engine.get_setting and engine.get_setting("copperflow_range")),
@@ -303,6 +348,11 @@ engine.register_lbm({ name = "copperflow:sign_in", nodenames = names, run_at_eve
 -- ---- echo sensors hear blocks being broken and placed; the hand controller ---------------------------------------------------------------------
 events.on("block_broken", function(e) core.vibration(e.x, e.y, e.z) end, { name = "copperflow_echo_break" })
 events.on("block_placed", function(e) core.vibration(e.x, e.y, e.z) end, { name = "copperflow_echo_place" })
+-- A part placed next to a live wire has to look at its own surroundings once, or it waits (a lamp beside a powered conduit stayed dark
+-- until the wire next changed). core.on_change(x, y, z, nil) is what the engine's on_construct does; it is not always sent.
+events.on("block_placed", function(e)
+    if type(e.block) == "string" and e.block:find("^copperflow:") then core.on_change(e.x, e.y, e.z, nil) end
+end, { name = "copperflow_look_when_placed" })
 
 -- Hand controller: right-click holds a channel on, right-click again lets go. /copperflow_channel <1-16> picks the channel.
 -- (One channel for the whole world for now: the item-use callback does not say who clicked, and an item cannot carry its own number yet.)
@@ -331,8 +381,10 @@ events.on("update", function()
     craft("button",    "copperflow:button_off", 1, { { Cu } }, Cu)
     craft("plate",     "copperflow:plate_off", 1, { { Cb, Cu } }, Cb, Cu)
     craft("torch",     "copperflow:torch_on", 2, { { Cu }, { St } }, Cu, St)
+    craft("note",      "copperflow:note_off", 1, { { Pl, Pl, Pl }, { Pl, Cu, Pl }, { Pl, Pl, Pl } }, Pl, Cu)
     craft("lamp",      "copperflow:lamp_off", 1, { { Cu, Co, Cu } }, Cu, Co)
     craft("relay",  "copperflow:relay_1_off", 1, { { "copperflow:torch_on", "copperflow:torch_on" }, { Cb, Cb } }, Cb)
+    craft("booster",   "copperflow:booster_off", 1, { { "copperflow:conduit_0", "copperflow:torch_on", "copperflow:conduit_0" }, { Cb, Cb, Cb } }, Cb)
     craft("inverter",  "copperflow:inverter_off", 1, { { "copperflow:torch_on", Cb } }, Cb)
     craft("resonance",   "copperflow:resonance_off", 1, { { Cb, Cb, Cb }, { Cu, Cu, Co } }, Cb, Cu, Co)
     local D, T, Rl, Lm = "copperflow:dust_0", "copperflow:torch_on", "copperflow:relay_1_off", "copperflow:lamp_off"
@@ -366,8 +418,8 @@ end
 chat.register_command("copperflow", "/copperflow", "Get one of every Copperflow part")
 chat.register_command("copperflow_channel", "/copperflow_channel <1-16>", "Pick the channel the hand controller switches")
 chat.register_command("copperflow_demo", "/copperflow_demo", "Build a machine in front of you: wire and lamp, a wireless lamp, and an automatic actuator door")
-local GIVE = { "conduit_0", "analyzer_c_0", "router_1_0_off", "echo_off", "signalplate_off", "tripline_off", "heavy", "rotary_off", "beacon_off", "warning_off", "hand_controller", "dust_0", "switch_off", "button_off", "plate_off", "torch_on", "lamp_off", "relay_1_off", "inverter_off", "resonance_off", "charged",
-    "transmitter_1_off", "receiver_1_off", "lantern_1_off", "sensor_off", "doorsense_off", "actuator", "gripper" }
+local GIVE = { "conduit_0", "analyzer_c_0", "router_1_0_off", "echo_off", "signalplate_off", "tripline_off", "heavy", "rotary_off", "beacon_off", "warning_off", "hand_controller", "dust_0", "switch_off", "button_off", "plate_off", "torch_on", "lamp_off", "relay_1_off", "booster_off", "inverter_off", "resonance_off", "charged",
+    "transmitter_1_off", "receiver_1_off", "lantern_1_off", "sensor_off", "doorsense_off", "actuator", "gripper", "note_off" }
 events.on("chat_command", function(e)
     local cmd = e.text:match("^(%S+)")
     if cmd == "copperflow" then
@@ -409,4 +461,11 @@ events.on("chat_command", function(e)
     end
 end, { name = "copperflow_commands" })
 
-print("[Copperflow] loaded: dust, switches, gates, wireless (16 channels), sensors, actuators")
+-- ---- its own creative tab ---------------------------------------------------------------------------------------------------------
+if creative and creative.register_tab then
+    local items = {}
+    for _, n in ipairs(GIVE) do items[#items + 1] = "copperflow:" .. n end
+    creative.register_tab({ name = "Copperflow", icon = "copperflow:note_off", items = items })
+end
+
+print("[Copperflow] loaded: dust, switches, gates, wireless (16 channels), note blocks, sensors, actuators")

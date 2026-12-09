@@ -360,6 +360,7 @@ end
 --       types = { "sword", "axe" },                      -- which tools take it (or applies_to = function(tool) ... end)
 --       exclusive = "damage",                            -- only one enchantment of this exclusive group on a tool
 --       weight = 10, cost = function(level) return 1 + level * 10 end,        -- for enchanting tables (enchantments.roll)
+--       hidden = true,                                   -- does its work but is never listed in tooltips or describe() (for mods that keep stats in a tool)
 --       -- numbers (level, ctx):
 --       damage = function(level) return level * 1.5 end,       -- added to the attack
 --       speed = function(level) return 1 + level * 0.3 end,    -- digging speed multiplier
@@ -429,7 +430,7 @@ function E.get(name)
     local d = ench_defs[name]
     if not d then return nil end
     return { name = d.name, title = d.title, description = d.description or "", max_level = d.max_level,
-             types = d.types, exclusive = d.exclusive, weight = d.weight or 1 }
+             types = d.types, exclusive = d.exclusive, weight = d.weight or 1, hidden = d.hidden == true }
 end
 function E.title(name, level)
     local d = ench_defs[name]
@@ -592,7 +593,10 @@ function E.set_data(slot, name, key, value) return T.set_data(slot, name .. "." 
 function E.describe(slot)
     local out = {}
     local mods = E.of(slot)
-    for _, name in ipairs(sorted_names(mods)) do out[#out + 1] = E.title(name, mods[name]) end
+    for _, name in ipairs(sorted_names(mods)) do
+        local d = ench_defs[name]
+        if not (d and d.hidden) then out[#out + 1] = E.title(name, mods[name]) end     -- (hidden = true: works, never listed)
+    end
     return out
 end
 

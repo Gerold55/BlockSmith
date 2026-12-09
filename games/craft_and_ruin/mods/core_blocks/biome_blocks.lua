@@ -24,7 +24,7 @@ engine.register_block("log_spruce", 1.0, 1.0, 1.0, {
 })
 
 -- Spruce Leaves (dark, coloured by the biome)
-engine.register_block("leaves_spruce", 60, 120, 70, "cw_spruce_leaves.png", nil, {
+engine.register_block("leaves_spruce", 60, 120, 70, "spruce_leaves.png", nil, {
     description = "Spruce Leaves",
     hardness = 0.2,
     groups = { flammable = 30, leaves = 1 },
@@ -93,6 +93,121 @@ engine.register_block("leaves_acacia", 140, 160, 60, "acacia_leaves.png", nil, {
     walkable    = true,
     behavior    = "solid",
     tint        = true
+})
+
+-- --- Dark oak (dark forests: the big, thick-trunked trees) ---
+
+-- Dark Oak Log (dark bark, dark brown wood)
+engine.register_block("log_dark_oak", 1.0, 1.0, 1.0, {
+    top    = "dark_oak_log_top.png",
+    bottom = "dark_oak_log_top.png",
+    sides  = "dark_oak_log.png"
+}, nil, {
+    description = "Dark Oak Log",
+    hardness = 2.0,
+    tool = "axe",
+    groups = { flammable = 5, log = 1, wood = 1 },
+    rotation = "axis",           -- lies along the face it is put against
+    transparent = false,
+    walkable = true,
+    behavior = "solid"
+})
+
+-- Dark Oak Planks
+engine.register_block("planks_dark_oak", 1.0, 1.0, 1.0, "planks_dark_oak.png", nil, {
+    description = "Dark Oak Planks",
+    hardness = 2.0,
+    tool = "axe",
+    groups = { flammable = 5, planks = 1, wood = 1 },
+    transparent = false,
+    walkable = true,
+    behavior = "solid"
+})
+
+-- Dark Oak Leaves (deep green, coloured by the biome)
+engine.register_block("leaves_dark_oak", 70, 120, 55, "dark_oak_leaves.png", nil, {
+    description = "Dark Oak Leaves",
+    hardness = 0.2,
+    groups = { flammable = 30, leaves = 1 },
+    transparent = true,
+    cutout      = true,
+    walkable    = true,
+    behavior    = "solid",
+    tint        = true
+})
+
+-- Dark Oak Sapling (grows into the tree in tree_types/trees/dark_oak.json)
+engine.register_block("sapling_dark_oak", 1.0, 1.0, 1.0, "sapling_dark_oak.png", nil, {
+    description = "Dark Oak Sapling",
+    hardness = 0.0,
+    groups = { flammable = 60, plant = 1, sapling = 1 },
+    transparent = true,
+    walkable = false,
+    selectable = true,
+    pattern = "plantlike",
+    tint = false
+})
+
+-- --- Mangrove, cherry and balsa (swamps, flower forests and meadows, jungles) ---
+
+engine.register_block("log_mangrove", 1.0, 1.0, 1.0, {
+    top = "mangrove_log_top.png", bottom = "mangrove_log_top.png", sides = "mangrove_log.png"
+}, nil, {
+    description = "Mangrove Log", hardness = 2.0, tool = "axe",
+    groups = { flammable = 5, log = 1, wood = 1 },
+    rotation = "axis", transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("planks_mangrove", 1.0, 1.0, 1.0, "planks_mangrove.png", nil, {
+    description = "Mangrove Planks", hardness = 2.0, tool = "axe",
+    groups = { flammable = 5, planks = 1, wood = 1 }, transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("leaves_mangrove", 70, 120, 55, "mangrove_leaves.png", nil, {
+    description = "Mangrove Leaves", hardness = 0.2, groups = { flammable = 30, leaves = 1 },
+    transparent = true, cutout = true, walkable = true, behavior = "solid", tint = true
+})
+engine.register_block("sapling_mangrove", 1.0, 1.0, 1.0, "sapling_mangrove.png", nil, {
+    description = "Mangrove Sapling", hardness = 0.0, groups = { flammable = 60, plant = 1, sapling = 1 },
+    transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = false
+})
+
+engine.register_block("log_cherry", 1.0, 1.0, 1.0, {
+    top = "cherry_log_top.png", bottom = "cherry_log_top.png", sides = "cherry_log.png"
+}, nil, {
+    description = "Cherry Log", hardness = 2.0, tool = "axe",
+    groups = { flammable = 5, log = 1, wood = 1 },
+    rotation = "axis", transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("planks_cherry", 1.0, 1.0, 1.0, "planks_cherry.png", nil, {
+    description = "Cherry Planks", hardness = 2.0, tool = "axe",
+    groups = { flammable = 5, planks = 1, wood = 1 }, transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("leaves_cherry", 1.0, 1.0, 1.0, "cherry_leaves.png", nil, {
+    description = "Cherry Leaves", hardness = 0.2, groups = { flammable = 30, leaves = 1 },
+    transparent = true, cutout = true, walkable = true, behavior = "solid", tint = false
+})
+engine.register_block("sapling_cherry", 1.0, 1.0, 1.0, "sapling_cherry.png", nil, {
+    description = "Cherry Sapling", hardness = 0.0, groups = { flammable = 60, plant = 1, sapling = 1 },
+    transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = false
+})
+
+engine.register_block("log_balsa", 1.0, 1.0, 1.0, {
+    top = "balsa_log_top.png", bottom = "balsa_log_top.png", sides = "balsa_log.png"
+}, nil, {
+    description = "Balsa Log", hardness = 1.0, tool = "axe",
+    groups = { flammable = 5, log = 1, wood = 1 },
+    rotation = "axis", transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("planks_balsa", 1.0, 1.0, 1.0, "planks_balsa.png", nil, {
+    description = "Balsa Planks", hardness = 1.0, tool = "axe",
+    groups = { flammable = 5, planks = 1, wood = 1 }, transparent = false, walkable = true, behavior = "solid"
+})
+engine.register_block("leaves_balsa", 110, 165, 60, "balsa_leaves.png", nil, {
+    description = "Balsa Leaves", hardness = 0.2, groups = { flammable = 30, leaves = 1 },
+    transparent = true, cutout = true, walkable = true, behavior = "solid", tint = true
+})
+engine.register_block("sapling_balsa", 1.0, 1.0, 1.0, "sapling_balsa.png", nil, {
+    description = "Balsa Sapling", hardness = 0.0, groups = { flammable = 60, plant = 1, sapling = 1 },
+    transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = false
 })
 
 -- --- Cold places (snowy plains, snowy taiga, mountain peaks) ---

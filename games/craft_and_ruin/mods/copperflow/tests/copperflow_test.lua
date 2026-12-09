@@ -30,6 +30,7 @@ local function new_world(opts)
         end
         return false
     end
+    function W.play_note(x, y, z, n) w.notes = (w.notes or 0) + 1; w.last_note = n end
     function W.schedule(x, y, z, t)
         for _, d in ipairs(w.due) do if d[1] == x and d[2] == y and d[3] == z then return end end
         w.due[#w.due + 1] = { x, y, z, w.tick + math.max(1, t) }
@@ -51,6 +52,7 @@ local function new_world(opts)
     end
     function w.put(x, y, z, name, meta) W.set(x, y, z, name, meta); w.queue[#w.queue + 1] = { x, y, z, nil } end
     function w.get(x, y, z) return W.name(x, y, z) end
+    function w.meta(x, y, z) return W.meta(x, y, z) end
     function w.step(n)
         for _ = 1, n or 1 do
             w.tick = w.tick + 1
@@ -495,5 +497,44 @@ do
     check(w.get(0, 1, 0) == "copperflow:lantern_4_off", "and switches it off")
 end
 
+-- 14. note block: sounds once when it gets power, keeps its note, tunes on right-click
+do
+    local w = new_world()
+    for x = 0, 10 do w.put(x, 0, 0, "stone") end
+    w.put(4, 1, 0, "copperflow:note_off", 7)
+    w.put(1, 1, 0, "copperflow:dust_0"); w.put(2, 1, 0, "copperflow:dust_0"); w.put(3, 1, 0, "copperflow:dust_0"); w.step(3)
+    check((w.notes or 0) == 0 and w.get(4, 1, 0) == "copperflow:note_off", "unpowered note block is silent")
+    w.put(0, 1, 0, "copperflow:switch_on"); w.step(4)
+    check(w.get(4, 1, 0) == "copperflow:note_on" and w.notes == 1 and w.last_note == 7, "powered: note 7 plays once, got " .. tostring(w.notes))
+    w.step(6); check(w.notes == 1, "and does not repeat while it stays powered")
+    w.put(0, 1, 0, "copperflow:switch_off"); w.step(5)
+    check(w.get(4, 1, 0) == "copperflow:note_off" and w.meta(4, 1, 0) == 7, "power off: back to off, note kept")
+    w.put(0, 1, 0, "copperflow:switch_on"); w.step(5)
+    check(w.notes == 2, "plays again on the next power-up")
+    local w2 = new_world(); w2.put(0, 1, 0, "copperflow:note_off", 24)
+    w2.core.on_use(0, 1, 0); check(w2.meta(0, 1, 0) == 0 and w2.last_note == 0, "right-click: 24 wraps to 0 and plays it")
+    w2.core.on_use(0, 1, 0); check(w2.meta(0, 1, 0) == 1, "then 1")
+end
+
+
+
+-- 13d. Conduit Booster halfway along a dust line: full strength out of its front, never back into the line before it
+do
+    local w = new_world()
+    for x = 0, 80 do w.put(x, 0, 0, "stone") end
+    w.put(0, 1, 0, "copperflow:switch_off")
+    for x = 1, 8 do w.put(x, 1, 0, "copperflow:dust_0") end
+    w.put(9, 1, 0, "copperflow:booster_off", 1)                   -- meta 1 = facing +x
+    for x = 10, 45 do w.put(x, 1, 0, "copperflow:conduit_0") end
+    w.put(46, 1, 0, "copperflow:lamp_off")
+    w.step(3); w.put(0, 1, 0, "copperflow:switch_on"); w.step(150)
+    local function cl(x) return tonumber(w.get(x, 1, 0):match("conduit_(%d+)")) or -1 end
+    check(w.get(9, 1, 0) == "copperflow:booster_on", "booster: on when its back is live, got " .. w.get(9, 1, 0))
+    check(cl(10) == 30 and cl(39) == 1 and cl(40) == 0, "booster: 30 blocks of conduit after it, got " .. cl(10) .. "," .. cl(39) .. "," .. cl(40))
+    w.put(0, 1, 0, "copperflow:switch_off"); w.step(300)
+    local live = false
+    for x = 1, 45 do local n = w.get(x, 1, 0); if (n:match("dust_") or n:match("conduit_")) and not n:match("_0$") then live = true end end
+    check(not live and w.get(9, 1, 0) == "copperflow:booster_off", "booster: everything switches off with the source")
+end
 print(string.format("copperflow_test: %d passed, %d failed", passes, fails))
 os.exit(fails == 0 and 0 or 1)

@@ -6,7 +6,11 @@
 --   }, { seat_height = 1.3, speed = 6.5, sprint_speed = 11, jump = 9, can_ride = function(self, player, held) return held == "" end }))
 --
 --   Right-click mounts. W/S forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
---   riding.mount(self, player)  riding.dismount(self)  riding.rider(self) -> player name or nil
+--   Options: turn_rate = degrees/second makes A/D turn the vehicle like a boat (accel/decel set how fast it speeds up and slows down).
+--   Options: pose = "chair" sits the rider (player_anim.sit) while riding; stands them up again on dismount.
+--   riding.mount(self, player)  riding.dismount(self [, name])  riding.dismount_all(self)  riding.rider(self) -> player name or nil
+--   Option seats = 2 (seat_spacing = 0.8): a second player right-clicks to sit behind the driver; riding.riders(self) lists everyone.
+--   If the driver gets off, the passenger takes the controls.
 --   Mods can listen: events.on("mymod:mounted", ...) is emitted as events.emit("riding:mount" / "riding:dismount", { mob = self, player = name }).
 --
 -- A saddle (optional): riding.apply(def, { saddle = "mymod:saddle" }) - the mob can only be ridden once saddled.
@@ -55,25 +59,80 @@ local function emit(name, fields)
     if rawget(_G, "events") and events.emit then pcall(events.emit, name, fields) end
 end
 
+riding._active = riding._active or {}      -- player name -> the mob they sit on
 function riding.rider(self) return self.rider end
 
-function riding.dismount(self)
-    if not self.rider then return end
-    local who = self.rider
-    self.rider = nil
+-- One person leaves their seat (standing up, un-freezing, putting them beside the vehicle).
+local function leave(self, who, o)
+    if riding._active[who] == self then riding._active[who] = nil end
     local x, y, z = self:get_pos()
     freeze(who, false)
+    if o.pose and rawget(_G, "player_anim") and player_anim.stand then pcall(player_anim.stand) end   -- (the local player's own model)
     put(who, x + 1.2, y + 0.3, z)
     emit("riding:dismount", { mob = self, player = who })
 end
 
+-- riding.dismount(self)       the driver gets off (a passenger, if there is one, takes over the controls)
+-- riding.dismount(self, name) that one person gets off, driver or passenger
+-- riding.dismount_all(self)   everybody off (the vehicle died, lost its saddle...)
+function riding.dismount(self, who)
+    who = who or self.rider
+    if not who then return end
+    local o = self._riding_opts or {}
+    if who == self.rider then
+        self.rider = nil
+        leave(self, who, o)
+        local nxt = self.passengers and table.remove(self.passengers, 1)
+        if nxt then self.rider = nxt; self.mount_t = 0 end              -- the front seat is taken over
+        return
+    end
+    for i, n in ipairs(self.passengers or {}) do
+        if n == who then table.remove(self.passengers, i); leave(self, who, o); return end
+    end
+end
+function riding.dismount_all(self)
+    local o = self._riding_opts or {}
+    local ps = self.passengers or {}
+    self.passengers = {}
+    for _, n in ipairs(ps) do leave(self, n, o) end
+    if self.rider then local who = self.rider; self.rider = nil; leave(self, who, o) end
+end
+
+-- All the people on board: the driver first
+function riding.riders(self)
+    local t = {}
+    if self.rider then t[1] = self.rider end
+    for _, n in ipairs(self.passengers or {}) do t[#t + 1] = n end
+    return t
+end
+
+-- A vehicle made with { seats = 2 } has one more seat: a second player right-clicks it to sit behind the driver.
+local function free_seat(self)
+    local o = self._riding_opts or {}
+    return (o.seats or 1) > 1 + #(self.passengers or {})
+end
+
 function riding.mount(self, player)
-    if self.rider then return false end
     if not (engine.teleport_player or engine.set_player_position) then return false end
-    self.rider = player
-    self.mount_t = 0
+    if self.rider == player then return false end
+    for _, n in ipairs(self.passengers or {}) do if n == player then return false end end
+    local passenger = false
+    if self.rider then
+        if not free_seat(self) then return false end
+        passenger = true
+    end
+    if passenger then
+        self.passengers = self.passengers or {}
+        self.passengers[#self.passengers + 1] = player
+    else
+        self.rider = player
+        self.mount_t = 0
+    end
+    riding._active[player] = self
     freeze(player, true)
-    emit("riding:mount", { mob = self, player = player })
+    local o = self._riding_opts or {}
+    if o.pose and rawget(_G, "player_anim") and player_anim.sit then pcall(player_anim.sit, o.pose, true) end
+    emit("riding:mount", { mob = self, player = player, passenger = passenger })
     return true
 end
 
@@ -93,7 +152,7 @@ function riding.set_saddle(self, on, player)
     self.data.saddle = on or nil
     saddle_look(self, o, on)
     if not on then
-        if self.rider then riding.dismount(self) end
+        riding.dismount_all(self)
         if o.saddle and o.drop_saddle ~= false and engine.drop_item then
             local x, y, z = self:get_pos()
             engine.drop_item(o.saddle, 1, x, y + 0.8, z)
@@ -125,10 +184,23 @@ function riding.apply(entdef, o)
         if not inp then riding.dismount(self) return end      -- the rider left the game
         if self.mount_t > 0.5 and inp.sneak then riding.dismount(self) return end
         local yaw = inp.yaw or 0
-        self:set_yaw(yaw)
         local fwd = (inp.forward and 1 or 0) - (inp.back and 0.4 or 0)
         local side = (inp.right and 1 or 0) - (inp.left and 1 or 0)
         local v = inp.sprint and sprint or speed
+        if o.turn_rate then
+            -- boat-style steering: A/D turn the vehicle, W drives it along its heading, the camera stays free; speed eases up and down
+            self._hyaw = self._hyaw or (self:get_yaw() or yaw)
+            self._hyaw = self._hyaw + side * o.turn_rate * math.min(dt, 0.1) * (0.4 + 0.6 * math.min(1, math.abs(self._hv or 0) / math.max(v, 0.01) + 0.3))
+            yaw = self._hyaw
+            side = 0
+            local want = fwd * v
+            local cur = self._hv or 0
+            local rate = (math.abs(want) > math.abs(cur) and (o.accel or 5) or (o.decel or 3)) * math.min(dt, 0.1)
+            cur = cur + math.max(-rate, math.min(rate, want - cur))
+            self._hv = cur
+            fwd, v = 1, cur
+        end
+        self:set_yaw(yaw)
         local r = yaw * math.pi / 180
         local vx = math.cos(r) * fwd * v + (-math.sin(r)) * side * v * 0.6
         local vz = math.sin(r) * fwd * v + math.cos(r) * side * v * 0.6
@@ -137,11 +209,37 @@ function riding.apply(entdef, o)
         self:set_velocity(vx, vy, vz)
         if o.animate then o.animate(self, fwd, side, inp.sprint and true or false) end
         local x, y, z = self:get_pos()
-        put(self.rider, x, y + seat, z)
+        local seats2 = (o.seats or 1) > 1
+        -- seats: the driver sits a little forward, passengers behind them (o.seat_spacing blocks apart)
+        local gap = o.seat_spacing or 0.8
+        local n = 1 + #(self.passengers or {})
+        local function seat_at(i)
+            local f = seats2 and ((n - 1) * gap / 2 - (i - 1) * gap) or 0
+            return x + math.cos(r) * f, z + math.sin(r) * f
+        end
+        local sx, sz = seat_at(1)
+        put(self.rider, sx, y + seat, sz)
+        for i = #(self.passengers or {}), 1, -1 do
+            local who = self.passengers[i]
+            local pin = input(who)
+            self._pass_t = self._pass_t or {}
+            self._pass_t[who] = (self._pass_t[who] or 0) + dt
+            if not pin or (self._pass_t[who] > 0.5 and pin.sneak) then
+                self._pass_t[who] = nil
+                riding.dismount(self, who)
+            else
+                local px, pz = seat_at(i + 1)
+                put(who, px, y + seat, pz)
+            end
+        end
     end
     entdef.on_right_click = function(self, player, held)
         if prev_click then prev_click(self, player, held) end
-        if self.rider then return end
+        if self.rider then
+            -- a second seat: sit behind the driver
+            if free_seat(self) and (not o.can_ride or o.can_ride(self, player, held)) then riding.mount(self, player) end
+            return
+        end
         if o.saddle then
             if not riding.saddled(self) then
                 if held == o.saddle and not (self.data and self.data.baby) and breeding and breeding.consume(player, held) then
@@ -155,11 +253,63 @@ function riding.apply(entdef, o)
         if ok then riding.mount(self, player) end
     end
     entdef.on_death = function(self, ...)
-        riding.dismount(self)
+        riding.dismount_all(self)
         if prev_death then return prev_death(self, ...) end
     end
     return entdef
 end
 
 _G.riding = riding
+
+
+-- Leaving the game while riding must not leave the player frozen and seated: a mob's rider is not saved, so after you come back
+-- nothing would ever let you go. On leaving we dismount; on joining we make sure nobody is held by a ride that no longer exists.
+local function reset_rider(name)
+    local mob = riding._active[name]
+    if mob then pcall(riding.dismount, mob, name) end
+    riding._active[name] = nil
+end
+local function release(name)
+    if riding._active[name] then return end
+    freeze(name, false)
+    if rawget(_G, "player_anim") and player_anim.stand and (not engine.get_player_name or engine.get_player_name() == name) then pcall(player_anim.stand) end
+end
+local previous_leave = rawget(_G, "on_player_leave")
+function on_player_leave(name, ...)
+    reset_rider(name)
+    if previous_leave then return previous_leave(name, ...) end
+end
+local previous_join = rawget(_G, "on_player_join")
+function on_player_join(name, ...)
+    if previous_join then previous_join(name, ...) end
+    release(name)
+end
+
+-- Quitting to the title screen runs no leave hook, so watch for it: out of the game = nobody rides any more; and a vehicle pose with
+-- no vehicle under it (left over from a saved or reloaded game) is dropped.
+local VEHICLE_POSES = { sit_cart = true, sit_oars = true, sit_paddle = true }
+local watch_t = 0
+if rawget(_G, "events") and events.on then
+    events.on("update", function(e)
+        watch_t = watch_t + (e.dt or 0)
+        if watch_t < 0.5 then return end
+        watch_t = 0
+        if engine.is_in_game and not engine.is_in_game() then
+            for name, mob in pairs(riding._active) do
+                riding._active[name] = nil
+                pcall(function() mob.rider = nil; mob.passengers = {} end)
+                pcall(freeze, name, false)
+            end
+            if rawget(_G, "player_anim") and VEHICLE_POSES[player_anim.get_pose and player_anim.get_pose() or ""] then pcall(player_anim.stand) end
+            return
+        end
+        local me = engine.get_player_name and engine.get_player_name()
+        if me and not riding._active[me] and rawget(_G, "player_anim") and player_anim.get_pose
+           and VEHICLE_POSES[player_anim.get_pose() or ""] then
+            pcall(player_anim.stand)
+            pcall(freeze, me, false)
+        end
+    end)
+end
+
 return riding

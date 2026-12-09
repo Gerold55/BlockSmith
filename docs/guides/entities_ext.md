@@ -136,3 +136,8 @@ when the next step would leave the water). `nav.pick_air / pick_water` give a po
 
 * The creatures mod still uses its own copies of the flying/swimming helpers (moving it onto `nav` is part of #132).
 * Projectiles are not saved (they live a few seconds).
+
+
+## Two (or more) people on one vehicle: `seats`
+
+`riding.apply(def, { seats = 2, seat_spacing = 0.8, ... })` gives a vehicle more than one seat. The first person to right-click drives; the next right-click sits behind them (the driver sits a little forward, passengers behind, `seat_spacing` blocks apart). Sneak to get off. If the driver gets off, the first passenger takes the controls. `riding.dismount(self, name)` removes one person, `riding.dismount_all(self)` everybody (it is called when the vehicle dies or loses its saddle), `riding.riders(self)` lists everyone on board (driver first) and `self.passengers` is the list behind the driver. The event `riding:mount` now carries `passenger = true|false`. All boats (`transport.register_boat`, so the reef skiff and raft too) are made with `seats = 2`.

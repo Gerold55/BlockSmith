@@ -32,6 +32,8 @@ item("leaf_cluster", "creatures_leaf_cluster.png", "Leaf Cluster")
 item("ancient_sap", "creatures_ancient_sap.png", "Ancient Sap")
 item("ray_barb", "creatures_ray_barb.png", "Ray Barb")
 item("thorn_arrow", "creatures_thorn_arrow.png", "Thorn Arrow")
+item("bone", "creatures_bone.png", "Bone")
+item("bone_meal", "creatures_bone_meal.png", "Bone Meal")
 item("shears", "creatures_shears.png", "Shears", { tool_type = "shears" })
 
 -- Foods work if the survival mod is there (it also knows some of them by name already)
@@ -94,4 +96,9 @@ if loot and loot.register then
     loot.register("gameplay:fishing/junk", { entries = { { item = "leather", weight = 10 }, { item = "feather", weight = 10 },
                                                           { item = "ink_sac", count = { 1, 2 }, weight = 5 } } })
     loot.register("gameplay:fishing/treasure", { entries = { { item = "golden_apple", weight = 1 }, { item = "shears", weight = 1 } } })
+end
+
+-- Bones: dropped by animals (see animals.lua), found in the Rift's castle chests, and ground into bone meal (3 per bone).
+if survival and survival.register_craft then
+    survival.register_craft({ id = "creatures:bone_meal", output = "bone_meal", count = 3, recipe = { { "bone" } } })
 end

@@ -1,0 +1,10 @@
+{
+  "name": "craft_and_ruin:cherry",
+  "trunk_provider": "log_cherry",
+  "foliage_provider": "leaves_cherry",
+  "dirt_provider": "dirt",
+  "trunk_placer": { "type": "bending", "base_height": 4, "height_rand_a": 2 },
+  "foliage_placer": { "type": "blob", "radius": 3, "height": 4 },
+  "sapling": { "block": "sapling_cherry", "register": false, "growth_chance": 0.2 },
+  "placement": [ { "biome": "flower_forest", "weight": 40 }, { "biome": "meadow", "weight": 25 } ]
+}

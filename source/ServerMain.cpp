@@ -1203,12 +1203,22 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
     );
 
     auto engine = lua.create_named_table("engine");
+    // engine.clock(): seconds since start, monotonic. Mods have no `os`, so this is their stopwatch (same call as in the game).
+    engine["clock"] = []() {
+        static const auto t0 = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
     if (worker) {
         engine["register_block"] = [](sol::variadic_args) {};   // already registered by the main thread
+        engine["register_item"] = [](sol::variadic_args) {};
     } else {
-        engine["register_block"] = [](const std::string& name, float r, float g, float b, sol::object tex,
-                                      sol::object overlay, sol::optional<sol::table> props) {
-            registerBlockDefinition(name, r, g, b, tex, overlay, props, [](const std::string&) { return -1; });
+        engine["register_block"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, false);
+            registerBlockDefinition(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props, [](const std::string&) { return -1; });
+        };
+        engine["register_item"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, true);
+            registerBlockDefinition(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props, [](const std::string&) { return -1; });
         };
     }
     engine["get_block_id"] = [](const std::string& name) { return BlockRegistry::getInstance().getBlockId(name); };

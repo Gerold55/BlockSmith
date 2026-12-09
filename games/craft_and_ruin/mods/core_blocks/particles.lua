@@ -96,10 +96,10 @@ if particles and particles.register and ambient_fx then
         local function once(id, def) if not ambient_fx.has(id) then ambient_fx.register(id, def) end end
         for _, name in ipairs(engine.list_blocks and engine.list_blocks() or {}) do
             if name:find("leaves", 1, true) then
-                local id = "core_blocks:leaf_" .. name
+                local id = "core_blocks:leaf_" .. name:gsub(":", "_")
                 reg(id, { block = name, velocity = { 0, -0.4, 0 }, velocity_spread = { 0.5, 0.1, 0.5 }, gravity = 0.6, drag = 1.6,
                           life = 5, size = 0.09, amount = 1, spread = { 0.5, 0, 0.5 } })
-                once("core_blocks:leaves_" .. name, { nodenames = { name }, needs_air_below = true, skip_local = true,
+                once("core_blocks:leaves_" .. name:gsub(":", "_"), { nodenames = { name }, needs_air_below = true, skip_local = true,
                      emitters = { { type = id, offset = { 0.5, -0.05, 0.5 }, rate = 0.12 } } })
             end
         end

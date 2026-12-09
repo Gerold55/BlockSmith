@@ -57,7 +57,7 @@ local A = {}
 if set then
     for _, name in ipairs({ "idle", "idle_look", "walk", "sprint", "sneak", "sneak_walk", "jump", "fall", "land",
                             "swim", "tread_water", "fly", "fly_move", "attack", "use", "eat", "hurt", "death",
-                            "wave", "sit", "sit_ground", "sleep", "blink" }) do
+                            "wave", "sit", "sit_paddle", "sit_oars", "sit_cart", "sit_ground", "sleep", "blink" }) do
         A[name] = set:get(name)
     end
 end
@@ -107,7 +107,7 @@ function player_anim.is_playing(name) return actions[name] ~= nil end
 function player_anim.list() local l = {} for n in pairs(A) do l[#l + 1] = n end table.sort(l) return l end
 
 -- Poses: one at a time, faded in, replacing the movement underneath
-local POSES = { sit = true, sit_ground = true, sleep = true }
+local POSES = { sit = true, sit_paddle = true, sit_oars = true, sit_cart = true, sit_ground = true, sleep = true }
 local pose = nil       -- { name, t, w (fade 0..1), stay }
 local function start_pose(name, stay)
     if not A[name] then return false end
@@ -117,7 +117,7 @@ local function start_pose(name, stay)
 end
 function player_anim.sit(kind, stay)
     if type(kind) == "boolean" then kind, stay = nil, kind end
-    return start_pose((kind == "chair" or kind == "seat") and "sit" or "sit_ground", stay)
+    return start_pose(kind == "paddle" and "sit_paddle" or kind == "oars" and "sit_oars" or kind == "cart" and "sit_cart" or ((kind == "chair" or kind == "seat") and "sit" or "sit_ground"), stay)
 end
 function player_anim.sleep(stay) return start_pose("sleep", stay) end
 function player_anim.stand() pose = nil end

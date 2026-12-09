@@ -181,7 +181,7 @@ function containers.swap(x, y, z, name)
     local d = engine.get_block_data(x, y, z)
     local meta = engine.get_metadata and engine.get_metadata(x, y, z)
     engine.set_block(x, y, z, name)
-    if meta and engine.set_block_meta and meta ~= 0 then engine.set_block_meta(x, y, z, meta) end
+    if meta and engine.set_block_meta and meta ~= 0 then engine.set_block_meta(x, y, z, name, meta) end
     if d then engine.set_block_data(x, y, z, d) end
 end
 

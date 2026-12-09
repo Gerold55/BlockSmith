@@ -16,6 +16,10 @@ local woods = {
     { "birch", "Birch", "planks_birch.png" },
     { "spruce", "Spruce", "cw_spruce_planks.png" },
     { "jungle", "Jungle", "planks_jungle.png" },
+    { "dark_oak", "Dark Oak", "planks_dark_oak.png" },
+    { "mangrove", "Mangrove", "planks_mangrove.png" },
+    { "cherry", "Cherry", "planks_cherry.png" },
+    { "balsa", "Balsa", "planks_balsa.png" },
 }
 for _, w in ipairs(woods) do
     slab_and_stairs(w[1], w[2], w[3], { tool = "axe", hardness = 2 })

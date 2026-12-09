@@ -3,6 +3,7 @@ local C = creatures
 if not (entities and entities.register) then return end
 local random, floor, sqrt = math.random, math.floor, math.sqrt
 
+-- (exported as creatures.swimmer(p) so other mods, such as the reef, can make swimming mobs the same way)
 -- Swimmers never leave the water on purpose: a target is only chosen where there is water, and a step that
 -- would take them out of it picks another way. Out of the water they sink (no gravity of their own) and flop.
 local function swimmer(p)
@@ -78,6 +79,8 @@ local function swimmer(p)
         end,
     }
 end
+
+C.swimmer = swimmer
 
 for _, kind in ipairs({ "cod", "salmon", "clownfish", "tang" }) do
     local raw = (kind == "cod" and "raw_fish") or (kind == "salmon" and "raw_salmon") or nil

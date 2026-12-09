@@ -59,7 +59,7 @@ def gate_top(name, col, arrow):
         d.rectangle([6, 3, 9, 12], fill=(col if st == "on" else COPPER_D) + (255,))
         d.polygon([(8, 1), (5, 5), (11, 5)] if arrow else [(8, 1), (6, 3), (10, 3)], fill=(GLOW if st == "on" else COPPER) + (255,))
         save(im, "%s_%s" % (name, st))
-gate_top("relay", GLOW, True); gate_top("inverter", (255, 190, 80), True)
+gate_top("relay", GLOW, True); gate_top("inverter", (255, 190, 80), True); gate_top("booster", (110, 235, 200), True)
 save(img(SLATE + (255,)), "relay_side")
 # relay coil: copper windings, verdigris glow while the relay is on
 for st in ("off", "on"):
@@ -175,3 +175,13 @@ d.rectangle([6, 11, 6, 11], fill=COPPER_L + (255,)); d.rectangle([9, 11, 9, 11],
 save(im, "hand_controller")
 
 print("textures:", len(os.listdir(OUT)))
+
+# ---- note block: a slate cube banded with copper, a glowing music note on top (lit green when it has just sounded) -----------------
+def note_tex(on):
+    top = img(); d = ImageDraw.Draw(top)
+    d.rectangle([0, 0, 15, 15], fill=SLATE + (255,)); border(d, COPPER_D, 1); border(d, COPPER, 1) if False else None
+    d.rectangle([1, 1, 14, 14], outline=COPPER + (255,))
+    c = GLOW if on else COPPER_L
+    d.ellipse([4, 9, 8, 13], fill=c + (255,)); d.rectangle([8, 3, 9, 11], fill=c + (255,)); d.polygon([(9, 3), (13, 5), (13, 7), (9, 6)], fill=c + (255,))
+    return top
+save(note_tex(False), "note_off"); save(note_tex(True), "note_on")

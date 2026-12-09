@@ -9,6 +9,10 @@
 --   ambient            {r, g, b}     the colour of the light in the shade (default 0.2, 0.2, 0.25)
 --   ambient_intensity  number        how strong the ambient light is (default 1)
 --   min_light          number        the darkest anything gets (default 0.02)
+--   sky                { palette = {...}, nebula = {...}, vortex = {...} }   the sky ITSELF, handed to sky.set_palette / sky.set_nebula /
+--                                    sky.set_vortex while the look is on (see the sky API in the modding guide). It snaps; it does not fade.
+--                                    `sky.layers = { id = { texture = "textures/x.png", mode = "dome", ... } }` are picture layers
+--                                    (sky.set_layer): set once when the look comes on, removed when it goes.
 --   fog                {r, g, b}     a fixed fog colour. (The engine's own fog follows the time of day and cannot be faded to, so a
 --                                    look with a fog snaps to it. Use it for dimensions; biomes are better off with a tint.)
 -- A dimension's look wins over a biome's. Biomes are only asked in the overworld ("overworld" is the name of the normal dimension).
@@ -33,6 +37,7 @@ local function normalise(look)
     if look.ambient then l.ambient = copy3(look.ambient, 3) end
     if look.fog then l.fog = copy3(look.fog, 3) end
     l.ambient_intensity, l.min_light = look.ambient_intensity, look.min_light
+    l.sky = look.sky
     return l
 end
 function S.register_dimension(name, look) S.dimensions[name] = normalise(look) end
@@ -69,8 +74,42 @@ local function step(look, dt)
     end
 end
 
+local sky_on = false
+local layers_on, layers_key = {}, nil          -- picture layers set by the current look (set again only when the look changes)
+local function apply_layers(def)
+    local want = def and def.layers
+    if want == layers_key then return end
+    layers_key = want
+    local keep = {}
+    if want then for id, l in pairs(want) do keep[id] = true end end
+    for id in pairs(layers_on) do if not keep[id] and sky.remove_layer then sky.remove_layer(id) end end
+    layers_on = keep
+    if want and sky.set_layer then
+        for id, l in pairs(want) do
+            local ok, err = pcall(sky.set_layer, id, l)
+            if not ok then print("[skycolors] layer " .. tostring(id) .. ": " .. tostring(err)) end
+        end
+    end
+end
+local function apply_sky_shapes(look)
+    local def = look and look.sky
+    apply_layers(def)
+    if def then
+        sky_on = true
+        if def.palette and sky.set_palette then sky.set_palette(def.palette) elseif sky.clear_palette then sky.clear_palette() end
+        if sky.set_nebula then sky.set_nebula(def.nebula or 0) end
+        if sky.set_vortex then sky.set_vortex(def.vortex or 0) end
+    elseif sky_on then
+        sky_on = false
+        if sky.clear_palette then sky.clear_palette() end
+        if sky.set_nebula then sky.set_nebula(0) end
+        if sky.set_vortex then sky.set_vortex(0) end
+    end
+end
+
 local function apply(look)
     if not sky then return end
+    apply_sky_shapes(look)
     if sky.set_sun_color then sky.set_sun_color(cur.sun[1], cur.sun[2], cur.sun[3]) end
     if sky.set_ambient_color then sky.set_ambient_color(cur.ambient[1], cur.ambient[2], cur.ambient[3]) end
     if sky.set_ambient_intensity then sky.set_ambient_intensity(cur.ambient_intensity) end

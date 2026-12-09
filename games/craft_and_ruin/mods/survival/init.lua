@@ -134,6 +134,8 @@ function survival.get_armor() return S.armor end
 function survival.get_hp() return S.hp end
 function survival.get_food() return S.food end
 function survival.get_air() return S.air end
+function survival.get_max_air() return settings.max_air end
+function survival.set_air(v) S.air = clamp(v or 0, 0, settings.max_air) end   -- (the reef's diving gear refills it)
 function survival.is_dead() return S.dead end
 function survival.get_mode() return S.mode end
 function survival.on_damage(fn) callbacks.damage[#callbacks.damage + 1] = fn end

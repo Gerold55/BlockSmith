@@ -94,8 +94,18 @@ local function waterlog(pointed, fluid_name)
     return false
 end
 
+-- Blocks that deal with buckets themselves (a smeltery's fuel tank): pointing at one, the bucket does nothing and the
+-- click goes on to the block. buckets.pass_through("mymod:tank") (also by group: buckets.pass_through_group("bucket_target")).
+local passes = {}
+function buckets.pass_through(block_name) passes[block_name] = true end
+local function passes_click(pointed)
+    local u = pointed.under
+    return u and not pointed.fluid and passes[u.name] or false
+end
+
 local function pour(fluid_name)
     return function(pointed)
+        if passes_click(pointed) then return false end
         if waterlog(pointed, fluid_name) then return true end
         -- Where: the fluid being looked at, the plant/fluid block itself, or the space in
         -- front of the block face
@@ -151,6 +161,7 @@ engine.register_block(EMPTY, 1.0, 1.0, 1.0, empty_image, nil, {
 })
 
 engine.register_item_use(EMPTY, function(pointed)
+    if passes_click(pointed) then return false end
     if waterlog(pointed, nil) then return true end
     local f = pointed.fluid
     if not f or not f.source then return true end   -- nothing to scoop (never place the bucket)
