@@ -268,42 +268,42 @@ bool Clouds::setWeather(const std::string& name, float transitionSeconds) {
     // (threshold: higher = fewer clouds, above 1 = none; clump: bunched together)
     if (name == "clear") {
         target.threshold = 1.05f; target.clump = 0.0f; target.darken = 0.0f;
-        target.thickness = 2.0f; target.height = 150.0f;
+        target.thickness = 2.0f; target.height = 192.0f;
         target.color = glm::vec3(1.0f);
         target.nightColor = glm::vec3(0.15f, 0.18f, 0.28f);
         target.scrollSpeed = 1.0f;
     } else if (name == "cloudy") {
         target.threshold = 0.5f; target.clump = 0.3f; target.darken = 0.1f;
-        target.thickness = 3.0f; target.height = 150.0f;
+        target.thickness = 3.0f; target.height = 192.0f;
         target.color = glm::vec3(0.92f);
         target.nightColor = glm::vec3(0.12f, 0.14f, 0.22f);
-        target.scrollSpeed = 1.6f;
+        target.scrollSpeed = 0.03f;
     } else if (name == "rain") {
         target.threshold = 0.36f; target.clump = 0.6f; target.darken = 0.35f;
-        target.thickness = 4.0f; target.height = 145.0f;
+        target.thickness = 4.0f; target.height = 180.0f;
         target.color = glm::vec3(0.62f);
         target.nightColor = glm::vec3(0.08f, 0.09f, 0.15f);
-        target.scrollSpeed = 2.2f;
+        target.scrollSpeed = 0.04f;
     } else if (name == "thunder" || name == "storm") {
         // One huge, dark, low, thick storm cloud over everything
         target.threshold = -0.01f; target.clump = 1.0f; target.darken = 0.7f;   // (below 0: every cell, one solid mass)
-        target.thickness = 9.0f; target.height = 128.0f;
+        target.thickness = 9.0f; target.height = 170.0f;
         target.color = glm::vec3(0.3f, 0.31f, 0.34f);
         target.nightColor = glm::vec3(0.04f, 0.04f, 0.07f);
-        target.scrollSpeed = 3.0f;
+        target.scrollSpeed = 0.06f;
     } else if (name == "snow") {
         // Snow clouds bunch together into big soft-grey masses
         target.threshold = 0.4f; target.clump = 1.0f; target.darken = 0.15f;
-        target.thickness = 5.0f; target.height = 140.0f;
+        target.thickness = 5.0f; target.height = 180.0f;
         target.color = glm::vec3(0.86f, 0.87f, 0.9f);
         target.nightColor = glm::vec3(0.14f, 0.15f, 0.2f);
-        target.scrollSpeed = 1.5f;
+        target.scrollSpeed = 0.025f;
     } else if (name == "blizzard") {
         target.threshold = 0.2f; target.clump = 1.0f; target.darken = 0.3f;
-        target.thickness = 7.0f; target.height = 135.0f;
+        target.thickness = 7.0f; target.height = 170.0f;
         target.color = glm::vec3(0.75f, 0.77f, 0.8f);
         target.nightColor = glm::vec3(0.1f, 0.11f, 0.15f);
-        target.scrollSpeed = 3.5f;
+        target.scrollSpeed = 0.08f;
     } else {
         std::cerr << "[Clouds] Unknown weather: " << name << std::endl;
         return false;

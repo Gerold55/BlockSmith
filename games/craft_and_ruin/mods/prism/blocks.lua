@@ -81,17 +81,6 @@ item("focus_lens", "Prism Focus Lens", T("focus_lens"))
 model("prism_beam_m", { ["0"] = "prism_beam" }, { box({ 5, 0, 5 }, { 11, 16, 11 }, { north = { texture = "#0" }, east = { texture = "#0" }, south = { texture = "#0" }, west = { texture = "#0" } }) })
 engine.register_block("prism:beam", 1, 1, 1, T("beam"), nil, { description = "Sunbeam", model = "prism_beam_m", transparent = true, blend = true, selectable = false, walkable = false, hardness = -1,
     light = 15, light_color = { 1.0, 0.95, 0.75 }, in_creative = false, behavior = "solid" })
-
--- Horizontal light rays running between the four corner pylons (open-ended tubes along X and Z at pylon-top height)
-model("prism_ray_x_m", { ["0"] = "prism_beam" }, {
-    box({ 0, 6, 6 }, { 16, 10, 10 }, { north = { texture = "#0" }, south = { texture = "#0" }, up = { texture = "#0" }, down = { texture = "#0" } }) })
-model("prism_ray_z_m", { ["0"] = "prism_beam" }, {
-    box({ 6, 6, 0 }, { 10, 10, 16 }, { east = { texture = "#0" }, west = { texture = "#0" }, up = { texture = "#0" }, down = { texture = "#0" } }) })
-engine.register_block("prism:ray_x", 1, 1, 1, T("beam"), nil, { description = "Pylon Light Ray", model = "prism_ray_x_m", transparent = true, blend = true, selectable = false, walkable = false, hardness = -1,
-    light = 13, light_color = { 1.0, 0.92, 0.65 }, in_creative = false, behavior = "solid" })
-engine.register_block("prism:ray_z", 1, 1, 1, T("beam"), nil, { description = "Pylon Light Ray", model = "prism_ray_z_m", transparent = true, blend = true, selectable = false, walkable = false, hardness = -1,
-    light = 13, light_color = { 1.0, 0.92, 0.65 }, in_creative = false, behavior = "solid" })
-
 -- A Bronze Mirror Pylon: ONE block you place, two cells tall (a multi-part block like a door: the engine places the upper half
 -- itself and breaking either half removes both). Lower half: limestone foot, bronze column, glass panel; upper half: the same column and a limestone cap.
 model("prism_pylon_m", { ["0"] = "prism_limestone", ["1"] = "prism_bronze", ["2"] = "prism_gilded_glass" }, {

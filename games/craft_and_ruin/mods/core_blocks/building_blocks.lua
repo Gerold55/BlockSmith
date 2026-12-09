@@ -33,4 +33,4 @@ for _, w in ipairs(woods) do
 end
 slab_and_stairs("stone", "Stone", "cw_stone.png", { tool = "pickaxe", hardness = 1.5 })
 slab_and_stairs("andesite", "Andesite", "andesite.png", { tool = "pickaxe", hardness = 1.5 })
-
+slab_and_stairs("cobblestone", "Cobblestone", "cw_cobblestone.png", { tool = "pickaxe", hardness = 1.5 })
