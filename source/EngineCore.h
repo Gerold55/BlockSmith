@@ -604,6 +604,7 @@ inline bool g_SpawnPlaced = false;
 inline double g_LoadStartTime = 0.0;
 inline double g_LoadBoostUntil = 0.0;      // after loading: faster meshing until then
 inline float g_LoadingProgress = 0.0f;
+inline std::string g_LoadingStatus;   // second line of the loading screen (e.g. the mod being run)
 inline bool g_LoadingTravel = false;          // this wait is a trip to another dimension (loading.lua shows that dimension's own screen)
 inline std::string g_LoadingDim, g_LoadingFromDim;   // ...to and from ("" = the overworld)
 constexpr int kSpawnReadyRadius = 2;        // chunks around the spawn that must be ready
@@ -5789,6 +5790,11 @@ inline void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progre
         g_FontRenderer->renderText(fontProgram, "Loading world...",
                                    width * 0.5f - 120.0f, height * 0.5f + 60.0f,
                                    1.2f, 1.2f, glm::vec4(1.0f), screen);
+        if (!g_LoadingStatus.empty()) {
+            g_FontRenderer->renderText(fontProgram, g_LoadingStatus,
+                                       width * 0.5f - g_FontRenderer->textWidth(g_LoadingStatus, 0.7f, screen) * 0.5f,
+                                       height * 0.5f + 100.0f, 0.7f, 0.7f, glm::vec4(0.75f), screen);
+        }
         const int percent = static_cast<int>(glm::clamp(progress, 0.0f, 1.0f) * 100.0f);
         g_FontRenderer->renderText(fontProgram, std::to_string(percent) + "%",
                                    width * 0.5f - 20.0f, height * 0.5f - 60.0f,

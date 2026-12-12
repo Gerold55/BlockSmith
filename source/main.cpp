@@ -608,7 +608,33 @@ int main(int argc, char** argv) {
             }
         };
 
+        // Loading mods takes seconds with many of them. Between two files: pump the window's events
+        // (so the OS doesn't call the window "not responding") and redraw the loading screen.
+        // Throttled to ~20 per second; skipped for the quick menu-only start-up.
+        size_t modsRun = 0;
+        auto loadingTick = [&](const std::string& what) {
+            if (g_MenuOnlySession) return;
+            static double lastTick = -1.0;
+            const double now = glfwGetTime();
+            if (lastTick >= 0.0 && now - lastTick < 0.05) return;
+            lastTick = now;
+            glfwPollEvents();
+            int fw = 0, fh = 0;
+            glfwGetFramebufferSize(window, &fw, &fh);
+            if (fw <= 0 || fh <= 0) return;   // minimised: nothing to draw, events are pumped
+            g_LoadingStatus = what;
+            glViewport(0, 0, fw, fh);
+            glClearColor(0.12f, 0.12f, 0.12f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_DEPTH_TEST);
+            const float p = modFiles.empty() ? 0.0f : 0.9f * float(modsRun) / float(modFiles.size());
+            drawLoadingScreen(uiProgram, fontProgram, p, fw, fh);
+            glfwSwapBuffers(window);
+        };
+
         auto runModFile = [&](const fs::path& file) {
+            ++modsRun;
+            loadingTick("Loading mods: " + fs::path(file).parent_path().filename().string());
             g_CurrentModPath = file.parent_path().string();
             if (std::find(g_ModFolders.begin(), g_ModFolders.end(), g_CurrentModPath) == g_ModFolders.end()) {
                 g_ModFolders.push_back(g_CurrentModPath);
@@ -647,6 +673,7 @@ int main(int argc, char** argv) {
             if (file.filename() == "init.lua" || isInsideInitFolder(file)) continue;
             runModFile(file);
         }
+        g_LoadingStatus.clear();
         modinfo::notifyModsLoaded(lua);                // every mod has run: overrides can be applied
         applyServerDefs(lua);   // (a game that took the server's definitions: its blocks, with no scripts run)
         basic_mapgen::installSimpleMapgen(lua, true);
