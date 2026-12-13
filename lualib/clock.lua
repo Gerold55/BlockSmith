@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- clock.lua - the engine's own clock for mods: one place to ask "what time is it?", to time your own work,
 -- and to run something later or on repeat. Every mod can use it (the base mod makes it the global `clock`).
 --

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Potions: an empty bottle (craft it from glass) and a bottle of each effect. Right-click to drink; the empty bottle comes back.
 -- (Drinking runs where the hotbar is: single player and hosting.)  Add your own: see magic.register_potion.
 local function item(name, picture, desc)

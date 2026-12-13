@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- biomes.lua - Craft & Ruin's biomes described as data (climate, tags). The terrain code in mapgen.lua still decides where
 -- each one is; this is for everybody else: a village asks for biomes tagged "village", a mob asks for "forest".
 -- Climate numbers run from -1 to 1 (temperature: cold..hot, humidity: dry..wet, continentalness: sea..inland, erosion: flat..rugged).

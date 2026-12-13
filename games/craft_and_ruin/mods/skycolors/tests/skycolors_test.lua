@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Run: lua5.4 skycolors_test.lua   (stubs the engine; checks registration, lookup priority and the fade)
 engine = { is_server = function() return false end, is_in_game = function() return true end, get_player_position = function() return 0, 70, 0 end }
 local calls = {}

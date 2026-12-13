@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // noise.* - seeded gradient noise for world generation and anything else that wants smooth random numbers.
 // Safe on every thread (no shared state), the same numbers on every machine for the same seed.

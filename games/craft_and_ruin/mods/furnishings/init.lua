@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Furnishings (Craft & Ruin): flower pots, saddles, armor stands, gunpowder.
 --
 -- FLOWER POTS   Right-click an empty pot with a flower, fern, sapling... to plant it; right-click a planted pot with an empty hand

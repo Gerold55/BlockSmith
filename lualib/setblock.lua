@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- setblock.lua - a flag on engine.set_block and engine.set_block_meta: change a block WITHOUT telling the neighbours.
 --
 --   engine.set_block(x, y, z, "stone", { update = false })              nobody is notified (no on_neighbor_change / events)

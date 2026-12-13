@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- grass: grass spreads onto dirt and dies when covered - Minecraft's way. It's a random tick
 -- (engine.register_random_tick): every game tick a few random blocks near players are picked,
 -- and when one is a grass block this runs. So grass creeps outwards smoothly and steadily,

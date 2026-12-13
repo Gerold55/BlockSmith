@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Survival: health, hunger, air, damage, death and respawning - Minecraft's rules, all in
 -- Lua so a game can change any number here or leave the mod out for a creative-only game.
 --

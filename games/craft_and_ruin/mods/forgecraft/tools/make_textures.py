@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws forgecraft's pictures (16x16): a pickaxe, axe, shovel and sword for every head material. The shapes are the blacksmith mod's
 (its drawing code is loaded from tools/make_textures.py there); here only the colours change: the head takes the material's colour in
 three shades, the handle stays wood. Run from this folder:  python3 tools/make_textures.py   (needs Pillow)."""

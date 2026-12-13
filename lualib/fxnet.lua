@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- fxnet.lua - how effects (particles, sounds) travel from a server mod to the players' games.
 -- Used by particles_ext.lua and sounds.lua; mods rarely call it directly.
 --

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Reef fauna (stage 2). Needs the creatures mod (it supplies creatures.swimmer, the swimming-mob brain).
 --   reef:tide_glider    Abyssal Tide-Glider: a huge bioluminescent ray gliding mid-water. Harmless. Drops pearl dust and abyssal fiber.
 --   reef:deep_jelly     Deep Jelly-Drifter: a frosted bell that pulses and drifts; its tentacles sting if you swim into it.

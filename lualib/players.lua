@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- players.lua - player objects: one handle per player, instead of passing names around.
 --
 --   local players = require("players")           (the base mod also puts it in the global `players`)

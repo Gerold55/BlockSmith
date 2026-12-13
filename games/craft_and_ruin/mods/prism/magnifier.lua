@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Sun Magnifier: a bronze stand with a big lens that gathers the sun. Put it in the open above a buried sun-well (a dungeon, a cave), directly over the
 -- middle of the pool, and right-click it: it burns a straight 1x1 shaft of golden light (prism:shaft) down through the ground, so the well below sees the sun.
 -- (A sun-well out in the open needs nothing of this: clear sky above the pool is enough.) Breaking the Magnifier closes the shaft again (it leaves air, not the old stone).

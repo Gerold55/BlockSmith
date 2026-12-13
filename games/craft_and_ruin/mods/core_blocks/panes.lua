@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Glass panes (Craft & Ruin): a thin sheet that reaches towards neighbouring panes, glass, walls, iron bars and solid blocks.
 -- They are model blocks that draw an ARM towards every neighbour they join (the engine's connect_model); label "pane" (the `joins` property).
 --   glass_panes.register(name, { texture, description, hardness, inventory_image, edge_texture, plain_texture })

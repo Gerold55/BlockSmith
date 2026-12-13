@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- mapgen.lua - Craft & Ruin's terrain
 --
 -- Layered like the biome generators of the big block games: a handful of smooth noise fields

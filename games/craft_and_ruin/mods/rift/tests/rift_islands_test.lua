@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Rules test for the Rift's island layers (no engine needed: the engine is stubbed). Run from this folder:  lua5.4 rift_islands_test.lua
 local stub = setmetatable({}, { __index = function(t) return t end, __call = function(t) return t end })
 local real_G = _G

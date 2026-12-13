@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Blocks with a `model` (JSON / Bedrock / b3d) drawn as items: in the hand, on the hotbar, in the
 // inventory. The engine (EngineCore.h) installs the drawing; the UI files only call it.

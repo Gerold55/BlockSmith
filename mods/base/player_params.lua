@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- Player movement numbers. The engine moves players with a fixed algorithm (PlayerMovement.cpp: collision, swimming,
 -- stepping), but HOW FAST and HOW HIGH are data, set here. They are the engine's classic values, so nothing changes
 -- until you change them. The server's numbers are sent to every joined player, so everybody moves the same way.

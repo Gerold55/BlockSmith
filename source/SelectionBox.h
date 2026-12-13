@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A block's selection box (register_block / engine.override_block `selection_box`): the part of its cell that you can aim at
 // and that the outline is drawn around - a flower is picked by its stem, not by the whole empty cell around it.

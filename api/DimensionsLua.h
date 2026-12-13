@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // dimensions.register / get / list for every Lua state: the game's, the server's and each
 // world generator thread's (so a dimension's generate_chunk runs on the generator threads,

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Rift: a fractured dimension of floating islands, waterfalls and forgotten ruins (Craft & Ruin).
 --
 -- WHAT IS HERE

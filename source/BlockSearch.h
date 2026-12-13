@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // engine.find_blocks(x1, y1, z1, x2, y2, z2, name [, max]) - the search itself, shared by the game (api/modules/world_query.cpp)
 // and the dedicated server (server/ServerMain.cpp), so both answer the same way.

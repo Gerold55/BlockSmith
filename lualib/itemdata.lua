@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- itemdata.lua - a name, a description, and your own numbers on one item (not on all items of that kind).
 --
 -- Every stack of items can carry a little text: its "data". The tools API already keeps wear, enchantments and your own

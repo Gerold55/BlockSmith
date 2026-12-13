@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // engine.register_block(...) - shared by the game and the headless server, so both agree
 // on every block's properties (solid, transparent, walkable...). Movement prediction

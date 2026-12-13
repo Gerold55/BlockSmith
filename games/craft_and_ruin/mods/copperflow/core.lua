@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- copperflow/core.lua - the rules of Copperflow, with NO engine calls.
 --
 -- Copperflow is Craft & Ruin's own power system. It behaves like Minecraft's redstone where that is useful (power 0-15, wire

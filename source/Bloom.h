@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Bloom: bright parts of the picture glow into their surroundings (lamps, spotlights, beams,
 // lava, the sun). An option in Settings (off by default, and only where the graphics card can

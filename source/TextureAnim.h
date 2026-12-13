@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Animated textures (register_block's `animation`): the picture is a vertical strip of square
 // frames (top frame first), loaded into consecutive layers of the block texture array. This

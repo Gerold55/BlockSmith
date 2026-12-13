@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // UiDraw: what every piece of Lua UI drawing shares (Inventory.cpp draws rectangles and shapes,
 // main.cpp text, pictures and buttons), plus the per-frame input every Lua screen can read.

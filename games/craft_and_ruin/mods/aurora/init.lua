@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Aurora: now and then, on a clear night, an aurora over the land. The engine only draws it
 -- (sky.set_aurora); this mod decides which nights, where it's seen, and how it looks. Games
 -- change any of that with aurora.set_options, like weather.register.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """The Thornling (redesign after the concept sheet): model, animations, four variant textures, drop item pictures, spawn eggs.
 
 Run from this folder:  python3 thornling.py

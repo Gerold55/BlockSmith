@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 import random, json, math, os
 from PIL import Image
 OUT = "/tmp/bs/games/craft_and_ruin/mods/creatures"

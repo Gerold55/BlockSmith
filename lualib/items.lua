@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- items.lua - items as data: what an item is, what it does when eaten or worn, and what its tooltip says.
 --
 -- Before: an item was a block with no shape (engine.register_block), and food, armour and tooltips were three separate calls of the

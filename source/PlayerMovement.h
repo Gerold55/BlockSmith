@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Player movement as a pure function: the same input on the same world always gives the
 // same result. The client runs it to move instantly (prediction); the server runs it too

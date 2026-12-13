@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Leaf decay, like Minecraft: cut a tree down and its leaves fade away over the next few
 -- seconds, one by one. A leaf stays while a log is within 6 steps of it through other
 -- leaves; leaves a player places never decay.

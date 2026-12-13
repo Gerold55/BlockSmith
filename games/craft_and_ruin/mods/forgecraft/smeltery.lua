@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/smeltery.lua: the smeltery, the engine side (stage 2). The rules are in smeltery_core.lua / smeltery_data.lua (plain Lua, tested);
 -- this file has the blocks, the recipes, the controller, the fuel tanks, the drain and faucet, the casting table and basin, and the screen.
 -- See docs/guides/forgecraft.md ("Stage 2: the smeltery") for how to build and use it.

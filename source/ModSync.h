@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Server-provided mods: the mods a server runs, as a list of files with SHA-256 hashes, and the
 // checks that make a copy received from a server safe to store.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws the blacksmith mod's pictures (16x16): tools in five materials, ingots, diamond, furnace, anvil.
 Run from the mod folder:  python3 tools/make_textures.py   (needs Pillow). Colours are in MATERIALS: change them and run again."""
 from PIL import Image

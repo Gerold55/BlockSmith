@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- fire - animated flames. They light up their surroundings (light 15) and burn anyone standing
 -- in them (the survival mod's damage, if it's running). The picture is a strip of 8 frames.
 

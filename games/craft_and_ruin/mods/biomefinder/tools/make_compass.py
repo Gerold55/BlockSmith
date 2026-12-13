@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 # Draws textures/biome_compass.png (16x16): a brass case, a dark face, a red/white needle. Run: python3 make_compass.py
 from PIL import Image
 im = Image.new("RGBA", (16, 16), (0, 0, 0, 0))

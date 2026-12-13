@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- copperflow: Craft & Ruin's power mod. The RULES are in core.lua (no engine calls, tested on a fake world in tests/);
 -- this file does three things: (1) models and blocks, (2) the adapter W that binds the rules to the engine, (3) recipes,
 -- copper ore generation, load hooks and two commands. See docs/guides/copperflow.md for the player guide and the modder guide.

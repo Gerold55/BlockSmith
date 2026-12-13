@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Makes the scaffolding pictures (bamboo-style poles). Run from the mod folder: python3 tools/make_assets.py (needs Pillow)."""
 import os, random
 from PIL import Image

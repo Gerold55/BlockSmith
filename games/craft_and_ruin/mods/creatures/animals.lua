@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Land animals: pig, cow, golden apple cow, horse, polar bear.
 local C = creatures
 if not (entities and entities.register) then return end

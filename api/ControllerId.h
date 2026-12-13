@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Which controller is this? Worked out from the controller's SDL GUID (bus, vendor and product ids) and its name, so the
 // game can show the right button names, pick the right menu layout and only use features the controller really has.

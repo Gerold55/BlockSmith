@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- keybinds.lua — controls that game mods add to Settings > Controls
 -- ---------------------------------------------------------------------------
 -- A game mod registers a control and the player can change its key in Settings > Controls, under the

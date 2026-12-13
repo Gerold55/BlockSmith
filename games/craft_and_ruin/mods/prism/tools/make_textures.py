@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Prism Chasm textures (16x16 unless noted). Run: python3 make_textures.py   (Pillow). All procedural, seeded: re-running gives the same files."""
 import random, math, os
 from PIL import Image

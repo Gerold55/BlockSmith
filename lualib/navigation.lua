@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- navigation.lua - moving through air and water: the helpers the creatures mod grew, for every mod.
 --
 -- Walking mobs use the engine's path-finding (self:go_to). Things that fly (gravity = false) or swim need something simpler:

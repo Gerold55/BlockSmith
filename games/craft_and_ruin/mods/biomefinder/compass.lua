@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Biome Compass (item "biomefinder:compass"). Hold it and a dial appears at the top right of the screen:
 --   * the letters N E S W turn around the dial as you turn, so the top of the dial is where you are looking;
 --   * a coloured dot for the nearest spot of every biome around you: the direction on the dial, the distance as how far from the centre;

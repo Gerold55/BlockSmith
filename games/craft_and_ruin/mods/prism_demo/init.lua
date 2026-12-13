@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Prism Demo: a small example mod on top of `prism`. It shows how to build the Prism Chasm's structures on demand from another mod.
 --   /prismdemo open          a finished Light-Weaving Portal (sun-well) in the open, right in front of you. Out in the open it needs no mirrors and no shaft.
 --   /prismdemo buried        a buried portal room 14 blocks down with a Sun Magnifier on the surface above it (it has already burned the shaft)

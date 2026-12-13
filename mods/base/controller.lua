@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- controller.lua - the controller's pointer, and its settings (Settings > Controller)
 -- ---------------------------------------------------------------------------
 -- Game controller support itself is in the engine (engine.gamepad, api/Gamepad.h). This file:

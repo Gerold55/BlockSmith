@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- main_menu.lua — the title screen
 -- ---------------------------------------------------------------------------
 -- The engine does the heavy parts: it finds the games, loads their pictures, draws the rotating panorama behind

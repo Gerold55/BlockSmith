@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Breathing under water. Three things give you air back:
 --   * air-vent sponges (group air_source = 2): stand within 2 blocks of one
 --   * the diving bell (air_source = 4): within 4 blocks. Any block with  groups = { air_source = <radius> }  works the same way

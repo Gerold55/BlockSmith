@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // GroupsLua: the `groups` and `hardness` tables mods use (see docs/MODDING.md, "Block groups and hardness").
 // Part of the engine: installed before any mod loads, in the game and on the dedicated server. It also

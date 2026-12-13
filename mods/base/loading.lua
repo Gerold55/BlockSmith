@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- loading.lua — the loading screen
 -- ---------------------------------------------------------------------------
 -- Shown while a world opens, a server is joined or the spawn area builds. The engine draws the game's

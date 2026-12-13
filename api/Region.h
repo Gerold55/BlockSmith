@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A region: a box of blocks copied out of the world (their ids, metadata and block text), to
 // write back somewhere else, turn, mirror, keep for undo, or save as text (a schematic).

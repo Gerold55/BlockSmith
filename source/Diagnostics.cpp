@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Diagnostics.cpp - see Diagnostics.h
 #include "Diagnostics.h"
 #include "Version.h"

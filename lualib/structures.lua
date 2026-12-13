@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- structures.lua - buildings, ruins and villages: drawn as text or JSON, placed by hand or by the world generator.
 --
 -- A STRUCTURE is a template (the blocks) plus rules (where it may appear):

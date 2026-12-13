@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft: our parts-based tools. Stage 1 (this file): materials, parts and tool stats, and the forged tools themselves.
 -- See docs/guides/forgecraft.md. Stats live in core.lua (plain Lua); this file is the engine side.
 --

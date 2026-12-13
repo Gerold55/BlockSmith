@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- pvp.lua: the rules for players hitting players, in Lua. The ENGINE only does the hit detection and the checks (they
 -- are in the same dimension, within reach, not faster than engine.set_pvp{ min_interval }) and then calls your
 -- on_player_hit(attacker, victim, info). What happens next is up to the game; this library is a ready-made answer

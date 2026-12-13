@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Prism Chasm dimension ("prism:chasm"): a huge sunken cavern-sky world, Y 0..255 (Craft & Ruin, Dimension II).
 --
 --   y 226..255   the CEILING: carved limestone and travertine with long stalactites, pierced by round SUN-APERTURES (radius 8-11, one in a

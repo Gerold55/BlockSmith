@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Node timers, like Luanti's minetest.get_node_timer: a block runs its on_timer(pos, elapsed) callback some seconds from now.
 //   engine.start_block_timer(x, y, z, seconds)    (re)starts the timer of the block there
 //   engine.stop_block_timer(x, y, z)

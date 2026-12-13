@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/forge_ui.lua: the look the Forgecraft screens share (Tinkers'-style: a light grey panel, sunken slots, your inventory underneath).
 --   local fui = require("forge_ui")
 --   fui.form{ id, width = 11, height = 10, draw = function(D, f, state) ... end }   -- D draws in slot units, centred and scaled to fit

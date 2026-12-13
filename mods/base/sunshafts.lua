@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- Sun shafts (beams of sunlight in the air; lighting quality High). EVERY number of the look is set here, so a game or
 -- mod can change it without touching C++:  sky.set_sun_shafts{ air_scatter = 0.8, steps = 24 }
 -- Only the fields you give change; sky.get_sun_shafts() reads them back; sky.reset_sun_shafts() restores the engine's own.
@@ -23,10 +25,10 @@
 --   strength  0..2  overall amount (the world's mod usually sets this: sky.set_sun_shafts(0.5))
 if sky.set_sun_shafts then
   sky.set_sun_shafts{
-    strength = 0.5,
-    steps = 16, trace_steps = 24, trace_distance = 80, max_distance = 48, water_max_distance = 24,
+    strength = 0.8,
+    steps = 24, trace_steps = 32, trace_distance = 80, max_distance = 110, water_max_distance = 24,
     resolution_divisor = 2, blur = 1.5,
-    air_scatter = 0.6, air_scale = 0.08, air_base = 0.004, sky_gain = 0.012, ground_gain = 0.03,
+    air_scatter = 0.72, air_scale = 0.16, air_base = 0.004, sky_gain = 0.022, ground_gain = 0.05,
     water_scatter = 0.35, water_scale = 0.08, water_base = 0.03, water_gain = 16,
     water_depth_fade = 0.4, water_travel_fade = 0.8,
     water_color = { 0.55, 0.9, 1.0 }, water_absorb = { 0.16, 0.06, 0.045 },

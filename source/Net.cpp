@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // enet includes <windows.h> on Windows; keep it from defining min/max/near/far macros.
 #ifdef _WIN32
 #  ifndef NOMINMAX

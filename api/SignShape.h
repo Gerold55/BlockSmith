@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Signs (blocks registered with pattern = "sign" or "wall_sign"): a board, on a post or against a
 // wall, with text on both faces (the block's BlockText, ChunkData.h). Where the board is comes

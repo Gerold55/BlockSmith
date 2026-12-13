@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Reef skiff and raft: boats for the open sea, made with the transport mod's boat code (same controls: right-click water to launch, right-click
 -- to board, W forward, Shift to leave). Different look; the model is the oak boat's hull recoloured (tools/fauna.py). A new hull shape is a
 -- new tools/ model away.

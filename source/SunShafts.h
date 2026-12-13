@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Sun shafts: beams of sunlight in the air where it gets past leaves, branches and edges
 // (lighting quality High). For each pixel, the view ray is walked a short way into the scene
@@ -18,19 +20,19 @@ class VoxelVolume;
 
 struct SunShaftParams {
     // quality / cost
-    float steps = 16;               // samples along each view ray (1..64)
-    float traceSteps = 24;          // blocks stepped through on each ray toward the sun (1..96)
+    float steps = 24;               // samples along each view ray (1..64)
+    float traceSteps = 32;          // blocks stepped through on each ray toward the sun (1..96)
     float traceDistance = 80;       // how far toward the sun the shade check reaches, blocks
-    float maxDistance = 48;         // how far into the air the beams are looked for, blocks
+    float maxDistance = 110;         // how far into the air the beams are looked for, blocks
     float waterMaxDistance = 24;    // the same under water (you can't see far)
     float resolutionDivisor = 2;    // glow drawn at 1/n of the screen size (1 = full, 2 = half, 4 = quarter)
     float blur = 1.5f;              // softness of the upscale, in glow pixels (0.5..4)
     // air
-    float airScatter = 0.6f;        // 0..0.95: how much light scatters forward (toward the sun) instead of evenly
-    float airScale = 0.08f;         // strength of the forward scatter
+    float airScatter = 0.72f;        // 0..0.95: how much light scatters forward (toward the sun) instead of evenly
+    float airScale = 0.16f;         // strength of the forward scatter
     float airBase = 0.004f;         // the even glow in the air that is always there
-    float skyGain = 0.012f;         // overall brightness looking at open sky
-    float groundGain = 0.03f;       // overall brightness looking at the ground / blocks
+    float skyGain = 0.022f;         // overall brightness looking at open sky
+    float groundGain = 0.05f;       // overall brightness looking at the ground / blocks
     // water
     float waterScatter = 0.35f;
     float waterScale = 0.08f;       // strength of the forward scatter in water

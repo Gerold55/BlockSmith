@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Beds: two blocks long, sleep through the night, and a respawn point - like Minecraft's.
 --
 --   * Place one (right-click a block's top): the foot goes where you aim, the head one block ahead, the way you

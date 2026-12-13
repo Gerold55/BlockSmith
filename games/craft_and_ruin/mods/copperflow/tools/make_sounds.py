@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Synthesises the six note block instruments (deterministic). Needs ffmpeg for the .ogg. Run: python3 make_sounds.py
 Each sample is played at pitch 2^((note-12)/12), so note 12 is the sample as written (F#4-ish for the harp)."""
 import math, os, random, struct, subprocess, tempfile, wave

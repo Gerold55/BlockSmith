@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // The order mods run in, the same in the game and on the dedicated server:
 //   1. global mods (mods/) before the game's mods (games/<game>/mods/)

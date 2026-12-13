@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Effects for Craft & Ruin. Every effect is `effects.register(id, {...})`; the ones here need no engine support, only the hooks below.
 -- Apply them with  effects.apply(name, "night_vision", { duration = 120, level = 1 })  or the /effect command.
 -- Ids are short ("strength") and also answer to "magic:strength".

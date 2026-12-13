@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Render profiler: tells apart the two usual reasons for stutter in a voxel game.
 //   CPU:  chunk meshing / uploading spikes (they run on the main thread, a few chunks per frame)

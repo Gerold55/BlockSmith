@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- core_blocks/block_props.lua: hardness, digging tool and groups for Craft & Ruin's blocks, in one place.
 -- Loaded by the last line of init.lua, after every block is registered. Edit the numbers here.
 --

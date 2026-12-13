@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- What the sunken ruins hold. Change it from any mod: loot.add_entry("reef:chests/salvage", { item = "...", weight = 5 })
 if not (loot and loot.register) then return end
 loot.register("reef:chests/salvage", { pools = {

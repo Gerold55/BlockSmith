@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- player_list.lua - Player list shown at the top of the screen while Tab is held
 -- ---------------------------------------------------------------------------
 -- The key can be changed in Settings > Controls ("List Players"). Everything is editable.

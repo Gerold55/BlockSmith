@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Aether Jelly-Drifter: a translucent bell with a glowing Rift core, stinging crystal tentacles and a few floating satellites, drifting
 -- through the Rift and its floating islands. It hovers and pulses (the bell squeezes, it surges forward, then drifts).
 --

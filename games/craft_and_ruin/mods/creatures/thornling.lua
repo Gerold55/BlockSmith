@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Thornling: a lost guardian of the wilds, a withered tree-skeleton wrapped in vines that shoots thorn arrows. It keeps its
 -- distance (backs off when you close in, creeps up when you're far), stops to draw its bow and shoots. Comes out in the dark.
 -- Four variants share one model and one brain (the VARIANTS table below; add your own the same way):

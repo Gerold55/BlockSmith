@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- recipes.lua - every recipe of the game, in one place, independent of any crafting screen.
 --
 -- This module only KNOWS recipes. A crafting screen (the survival mod's, or one of your own) asks it what a grid makes.

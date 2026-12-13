@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Block shapes and rotation, shared by the mesher (drawing), PlayerMovement and the entities
 // (collision, also on the server) and the raycast (what you're pointing at), so all of them

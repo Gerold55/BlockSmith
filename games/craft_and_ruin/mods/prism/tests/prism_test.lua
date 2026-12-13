@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Run: lua5.4 prism_test.lua   (stubs the engine; generates some chunks and checks the rules of the land)
 local ids, names = {}, {}
 local function id(n) if not ids[n] then ids[n] = (#names) + 1; names[#names + 1] = n end return ids[n] end

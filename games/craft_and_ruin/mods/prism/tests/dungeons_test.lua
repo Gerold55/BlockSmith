@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Run: lua5.4 dungeons_test.lua   (the JSON dungeon format: validation, building, palettes, the example file)
 dofile("../dungeons.lua")
 local D = PRISM.dungeons

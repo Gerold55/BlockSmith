@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // What Lua can ask about the mods that are running:  engine._mod_info() -> array of
 //   { name, path, layer = "base"|"game"|"mod", version, title, author, description, order,

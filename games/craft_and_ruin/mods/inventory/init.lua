@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- init.lua - Central Engine Entry Point & Script Loader
 print("[Lua] Initializing Voxel Engine Lua Environment...")
 

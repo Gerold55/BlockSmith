@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws The Rift's 16x16 textures (deterministic). Run: python3 make_textures.py  (writes ../textures/*.png)"""
 import os, zlib
 from PIL import Image

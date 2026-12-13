@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Game controller support (GLFW's gamepad API: Xbox, PlayStation, Switch Pro and anything SDL knows about).
 //

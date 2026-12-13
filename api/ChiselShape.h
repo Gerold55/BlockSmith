@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Chiseled blocks: a block whose shape is an 8 x 8 x 8 grid of small cubes ("bits"), each empty or made of some
 // material (another block's name). Mods build tools like Chisel & Bits on this: a chisel removes bits, a bit adds one.

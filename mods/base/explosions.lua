@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- explosions.lua: explosions that can be attached to any block or item. Part of the base mod.
 --
 -- An EXPLOSION is a blast with a power (its radius in blocks), that can break blocks, set fires,

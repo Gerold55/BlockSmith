@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 from lib import *
 
 def eyes(base, y, xs, col=(30,24,24), face="north"):

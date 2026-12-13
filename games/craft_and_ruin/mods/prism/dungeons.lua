@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- dungeons.lua: overworld dungeons for the Prism mod, as DATA (JSON or a Lua table) or as a Lua builder function.
 -- Docs: docs/guides/prism.md, "Adding dungeons (JSON)".  Example: dungeons/moss_crypt.json.   Test: tests/dungeons_test.lua
 --

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- signs.lua: signs any game can have - placed on the ground (turned toward you, in 16 steps) or
 -- on a wall, with text on the front and the back, edited in a little screen. Part of the base mod.
 --

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The deep ocean: what the Verdigris Reef puts on the sea floor. A world-generator stage (terrain.register_stage) that runs once per chunk
 -- after the standard ones. Everything is built INSIDE its chunk, so nothing depends on the order chunks are made in.
 --   * every deep chunk: abyssal kelp forests, air-vent sponges, little coral tufts, barnacle outcrops (some with pearl geodes)

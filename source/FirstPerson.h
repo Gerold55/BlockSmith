@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // The first-person view of your hand: the block or item you're holding at the bottom of the
 // screen (right hand, or left for left-handed players), or your arm when the hand is empty.

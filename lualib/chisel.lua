@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- chisel.lua - sub-block shapes: every block can be cut into an 8 x 8 x 8 grid of small cubes ("bits"), each one empty or made of
 -- some material (another block). The base of mods like Chisel & Bits: a chisel removes bits, a "bit" item puts one back.
 --

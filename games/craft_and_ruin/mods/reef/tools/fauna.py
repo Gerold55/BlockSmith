@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Reef fauna: Abyssal Tide-Glider, Deep Jelly-Drifter, Sunken Reef Guardian (models, textures, animations) and the skiff/raft art.
 Run:  python3 fauna.py   (needs Pillow; uses the creatures mod's tools/lib.py Model class)
 Entity textures draw alpha as on/off, so the jelly's bell is a frosted lattice, not a smooth see-through colour."""

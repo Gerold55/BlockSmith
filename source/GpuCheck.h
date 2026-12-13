@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // What this computer's graphics card can do, worked out once at startup, so Settings only offers
 // what won't overload it: options it can't run are greyed out there with the reason, and the

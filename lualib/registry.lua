@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- registry.lua - one way to register, find and list anything a mod adds.
 --
 --   local items = registry.kind("example:item")        -- a registry for one kind of thing (made once, shared by every mod)

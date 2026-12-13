@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- legacy_prompt.lua - "Join without encryption?" for older servers
 -- ---------------------------------------------------------------------------
 -- BlockSmith encrypts every multiplayer connection. A server older than that cannot answer the encrypted handshake.

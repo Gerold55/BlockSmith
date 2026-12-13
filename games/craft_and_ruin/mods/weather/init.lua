@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Weather: decides the weather and makes it look right. The engine only draws effects
 -- (sky.set_precipitation, set_sky_tint, set_light, flash...); everything about WHICH
 -- weather, WHEN and HOW it changes is here, so games and mods can change any of it.

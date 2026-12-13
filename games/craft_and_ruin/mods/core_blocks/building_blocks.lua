@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Building blocks: slabs and stairs of every plank and stone, and signs (the base mod's
 -- signs library). The engine does their shapes, placing, corners and waterlogging.
 

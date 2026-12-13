@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- animsync.lua: sounds and effects that stay in step with an animated block picture.
 --
 --   local animsync = require("animsync")

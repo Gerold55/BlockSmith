@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws the Iron Bars textures and the inventory pictures of fences, gates, walls and bars (run from this folder)."""
 # NOTE: some core_blocks textures have a bad colour-profile chunk Pillow refuses: re-save them first, e.g. `convert x.png /tmp/ftex/x.png`.
 from PIL import Image, ImageDraw

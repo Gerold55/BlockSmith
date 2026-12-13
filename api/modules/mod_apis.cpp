@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // APIs that mods offer each other, without a global-variable free-for-all:
 //   engine.register_api("mymod", { ... }, "what it is")    -> true; the table is what other mods get
 //   engine.get_api("mymod")                               -> that table, or nil if no such mod / API

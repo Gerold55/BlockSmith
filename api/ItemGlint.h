@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // ItemGlint: the enchantment shimmer (Minecraft's "glint") - a moving, coloured sheen over an item's picture. The ENGINE draws it
 // (in the hotbar, in the inventory icons, on the item in your hand); WHICH items shimmer is the game's decision, in Lua:

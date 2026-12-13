@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- plants - the vegetation that isn't a full block:
 --   on land:   tall grass, large fern, rose bush, peony, lilac and sunflower (two blocks tall),
 --              fern, short grass, saplings and every flower (one block)

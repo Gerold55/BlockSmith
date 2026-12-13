@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Blocks, items and recipes of the Prism Chasm. (Runs in the world generator too, which needs the block ids.)
 -- Picture files are prism_<name>.png, made by tools/make_textures.py.
 local function box(from, to, faces) return { from = from, to = to, faces = faces } end

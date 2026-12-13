@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Particles (part of Craft & Ruin's core blocks): Minecraft-style particle pictures (in
 -- core_blocks/textures/), and the little effects blocks make by themselves.
 --

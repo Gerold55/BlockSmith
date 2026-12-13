@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Blocks drawn from a model (register_block `model`): the part of the cell the model fills is what you aim at and what
 // the outline is drawn around. The engine measures the model the first time it is drawn; a `selection_box` set by the

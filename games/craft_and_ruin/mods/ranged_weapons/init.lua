@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- ranged_weapons: things to throw, shoot and cast, made with the base mod's ranged.lua (docs/guides/ranged.md).
 --
 --   snowball      right-click throws it (it must be a snowball item from the snow mod). A tiny sting and a shove.

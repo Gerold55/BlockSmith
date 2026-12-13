@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Client-side drawing of a World: keeps one ChunkMesh per loaded chunk, rebuilds meshes
 // when the world reports a chunk changed, uploads them, fades new chunks in and draws

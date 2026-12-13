@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Sunken Prism Vault: an overworld dungeon (the way to the Prism Chasm).  Docs: docs/guides/prism.md, "The Sunken Prism Vault".
 --   surface  a ring of broken limestone pillars round a dark stair-pit
 --   stair    a 3-wide stair down (10 steps) into the Refraction Atrium

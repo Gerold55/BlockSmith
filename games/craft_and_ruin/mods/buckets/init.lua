@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Buckets: right-click a fluid source with an empty bucket to scoop it up, right-click
 -- with a full bucket to pour it out again. Works like Minecraft's buckets:
 --   * only full (source) blocks can be picked up, flowing fluid can't

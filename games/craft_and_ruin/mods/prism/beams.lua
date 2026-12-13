@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Light rays for the Prism Chasm and the Sunken Prism Vault: a Sun Lens fires a visible ray along the ground; Bronze Mirrors bend it 90 degrees
 -- (right-click to flip "/" <-> "\"); a Prism Splitter sends it on and out both sides; a Sun Seal that a ray reaches glows and opens the Vault Gates
 -- nearby. The ray is made of real blocks (prism:ray_x / ray_z / ray_xz, glowing), so it is lit, saved and seen by everyone.

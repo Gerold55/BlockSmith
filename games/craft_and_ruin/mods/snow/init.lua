@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- snow: Minecraft's snow, built on the engine's "layers" block pattern and lualib/layers.lua.
 --
 --   snow            1-8 layers, each 1/8 of a block. Walk through one, climb a block-high pile. Click the top of a

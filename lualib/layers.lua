@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- layers.lua - layered blocks (snow, and anything like it) for every mod.
 --
 --   local layers = require("layers")

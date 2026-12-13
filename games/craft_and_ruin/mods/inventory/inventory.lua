@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- inventory.lua — Creative Inventory
 -- ---------------------------------------------------------------------------
 -- A category sidebar on the left; a search box, grid / list view and pages on top; the items

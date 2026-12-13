@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Glass (Craft & Ruin). Smelt sand in a furnace to get it (blacksmith mod: sand -> glass).
 --
 -- The picture is a thin frame with a clear middle. With Settings > Video > "Connected Glass" ON the engine draws

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/forgecraft_core.lua: the numbers. No engine here (plain Lua), so it can be tested alone (tests/forgecraft_test.lua).
 --
 -- A tool is three parts: a HEAD (what hits: pickaxe head, axe head, shovel head, sword blade), a HANDLE and a BINDING.

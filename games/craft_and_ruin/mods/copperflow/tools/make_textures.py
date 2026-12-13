@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws every Copperflow texture (16x16 PNG) into ../textures. Run:  python3 make_textures.py
 Palette: copper (orange-brown), verdigris (green patina) for 'on', dark slate for bodies. 16 channel colours."""
 import os

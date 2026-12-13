@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- ranged.lua: things you throw, shoot and cast - snowballs, arrows from a bow, a fishing rod. Part of the base mod.
 --
 -- The flight is a physics body (lualib/physics.lua): gravity, drag, hits against the real blocks, arrows that point along

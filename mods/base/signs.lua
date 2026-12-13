@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- signs.lua: signs any game can have - placed on the ground (turned toward you, in 16 steps) or
 -- on a wall, with text on the front and the back, edited in a little screen. Part of the base mod.
 --

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- crafts.lua: one list of every recipe in the game, whichever mod owns it.
 --
 --   local crafts = require("crafts")

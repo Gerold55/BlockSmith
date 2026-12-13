@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- blacksmith: smelting, the furnace, the basic tools and the anvil that forges the better ones. (Stage 1 of the blacksmith mod;
 -- see docs/guides/blacksmith.md for the whole picture, the API for other mods, and what comes next: repair, strengthening, enchanting.)
 --

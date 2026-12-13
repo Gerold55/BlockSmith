@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Prism Chasm (Craft & Ruin): Dimension II. A sunken luminous wilderness under a ceiling of sun-apertures, reached through the Light-Weaving Portal,
 -- a sunken 5x5 sun-well you dig, line with limestone and bronze, and ignite with a Prism Focus Lens.
 --   blocks.lua     the palette: stones, glass, living materials, crystals, pylons, the lens pedestal, the portal block; recipes

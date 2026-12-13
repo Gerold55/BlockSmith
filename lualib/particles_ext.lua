@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- particles_ext.lua - named particle types, and particles from the server.
 --
 -- The engine already draws particles in each player's game (particles.spawn / add_spawner, see the modding guide). This adds:

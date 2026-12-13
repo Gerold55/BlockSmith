@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- settings_menu.lua - Settings screen (title screen "Settings", or pause menu "Options...")
 -- ---------------------------------------------------------------------------
 -- A card in the middle of the screen: categories down the left, their settings on the right.

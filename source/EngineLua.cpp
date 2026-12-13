@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
 #include <chrono>
@@ -885,7 +887,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             t["water_absorb"] = vec(g_SunShaftParams.waterAbsorb);
             return t;
         };
-        skyTable["reset_sun_shafts"] = []() { g_SunShaftParams = SunShaftParams{}; g_SunShaftStrength = 0.5f; };
+        skyTable["reset_sun_shafts"] = []() { g_SunShaftParams = SunShaftParams{}; g_SunShaftStrength = 0.8f; };
         skyTable["get_bloom"] = []() {
             return std::make_tuple(g_BloomOn && g_GpuCaps.bloom, g_BloomStrength, g_BloomThreshold);
         };

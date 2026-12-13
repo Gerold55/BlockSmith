@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // 3D models for entities: Bedrock-style .json geometry, Blockbench project files (.bbmodel: the
 // file Blockbench saves, with its textures and animations inside) and Blitz3D .b3d meshes (the

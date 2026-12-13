@@ -110,3 +110,10 @@ Lighting Quality also picks how the finished picture is graded (`source/BlockSmi
 | Soft highlight shoulder, vignette | - | light | stronger |
 
 Bloom, sun shafts, filmic and water reflections stay separate settings (High's preset turns them all on).
+
+## Far land, sun beams and water (Lighting High)
+
+- **Distance pop-in fixed:** the traced shadows *and* the corner darkening (traced ambient occlusion) now fade out together between 92 and 110 blocks (the 256-block light volume always covers at least 112 blocks around you). Before, the corner darkening cut off abruptly at the edge of the volume and the shadows faded earlier, so far land looked flat and "switched on" as you walked up to it.
+- **Sun beams:** default look is stronger and reaches much further (`max_distance` 48 -> 110 blocks, `strength` 0.5 -> 0.8, more scatter and gain). Games still tune it with `sky.set_sun_shafts{...}`.
+- **Water mirror:** with Water Reflections on, water is calmer (waves 45%) and reflects at more angles (Fresnel 0.08 + 0.92*(1-cos)^3) at up to 97%, so a lake shows a sharp picture of the trees and shore. The picture comes from the screen, so what is off-screen is not reflected (the sky is used there).
+

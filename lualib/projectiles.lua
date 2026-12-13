@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- projectiles.lua - arrows, fireballs, snowballs: an entity that flies, hits something, and says so.
 --
 --   projectiles.register("mymod:arrow", {

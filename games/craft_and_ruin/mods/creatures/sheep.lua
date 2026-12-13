@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Sheep and wool.
 --   * wool_<colour> blocks in sixteen colours (also what beds are crafted from).
 --   * sheep:<colour> mobs (models/sheep.geo.json + sheep.animation.json, textures/sheep_<colour>.png). Mostly white,

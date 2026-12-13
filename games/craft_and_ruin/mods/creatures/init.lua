@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Creatures: animals, sea life, insects, a monster with a bow, and villagers who build their own towns.
 --   * models/<name>.geo.json + <name>.animation.json, textures/ (made by the generator scripts, Bedrock style)
 --   * lib.lua (helpers), items.lua (meat, leather, shears, spawn eggs), animals.lua, air.lua, water.lua,

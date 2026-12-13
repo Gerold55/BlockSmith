@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 """Chat no longer draws over the creative inventory (or a mod's inventory screen).
 
   python apply_chat_layer.py <path to main.cpp  (or the folder that has it)>

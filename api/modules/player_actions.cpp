@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // The player, for mods.
 //   engine.dig_block(x, y, z)   dug in the next frame the way the player's own digging does it: drops, tool wear
 //                               (on_block_broken), hunger (on_dig_block), particles and sound. Creative: it just breaks.

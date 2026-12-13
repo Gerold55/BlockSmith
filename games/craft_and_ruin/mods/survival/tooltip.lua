@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- survival/tooltip.lua - item tooltips like Minecraft's: the name (coloured by rarity), enchantments, then what the item does
 -- ("When in Main Hand: 7 Attack Damage, 1.6 Attack Speed", "When on Body: +6 Armor") and "Durability: 120 / 250".
 --

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Hearthfolk: villagers who run a town.
 --
 --   * A group of Hearthfolk that finds itself on open ground founds a village (a centre, a stockpile, a plan).

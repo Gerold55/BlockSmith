@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Craft & Ruin farming: Minecraft's farming, plus a scythe that replants.
 --
 --   Hoes (wooden, stone): right-click grass or dirt with air above it -> farmland

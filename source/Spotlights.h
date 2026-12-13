@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Spotlights: stage lights for mods (Lua: lights.*). Each has a position, the way it points,
 // a colour and dimmer, a beam angle with a soft edge, a range, a strobe and a gobo (a picture

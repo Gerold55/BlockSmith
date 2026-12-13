@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- effects.lua - status effects (speed, regeneration, poison, your own) for players.
 --
 -- An effect is a plain table. You register it once, then apply it to a player for some seconds:

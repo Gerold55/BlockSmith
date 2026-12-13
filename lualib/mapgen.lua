@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- mapgen.lua - a world generator made of registrations: noises, climate parameters, terrain shapers, biomes, decorations.
 --
 -- Nothing about the terrain is built in. The engine gives you smooth noise (noise.new, in C++); this library gives you the

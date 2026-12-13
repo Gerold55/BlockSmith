@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- entity_ext.lua - two small upgrades for every entity (mob), loaded by the base mod:
 --
 --   self.data      a table that belongs to this one mob and is SAVED with the world (numbers, text, booleans, lists, tables).

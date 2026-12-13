@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/tool_station.lua: the tool station's screen. Choose a tool, click a head, a handle and a binding in your inventory, read what the tool will be,
 -- click it to build. The three parts are only taken from you when you click the finished tool.
 local F = forgecraft

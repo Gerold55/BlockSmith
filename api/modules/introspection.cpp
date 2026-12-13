@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Asking the engine what it can do (so a mod can use a function when it is there, and say so when it is not).
 //   engine.api_version               "2"
 //   engine.api_modules()             -> { module_name = { "function", ... }, ... }  what each engine module added

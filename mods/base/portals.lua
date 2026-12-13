@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- portals.lua: an API for portals between dimensions (Dimensions.h). Part of the base mod.
 -- Nothing about how a portal works is fixed: its frame, which way it faces, where it takes you,
 -- whether it links to a portal at the other end or builds one, how long you stand in it, who may

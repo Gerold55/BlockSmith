@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- lang.lua - language support (translations)
 -- ---------------------------------------------------------------------------
 -- Everything players read can be translated: the engine's own menus (the languages that ship in

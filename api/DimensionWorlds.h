@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // The worlds of a world's dimensions (Dimensions.h), on whoever runs the world: the dedicated
 // server, or the game in singleplayer / when hosting. Like Minecraft, a dimension is loaded

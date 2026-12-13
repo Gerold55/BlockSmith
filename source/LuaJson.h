@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // LuaJson.h: a Lua table as JSON text. Models written in a mod's code (a block's `model = { ... }`,
 // engine.register_model) are turned into the same JSON a model file holds, so one loader reads both.

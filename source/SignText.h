@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Text on signs (and any block with text whose pattern is "sign" / "wall_sign"), drawn in the
 // world with the game's font: each side's lines centred on that face of the board (SignShape.h),

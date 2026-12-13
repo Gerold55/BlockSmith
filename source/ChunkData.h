@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A chunk's blocks and metadata - no graphics. Used by the world, saving, world generation
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.

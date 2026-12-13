@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- loot.lua - what blocks, mobs and chests give you, in one place.
 --
 -- The short ways (these keep working exactly as before - nothing to migrate):

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Run: lua5.4 vault_test.lua   (the pure voxel builder: shape rules of the dungeon)
 dofile("../vault.lua")
 local V = PRISM.vault

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- world_select.lua - the Singleplayer page: your worlds, and creating / deleting them
 -- ---------------------------------------------------------------------------
 -- A card over the title screen's panorama:

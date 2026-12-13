@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws the tool part pictures: part_<kind>_<material>.png (6 shapes x 10 materials), cast_<kind>.png and the two station blocks.
 Run from this folder:  python3 make_part_textures.py   (needs Pillow). Colours are the materials' own (see forgecraft_materials.lua)."""
 from PIL import Image

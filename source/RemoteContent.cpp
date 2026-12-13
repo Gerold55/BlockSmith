@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // RemoteContent: see RemoteContent.h. Data only - nothing downloaded is ever run.
 #include "RemoteContent.h"
 #include "SafeReplace.h"

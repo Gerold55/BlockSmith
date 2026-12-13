@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- Cloud looks: the weather looks the clouds fade to with clouds.set_weather(name, seconds).
 -- The engine has NONE built in any more: every look is data registered here, so a game or mod can change,
 -- replace or add one (register the same name again) without touching C++.

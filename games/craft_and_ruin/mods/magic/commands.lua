@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- /effect give <effect> [seconds] [level] [player]    /effect clear [effect] [player]    /effect list
 -- /effects                                            what is on you now
 -- /enchant <name> [level]    /enchant list    /enchant clear      (the tool in your hand)

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // PlayStation 5 DualSense: vibration, adaptive triggers, light bar and player LEDs, by talking to the controller
 // directly over HID (GLFW only reads its buttons). No libraries: on Windows it uses the system's HID API, loaded on

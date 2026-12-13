@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Blocks and items of the reef. (Runs in the world generator too, which needs the block ids.)
 local function solid(name, desc, tex, extra)
     local p = { description = desc, hardness = 2.0, tool = "pickaxe", behavior = "solid", transparent = false, walkable = true }

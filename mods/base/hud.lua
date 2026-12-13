@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- hud.lua: on-screen HUD pieces a server (or your own game) shows to players - timers,
 -- scoreboards, titles, boss bars, an action bar line, text and pictures - for minigames and
 -- servers. Part of the base mod, so it's in every game and on every server.

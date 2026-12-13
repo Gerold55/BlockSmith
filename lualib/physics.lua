@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- physics.lua: free physical bodies for mods (thrown props, rolling barrels, falling debris, bouncing balls...).
 --
 -- A body is a box with a position, a velocity and some material numbers. The engine moves it through the real

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- mods_menu.lua - "Mods" screen from the title screen
 -- ---------------------------------------------------------------------------
 -- Lists every mod found in the mod folders, with details for the selected one: its logo, a

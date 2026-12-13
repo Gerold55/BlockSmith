@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- villages.lua - villages that are already there when you find them.
 --
 -- The buildings are templates (structures/*.json and Lua tables below); the village is one `structures.register_village`

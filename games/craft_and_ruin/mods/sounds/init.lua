@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Default sounds: footsteps, digging, breaking and placing for every block, by material.
 --
 -- Blocks registered with their own `sounds = {...}` keep them. Everything else gets a set

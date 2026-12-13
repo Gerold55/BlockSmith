@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Controls of your own, in Settings > Controls ("Other").
 //   engine.register_keybind(id, label, default_key) -> true   id: a-z, 0-9, _ (up to 32); default_key: a GLFW key code
 //                                                             (96 = `, 82 = R); calling it again changes the label

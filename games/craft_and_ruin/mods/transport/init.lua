@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Transport (Craft & Ruin): boats, minecarts, rails.
 --
 -- BOATS       Right-click water with a boat to put it down. Right-click the boat to get in. The mouse steers, W goes forward,

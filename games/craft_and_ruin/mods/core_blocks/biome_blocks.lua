@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 print("[Craft & Ruin] Registering biome block types...")
 
 -- Blocks for Craft & Ruin's biomes (terrain_gen/mapgen.lua places them): taiga and jungle trees,

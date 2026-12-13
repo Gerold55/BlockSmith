@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- server_manager.lua - "My Servers": set up and run dedicated servers from the game
 -- ---------------------------------------------------------------------------
 -- Opened from Multiplayer > My Servers. Each server is a folder servers/<name>/ with its

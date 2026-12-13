@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Makes transport's pictures and models: boats (6 woods), the minecart, rails and their item pictures.
 Run from this mod's folder: python3 tools/make_assets.py   (needs Pillow; reuses creatures/tools/lib.py for the model writer)"""
 import sys, os, random

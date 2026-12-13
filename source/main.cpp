@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // main.cpp: the window, sessions (mod loading and reloading) and the main loop.
 // The shared state is in EngineCore.h; the Lua API is in EngineLua.cpp.
 #define BLOCKSMITH_MAIN_TU
@@ -2654,8 +2656,8 @@ int main(int argc, char** argv) {
                     g_Voxels.bind(rhi::ProgramView(shaderProgram), 3, g_LightQuality > 0);
                     rhi::ProgramView(shaderProgram).setInt("u_TraceSteps", g_LightQuality >= 2 ? 96 : 48);
                     rhi::ProgramView(shaderProgram).setInt("u_SunSteps", g_LightQuality >= 2 ? 80 : g_LightQuality == 1 ? 40 : 0);
-                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeStart", g_LightQuality > 0 ? 80.0f : 44.0f);
-                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeEnd", g_LightQuality > 0 ? 96.0f : 58.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeStart", g_LightQuality > 0 ? 92.0f : 44.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeEnd", g_LightQuality > 0 ? 110.0f : 58.0f);
                     rhi::ProgramView(shaderProgram).setInt("u_Filmic", g_FilmicOn ? 1 : 0);
                     // (the reflection samplers live on their own units, even when unused: two
                     // sampler types may not share a unit)

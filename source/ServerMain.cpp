@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // BlockSmithServer - the BlockSmith engine's dedicated (headless) multiplayer server, for any game made with it.
 //
 // No window, no graphics card: it loads a game's mods, opens a world, and runs it at a

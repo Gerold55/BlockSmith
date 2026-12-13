@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Village homes (Craft & Ruin): the house designs the Hearthfolk builders choose from, and the order they build them in.
 --
 -- The designs are JSON FILES in creatures/homes/ (cottage, duplex, lodge, stilt, cavern, sanctum): open one and change it, or drop in a

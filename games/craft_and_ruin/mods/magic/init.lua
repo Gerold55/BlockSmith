@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Magic (Craft & Ruin): status effects, enchantments and the commands for them.
 --
 --   effects.lua   night vision, strength, weakness, resistance, fire resistance, water breathing, invisibility, hunger, saturation,

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """The Aether Jelly-Drifter (concept sheet): model, animations, texture, three drop pictures, three spawn eggs.
 
 Run:  python3 jelly.py        (needs Pillow; borrows the Model helper from ../../creatures/tools/lib.py)

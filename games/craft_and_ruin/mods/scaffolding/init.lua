@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Scaffolding (Craft & Ruin): a light building frame you can climb and stack, and a small climbing library.
 --
 -- SCAFFOLDING   Craft 6 sticks + 1 string -> 6 scaffolding. Place one, then keep placing on top of it (or on its side) to build

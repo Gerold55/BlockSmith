@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Hearthfolk villagers, second generation: articulated limbs (shoulder + elbow, hip + knee), hair, clothes, tools and headwear per profession.
 
     python3 villagers2.py            writes models/villager_<job>_<skin>.geo.json, textures/villager_<job>_<skin>.png and models/villager.animation.json

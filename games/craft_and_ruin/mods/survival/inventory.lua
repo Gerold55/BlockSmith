@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Survival inventory, drawn on the game's inventory picture (textures/survival_inventory.png):
 --   8 equipment slots   pet, head, left glove, chest, right glove, feet, legs, backpack
 --   2x2 crafting grid   with its output slot (recipes from survival.register_craft)

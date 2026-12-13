@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Verdigris Reef (Craft & Ruin): the deep ocean expansion.
 --
 --   blocks.lua    verdigris masonry, bioluminescent star coral (+4 colours), deepslate barnacle stone, pearl geodes, air-vent sponges,

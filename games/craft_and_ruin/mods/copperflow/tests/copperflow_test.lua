@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Rules test for copperflow/core.lua on a fake world. Run from this folder:  lua copperflow_test.lua
 package.path = "../?.lua;" .. package.path
 local C = dofile("../core.lua")

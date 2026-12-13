@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Client-side drawable mesh for one chunk, built from its ChunkData.
 // Holds no block data itself - the world (ChunkData) is the single source of truth.

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- advancements.lua - the advancement (achievement) API
 -- ---------------------------------------------------------------------------
 -- An advancement is a goal with a title, an icon and one or more CRITERIA. A criterion is

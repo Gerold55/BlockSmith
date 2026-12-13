@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // VkShaderTable.h - the data types of the compiled-shader table that tools/vulkan_shaders.py generates (rhi/vulkan/ShaderBlobs.h).
 // Header-only and tiny, so Rhi.h can include it everywhere; the big generated table is included by one file only (main.cpp).
 #pragma once

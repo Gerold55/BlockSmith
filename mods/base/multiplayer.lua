@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- multiplayer.lua - the Multiplayer page: your servers, games on your network, joining
 -- ---------------------------------------------------------------------------
 -- A card over the title screen's panorama, in the same style as Singleplayer and Settings:

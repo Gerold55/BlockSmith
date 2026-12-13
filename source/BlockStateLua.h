@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Block states for Lua (BlockShape.h): how a block is turned, a slab's half, stairs' facing and
 // corner, waterlogging - the same in the game and on the dedicated server.

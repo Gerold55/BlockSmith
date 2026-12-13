@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Block updates for Lua: how a block finds out that something next to it changed, and how a block asks to be woken later.
 // The primitives a power / pipe / "bud" mod is built from - the engine itself has no redstone.

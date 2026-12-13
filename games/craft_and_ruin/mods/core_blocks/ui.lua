@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 print("[Craft & Ruin] Configuring enlarged hotbar UI...")
 
 hotbar.set_size(9)

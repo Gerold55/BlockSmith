@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Torch (Craft & Ruin): a small standing light.
 --   * gives off warm light (level 14). The engine also lights up the area around you while you HOLD a light source
 --     (sky.set_held_light(false) turns that off), so a torch in your hand is a lantern.

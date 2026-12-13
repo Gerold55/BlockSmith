@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The Light-Weaving Portal: a sunken, flat (horizontal) 5x5 sun-well.
 --   Build: dig a 7x7 square one block down; line its edge (the 24 blocks of the ring) with Carved Limestone, Bronze Trim, Gilded Prism-Glass, Solar Glass
 --   or a Focus Lens Pedestal; the 5x5 inside stays open. Then USE a Prism Focus Lens on the inside (right-click the floor of the basin).

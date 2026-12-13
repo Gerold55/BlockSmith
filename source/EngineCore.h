@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // EngineCore.h: everything main.cpp used to define before main(): the engine's shared state and helpers.
 // main.cpp (the window, sessions and main loop) and EngineLua.cpp (the engine.* Lua API) both include it.
@@ -248,7 +250,7 @@ inline float g_BloomAmount = 1.0f;      // the player's own multiplier (Settings
 inline BlockSmithShaders g_BlockSmithShaders;
 // Sun shafts in the air (SunShafts.h; lighting quality High), and how strong a game wants them
 inline SunShafts g_SunShafts;
-inline float g_SunShaftStrength = 0.5f;
+inline float g_SunShaftStrength = 0.8f;
 inline Skybox* g_Skybox = nullptr;
 inline Clouds* g_Clouds = nullptr;
 inline WeatherEffects g_Weather;   // rain/snow/sky tint/flashes - decided in Lua (mods/weather)
@@ -5133,15 +5135,17 @@ void main() {
         bool plant = selfO < 0.01 && !waterFace && u_Detached == 0;
         vec3 n = plant ? vec3(0.0, 1.0, 0.0) : faceN;
         bool ready = voxColumnReady(ivec3(floor(WorldPos)));      // (asked once: the AO and the shadows below both need it)
-        float ao = vao * ((plant || !ready) ? 1.0 : voxAO(WorldPos, faceN));
+        // The traced light (sun shadows, corner darkening) fades out with distance so land past the range
+        // the volume covers matches the land inside it: no ring of "properly lit" ground that pops in as you walk up
+        float near_ = ready ? 1.0 - smoothstep(u_ShadowFadeStart, u_ShadowFadeEnd, length(WorldPos - u_CameraPos)) : 0.0;
+        float ao = vao;
+        if (!plant && near_ > 0.0) ao = vao * mix(1.0, voxAO(WorldPos, faceN), near_);
         vec3 sd = normalize(u_SunDir);
         float sunUp = smoothstep(-0.02, 0.10, sd.y);
         float dayAmt = smoothstep(-0.18, 0.25, sd.y);
         float sky = lightCurve(L.x);                       // open to the sky here (0 deep underground)
-        float near_ = 1.0 - smoothstep(u_ShadowFadeStart, u_ShadowFadeEnd, length(WorldPos - u_CameraPos));
         // (blocks here not traced yet - just joined, or just came into range: lit like far-off
-        // land until they are, instead of flashing bright and then darkening)
-        if (!ready) near_ = 0.0;
+        // land until they are, instead of flashing bright and then darkening: near_ is 0 for them, above)
         float clearSky = clamp(u_WeatherLight, 0.0, 1.0);
         clearSky = clearSky * clearSky * clearSky;         // (clouds and rain: hardly any direct sun)
 
@@ -5287,14 +5291,17 @@ void main() {
             vec3 V = normalize(u_CameraPos - WorldPos);
             vec2 wp = WorldPos.xz;
             float t = u_Time;
-            vec3 n = normalize(vec3(0.05 * cos(wp.x * 1.7 + t * 1.3) + 0.035 * cos((wp.x + wp.y) * 2.9 + t * 1.9) +
-                                    0.02 * cos(wp.x * 5.3 - wp.y * 1.1 + t * 2.7),
+            // (High, with water reflections: calmer water, so the picture in it stays sharp like a mirror)
+            float calm = u_SSR == 1 ? 0.45 : 1.0;
+            vec3 n = normalize(vec3(calm * (0.05 * cos(wp.x * 1.7 + t * 1.3) + 0.035 * cos((wp.x + wp.y) * 2.9 + t * 1.9) +
+                                    0.02 * cos(wp.x * 5.3 - wp.y * 1.1 + t * 2.7)),
                                     1.0,
-                                    0.05 * sin(wp.y * 1.9 + t * 1.1) + 0.035 * sin((wp.x - wp.y) * 3.3 + t * 2.3) +
-                                    0.02 * sin(wp.y * 4.7 + wp.x * 1.3 + t * 2.9)));
+                                    calm * (0.05 * sin(wp.y * 1.9 + t * 1.1) + 0.035 * sin((wp.x - wp.y) * 3.3 + t * 2.3) +
+                                    0.02 * sin(wp.y * 4.7 + wp.x * 1.3 + t * 2.9))));
             float near_ = 1.0 - smoothstep(u_ShadowFadeStart, u_ShadowFadeEnd, length(WorldPos - u_CameraPos));
             if (faceN.y > 0.0) {
-                float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+                float fres = u_SSR == 1 ? 0.08 + 0.92 * pow(1.0 - max(dot(n, V), 0.0), 3.0)   // (mirror-like from a wide range of angles)
+                                        : 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
                 vec3 R = reflect(-V, n);
                 vec3 sd = normalize(u_SunDir);
                 // what it reflects: the sky in that direction, or (High) the world, found by
@@ -5336,7 +5343,7 @@ void main() {
                         }
                     }
                 }
-                shadedColor = mix(shadedColor, refl, fres * 0.85);
+                shadedColor = mix(shadedColor, refl, fres * (u_SSR == 1 ? 0.97 : 0.85));
                 finalColor.a = mix(finalColor.a, 1.0, fres * 0.7);
                 float sunUp = smoothstep(0.0, 0.15, sd.y);
                 if (sunUp > 0.0 && dot(R, sd) > 0.9) {
@@ -5781,7 +5788,7 @@ inline void resetForReload() {
     g_Spotlights.clear();                // (mods' spotlights go with the mods)
     g_BloomStrength = 0.6f;              // (and a game's bloom tuning)
     g_BloomParams = BloomParams{};
-    g_SunShaftStrength = 0.5f;
+    g_SunShaftStrength = 0.8f;
     g_SunShaftParams = SunShaftParams{};   // (a game's sun-shaft look)
     g_BloomThreshold = 0.75f;
     g_Voxels.clear();

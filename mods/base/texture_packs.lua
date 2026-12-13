@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- texture_packs.lua - "Textures" screen from the title screen
 -- ---------------------------------------------------------------------------
 -- Pick a texture pack. Switching applies immediately - no restart needed.

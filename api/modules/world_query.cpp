@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // World queries for mods: what the crosshair is on, rays, searching an area.
 //   engine.get_pointed_block([range])                -> { x, y, z, nx, ny, nz, name, meta, distance, hx, hy, hz } or nil
 //   engine.raycast(ox, oy, oz, dx, dy, dz [, range]) -> the same table for any ray (the direction needn't be unit length)

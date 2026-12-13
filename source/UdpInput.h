@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Network input for client mods (Lua, in clientmods/: client.udp_*): raw UDP packets from the
 // network, as data. The engine knows no protocol: a client mod reads the packets and decides what

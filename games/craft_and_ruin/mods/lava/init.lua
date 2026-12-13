@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Lava: an example of adding a fluid with the engine's fluid API (Fluids.h).
 -- Copy this mod as the starting point for your own fluids (molten metals, oil, honey...).
 --

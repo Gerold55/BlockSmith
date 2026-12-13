@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Sky Colours: the sky, sunlight, ambient light and fog follow the biome and the dimension.
 --
 --   skycolors.register_dimension("rift:rift", { tint = {0.6, 0.18, 0.95, 0.7}, fog = {0.34, 0.2, 0.62}, sun = {0.75, 0.55, 1}, ambient = {0.85, 0.72, 1}, ambient_intensity = 1.6, min_light = 0.4 })

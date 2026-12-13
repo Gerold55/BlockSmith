@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/parts.lua: tool parts, the engine side (stage 3). Rules are in parts_core.lua (plain Lua, tested).
 --   * 60 part items, forgecraft:part_<kind>_<material>   (kinds: pickaxe_head, axe_head, shovel_head, sword_blade, handle, binding)
 --   * 6 casts (forgecraft:cast_<kind>): the casting table pours a metal into one and a part comes out

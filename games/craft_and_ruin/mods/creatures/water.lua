@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Things in and by the water: fish, squid, dolphins, stingrays; penguins, crabs and frogs on the shore.
 local C = creatures
 if not (entities and entities.register) then return end

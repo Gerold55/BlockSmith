@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Player model and animations.
 -- The model and its animations are Bedrock / Blockbench files in this mod's models/ folder; the
 -- engine plays them (engine.load_animations, anim:apply) exactly as Blockbench shows them. This

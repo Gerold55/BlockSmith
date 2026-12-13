@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A copy of the frame as it is after the solid world is drawn (colour and depth), for water
 // reflections: the water's shader follows a reflected ray across this picture until it meets

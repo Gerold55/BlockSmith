@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- init.lua: entry point for the base mod.
 -- The engine runs this file instead of loading the other scripts directly.
 -- Load order is set here.

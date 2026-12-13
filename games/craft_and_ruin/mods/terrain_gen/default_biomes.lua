@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- default_biomes.lua - Craft & Ruin's world, written as DATA for the terrain pipeline in mapgen.lua.
 -- Everything here is registered the way a mod would register it (terrain.register_biome / register_bed /
 -- register_patch); a different game leaves this file out and registers its own, or a mod replaces any of it

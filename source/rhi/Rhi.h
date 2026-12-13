@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // RHI: the "rendering hardware interface". A small layer between the game's drawing code and the
 // graphics API, so the same drawing code runs on OpenGL and on Vulkan.

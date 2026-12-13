@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/smeltery_data.lua: what the smeltery ships with. Plain Lua (given the core), another mod adds its own the same way:
 --   forgecraft.smeltery.add_fluid{ name = "ruby", title = "Molten Ruby", color = { 220, 40, 80 }, ingot = "ruby_ingot", block = "ruby_block" }
 --   forgecraft.smeltery.add_melting("ruby_ingot", "ruby", 144, 800)       -- item, liquid, mB, melting point

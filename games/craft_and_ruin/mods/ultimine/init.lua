@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Ultimine - break a whole vein, tree or tunnel at once (a stress test of the engine's modding API)
 -- ---------------------------------------------------------------------------------------------
 --   Hold ` (Settings > Controls > Other > "Ultimine (hold)"): the blocks that would go are outlined.

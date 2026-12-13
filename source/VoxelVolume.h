@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // The world around the camera as a 3D texture, for tracing light through it on the GPU: a ray
 // from a lit point to a light steps through the blocks in between, one cell at a time (the way a

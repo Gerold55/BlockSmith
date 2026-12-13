@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/part_builder.lua: the part builder's screen. Choose a part on the left, click a material in your inventory (wood, stone, bone, diamond:
 -- planks, cobble, bone, diamond), click the part on the right to build it. Metal parts are cast in the smeltery instead (parts.lua).
 -- Nothing is taken from you until you click the finished part.

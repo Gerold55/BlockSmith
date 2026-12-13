@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // VkCore.h - the Vulkan backend, part 1: loading Vulkan, picking the card, memory, images, buffers, the swapchain and the frame loop.
 // Part 2 (VkDraw.h) is the state machine that turns the engine's "set state, bind, draw" calls into Vulkan commands.

@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Fences, fence gates, walls and iron bars (Craft & Ruin).
 --
 -- They are model blocks that draw an ARM towards every neighbour they join (the engine's connect_model, see docs/MODDING.md

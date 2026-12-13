@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Enchantments for Craft & Ruin: plain tables on the enchantments library (see MODDING.md "Enchantments"). Put one on the tool in your
 -- hand with /enchant <name> [level]. Each is saved in the item's data, so it follows the item.
 if not enchantments then return end

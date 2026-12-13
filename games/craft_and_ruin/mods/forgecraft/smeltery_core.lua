@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/smeltery_core.lua: the smeltery's rules, in plain Lua (no engine), so tests/smeltery_test.lua can run them alone.
 --
 -- A smeltery is a hollow box of seared blocks with an open top. Things dropped into it heat up, melt into liquid metal that fills its

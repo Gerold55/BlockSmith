@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/forgecraft_materials.lua: the materials the game ships. Our own numbers; another mod adds one with forgecraft.add_material{...}.
 -- tier "basic": made by hand from the item itself (wood, stone, bone). tier "smeltery": metals melted and cast (stage 2).
 -- `melt` is the melting point the smeltery will use (stage 2); `source` is the item a part is made from by hand.

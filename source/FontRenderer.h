@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // TrueType text rendering (stb_truetype). The font is baked once at 32 px for the base
 // resolution (1920x1080) and scaled with the window: on a 1280-wide window text is drawn at

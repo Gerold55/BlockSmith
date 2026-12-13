@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Doors: two blocks tall, open and close with right-click, swing toward their hinge.
 -- The engine draws a door as a thin panel and knows its collision (pattern = "door", see
 -- DoorShape.h); this mod decides how doors are placed, opened and broken.

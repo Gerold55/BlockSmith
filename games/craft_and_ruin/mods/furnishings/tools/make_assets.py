@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Generates furnishings' pictures and the armor stand model. Run: python3 tools/make_assets.py (from this mod's folder).
 Uses the creatures mod's tools/lib.py (Model, animation helpers)."""
 import sys, os, random

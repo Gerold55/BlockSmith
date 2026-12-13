@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- sounds.lua - named sound events: one name, several recordings, a little variety, played for the players who should hear it.
 --
 -- The engine already plays sound files (sound.play, per-block dig/step sounds). This adds names for them:

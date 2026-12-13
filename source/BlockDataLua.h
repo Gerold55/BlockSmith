@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Block data for Lua: what a block remembers - a chest's slots, a furnace's fuel and progress, a mod's own settings for
 // one block. Saved with the chunk, gone when the block is replaced, kept where the world runs (singleplayer, a hosted

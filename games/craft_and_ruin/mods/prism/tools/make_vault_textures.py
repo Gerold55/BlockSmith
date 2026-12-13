@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Sunken Prism Vault textures (16x16). Run: python3 make_vault_textures.py   (Pillow). Procedural and seeded: same files every run."""
 import random, math, os
 from PIL import Image

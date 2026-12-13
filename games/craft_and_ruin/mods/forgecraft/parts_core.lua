@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- forgecraft/parts_core.lua: tool parts, plain Lua (stage 3). Given the core F (materials, tool types), it knows
 --   * the kinds of part (pickaxe head, axe head, shovel head, sword blade, handle, binding) and what each costs,
 --   * which items the part builder turns into parts (wood, stone, bone, diamond: not the metals, those are cast in the smeltery),

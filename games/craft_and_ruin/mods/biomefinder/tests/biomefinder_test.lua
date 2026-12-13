@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Run: lua5.4 biomefinder_test.lua   (stubs get_biome with a world of stripes + a forest island at (500,-300))
 local handlers, sent = {}, {}
 engine = { get_player_position = function() return 0, 70, 0 end, get_player_look = function() return 0, 0 end }

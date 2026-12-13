@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- The enchanting bell. Right-click a diving bell holding a tool or weapon:
 --   it spends pearl dust (reef.enchant_cost per level, default 3) and puts one fitting enchantment on the item.
 --   hold luminous gel in your OFF hotbar slot (the slot right after the one you hold) to allow level 3 and above; otherwise the cap is 2.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 """Draws the smeltery's pictures (seared bricks, glass, tank, drain, controller, faucet, casting table, basin, casts, new ingots, metal blocks, tin ore,
 molten liquids). Run from the forgecraft folder.  Re-save core pictures with a bad colour profile first:  convert x.png -strip PNG32:/tmp/ftex2/x.png"""
 import os, random, colorsys

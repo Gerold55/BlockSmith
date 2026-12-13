@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- Bloom (bright things glow). EVERY number of the look is set here, so a game or mod can change it without touching C++:
 --   sky.set_bloom{ strength = 0.8, up_weight = 1.0, tint = {1, 0.9, 0.8} }
 -- Only the fields you give change; sky.get_bloom_params() reads them back; sky.reset_bloom() restores the engine's own.
