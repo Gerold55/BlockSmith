@@ -5874,6 +5874,7 @@ local name, count, meta = hotbar.get_slot(1)      -- meta is "" when there is no
 hotbar.set_slot(1, "ruby_pickaxe", 1, "wear=12")  -- the fourth argument sets it
 hotbar.set_slot(1, "ruby_pickaxe", 1)             -- left out: the stack keeps its meta if it is still the same item
 hotbar.get_slot_meta(1)  /  hotbar.set_slot_meta(1, "wear=12")
+hotbar.get_offhand()  /  hotbar.set_offhand("torch", 16)  /  hotbar.swap_offhand()   -- the offhand slot (F swaps); see docs/guides/offhand.md
 ```
 
 Items with meta never merge into another stack. The survival inventory carries meta when stacks are moved, split, swapped and saved. A mod with its own inventory should pass it along the same way (`hotbar.get_slot` gives it, `hotbar.set_slot` takes it). **Dropped items keep their meta**, like in Minecraft: Q, dying, and dropping from the inventory put the data on the item on the ground, and picking it up gives it back. In the name of a dropped item (`engine.drop_item`, `on_hotbar_full`) the data follows a bar: `"ruby_pickaxe|wear=12"`. A mod that takes items in (`on_hotbar_full(name, count)`) should split it at the bar: `local item, data = name:match("^([^|]*)|?(.*)$")`. A dropped item with data never merges with a different one.

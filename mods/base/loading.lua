@@ -335,6 +335,47 @@ function render_loading(W, H)
     end
     text_c(percent .. counts, cx, y, 0.45 * S, T.muted)
 
+    -- what went wrong while the mods loaded (reported by the engine, a mod or the recipe checks): a card with
+    -- the latest few problems, each with a coloured chip naming where it came from. The game carries on.
+    local tip_min_y = 0
+    local probs = engine.get_load_problems and engine.get_load_problems() or {}
+    if #probs > 0 then
+        local pal = { { 0.88, 0.45, 0.20 }, { 0.30, 0.55, 0.90 }, { 0.62, 0.42, 0.85 }, { 0.25, 0.70, 0.60 }, { 0.85, 0.35, 0.45 } }
+        local pw = clamp(W * 0.72, 200 * S, 460 * S)
+        local px = math.floor(cx - pw / 2)
+        local fs = 0.42 * S
+        local row_h = text_h(fs) + 7 * S
+        local head_h = text_h(0.5 * S) + 10 * S
+        local shown = math.min(#probs, 3)
+        local ph = head_h + shown * row_h + 5 * S
+        local py = math.floor(y + text_h(0.45 * S) + 10 * S)
+        rect(px, py, pw, ph, T.card, 0.86)
+        rect(px, py, pw, S, { 1, 1, 1 }, 0.12)
+        rect(px, py, 3 * S, ph, { 0.98, 0.72, 0.22 }, 0.95)
+        rect(px + 3 * S, py + head_h - S, pw - 3 * S, S, { 1, 1, 1 }, 0.07)
+        rect(px + 10 * S, py + 4 * S, 7 * S, 7 * S, { 0.98, 0.72, 0.22 }, 1)
+        local head = #probs .. " " .. tr(#probs == 1 and "problem while loading the mods - the game carries on" or "problems while loading the mods - the game carries on")
+        text(head, px + 22 * S, py + 4 * S, 0.5 * S, { 0.98, 0.82, 0.36 }, 1, false)
+        local ry = py + head_h
+        for i = #probs - shown + 1, #probs do
+            local line = tostring(probs[i]):gsub("\n.*", "")
+            local src, msg = line:match("^(.-): (.*)$")
+            if not src or #src > 28 then src, msg = "mods", line end
+            local h = 0
+            for k = 1, (src:find(" ") or #src + 1) - 1 do h = (h * 31 + src:byte(k)) % 4294967296 end
+            local col = pal[h % 5 + 1]
+            local cw = text_w(src, fs) + 8 * S
+            rect(px + 10 * S, ry + 2 * S, cw, row_h - 4 * S, col, 0.95)
+            text(src, px + 14 * S, ry + 3.5 * S, fs, { 1, 1, 1 }, 1, false)
+            local tx = px + 10 * S + cw + 8 * S
+            local maxw = px + pw - 8 * S - tx
+            while #msg > 8 and text_w(msg, fs) > maxw do msg = msg:sub(1, math.floor(#msg * 0.9) - 3) .. "..." end
+            text(msg, tx, ry + 3.5 * S, fs, T.title, 1, false)
+            ry = ry + row_h
+        end
+        tip_min_y = py + ph + 8 * S
+    end
+
     -- the tip
     local list = (look and look.tips) or L.tips()
     if #list > 0 then
@@ -347,7 +388,7 @@ function render_loading(W, H)
         local alpha = clamp(math.min(phase / 0.4, (TIP_SECONDS - phase) / 0.4), 0, 1)
         local body = wrap(expand(list[idx]), fs, card_w - 20 * S)
         local card_h = 14 * S + text_h(fs) + 6 * S + #body * (text_h(fs) + 3 * S) + 10 * S
-        local card_y = math.floor(H * 0.76)
+        local card_y = math.max(math.floor(H * 0.76), math.floor(tip_min_y))
         rect(card_x, card_y, card_w, card_h, T.card, 0.78)
         rect(card_x, card_y, card_w, S, { 1, 1, 1 }, 0.12)
         rect(card_x, card_y, 3 * S, card_h, T.accent, 0.9)

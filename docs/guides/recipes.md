@@ -443,3 +443,19 @@ Replace your own recipe table with these calls: `recipes.match` (or `craft`, whi
 `recipes.register_craft`, and `survival.find_recipe` / `list_recipes` read from `recipes`. `lualib/furnaces.lua` keeps
 its calls (`furnaces.register_recipe`, `register_fuel`) but stores them here, and `lualib/crafts.lua` (the recipe list screens
 like JEI show) reads from here too.
+
+## When something is wrong while the mods load
+
+Loading must never freeze or stop half way because of one bad recipe, so:
+
+* A recipe that cannot be read (`recipes.register_craft{...}` / `recipes.register(...)` with a missing output, a broken pattern, a taken id...) is **skipped**: the problem is printed, shown on the **loading screen** (orange lines under the progress bar: a count and the latest few) and the rest of your mod file keeps running. After loading, the same mistakes raise a Lua error as before.
+* Recipes that name an item nobody registered are listed once the mods have loaded (first 25 in the log, with "did you mean"; the rest only counted). The check shows its progress ("Checking recipes 40 / 3217") and keeps the window alive.
+* Any mod file that runs longer than 60 s (a loop that never ends) is stopped with an error naming the file; the game goes on without the rest of it. The world generator threads, which run the same mod files, have the same limit.
+* Your own mods can use the same channel: `engine.report_load_problem("MyMod", "what is wrong")` (log + loading screen), `engine.get_load_problems()` (list of strings), and, from inside a long job, `engine.loading_tick("what I am doing")` to redraw the loading screen. In `lualib` code: `registry.report_problem(source, text)`.
+
+Note: `mods/base/recipes.lua` and `lualib/recipes.lua` are two copies of this module; the one in `mods/base/` is the one `require("recipes")` finds first. Keep them in step (the `lualib` copy also has the "disabled block" check that the `mods/base` copy lacks).
+
+
+### How the problems look on the loading screen
+
+Problems reported while the mods load (`engine.report_load_problem(source, text)`, or `registry.report_problem`) are shown on the loading screens in a card under the progress bar: an amber header with the count, then the latest rows, each with a coloured chip naming the source (the colour comes from the source name, so one mod always has the same colour) and the message. Long messages are shortened, and "+ N more" points at the log, which has everything. Both the engine's own loading screen (while mods load) and `mods/base/loading.lua` (while the world opens) draw it. A custom `render_loading` can read the list with `engine.get_load_problems()`.

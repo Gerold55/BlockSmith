@@ -357,6 +357,30 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_Hotbar) hotbarScreenRect(*g_Hotbar, W, H, x, y, w, h);
             return std::make_tuple(x, y, w, h);
         };
+        // The offhand: one more stack, held in the other hand (the Swap Hands key moves it with the active slot's).
+        //   hotbar.get_offhand() -> name, count, meta   ("" and 0 when empty)
+        //   hotbar.set_offhand(name [, count [, meta]]) name "" or "air" empties it
+        //   hotbar.swap_offhand()                       the active slot's stack <-> the offhand's
+        //   hotbar.get_offhand_rect(W, H) -> x, y, size  where its slot is drawn (it is only drawn while something is in it)
+        // Right-click uses the offhand when the main hand has nothing to do with it (empty, or a tool that neither places nor has a use).
+        hotbarTable["get_offhand"] = []() {
+            if (!g_Hotbar || g_Hotbar->getOffhandBlockId() == 0) return std::make_tuple(std::string(), 0, std::string());
+            const HotbarSlot s = g_Hotbar->getOffhand();
+            return std::make_tuple(BlockRegistry::getInstance().getBlock(s.blockId).name, s.count, s.meta);
+        };
+        hotbarTable["set_offhand"] = [](const std::string& blockName, sol::optional<int> count, sol::optional<std::string> meta) {
+            if (!g_Hotbar) return;
+            const BlockId id = (blockName.empty() || blockName == "air") ? 0 : BlockRegistry::getInstance().getBlockId(blockName);
+            std::string m;
+            if (meta) { m = *meta; for (char& ch : m) if (ch == ' ' || ch == '\n' || ch == '\r' || ch == '\t') ch = '_'; }
+            g_Hotbar->setOffhand(id, id == 0 ? 0 : count.value_or(1), meta ? &m : nullptr);
+        };
+        hotbarTable["swap_offhand"] = []() { if (g_Hotbar) g_Hotbar->swapOffhand(); };
+        hotbarTable["get_offhand_rect"] = [](float W, float H) {
+            float x = 0, y = 0, size = 0;
+            if (g_Hotbar) hotbarSlotRect(*g_Hotbar, -1, W, H, x, y, size);
+            return std::make_tuple(x, y, size);
+        };
         hotbarTable["get_active_slot"] = []() { return g_Hotbar ? g_Hotbar->activeSlot + 1 : 1; };
         hotbarTable["set_active_slot"] = [](int slotIndex) {
             if (g_Hotbar) {
@@ -2870,7 +2894,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_EntityLua.reset();
             g_EntityLooks.clear();
             // The hotbar belongs to that world (saved just above): nothing of it stays behind
-            if (g_Hotbar) for (int i = 0; i < g_Hotbar->slotCount; ++i) g_Hotbar->setSlot(i, 0, 0);
+            if (g_Hotbar) { for (int i = 0; i < g_Hotbar->slotCount; ++i) g_Hotbar->setSlot(i, 0, 0); g_Hotbar->setOffhand(0, 0); }
             g_ModStorage.clear();       // (so does mod storage - the next world loads its own)
             publishWorldGenStorage();
             g_ThirdPerson = false;

@@ -18,6 +18,8 @@
 --     air_scale    0..2     strength of that forward scatter
 --     air_base     0..1     the even glow the air always has
 --     sky_gain     0..1     brightness looking at open sky      ground_gain 0..1  brightness looking at the ground
+--   sun_shine  0..1   the tight bright core around the sun       sun_halo  0..1   the wide faint halo around it
+--                     (open sky only; players scale both with Settings > Video > Sun Shine, Advanced)
 --   water
 --     water_scatter, water_scale, water_base, water_gain   the same for water
 --     water_depth_fade  0..4  how fast beams fade with depth       water_travel_fade 0..4  with distance to the eye
@@ -28,7 +30,8 @@ if sky.set_sun_shafts then
     strength = 0.8,
     steps = 24, trace_steps = 32, trace_distance = 80, max_distance = 110, water_max_distance = 24,
     resolution_divisor = 2, blur = 1.5,
-    air_scatter = 0.72, air_scale = 0.16, air_base = 0.004, sky_gain = 0.022, ground_gain = 0.05,
+    air_scatter = 0.55, air_scale = 0.30, air_base = 0.004, sky_gain = 0.022, ground_gain = 0.05,
+    sun_shine = 0.07, sun_halo = 0.012,
     water_scatter = 0.35, water_scale = 0.08, water_base = 0.03, water_gain = 16,
     water_depth_fade = 0.4, water_travel_fade = 0.8,
     water_color = { 0.55, 0.9, 1.0 }, water_absorb = { 0.16, 0.06, 0.045 },

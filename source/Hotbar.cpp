@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <utility>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -206,6 +207,11 @@ BarLayout computeBar(const Hotbar& hb, float W, float H) {
 }
 
 glm::vec2 slotOrigin(const BarLayout& b, int i) {
+    if (i < 0) {
+        // the offhand slot (slot -1): left of the bar, with a gap, level with the first slot
+        if (b.textured) return { std::max(4.0f, b.x - b.box - 12.0f * b.s), b.y + kBarSlotOffset * b.s };
+        return { std::max(4.0f, std::round(b.x - b.pitch - 10.0f)), b.y };
+    }
     if (b.textured) {
         return { b.x + (kBarSlotOffset + kBarSlotPitch * i) * b.s,
                  b.y + kBarSlotOffset * b.s };
@@ -405,6 +411,20 @@ HotbarSlot Hotbar::getSlot(int index) const {
     return HotbarSlot{};
 }
 
+void Hotbar::setOffhand(BlockId blockId, int count, const std::string* meta) {
+    if (count <= 0) { blockId = 0; count = 0; }
+    const bool same = offhand.blockId == blockId && blockId != 0;
+    offhand.blockId = blockId;
+    offhand.count = count;
+    if (meta) offhand.meta = blockId != 0 ? *meta : std::string();
+    else if (!same) offhand.meta.clear();
+}
+
+void Hotbar::swapOffhand() {
+    if (activeSlot < 0 || activeSlot >= slotCount) return;
+    std::swap(slots[activeSlot], offhand);
+}
+
 void Hotbar::nextSlot() {
     if (isCreativeOpen) return;
     activeSlot = (activeSlot + 1) % slotCount;
@@ -443,6 +463,12 @@ void Hotbar::updateBuffers(int screenWidth, int screenHeight) {
         const glm::vec2 c = slotCenter(bar, i);
         const bool shimmer = slots[i].blockId != 0 && itemglint::forSlot(i, slots[i].blockId);
         appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box);
+    }
+
+    if (offhand.blockId != 0 && offhand.count > 0) {          // the offhand slot (-1), left of the bar
+        const glm::vec2 c = slotCenter(bar, -1);
+        const bool shimmer = itemglint::has(BlockRegistry::getInstance().getBlock(offhand.blockId).name, offhand.meta);
+        appendIcon(shimmer ? glintVerts : iconVerts, offhand.blockId, c.x, c.y, bar.box);
     }
 
     // the shimmering ones: their own buffer, drawn with the glint switched on (render3DIcons)
@@ -500,6 +526,16 @@ void Hotbar::renderSlots(GLuint /*uiShader*/, GLuint /*texturedUIShader*/) {
         drawUi(v, 0, false, W, H);
     }
 
+    // 1b. The offhand slot: only while something is in it (like Minecraft), in a frame of the bar's own size
+    if (offhand.blockId != 0 && offhand.count > 0) {
+        const glm::vec2 o = slotOrigin(bar, -1);
+        const float e = std::max(2.0f, bar.box * 0.06f);
+        std::vector<Vtx> v;
+        addRect(v, o.x - e, o.y - e, o.x + bar.box + e, o.y + bar.box + e, glm::vec4(0.55f, 0.58f, 0.64f, 0.9f));
+        addRect(v, o.x, o.y, o.x + bar.box, o.y + bar.box, glm::vec4(0.10f, 0.11f, 0.13f, 0.82f));
+        drawUi(v, 0, false, W, H);
+    }
+
     // 2. Bar texture.
     if (bar.textured) {
         std::vector<Vtx> v;
@@ -537,8 +573,8 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
         Hotbar& hb; float W, H; glm::mat4 ortho;
         ~ModelIcons() {
             const BarLayout bar = computeBar(hb, W, H);
-            for (int i = 0; i < hb.slotCount; ++i) {
-                const BlockId id = hb.slots[i].blockId;
+            for (int i = -1; i < hb.slotCount; ++i) {
+                const BlockId id = i < 0 ? hb.getOffhandBlockId() : hb.slots[i].blockId;
                 if (id == 0 || BlockRegistry::getInstance().getBlock(id).modelPath.empty() ||
                     !BlockRegistry::getInstance().getBlock(id).inventoryImage.empty()) continue;
                 const glm::vec2 c = slotCenter(bar, i);

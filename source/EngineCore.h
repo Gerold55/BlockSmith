@@ -132,6 +132,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "Audio.h"
 #include "server/Firewall.h"
 #include "LuaSandbox.h"
+#include <functional>
 #include "UiDraw.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
@@ -246,6 +247,7 @@ inline SceneCopy g_SceneCopy;           // the frame before water is drawn: wate
 inline float g_BloomStrength = 0.6f, g_BloomThreshold = 0.75f;   // (a game can tune them: sky.set_bloom)
 inline Bloom g_Bloom;
 inline BloomParams g_BloomParams;      // (every other number of the look: sky.set_bloom{...}, mods/base/bloom.lua)
+inline float g_SunShineAmount = 1.0f;  // the player's own multiplier of the shine around the sun (Settings > Sun Shine, 0..2)
 inline float g_BloomAmount = 1.0f;      // the player's own multiplier (Settings > Bloom Amount, 0..2)
 inline BlockSmithShaders g_BlockSmithShaders;
 // Sun shafts in the air (SunShafts.h; lighting quality High), and how strong a game wants them
@@ -437,6 +439,7 @@ inline bool g_DimensionSwitched = false; // the main loop throws the old dimensi
 World* apiWorld();
 inline float g_PlaceRepeatSeconds = 0.2f;   // holding right-click places again this often (0 = off)
 inline FirstPersonView g_FirstPerson;        // the hand / held block in first person (FirstPerson.h)
+inline FirstPersonView g_FirstPersonOff;     // the same for the offhand, on the other side (only drawn while something is in it)
 
 // ---- Block light (Light.h) settings, from Lua (sky.set_min_light etc.) ----
 struct LightSettings {
@@ -608,6 +611,18 @@ inline bool g_SpawnPlaced = false;
 inline double g_LoadStartTime = 0.0;
 inline double g_LoadBoostUntil = 0.0;      // after loading: faster meshing until then
 inline float g_LoadingProgress = 0.0f;
+// Problems found while the mods load (a recipe that names an item nobody made, a mod file that failed, a callback that
+// stopped...). Shown under the progress bar of the loading screen and kept for the log. Lua: engine.report_load_problem(source, text).
+inline std::vector<std::string> g_LoadProblems;   // the first 200 (the rest only counted)
+inline int g_LoadProblemCount = 0;
+inline void addLoadProblem(const std::string& source, const std::string& text) {
+    ++g_LoadProblemCount;
+    std::cerr << "[Problem] " << source << ": " << text << std::endl;
+    if (g_LoadProblems.size() < 200) g_LoadProblems.push_back(source + ": " + text);
+}
+// While mods load, Lua can call engine.loading_tick("what it is doing") from a long job: the window is kept alive and the
+// loading screen redrawn (set by the session code in main.cpp, empty the rest of the time).
+inline std::function<void(const std::string&)> g_LoadingTickFn;
 inline std::string g_LoadingStatus;   // second line of the loading screen (e.g. the mod being run)
 inline bool g_LoadingTravel = false;          // this wait is a trip to another dimension (loading.lua shows that dimension's own screen)
 inline std::string g_LoadingDim, g_LoadingFromDim;   // ...to and from ("" = the overworld)
@@ -810,6 +825,8 @@ struct WorldMeta {
     float yaw = 0.0f, pitch = 0.0f;
     std::vector<std::pair<std::string, int>> hotbar;   // block name ("" = empty), count
     std::vector<std::string> hotbarMeta;               // each stack's data ("" = none)
+    std::string offhandName, offhandMeta;              // the offhand slot ("" = empty): "offhand=<name> <count> [meta]"
+    int offhandCount = 0;
     std::string game;                                  // games/<folder> this world belongs to ("" = older save)
     std::string timeLine;                              // "time=<days> <speed>" (DayTime.h), "" = new
     std::string dimension;                             // where the player is ("" = the overworld)
@@ -843,6 +860,11 @@ inline bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
         } else if (key == "dimension") {
             meta.dimension = line.substr(eq + 1);
             if (!dims::validName(meta.dimension) || meta.dimension == dims::kOverworld) meta.dimension.clear();
+        } else if (key == "offhand") {
+            std::string name, stackMeta;
+            int count = 0;
+            val >> name >> count >> stackMeta;
+            if (name != "-" && count > 0) { meta.offhandName = name; meta.offhandCount = count; meta.offhandMeta = stackMeta; }
         } else if (key.rfind("hotbar", 0) == 0) {
             const int idx = std::atoi(key.c_str() + 6);
             std::string name;
@@ -890,6 +912,12 @@ inline bool writeWorldMeta(const fs::path& file, uint32_t seed, const Player* pl
                 const std::string name = s.blockId ? BlockRegistry::getInstance().getBlock(s.blockId).name : "-";
                 out << "hotbar" << (i + 1) << "=" << name << " " << (s.blockId ? s.count : 0);
                 if (s.blockId && !s.meta.empty()) out << " " << s.meta;
+                out << "\n";
+            }
+            const HotbarSlot oh = g_Hotbar->getOffhand();
+            if (oh.blockId && oh.count > 0) {
+                out << "offhand=" << BlockRegistry::getInstance().getBlock(oh.blockId).name << " " << oh.count;
+                if (!oh.meta.empty()) out << " " << oh.meta;
                 out << "\n";
             }
         }
@@ -1220,6 +1248,11 @@ inline bool openActiveWorld(World& world, Player& player) {
                 const std::string stackMeta = i < meta.hotbarMeta.size() ? meta.hotbarMeta[i] : std::string();
                 g_Hotbar->setSlot(static_cast<int>(i), id, entry.second > 0 ? entry.second : 64, &stackMeta);
             }
+        }
+        g_Hotbar->setOffhand(0, 0);
+        if (!meta.offhandName.empty()) {
+            const BlockId oid = BlockRegistry::getInstance().getBlockId(meta.offhandName);
+            if (oid != 0) g_Hotbar->setOffhand(oid, meta.offhandCount, &meta.offhandMeta);
         }
     }
 
@@ -2938,6 +2971,7 @@ inline const std::vector<KeyAction>& keyActions() {
         { "sprint",    "Sprint",         GLFW_KEY_LEFT_CONTROL },
         { "pick_block", "Pick Block",    kMouseKeyBase + GLFW_MOUSE_BUTTON_MIDDLE },
         { "drop",      "Drop Item",      GLFW_KEY_Q },
+        { "swap_offhand", "Swap Hands",  GLFW_KEY_F },
         { "inventory", "Open Inventory", GLFW_KEY_E },
         { "chat",      "Open Chat",      GLFW_KEY_T },
         { "command",   "Open Command",   GLFW_KEY_SLASH },
@@ -3536,7 +3570,12 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     for (const auto& file : modFiles) {
         (*lua)["g_CurrentModPath"] = file.parent_path().string();
         // errors shown by the main thread (here, where only world generation works, they're noise)
-        try { lua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
+        try {
+            // (a mod file that never ends is stopped here too: it would keep this thread - and so every new chunk - waiting forever)
+            const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+            luasandbox::TimeLimit limit(60.0, limitName.c_str());
+            lua->safe_script_file(file.string(), sol::script_pass_on_error);
+        } catch (const std::exception&) {}
     }
     basic_mapgen::installSimpleMapgen(*lua, false);
     diag::installLuaTraceback(lua->lua_state());   // generating chunks: errors with their Lua stack
@@ -3951,6 +3990,7 @@ const VideoSetting kVideoSettings[] = {
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
     { "bloom",            0,   1, 1 },   // bright things glow
+    { "sun_shine",        0, 200, 10 },  // the player's own multiplier of the shine around the sun (Shaders High), percent
     { "bloom_amount",     0, 200, 10 },  // the player's own multiplier of the glow, percent (100 = as the game set it)
     { "filmic",           0,   1, 1 },   // filmic exposure for Lighting Low/High (a film curve; the eye adjusts)
     { "mirrors",          0,   1, 1 },   // mirror blocks reflect (Mirrors.h); off: plain silvered glass
@@ -4011,6 +4051,7 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "light_quality") return std::clamp(settingInt(id, 0), 0, g_GpuCaps.maxLightQuality);
     if (id == "bloom") return g_GpuCaps.bloom ? std::clamp(settingInt(id, 0), 0, 1) : 0;
     if (id == "bloom_amount") return std::clamp(settingInt(id, 100), 0, 200);
+    if (id == "sun_shine") return std::clamp(settingInt(id, 100), 0, 200);
     if (id == "udp_input") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "mirrors") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "waving") return std::clamp(settingInt(id, 1), 0, 1);
@@ -4036,6 +4077,7 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "light_quality") g_LightQuality = std::clamp(value, 0, g_GpuCaps.maxLightQuality);
     else if (id == "bloom") g_BloomOn = value != 0 && g_GpuCaps.bloom;
     else if (id == "bloom_amount") g_BloomAmount = std::clamp(value, 0, 200) / 100.0f;
+    else if (id == "sun_shine") g_SunShineAmount = std::clamp(value, 0, 200) / 100.0f;
     else if (id == "filmic") g_FilmicOn = value != 0;
     else if (id == "mirrors") g_MirrorsOn = value != 0;
     else if (id == "waving") g_WavingOn = value != 0;
@@ -4075,7 +4117,7 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     // Lighting and visual effects are the player's own choice: only a click in their Settings changes them.
     // A game's or server's mods (which run in the player's game too) can't switch them on.
     // (network input opens a port: the player's choice only, too)
-    if ((id == "light_quality" || id == "bloom" || id == "bloom_amount" || id == "filmic" ||
+    if ((id == "light_quality" || id == "bloom" || id == "bloom_amount" || id == "sun_shine" || id == "filmic" ||
          id == "udp_input" || id == "mirrors" || id == "water_reflections" || id == "waving" ||
          id == "renderer" || id == "leaves" || id == "ambient_occlusion" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
         error = "Only the player can change this, in Settings";
@@ -4547,7 +4589,17 @@ inline void HeldLight::update(const World& w) {
     if (!g_LightingSystem) return;
     BlockId held = 0;
 
-    if (g_LightSettings.heldLight && g_Hotbar && w.lighting()) held = g_Hotbar->getActiveBlockId();
+    if (g_LightSettings.heldLight && g_Hotbar && w.lighting()) {
+        held = g_Hotbar->getActiveBlockId();
+        // a torch in the offhand lights up too, whatever is in the main hand (the brighter of the two wins)
+        const BlockId off = g_Hotbar->getOffhandBlockId();
+        if (off != 0) {
+            const light::BlockLight& a = light::blockLight(held);
+            const light::BlockLight& b = light::blockLight(off);
+            if (!a.emits() || std::max<int>(b.emit[0], std::max<int>(b.emit[1], b.emit[2])) >
+                              std::max<int>(a.emit[0], std::max<int>(a.emit[1], a.emit[2]))) held = off;
+        }
+    }
     const light::BlockLight& bl = light::blockLight(held);
     if (!bl.emits()) {
         if (id >= 0) { g_LightingSystem->removePointLight(id); id = -1; }
@@ -5736,44 +5788,113 @@ inline void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progre
     static rhi::VertexBuffer& quads = *new rhi::VertexBuffer;   // (never freed: it outlives the window's context)
     if (!quads.valid()) quads.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
 
-    auto quad = [&](float x0, float y0, float x1, float y1, glm::vec4 c) {
+    // Everything below is laid out in pixels from the top-left; `u` scales it with the window (720 px high = 1)
+    const float u = glm::clamp(height / 720.0f, 0.7f, 2.5f);
+    const float W = static_cast<float>(width), H = static_cast<float>(height);
+    auto box = [&](float x0, float y0, float x1, float y1, glm::vec4 top, glm::vec4 bottom) {
+        const float X0 = x0 / W * 2.0f - 1.0f, X1 = x1 / W * 2.0f - 1.0f, Y0 = 1.0f - y0 / H * 2.0f, Y1 = 1.0f - y1 / H * 2.0f;
         const float v[36] = {
-            x0, y0, c.r, c.g, c.b, c.a,  x1, y0, c.r, c.g, c.b, c.a,  x1, y1, c.r, c.g, c.b, c.a,
-            x0, y0, c.r, c.g, c.b, c.a,  x1, y1, c.r, c.g, c.b, c.a,  x0, y1, c.r, c.g, c.b, c.a
+            X0, Y0, top.r, top.g, top.b, top.a,     X1, Y0, top.r, top.g, top.b, top.a,     X1, Y1, bottom.r, bottom.g, bottom.b, bottom.a,
+            X0, Y0, top.r, top.g, top.b, top.a,     X1, Y1, bottom.r, bottom.g, bottom.b, bottom.a,  X0, Y1, bottom.r, bottom.g, bottom.b, bottom.a
         };
         quads.setData(v, 36, true);
         quads.drawTriangles();
     };
+    auto flat = [&](float x0, float y0, float x1, float y1, glm::vec4 c) { box(x0, y0, x1, y1, c, c); };
 
+    rhi::setBlend(rhi::Blend::Alpha);
     rhi::useProgram(uiProgram);
-    quad(-1.0f, -1.0f, 1.0f, 1.0f, glm::vec4(0.12f, 0.12f, 0.12f, 1.0f));
-    quad(-0.40f, -0.12f, 0.40f, -0.06f, glm::vec4(0.05f, 0.05f, 0.05f, 1.0f));
-    const float fillX = -0.40f + 0.80f * glm::clamp(progress, 0.0f, 1.0f);
-    quad(-0.40f, -0.12f, fillX, -0.06f, glm::vec4(0.35f, 0.75f, 0.35f, 1.0f));
+    box(0.0f, 0.0f, W, H, glm::vec4(0.10f, 0.13f, 0.19f, 1.0f), glm::vec4(0.03f, 0.04f, 0.06f, 1.0f));    // the sky behind
+    box(0.0f, 0.0f, W, H * 0.2f, glm::vec4(0, 0, 0, 0.5f), glm::vec4(0, 0, 0, 0));                         // soft dark edges top and bottom
+    box(0.0f, H * 0.75f, W, H, glm::vec4(0, 0, 0, 0), glm::vec4(0, 0, 0, 0.55f));
+
+    // the bar: a dark card, a groove and a green fill with light on top
+    const float barW = glm::clamp(W * 0.5f, 240.0f, 560.0f * u), barH = 14.0f * u;
+    const float bx = (W - barW) * 0.5f, by = H * 0.40f;
+    const float p = glm::clamp(progress, 0.0f, 1.0f);
+    flat(bx - 5 * u, by - 5 * u, bx + barW + 5 * u, by + barH + 5 * u, glm::vec4(0.06f, 0.07f, 0.09f, 0.88f));
+    flat(bx - 5 * u, by - 5 * u, bx + barW + 5 * u, by - 5 * u + std::max(1.0f, u), glm::vec4(1, 1, 1, 0.10f));
+    flat(bx, by, bx + barW, by + barH, glm::vec4(0.02f, 0.03f, 0.04f, 1.0f));
+    if (p > 0.0f) {
+        box(bx, by, bx + barW * p, by + barH, glm::vec4(0.45f, 0.82f, 0.36f, 1.0f), glm::vec4(0.26f, 0.60f, 0.24f, 1.0f));
+        flat(bx, by, bx + barW * p, by + std::max(1.0f, u), glm::vec4(1, 1, 1, 0.30f));
+    }
+
+    // what went wrong while the mods loaded: a card in the same style as the loading tips, amber on the left
+    float cardTop = by + barH + 78.0f * u, cardBottom = cardTop;
+    const bool problems = !g_LoadProblems.empty() && g_FontRenderer;
+    const Dimensions2D screen{width, height};
+    struct Row { std::string source, text; glm::vec3 chip; };
+    std::vector<Row> rows;
+    const float cardW = glm::clamp(W * 0.78f, 320.0f, 900.0f * u), cardX = (W - cardW) * 0.5f;
+    const float rowH = 28.0f * u, headH = 34.0f * u;
+    if (problems) {
+        const size_t first = g_LoadProblems.size() > 4 ? g_LoadProblems.size() - 4 : 0;
+        static const glm::vec3 palette[] = { {0.88f, 0.45f, 0.20f}, {0.30f, 0.55f, 0.90f}, {0.62f, 0.42f, 0.85f}, {0.25f, 0.70f, 0.60f}, {0.85f, 0.35f, 0.45f} };
+        for (size_t i = first; i < g_LoadProblems.size(); ++i) {
+            Row r;
+            std::string line = g_LoadProblems[i];
+            const size_t nl = line.find('\n');
+            if (nl != std::string::npos) line = line.substr(0, nl);
+            const size_t colon = line.find(": ");
+            if (colon != std::string::npos && colon < 28) { r.source = line.substr(0, colon); r.text = line.substr(colon + 2); }
+            else { r.source = "mods"; r.text = line; }
+            size_t h = 0; for (char c : r.source.substr(0, r.source.find(' '))) h = h * 31 + static_cast<unsigned char>(c);
+            r.chip = palette[h % 5];
+            rows.push_back(std::move(r));
+        }
+        cardBottom = cardTop + headH + rowH * rows.size() + 12.0f * u;
+        flat(cardX, cardTop, cardX + cardW, cardBottom, glm::vec4(0.06f, 0.07f, 0.09f, 0.86f));
+        flat(cardX, cardTop, cardX + cardW, cardTop + std::max(1.0f, u), glm::vec4(1, 1, 1, 0.12f));
+        flat(cardX, cardTop, cardX + 4 * u, cardBottom, glm::vec4(0.98f, 0.72f, 0.22f, 0.95f));
+        flat(cardX + 4 * u, cardTop + headH - u, cardX + cardW, cardTop + headH, glm::vec4(1, 1, 1, 0.07f));
+        // a warning badge in the header
+        flat(cardX + 16 * u, cardTop + 9 * u, cardX + 34 * u, cardTop + 27 * u, glm::vec4(0.98f, 0.72f, 0.22f, 1.0f));
+        float ry = cardTop + headH;
+        for (size_t i = 0; i < rows.size(); ++i, ry += rowH) {
+            if (i % 2 == 0) flat(cardX + 4 * u, ry, cardX + cardW, ry + rowH, glm::vec4(1, 1, 1, 0.035f));
+            const float cw = g_FontRenderer->textWidth(rows[i].source, 0.5f * u, screen) + 16.0f * u;
+            flat(cardX + 16 * u, ry + 5 * u, cardX + 16 * u + cw, ry + rowH - 5 * u, glm::vec4(rows[i].chip, 0.95f));
+        }
+    }
 
     if (g_FontRenderer) {
-        const Dimensions2D screen{width, height};
         rhi::useProgram(fontProgram);
-        g_FontRenderer->renderText(fontProgram, "Loading world...",
-                                   width * 0.5f - 120.0f, height * 0.5f + 60.0f,
-                                   1.2f, 1.2f, glm::vec4(1.0f), screen);
-        if (!g_LoadingStatus.empty()) {
-            g_FontRenderer->renderText(fontProgram, g_LoadingStatus,
-                                       width * 0.5f - g_FontRenderer->textWidth(g_LoadingStatus, 0.7f, screen) * 0.5f,
-                                       height * 0.5f + 100.0f, 0.7f, 0.7f, glm::vec4(0.75f), screen);
+        auto center = [&](const std::string& t, float y, float scale, glm::vec4 c) {
+            g_FontRenderer->renderText(fontProgram, t, (W - g_FontRenderer->textWidth(t, scale, screen)) * 0.5f, y, scale, scale, c, screen);
+        };
+        center("Loading world...", H * 0.40f - 56.0f * u, 1.3f * u, glm::vec4(1.0f));
+        if (!g_LoadingStatus.empty())
+            center(g_LoadingStatus, H * 0.40f - 22.0f * u, 0.7f * u, glm::vec4(0.98f, 0.82f, 0.36f, 1.0f));
+        center(std::to_string(static_cast<int>(p * 100.0f)) + "%", by + barH + 34.0f * u, 0.8f * u, glm::vec4(0.78f, 0.82f, 0.88f, 1.0f));
+
+        if (problems) {
+            const glm::vec4 amber(0.98f, 0.82f, 0.36f, 1.0f);
+            g_FontRenderer->renderText(fontProgram, "!", cardX + 22.0f * u, cardTop + 24.0f * u, 0.7f * u, 0.7f * u, glm::vec4(0.1f, 0.08f, 0.02f, 1.0f), screen);
+            const std::string head = std::to_string(g_LoadProblemCount) + (g_LoadProblemCount == 1 ? " problem" : " problems") +
+                                     " while loading the mods - the game carries on without what failed";
+            g_FontRenderer->renderText(fontProgram, head, cardX + 46.0f * u, cardTop + 24.0f * u, 0.62f * u, 0.62f * u, amber, screen);
+            float ry = cardTop + headH;
+            for (const Row& r : rows) {
+                const float base = ry + rowH - 9.0f * u;
+                g_FontRenderer->renderText(fontProgram, r.source, cardX + 24.0f * u, base, 0.5f * u, 0.5f * u, glm::vec4(1.0f), screen);
+                const float tx = cardX + 16.0f * u + g_FontRenderer->textWidth(r.source, 0.5f * u, screen) + 16.0f * u + 12.0f * u;
+                std::string t = r.text;
+                const float maxW = cardX + cardW - 14.0f * u - tx;
+                while (t.size() > 8 && g_FontRenderer->textWidth(t, 0.5f * u, screen) > maxW) t = t.substr(0, t.size() * 9 / 10 - 3) + "...";
+                g_FontRenderer->renderText(fontProgram, t, tx, base, 0.5f * u, 0.5f * u, glm::vec4(0.88f, 0.90f, 0.94f, 1.0f), screen);
+                ry += rowH;
+            }
+            if (g_LoadProblemCount > static_cast<int>(rows.size())) {
+                const std::string more = "+ " + std::to_string(g_LoadProblemCount - static_cast<int>(rows.size())) + " more - everything is in the log";
+                g_FontRenderer->renderText(fontProgram, more, cardX + cardW - g_FontRenderer->textWidth(more, 0.45f * u, screen) - 14.0f * u,
+                                           cardTop + 23.0f * u + 0.0f, 0.45f * u, 0.45f * u, glm::vec4(0.7f, 0.74f, 0.8f, 1.0f), screen);
+            }
         }
-        const int percent = static_cast<int>(glm::clamp(progress, 0.0f, 1.0f) * 100.0f);
-        g_FontRenderer->renderText(fontProgram, std::to_string(percent) + "%",
-                                   width * 0.5f - 20.0f, height * 0.5f - 60.0f,
-                                   0.9f, 0.9f, glm::vec4(0.9f, 0.9f, 0.9f, 1.0f), screen);
         if (g_SpawnChunkWaiting) {
             const glm::vec4 warn(1.0f, 0.8f, 0.4f, 1.0f);
-            const std::string a = "The ground where you are can't be loaded yet - still trying.";
-            const std::string b = "Press Esc to go back to the menu.";
-            g_FontRenderer->renderText(fontProgram, a, width * 0.5f - g_FontRenderer->textWidth(a, 0.8f, screen) * 0.5f,
-                                       height * 0.5f - 120.0f, 0.8f, 0.8f, warn, screen);
-            g_FontRenderer->renderText(fontProgram, b, width * 0.5f - g_FontRenderer->textWidth(b, 0.8f, screen) * 0.5f,
-                                       height * 0.5f - 160.0f, 0.8f, 0.8f, warn, screen);
+            center("The ground where you are can't be loaded yet - still trying.", H * 0.90f - 14.0f * u, 0.7f * u, warn);
+            center("Press Esc to go back to the menu.", H * 0.90f + 14.0f * u, 0.7f * u, warn);
         }
     }
 }
@@ -5819,6 +5940,7 @@ inline void resetForReload() {
     // Which mods ran, and what they set
     g_ModFolders.clear();
     g_ModFileStatus.clear();
+    g_LoadProblems.clear(); g_LoadProblemCount = 0;
     g_ModEnabledAtStartup.clear();
     g_CurrentModPath.clear();
     g_BlockMod.clear();

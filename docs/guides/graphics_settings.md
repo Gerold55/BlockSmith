@@ -114,6 +114,13 @@ Bloom, sun shafts, filmic and water reflections stay separate settings (High's p
 ## Far land, sun beams and water (Lighting High)
 
 - **Distance pop-in fixed:** the traced shadows *and* the corner darkening (traced ambient occlusion) now fade out together between 92 and 110 blocks (the 256-block light volume always covers at least 112 blocks around you). Before, the corner darkening cut off abruptly at the edge of the volume and the shadows faded earlier, so far land looked flat and "switched on" as you walked up to it.
-- **Sun beams:** default look is stronger and reaches much further (`max_distance` 48 -> 110 blocks, `strength` 0.5 -> 0.8, more scatter and gain). Games still tune it with `sky.set_sun_shafts{...}`.
+- **Sun beams:** default look is stronger and reaches much further (`max_distance` 48 -> 110 blocks, `strength` 0.5 -> 0.8, more scatter and gain). Games still tune it with `sky.set_sun_shafts{...}`. Beams are light next to shade: they show where light passes through leaves, canopy edges, roofs and cave mouths, and open sky only gets a faint glow (no blob around the sun).
 - **Water mirror:** with Water Reflections on, water is calmer (waves 45%) and reflects at more angles (Fresnel 0.08 + 0.92*(1-cos)^3) at up to 97%, so a lake shows a sharp picture of the trees and shore. The picture comes from the screen, so what is off-screen is not reflected (the sky is used there).
 
+
+## Sun Shine (Shaders High)
+
+On High the sun gets a slight shine: a small bright core right around it and a wide, faint halo (open sky only, only while the sun is up, and weaker in rain).
+
+- **Players:** Settings > Video, with **Advanced** switched on: **Sun Shine**, 0-200 % (100 = as the game set it, 0 = no shine). It is `sun_shine` in `settings.txt`. Only the player's own click changes it, like Bloom Amount.
+- **Game makers / modders:** `sky.set_sun_shafts{ sun_shine = 0.07, sun_halo = 0.012 }` (each 0..1) set the core and the halo; the player's slider multiplies both. Defaults are in `mods/base/sunshafts.lua`.

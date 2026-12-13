@@ -474,6 +474,7 @@ int main(int argc, char** argv) {
             g_LightQuality = currentVideoSetting("light_quality");
             g_BloomOn = currentVideoSetting("bloom") != 0;
             g_BloomAmount = currentVideoSetting("bloom_amount") / 100.0f;
+            g_SunShineAmount = currentVideoSetting("sun_shine") / 100.0f;
             g_FilmicOn = currentVideoSetting("filmic") != 0;
             g_MirrorsOn = currentVideoSetting("mirrors") != 0;
         }
@@ -615,13 +616,19 @@ int main(int argc, char** argv) {
             lua["g_CurrentModPath"] = g_CurrentModPath;
             std::cout << "[Mod] Running " << modPathKey(file) << std::endl;
             try {
+                const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+                luasandbox::TimeLimit limit(60.0, limitName.c_str());   // (a loop that never ends is stopped, and the game goes on)
                 lua.script_file(file.string());
                 g_ModFileStatus[modPathKey(file)] = "";              // ran OK (shown on the Mods screen)
             } catch (const std::exception& e) {
                 std::cerr << "[Mod] Failed to load " << file.string() << ": " << e.what() << std::endl;
                 g_ModFileStatus[modPathKey(file)] = e.what();
+                addLoadProblem("mod " + file.parent_path().filename().string() + "/" + file.filename().string(), e.what());
             }
         };
+        // Lua can ask for the loading screen to be redrawn from inside a long job, and report what went wrong
+        g_LoadingTickFn = loadingTick;
+        struct TickGuard { ~TickGuard() { g_LoadingTickFn = nullptr; } } tickGuard;   // (the lambda lives only as long as this scope)
 
         installModSandbox(lua);   // before any mod runs: require / dofile only inside mods and lualib
         basic_mapgen::installLuaApi(lua);
@@ -638,6 +645,17 @@ int main(int argc, char** argv) {
             remoteContent = std::make_unique<RemoteLua>(lua, settingsFile().parent_path() / "cache" / "remote",
                                                         remotePolicyFromSettings(), modRoots);
         }
+        luasandbox::installTimeLimitHook(lua);          // a mod file that never ends is stopped (below) instead of freezing the game
+        {
+            sol::table eng = lua["engine"];
+            eng["report_load_problem"] = [](const std::string& source, const std::string& text) { addLoadProblem(source, text); };
+            eng["get_load_problems"] = [&lua]() {
+                sol::table t = lua.create_table();
+                for (const std::string& p : g_LoadProblems) t.add(p);
+                return t;
+            };
+            eng["loading_tick"] = [](sol::optional<std::string> what) { if (g_LoadingTickFn) g_LoadingTickFn(what ? *what : std::string()); };
+        }
         modinfo::install(lua, modFiles);               // engine._mod_info(): names, versions, layers (lualib/registry.lua)
         for (const auto& file : modFiles) {
             if (file.filename() == "init.lua") runModFile(file);
@@ -647,7 +665,10 @@ int main(int argc, char** argv) {
             runModFile(file);
         }
         g_LoadingStatus.clear();
-        modinfo::notifyModsLoaded(lua);                // every mod has run: overrides can be applied
+        {
+            luasandbox::TimeLimit limit(120.0, "the checks after the mods loaded");
+            modinfo::notifyModsLoaded(lua);            // every mod has run: overrides can be applied
+        }
         applyServerDefs(lua);   // (a game that took the server's definitions: its blocks, with no scripts run)
         basic_mapgen::installSimpleMapgen(lua, true);
 
@@ -1799,6 +1820,26 @@ int main(int argc, char** argv) {
                     }
                 }
 
+                // Swap Hands (F, Settings > Controls): the stack in your hand <-> the one in your offhand, like Minecraft.
+                // on_swap_hands(main_item, offhand_item) -> true stops it (a mod's own rules)
+                {
+                    static bool swapWasDown = false;
+                    const bool swapDown = isActionDown(window, "swap_offhand");
+                    if (swapDown && !swapWasDown && g_MoveKeyMask != 0 && g_Hotbar &&
+                        (g_Hotbar->getActiveBlockId() != 0 || g_Hotbar->getOffhandBlockId() != 0)) {
+                        auto nameOf = [](BlockId id) { return id != 0 ? BlockRegistry::getInstance().getBlock(id).name : std::string("air"); };
+                        bool stopped = false;
+                        sol::protected_function hook = lua["on_swap_hands"];
+                        if (hook.valid()) {
+                            auto r = hook(nameOf(g_Hotbar->getActiveBlockId()), nameOf(g_Hotbar->getOffhandBlockId()));
+                            if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] on_swap_hands: " << err.what() << std::endl; }
+                            else stopped = r.get_type() == sol::type::boolean && r.get<bool>();
+                        }
+                        if (!stopped) g_Hotbar->swapOffhand();
+                    }
+                    swapWasDown = swapDown;
+                }
+
                 // Pick block (middle mouse by default, Settings > Controls): the block you're looking
                 // at goes into your hand. on_pick_block(x, y, z, block, meta) -> true = a mod did it
                 // (the survival mod takes it from your inventory); otherwise, in creative, the engine
@@ -2084,6 +2125,28 @@ int main(int argc, char** argv) {
                 }
                 if (!digging) { g_Dig.active = false; g_Dig.progress = 0.0f; }
 
+                // The offhand takes this right-click when the main hand has nothing to do with it (empty, or a tool / sword
+                // / plain item that neither places nor has a use): a torch in the offhand while you hold a pickaxe. The two
+                // stacks are swapped for the length of the click, so everything below (placing, item uses, mods' hooks,
+                // the count going down) works on the offhand's item exactly as it does on the hand's, and swapped back at the end.
+                bool offUse = false;
+                const bool wasSwinging = g_FirstPerson.swinging();
+                if (rightUse && !clickUsed && g_Hotbar->getOffhandBlockId() != 0) {
+                    bool mainActs = false;
+                    if (activeBlockId != 0) {
+                        const BlockProperty& mp = BlockRegistry::getInstance().getBlock(activeBlockId);
+                        mainActs = mp.placeable || multiblock::Registry::get().groupPlacedBy(activeBlockId) >= 0 ||
+                                   g_ItemUseHandlers.count(activeItemName) || g_ItemReleaseHandlers.count(activeItemName) ||
+                                   activeItemName.find("hoe") != std::string::npos || mp.toolType == "hoe";
+                    }
+                    if (!mainActs) {
+                        g_Hotbar->swapOffhand();
+                        offUse = true;
+                        activeBlockId = g_Hotbar->getActiveBlockId();
+                        activeItemName = activeBlockId != 0 ? BlockRegistry::getInstance().getBlock(activeBlockId).name : "air";
+                    }
+                }
+
                 // Items with a use (engine.register_item_use) get the right-click first, even when
                 // pointing at water or nothing at all
                 bool itemUsed = false;
@@ -2366,6 +2429,11 @@ int main(int argc, char** argv) {
                             }
                         }
                     }
+                }
+                // the offhand's click is over: its stack goes back, and the swing it caused is the offhand's
+                if (offUse) {
+                    g_Hotbar->swapOffhand();
+                    if (g_FirstPerson.swinging() && !wasSwinging) { g_FirstPerson.stopSwing(); g_FirstPersonOff.swing(); }
                 }
             }
             leftMousePressedLast = leftPress;
@@ -3433,8 +3501,11 @@ int main(int argc, char** argv) {
                         const glm::vec3 day(1.0f, 0.98f, 0.92f), sunset(1.0f, 0.62f, 0.32f);
                         const glm::vec3 sunCol = glm::mix(sunset, day, glm::clamp(sunDir.y + 0.15f, 0.0f, 1.0f));
                         const float rain = g_LightingSystem ? g_LightingSystem->weatherRainIntensity : 0.0f;
+                        SunShaftParams shaftParams = g_SunShaftParams;     // (the player's Sun Shine slider scales the sun's own glow)
+                        shaftParams.sunShine *= g_SunShineAmount;
+                        shaftParams.sunHalo *= g_SunShineAmount;
                         g_SunShafts.apply(width, height, glm::inverse(proj * view), glm::vec3(glm::inverse(view)[3]), sunDir,
-                                          sunCol, g_SunShaftStrength * up * (1.0f - 0.7f * glm::clamp(rain, 0.0f, 1.0f)), g_Voxels, g_SunShaftParams);
+                                          sunCol, g_SunShaftStrength * up * (1.0f - 0.7f * glm::clamp(rain, 0.0f, 1.0f)), g_Voxels, shaftParams);
                     }
                     // (fading out through the fog: bright distant fog and sky don't glow)
                     if (g_BloomOn && g_GpuCaps.bloom) {
@@ -3668,6 +3739,15 @@ int main(int argc, char** argv) {
                     g_FirstPerson.update(deltaTime, g_Hotbar ? g_Hotbar->getActiveBlockId() : 0,
                                          g_Hotbar ? g_Hotbar->activeSlot : 0, walkSpeed, onGround,
                                          player.yaw, player.pitch);
+                    // the offhand: its own hand on the other side, drawn only while something is in it
+                    {
+                        const HotbarSlot oh = g_Hotbar ? g_Hotbar->getOffhand() : HotbarSlot{};
+                        const BlockId offId = oh.count > 0 ? oh.blockId : 0;
+                        g_FirstPersonOff.showEmptyHand = false;
+                        g_FirstPersonOff.bobEnabled = g_FirstPerson.bobEnabled;
+                        g_FirstPersonOff.glint = offId != 0 && itemglint::has(BlockRegistry::getInstance().getBlock(offId).name, oh.meta);
+                        g_FirstPersonOff.update(deltaTime, offId, 1000, walkSpeed, onGround, player.yaw, player.pitch);
+                    }
                     std::shared_ptr<AnimatedModel> fpModel;
                     sol::object modelObj = lua["g_PlayerModel"];
                     if (modelObj.is<std::shared_ptr<AnimatedModel>>()) fpModel = modelObj.as<std::shared_ptr<AnimatedModel>>();
@@ -3677,12 +3757,17 @@ int main(int argc, char** argv) {
                     if (!g_ThirdPerson && !g_HudHidden) {
                         g_FirstPerson.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
                                              handLight, fpModel, settingInt("main_hand", 0) == 1);
+                        if (g_Hotbar && g_Hotbar->getOffhandBlockId() != 0)
+                            g_FirstPersonOff.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
+                                                    handLight, fpModel, settingInt("main_hand", 0) != 1);
                     } else if (fpModel) {
                         // F5: what's held, in the player model's hand (placed as the model is drawn)
                         glm::mat4 modelWorld = glm::translate(glm::mat4(1.0f), player.position);
                         modelWorld = glm::rotate(modelWorld, glm::radians(-player.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
                         g_FirstPerson.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, handLight,
                                                         fpModel, modelWorld, settingInt("main_hand", 0) == 1);
+                        g_FirstPersonOff.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, handLight,
+                                                           fpModel, modelWorld, settingInt("main_hand", 0) != 1);
                     }
                 }
 
@@ -3722,8 +3807,8 @@ int main(int argc, char** argv) {
                     rhi::setDepthTest(false);
                     rhi::setBlend(rhi::Blend::Alpha);
                     rhi::useProgram(fontProgram);
-                    for (int i = 0; i < g_Hotbar->slotCount; ++i) {
-                        const HotbarSlot slot = g_Hotbar->getSlot(i);
+                    for (int i = -1; i < g_Hotbar->slotCount; ++i) {          // (-1 = the offhand slot)
+                        const HotbarSlot slot = i < 0 ? g_Hotbar->getOffhand() : g_Hotbar->getSlot(i);
                         if (slot.blockId == 0 || slot.count <= 1) continue;
                         float sx, sy, size;
                         hotbarSlotRect(*g_Hotbar, i, static_cast<float>(width), static_cast<float>(height), sx, sy, size);

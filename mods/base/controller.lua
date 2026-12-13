@@ -78,7 +78,7 @@ local BUTTONS = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "l3", "r3", "up", 
 local GAME_ACTIONS = {
     { "none", "Not used" }, { "jump", "Jump" }, { "attack", "Attack / Break" }, { "use", "Use / Place" },
     { "sneak", "Sneak (hold)" }, { "sneak_toggle", "Sneak (toggle)" }, { "sprint", "Sprint (hold)" },
-    { "sprint_toggle", "Sprint (toggle)" }, { "pick_block", "Pick Block" }, { "drop", "Drop Item" },
+    { "sprint_toggle", "Sprint (toggle)" }, { "pick_block", "Pick Block" }, { "drop", "Drop Item" }, { "swap_offhand", "Swap Hands" },
     { "inventory", "Inventory" }, { "chat", "Chat" }, { "command", "Command" }, { "third_person", "Camera View" },
     { "hide_hud", "Hide HUD" }, { "debug_info", "Debug Info" }, { "player_list", "Player List" },
     { "pause", "Pause" }, { "hotbar_prev", "Previous Hotbar Slot" }, { "hotbar_next", "Next Hotbar Slot" },

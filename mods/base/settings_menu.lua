@@ -143,6 +143,7 @@ local LABELS = {
     light_quality   = "Shaders",
     bloom           = "Bloom",
     bloom_amount    = "Bloom Amount",
+    sun_shine       = "Sun Shine",
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
@@ -164,7 +165,7 @@ local LABELS = {
 -- Settings most players never need, shown only with "Advanced" on (the switch in the sidebar,
 -- remembered in settings.txt). The rest is what everyone uses.
 local ADVANCED = {
-    vsync = true, bloom = true, bloom_amount = true, filmic = true, mirrors = true, water_reflections = true,     -- Video
+    vsync = true, bloom = true, bloom_amount = true, sun_shine = true, filmic = true, mirrors = true, water_reflections = true,     -- Video
     volume_ambient = true,                                         -- Sound
     port = true, udp_input = true,                                 -- Network
 }
@@ -173,7 +174,7 @@ local ADVANCED_CONTROL_SECTIONS = { Hotbar = true }          -- (mods' own contr
 -- Which section each control is listed under (in this order)
 local CONTROL_SECTIONS = {
     { "Movement", { forward = 1, back = 2, left = 3, right = 4, jump = 5, sneak = 6, sprint = 7 } },
-    { "Actions", { pick_block = 1, drop = 2, inventory = 3 } },
+    { "Actions", { pick_block = 1, drop = 2, swap_offhand = 3, inventory = 4 } },
     { "Chat & Multiplayer", { chat = 1, command = 2, player_list = 3 } },
     { "View", { third_person = 1, hide_hud = 2, debug_info = 3 } },
     { "Hotbar", nil },          -- hotbar1..9
@@ -194,7 +195,7 @@ local function value_text(s)
     end
     if s.id:find("^volume_") then return (s.value == 0) and "Off" or (s.value .. "%") end
     if s.id == "narrator_rate" then return (s.value == 0) and "Normal" or ((s.value > 0 and "+" or "") .. s.value) end
-    if s.id == "bloom_amount" then return s.value .. "%" end
+    if s.id == "bloom_amount" or s.id == "sun_shine" then return s.value .. "%" end
     if s.id == "narrator_volume" then return s.value .. "%" end
     if s.id == "hud_scale" then return s.value .. "%" end
     return tostring(s.value)
@@ -508,7 +509,7 @@ local function entries()
     elseif state.tab == "video" then
         if state.preset then section("Graphics"); row(state.preset) end
         section("Display")
-        local lighting = { light_quality = true, waving = true, bloom = true, bloom_amount = true, filmic = true, mirrors = true, water_reflections = true }
+        local lighting = { light_quality = true, waving = true, bloom = true, bloom_amount = true, sun_shine = true, filmic = true, mirrors = true, water_reflections = true }
         local perf = { leaves = 1, particles = 2, clouds = 3 }          -- the Fast / Fancy switches: their own section
         for _, s in ipairs(state.video) do if s.id ~= "main_hand" and s.id ~= "view_bobbing" and not lighting[s.id] and not perf[s.id] then row(s) end end
         do

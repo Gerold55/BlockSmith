@@ -27,6 +27,14 @@ public:
     void previousSlot();
     BlockId getActiveBlockId() const;
 
+    // The offhand: one more stack, held in the other hand (Minecraft's shield / torch slot). It is not part of
+    // `slots` and not numbered: Lua reaches it as hotbar.get_offhand() / set_offhand() / swap_offhand().
+    HotbarSlot offhand;
+    HotbarSlot getOffhand() const { return offhand; }
+    void setOffhand(BlockId blockId, int count, const std::string* meta = nullptr);
+    BlockId getOffhandBlockId() const { return offhand.count > 0 ? offhand.blockId : 0; }
+    void swapOffhand();                 // the active slot's stack <-> the offhand's (the F key)
+
     bool isCreativeOpen = false;
     int creativeTab = 0; // 0: All Items, 1: Nature & Flora, 2: Building & Blocks
     void toggleCreativeInventory();

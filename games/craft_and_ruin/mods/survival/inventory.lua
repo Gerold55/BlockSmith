@@ -88,6 +88,9 @@ local screen = "inventory"
 local STORAGE = { x = 9, y = 81 }      -- 9 x 3, 18 pixels apart
 local HOTBAR = { x = 9, y = 142 }
 local STEP = 18
+-- An offhand slot on this screen (above the right glove). Off: the offhand is filled and emptied with the Swap Hands key (F) only,
+-- like picking a torch up into the other hand; the slot and its code stay here for games that want the screen slot.
+local SHOW_OFFHAND_SLOT = false
 local SLOT_FILL = { 87 / 255, 87 / 255, 85 / 255 }   -- covers the outline icons when a slot is filled
 
 do
@@ -409,6 +412,11 @@ local function get_slot(id)
     if type(id) == "number" then return slots[id] end
     if id:sub(1, 2) == "e:" then return equipment[id:sub(3)] end
     if id:sub(1, 1) == "g" then return grid[tonumber(id:sub(2))] end
+    if id == "o" then                                  -- the offhand (engine: hotbar.get_offhand)
+        local oname, ocount, ometa = hotbar.get_offhand()
+        if oname == "" or ocount <= 0 then return nil end
+        return { name = oname, count = ocount, meta = (ometa and ometa ~= "") and ometa or nil }
+    end
     local name, count, meta = hotbar.get_slot(tonumber(id:sub(2)))
     if name == "" or count <= 0 then return nil end
     return { name = name, count = count, meta = (meta and meta ~= "") and meta or nil }
@@ -424,6 +432,7 @@ local function set_slot(id, s)
         save()
         for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, s and s.name or nil) end
     elseif id:sub(1, 1) == "g" then grid[tonumber(id:sub(2))] = s
+    elseif id == "o" then hotbar.set_offhand(s and s.name or "", s and s.count or 0, s and s.meta or "")
     else hotbar.set_slot(tonumber(id:sub(2)), s and s.name or "", s and s.count or 0, s and s.meta or "") end
 end
 
@@ -691,6 +700,8 @@ local function layout(W, H)
     local sc = SCREENS[screen]
     if sc.equipment then
         for _, e in ipairs(EQUIPMENT_SLOTS) do add("e:" .. e[1], e[2], e[3], SLOT, "equipment") end
+        -- the offhand: the free corner above the right glove. The picture has no frame there, so it is drawn (see render_inventory)
+        if SHOW_OFFHAND_SLOT and hotbar.get_offhand then add("o", 45, 17, SLOT, "slot") end
     end
     for r = 0, sc.grid_w - 1 do
         for c = 0, sc.grid_w - 1 do add("g" .. (r * sc.grid_w + c + 1), sc.grid_x + c * STEP, sc.grid_y + r * STEP) end
@@ -775,6 +786,18 @@ function render_inventory(W, H)
     for _, r in ipairs(L.rects) do
         local over = mx >= r.x and mx < r.x + r.size and my >= r.y and my < r.y + r.size
         if over then hover = r end
+        if r.id == "o" then   -- the offhand slot's frame (the picture has none): dark edge, light edge, the slot fill
+            local e = L.s
+            ui.draw_rect(r.x - e, r.y - e, r.size + 2 * e, r.size + 2 * e, 0.22, 0.22, 0.24, 1)
+            ui.draw_rect(r.x, r.y, r.size + e, r.size + e, 0.78, 0.78, 0.80, 1)
+            ui.draw_rect(r.x, r.y, r.size, r.size, SLOT_FILL[1], SLOT_FILL[2], SLOT_FILL[3], 1)
+            if not get_slot("o") then   -- empty: a faint shield, the thing that goes here
+                local u = r.size / 16
+                ui.draw_rect(r.x + 4 * u, r.y + 3 * u, 8 * u, 6 * u, 0.30, 0.30, 0.33, 1)
+                ui.draw_rect(r.x + 5 * u, r.y + 9 * u, 6 * u, 2 * u, 0.30, 0.30, 0.33, 1)
+                ui.draw_rect(r.x + 6.5 * u, r.y + 11 * u, 3 * u, 2 * u, 0.30, 0.30, 0.33, 1)
+            end
+        end
         local s
         if r.kind == "output" then
             s = result and { name = result.output, count = result.count } or nil
@@ -804,7 +827,8 @@ function render_inventory(W, H)
         end
         local lines
         if stack then lines = survival.get_tooltip(stack)
-        elseif hover.kind == "equipment" then lines = { { text = survival.slot_label(hover.id:sub(3)), color = { 1, 1, 1 } } } end
+        elseif hover.kind == "equipment" then lines = { { text = survival.slot_label(hover.id:sub(3)), color = { 1, 1, 1 } } }
+        elseif hover.id == "o" then lines = { { text = "Offhand", color = { 1, 1, 1 } }, { text = "Press F to swap with your hand", color = { 0.6, 0.6, 0.6 } } } end
         if lines then survival.draw_tooltip(lines, mx, my, W, H, L.s) end
     end
     if held then

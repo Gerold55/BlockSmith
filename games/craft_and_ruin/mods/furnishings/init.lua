@@ -298,6 +298,13 @@ if entities and entities.register then
         return true
     end
     local function air_here(x, y, z) return not engine.is_opaque(x, y, z) end
+    -- Something a painting can hang on: a solid block, or a sign. A doorway filled with signs (a hidden door) counts as wall, so a painting
+    -- hangs over it instead of treating the signs as an opening.
+    local function is_sign_at(x, y, z)
+        local b = engine.get_block_name(x, y, z)
+        return signs ~= nil and signs.by_block ~= nil and signs.by_block[b] ~= nil
+    end
+    local function solid_here(x, y, z) return engine.is_opaque(x, y, z) or is_sign_at(x, y, z) end
     --- furnishings.place_painting(pointed [, art]) -> true if one was hung. `pointed` = { under = {x,y,z}, above = {x,y,z} } (the item calls this).
     function F.place_painting(pointed, want)
         if not (pointed.under and pointed.above and entities.spawn) then return false end
@@ -311,7 +318,7 @@ if entities and entities.register then
             for i = 0, sz[1] - 1 do
                 for j = 0, sz[2] - 1 do
                     local cx, cy, cz = a.x + rx * i, a.y + j, a.z + rz * i
-                    if not air_here(cx, cy, cz) or not engine.is_opaque(cx - nx, cy, cz - nz) then ok = false end
+                    if not air_here(cx, cy, cz) or not solid_here(cx - nx, cy, cz - nz) then ok = false end
                 end
             end
             if ok then fits[#fits + 1] = sz end
@@ -334,17 +341,29 @@ if entities and entities.register then
         local nx, nz = 0, -1
         if meta == 1 then nx, nz = 1, 0 elseif meta == 2 then nx, nz = 0, 1 elseif meta == 3 then nx, nz = -1, 0 end
         local rx, rz = nz, -nx
-        for _, off in ipairs({ { 0, 0 }, { -1, 0 }, { 0, -1 }, { -1, -1 } }) do     -- where the sign sits in the 2x2: try each corner
-            local ox, oy, oz = x + rx * off[1], y + off[2], z + rz * off[1]
-            local ok = true
-            for i = 0, 1 do for j = 0, 1 do
-                local cx, cy, cz = ox + rx * i, oy + j, oz + rz * i
-                if engine.is_opaque(cx, cy, cz) or not engine.is_opaque(cx - nx, cy, cz - nz) then ok = false end
-            end end
-            if ok then
-                local list = F.painting_sizes["2x2"]
-                if not list then return false end
-                return spawn_painting({ x = ox, y = oy, z = oz }, nx, nz, rx, rz, { 2, 2 }, want or list[math.random(#list)], 0.36, { x = x, y = y, z = z })
+        -- plane 0: the sign hangs on a wall behind it (the usual case; the painting stands out in front of the board).
+        -- plane 1: the sign is IN the wall (a doorway filled with signs, the hidden door): the painting hangs one block further out,
+        --          on the wall's face, covering the signs and the wall around them.
+        for plane = 0, 1 do
+            for _, off in ipairs({ { 0, 0 }, { -1, 0 }, { 0, -1 }, { -1, -1 } }) do     -- where the sign sits in the 2x2: try each corner
+                local ox, oy, oz = x + rx * off[1], y + off[2], z + rz * off[1]
+                local ok = true
+                for i = 0, 1 do for j = 0, 1 do
+                    local cx, cy, cz = ox + rx * i, oy + j, oz + rz * i
+                    if plane == 0 then
+                        if engine.is_opaque(cx, cy, cz) or not solid_here(cx - nx, cy, cz - nz) then ok = false end
+                    else
+                        if engine.is_opaque(cx + nx, cy, cz + nz) or not solid_here(cx, cy, cz) then ok = false end
+                    end
+                end end
+                if ok then
+                    local list = F.painting_sizes["2x2"]
+                    if not list then return false end
+                    local art = want or list[math.random(#list)]
+                    local sgn = { x = x, y = y, z = z }
+                    if plane == 0 then return spawn_painting({ x = ox, y = oy, z = oz }, nx, nz, rx, rz, { 2, 2 }, art, 0.36, sgn) end
+                    return spawn_painting({ x = ox + nx, y = oy, z = oz + nz }, nx, nz, rx, rz, { 2, 2 }, art, 0.46, sgn)
+                end
             end
         end
         return false

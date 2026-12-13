@@ -1751,6 +1751,8 @@ int main(int argc, char** argv) {
     for (const auto& file : findModFiles(config.game, config.disabledMods)) {
         lua["g_CurrentModPath"] = file.parent_path().string();
         try {
+            const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+            luasandbox::TimeLimit limit(60.0, limitName.c_str());   // (a loop that never ends is stopped; the server goes on)
             lua.script_file(file.string());
         } catch (const std::exception& e) {
             ++failed;
@@ -1782,7 +1784,11 @@ int main(int argc, char** argv) {
         // here, where only world generation works, they'd be noise - kept quiet
         for (const auto& file : modFiles) {
             (*workerLua)["g_CurrentModPath"] = file.parent_path().string();
-            try { workerLua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
+            try {
+                const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+                luasandbox::TimeLimit limit(60.0, limitName.c_str());
+                workerLua->safe_script_file(file.string(), sol::script_pass_on_error);
+            } catch (const std::exception&) {}
         }
         basic_mapgen::installSimpleMapgen(*workerLua, false);
         diag::installLuaTraceback(workerLua->lua_state());   // from now on (generating chunks): with the Lua stack

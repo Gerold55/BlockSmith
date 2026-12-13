@@ -205,6 +205,10 @@ local function die(reason)
                 local name, count, meta = hotbar.get_slot(i)
                 if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count, meta = meta } end
             end
+            do   -- the offhand falls too
+                local name, count, meta = hotbar.get_offhand()
+                if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count, meta = meta } end
+            end
             if survival.inventory and survival.inventory.all_stacks then
                 for _, s in ipairs(survival.inventory.all_stacks()) do stacks[#stacks + 1] = s end
             end
@@ -215,6 +219,7 @@ local function die(reason)
             end
         end
         for i = 1, hotbar.get_slot_count() do hotbar.set_slot(i, "", 0) end
+        hotbar.set_offhand("")
     end
     for _, fn in ipairs(callbacks.death) do pcall(fn, S.death_reason) end
     save()
@@ -650,6 +655,7 @@ events.on("server_action", function(e)
         return true
     elseif action == "clear" then
         for i = 1, hotbar.get_slot_count() do hotbar.set_slot(i, "", 0) end
+        hotbar.set_offhand("")
         if survival.inventory then survival.inventory.clear() end
         return true
     end

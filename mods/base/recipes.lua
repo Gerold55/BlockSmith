@@ -62,7 +62,19 @@ local warned = {}
 local function warn_once(key, text)
     if warned[key] then return end
     warned[key] = true
-    print("[Recipes] " .. text)
+    registry.report_problem("Recipes", text)     -- printed AND shown on the loading screen
+end
+
+-- A bad recipe while mods are loading must not stop the mod file that registers it (the recipes after it would never
+-- be read) and must not stop the game: say what is wrong (log + loading screen) and go on without that recipe.
+-- After loading (a script registering a recipe at run time) the error is raised as before.
+local function bad_recipe(message, level)
+    if registry.loading() then
+        local owner = registry.who()
+        registry.report_problem("Recipes", "(mod " .. tostring(owner) .. ") " .. message:gsub("^%[Recipes%] ", "") .. " - that recipe was skipped")
+        return nil
+    end
+    error(message, (level or 2) + 1)
 end
 
 local function invalidate() active_cache = nil end
@@ -200,22 +212,25 @@ end
 
 -- ---- registering ---------------------------------------------------------------------------------------------------
 function recipes.register_type(name, def)
-    if type(name) ~= "string" or name == "" then error("[Recipes] register_type(name, { title = ... })", 2) end
+    if type(name) ~= "string" or name == "" then return bad_recipe("[Recipes] register_type(name, { title = ... })") end
     types[name] = def or {}
 end
 
 function recipes.register(id, def)
-    local norm, err = normalize(def)
-    if not norm then error("[Recipes] recipe '" .. tostring(id) .. "': " .. tostring(err), 2) end
-    Kind.register(id, norm)
+    local ok0, norm, err = pcall(normalize, def)
+    if not ok0 then norm, err = nil, norm end                 -- (normalize itself tripped on something odd in the table)
+    if not norm then return bad_recipe("[Recipes] recipe '" .. tostring(id) .. "': " .. tostring(err)) end
+    local okr, rerr = pcall(Kind.register, id, norm)
+    if not okr then return bad_recipe("[Recipes] recipe '" .. tostring(id) .. "': " .. tostring(rerr)) end
     invalidate()
     return id
 end
 
 local auto_count = {}
 function recipes.register_craft(def)
-    local norm, err = normalize(def)
-    if not norm then error("[Recipes] register_craft: " .. tostring(err), 2) end
+    local ok0, norm, err = pcall(normalize, def)
+    if not ok0 then norm, err = nil, norm end
+    if not norm then return bad_recipe("[Recipes] register_craft: " .. tostring(err)) end
     local owner = registry.who()
     local name = norm.output and norm.output.item or ("fuel_" .. tostring(norm.input))
     name = name:gsub("^[%w_%-]+:", ""):gsub("[^%w_%-%./]", "_")
@@ -228,7 +243,8 @@ function recipes.register_craft(def)
         auto_count[base] = (auto_count[base] or 0) + 1
         id = auto_count[base] == 1 and base or (base .. "_" .. auto_count[base])
     end
-    Kind.register(id, norm)
+    local okr, rerr = pcall(Kind.register, id, norm)
+    if not okr then return bad_recipe("[Recipes] register_craft '" .. tostring(id) .. "': " .. tostring(rerr)) end
     invalidate()
     return id
 end
@@ -241,7 +257,7 @@ function recipes.override(id, patch, opts) Kind.override(id, patch, opts); inval
 -- hides every recipe for an item that was registered BEFORE this call (by a lower layer, or earlier in the same layer);
 -- a recipe the same mod adds afterwards stays, so "remove the old, add mine" works in either order
 function recipes.remove_output(item)
-    if type(item) ~= "string" then error("[Recipes] remove_output(item)", 2) end
+    if type(item) ~= "string" then return bad_recipe("[Recipes] remove_output(item)") end
     local owner, layer = registry.who()
     rseq = rseq + 1
     removals[#removals + 1] = { output = item, owner = owner, layer = layer, rank = registry.LAYERS[layer] or 4,
@@ -543,8 +559,11 @@ registry.on_mods_loaded(function()
         if c == "#" or name:sub(1, 6) == "group:" then return true end
         return block.exists(name)
     end
-    local bad = 0
-    for _, e in ipairs(active()) do
+    local bad, shown, suggestions, seen_names = 0, 0, 0, {}
+    local tick = rawget(engine or {}, "loading_tick")
+    local list = active()
+    for index, e in ipairs(list) do
+        if tick and index % 40 == 1 then pcall(tick, "Checking recipes " .. index .. " / " .. #list) end   -- keeps the window alive
         local d, info = e.def, Kind.owner(e.id)
         local names = {}
         if d.output then names[#names + 1] = d.output.item end
@@ -554,14 +573,27 @@ registry.on_mods_loaded(function()
         for _, n in ipairs(names) do
             if not known(n) then
                 bad = bad + 1
-                local near = registry.suggest(n, block._entries)
-                warn_once("unknown:" .. e.id .. n, "recipe '" .. e.id .. "' (mod " .. info.owner .. ") uses '" .. n ..
-                    "', which no mod registered" .. (#near > 0 and (" - did you mean " .. table.concat(near, ", ") .. "?") or "") ..
-                    ". It can never be made.")
+                -- (the "did you mean" search compares the name with every block: done once per name, and only for the
+                -- first few, so a mod pack with thousands of broken recipes does not freeze the loading screen)
+                local near = seen_names[n]
+                if near == nil then
+                    near = {}
+                    if suggestions < 30 then suggestions = suggestions + 1; near = registry.suggest(n, block._entries) end
+                    seen_names[n] = near
+                end
+                if shown < 25 then
+                    if not warned["unknown:" .. e.id .. n] then shown = shown + 1 end
+                    warn_once("unknown:" .. e.id .. n, "recipe '" .. e.id .. "' (mod " .. info.owner .. ") uses '" .. n ..
+                        "', which no mod registered" .. (#near > 0 and (" - did you mean " .. table.concat(near, ", ") .. "?") or "") ..
+                        ". It can never be made.")
+                end
             end
         end
     end
     print("[Recipes] " .. #active() .. " recipes" .. (bad > 0 and (", " .. bad .. " with unknown items (see above)") or ""))
+    if bad > shown then
+        registry.report_problem("Recipes", (bad - shown) .. " more places in recipes name items nobody registered (only the first " .. shown .. " are listed in the log)")
+    end
 end)
 
 Kind.on_register(invalidate, false)

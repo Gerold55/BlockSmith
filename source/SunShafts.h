@@ -28,11 +28,13 @@ struct SunShaftParams {
     float resolutionDivisor = 2;    // glow drawn at 1/n of the screen size (1 = full, 2 = half, 4 = quarter)
     float blur = 1.5f;              // softness of the upscale, in glow pixels (0.5..4)
     // air
-    float airScatter = 0.72f;        // 0..0.95: how much light scatters forward (toward the sun) instead of evenly
-    float airScale = 0.16f;         // strength of the forward scatter
+    float airScatter = 0.55f;        // 0..0.95: how much light scatters forward (toward the sun) instead of evenly
+    float airScale = 0.30f;         // strength of the forward scatter
     float airBase = 0.004f;         // the even glow in the air that is always there
     float skyGain = 0.022f;         // overall brightness looking at open sky
     float groundGain = 0.05f;       // overall brightness looking at the ground / blocks
+    float sunShine = 0.07f;         // the tight bright core around the sun itself (0 = none)
+    float sunHalo = 0.012f;         // the wide faint halo around the sun (0 = none)
     // water
     float waterScatter = 0.35f;
     float waterScale = 0.08f;       // strength of the forward scatter in water
@@ -59,6 +61,8 @@ inline const std::vector<SunShaftField>& sunShaftFields() {
         {"air_base", &SunShaftParams::airBase, 0, 1},
         {"sky_gain", &SunShaftParams::skyGain, 0, 1},
         {"ground_gain", &SunShaftParams::groundGain, 0, 1},
+        {"sun_shine", &SunShaftParams::sunShine, 0, 1},
+        {"sun_halo", &SunShaftParams::sunHalo, 0, 1},
         {"water_scatter", &SunShaftParams::waterScatter, 0, 0.95f},
         {"water_scale", &SunShaftParams::waterScale, 0, 2},
         {"water_base", &SunShaftParams::waterBase, 0, 1},

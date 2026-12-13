@@ -26,6 +26,8 @@ public:
     glm::mat4 cameraBob() const;
     bool bobEnabled = true;             // the View Bobbing setting: off = steady hand and camera
     void swing();                       // dig / place / use: a swing (restarts if one is going)
+    void stopSwing() { m_swing = -1.0f; }
+    bool showEmptyHand = true;          // false for the offhand: with nothing in it, no arm is drawn
     bool swinging() const { return m_swing >= 0.0f; }
     float swingProgress() const { return m_swing; }   // 0..1 while swinging, -1 when not
 

@@ -127,6 +127,10 @@ inline void notifyModsLoaded(sol::state& lua) {
         if (g.is<sol::function>()) g.as<sol::function>()();
     } catch (const std::exception& e) {
         std::cerr << "[Mod] on_mods_loaded failed: " << e.what() << std::endl;
+        try {   // (the game shows it on the loading screen; the server has no such function)
+            sol::object r = lua["engine"]["report_load_problem"];
+            if (r.is<sol::function>()) r.as<sol::function>()("on_mods_loaded", e.what());
+        } catch (...) {}
     }
 }
 

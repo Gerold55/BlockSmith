@@ -44,10 +44,17 @@ local warned = {}             -- messages already printed
 local order_counter = 0
 
 -- ---- small helpers ---------------------------------------------------------------------------------------
+-- Something is wrong but the game can carry on: print it AND show it on the mod loading screen (engine.report_load_problem)
+function registry.report_problem(source, text)
+    print("[" .. tostring(source) .. "] " .. tostring(text))
+    local report = rawget(engine or {}, "report_load_problem")
+    if report then pcall(report, tostring(source), tostring(text)) end
+end
+
 local function warn_once(key, text)
     if warned[key] then return end
     warned[key] = true
-    print("[Registry] " .. text)
+    registry.report_problem("Registry", text)
 end
 
 local function deep_copy(v, seen)
@@ -87,7 +94,8 @@ local function suggest(id, pool, limit)
     local base = tostring(id):match(":(.*)$") or tostring(id)
     for other in pairs(pool) do
         local o = tostring(other):match(":(.*)$") or tostring(other)
-        local d = math.min(levenshtein(tostring(id), tostring(other)), levenshtein(base, o))
+        local limit_d = math.max(2, math.floor(#base / 3))
+        local d = (math.abs(#o - #base) > limit_d and math.abs(#tostring(other) - #tostring(id)) > limit_d) and (limit_d + 1) or math.min(levenshtein(tostring(id), tostring(other)), levenshtein(base, o))
         if d <= math.max(2, math.floor(#base / 3)) then scored[#scored + 1] = { other, d } end
     end
     table.sort(scored, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[1] < b[1] end)
@@ -570,12 +578,14 @@ function registry._mods_loaded()
         local ok, err = pcall(item.fn)
         forced_who = nil
         if not ok then
-            print("[Registry] on_mods_loaded callback from mod '" .. tostring(item.owner) .. "' (" .. item.source .. ") failed: " .. tostring(err))
+            registry.report_problem("Registry", "on_mods_loaded callback from mod '" .. tostring(item.owner) .. "' (" .. item.source .. ") failed: " .. tostring(err))
         end
     end
     load_fns = {}
-    registry._flush_pending()
-    registry._apply_all()
+    local ok1, err1 = pcall(registry._flush_pending)
+    if not ok1 then registry.report_problem("Registry", "applying the registrations stopped: " .. tostring(err1)) end
+    local ok2, err2 = pcall(registry._apply_all)
+    if not ok2 then registry.report_problem("Registry", "applying the overrides stopped: " .. tostring(err2)) end
     is_loading = false
     local n = 0
     for _, k in pairs(kinds) do n = n + k.count() end

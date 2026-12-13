@@ -32,7 +32,7 @@ uniform float u_MaxDist;
 uniform float u_WaterMaxDist;
 uniform float u_AirG, u_AirScale, u_AirBase;
 uniform float u_WaterG, u_WaterScale, u_WaterBase, u_WaterGain, u_WaterDepthFade, u_WaterTravelFade;
-uniform float u_SkyGain, u_GroundGain;
+uniform float u_SkyGain, u_GroundGain, u_SunShine, u_SunHalo;
 uniform vec3 u_WaterColor, u_WaterAbsorb;
 )";
 const char* kMarchMain = R"(
@@ -62,6 +62,7 @@ void main() {
     float phaseAir = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * u_AirScale + u_AirBase;
     float gw = u_WaterG;
     float phaseWater = (1.0 - gw * gw) / pow(1.0 + gw * gw - 2.0 * gw * c, 1.5) * u_WaterScale + u_WaterBase;
+    vec3 sideDir = normalize(cross(sunDir, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
     vec3 sum = vec3(0.0);
     float travelledWet = 0.0;
     for (int k = 0; k < kSteps; ++k) {
@@ -70,6 +71,14 @@ void main() {
         float o = voxOpacity(cell);
         if (o > 0.9) break;                                 // inside a block: nothing past it
         float T = voxTransmittance(p, p + sunDir * u_TraceDist, u_TraceSteps);
+        // beams are LIGHT NEXT TO SHADE: lit here, and the sun is blocked a couple of blocks to the side
+        // (a canopy, a roof's edge, a cave mouth). Open air with nothing around it only gets a faint glow,
+        // so the beams stand out through leaves instead of the whole sky glowing around the sun.
+        float Tair = T;
+        if (T > 0.02) {
+            float T2 = voxTransmittance(p + sideDir * 2.5, p + sideDir * 2.5 + sunDir * u_TraceDist, u_TraceSteps);
+            Tair = T * mix(0.10, 1.0, 1.0 - T2);
+        }
         if (abs(o - 0.094118) < 0.002) {
             // in water: blue-green beams, dimmer the deeper they are and the more water
             // between them and the eye
@@ -78,11 +87,20 @@ void main() {
             vec3 fade = exp(-(depth * u_WaterDepthFade + travelledWet * u_WaterTravelFade) * u_WaterAbsorb);
             sum += T * phaseWater * u_WaterGain * fade * u_WaterColor;
         } else {
-            sum += vec3(T * phaseAir);
+            sum += vec3(Tair * phaseAir);
         }
     }
     // (open sky: only the shafts' own air, not a wall of glow around the sun)
-    color = vec4(sunColor * sum * stepLen * strength * (sky ? u_SkyGain : u_GroundGain), 1.0);
+    vec3 glow = sunColor * sum * stepLen * strength * (sky ? u_SkyGain : u_GroundGain);
+    // a slight shine around the sun itself: a tight bright core and a wide faint halo, only on open sky and
+    // only while the sun is up (small values on purpose - it is a shine, not a glare)
+    if (sky) {
+        float cc = max(c, 0.0);
+        glow += sunColor * (pow(cc, 220.0) * u_SunShine + pow(cc, 14.0) * u_SunHalo) * strength * smoothstep(-0.05, 0.12, sunDir.y);
+    }
+    // soft shoulder: faint beams stay as they are, but looking straight at the sun the glow levels off
+    // instead of adding up to a huge white blob (the forward scatter peaks sharply toward the sun)
+    color = vec4(glow / (1.0 + glow * 2.5), 1.0);
 }
 )";
 // Added over the frame: a soft 9-tap upscale (the half-size glow without its noise)
@@ -175,6 +193,8 @@ void SunShafts::apply(int width, int height, const glm::mat4& invViewProj, const
     m_march.setFloat("u_WaterDepthFade", p.waterDepthFade);
     m_march.setFloat("u_WaterTravelFade", p.waterTravelFade);
     m_march.setFloat("u_SkyGain", p.skyGain);
+    m_march.setFloat("u_SunShine", p.sunShine);
+    m_march.setFloat("u_SunHalo", p.sunHalo);
     m_march.setFloat("u_GroundGain", p.groundGain);
     m_march.setVec3("u_WaterColor", p.waterColor.r, p.waterColor.g, p.waterColor.b);
     m_march.setVec3("u_WaterAbsorb", p.waterAbsorb.r, p.waterAbsorb.g, p.waterAbsorb.b);

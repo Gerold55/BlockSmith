@@ -280,7 +280,7 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
             modelDrawn = modelitem::g_draw && modelitem::g_draw(m_held, glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
         if (!modelDrawn) drawVertices(blockShader, m, proj);
         if (fogLoc.valid()) fogLoc.setInt(fogWas);
-    } else {
+    } else if (showEmptyHand) {
         // Empty hand: the arm rising from the bottom corner with the hand end towards you, like
         // Minecraft's (fitted to its screenshots). The arm hangs from the shoulder at the origin.
         // Minecraft's arm swing: out and back, up then down, forward, turning 70 degrees
