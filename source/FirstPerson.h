@@ -5,7 +5,7 @@
 // up when you switch hotbar slots, like Minecraft. Drawn last, on its own depth, so it never
 // pokes into walls.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -30,13 +30,13 @@ public:
     // Draws the hand. `blockShader` = the world shader (blocks and items), `modelShader` = the
     // model shader (the arm from the player model), `light` = the light where the camera is
     // (sun, r, g, b; 0..1). `leftHanded` mirrors everything to the left side.
-    void render(GLuint blockShader, GLuint modelShader, GLuint textureArray, int width, int height,
+    void render(unsigned int blockShader, unsigned int modelShader, unsigned int textureArray, int width, int height,
                 const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel, bool leftHanded);
 
     // Third person (F5): the same block or item in the player model's hand, drawn in the world
     // (`view` / `proj` = the world camera). `modelWorld` = where the player model is drawn. The
     // hand is the bottom of the first bone in `rightHandBones` (or left) the model has.
-    void renderThirdPerson(GLuint blockShader, GLuint textureArray, const glm::mat4& view, const glm::mat4& proj,
+    void renderThirdPerson(unsigned int blockShader, unsigned int textureArray, const glm::mat4& view, const glm::mat4& proj,
                            const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel,
                            const glm::mat4& modelWorld, bool leftHanded);
 
@@ -55,7 +55,7 @@ public:
 private:
     void buildMesh(BlockId id);
 
-    void drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj,
+    void drawVertices(unsigned int shader, const glm::mat4& model, const glm::mat4& proj,
                       const glm::mat4& view = glm::mat4(1.0f));
 
     float m_swing = -1.0f;       // 0..1 while swinging, -1 = not
@@ -72,6 +72,6 @@ private:
     BlockId m_meshFor = 0xFFFF;
     int m_meshPicLayer = -2;     // the picture layer the mesh was built with (it changes while a bow is drawn)
     bool m_meshIsFlat = false;   // an item picture or a plant: a flat card instead of a cube
-    GLuint m_vao = 0, m_vbo = 0;
+    rhi::VertexBuffer m_buffer;
     int m_vertexCount = 0;
 };

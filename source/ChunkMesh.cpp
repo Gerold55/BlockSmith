@@ -18,6 +18,11 @@
 #include <cstddef>
 #include <vector>
 
+#include "RenderProfile.h"
+#include <cstring>
+#include <mutex>
+#include <unordered_map>
+
 namespace {
 
 constexpr float kPlantInset = 0.15f;
@@ -117,32 +122,212 @@ void faceCorners(int f, float x, float y, float z, float topY, float out[4][3]) 
     }
 }
 
-void setupVertexAttributes() {
-    const GLsizei stride = sizeof(Vertex);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, posX));          glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintR));         glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, texCoordX));     glEnableVertexAttribArray(2);
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, baseLayer));     glEnableVertexAttribArray(3);
-    glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, overlayLayer));  glEnableVertexAttribArray(4);
-    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintBase));      glEnableVertexAttribArray(5);
-    glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintOverlay));   glEnableVertexAttribArray(6);
-    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, faceShading));   glEnableVertexAttribArray(7);
-    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, lightSky));      glEnableVertexAttribArray(8);
+// What goes to the GPU: 32 bytes per vertex instead of the 68 of the CPU-side Vertex.
+//   position    3 floats (exact: chunk meshes, falling blocks, items and particles all use it)
+//   uv          2 x half float (exact for multiples of 1/64 up to 16: a merged quad's picture repeats up to 16 times)
+//   layers      2 x int16 (texture array layers: base, overlay; -1 = none, below -1 = a mirror)
+//   tint, shade 4 x uint8, normalised (0..1)
+//   light       4 x uint8, normalised: sky, red, green, blue
+//   tint flags  2 x uint8 (base tinted, overlay tinted / a stalk's depth)
+// The vertex shader needs no change: the GPU widens halves, bytes and shorts to the floats it declares.
+struct PackedVertex {
+    float x, y, z;
+    uint16_t u, v;          // half floats
+    int16_t base, overlay;
+    uint8_t tint[3], shade;
+    uint8_t light[4];
+    uint8_t tintBase, tintOverlay;
+    uint16_t slot;          // batched drawing: the chunk's row in the data texture (attribute 9); 0 otherwise
+};
+static_assert(sizeof(PackedVertex) == 32, "PackedVertex is 32 bytes");
+
+// (hot loop: every vertex of every uploaded chunk goes through here, so no lround / glm::packHalf1x16 per value)
+inline uint8_t unorm8(float v) { v = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); return static_cast<uint8_t>(v * 255.0f + 0.5f); }
+inline int16_t snorm16(float v) { v += v < 0.0f ? -0.5f : 0.5f; return static_cast<int16_t>(v < -32768.0f ? -32768.0f : (v > 32767.0f ? 32767.0f : v)); }
+// float -> IEEE half bits, round to nearest; picture coordinates are nearly always 0, 1 or a small whole number
+inline uint16_t toHalf(float f) {
+    static thread_local float lastIn = 0.0f; static thread_local uint16_t lastOut = 0;
+    if (f == lastIn) return lastOut;
+    uint32_t x; std::memcpy(&x, &f, 4);
+    const uint32_t sign = (x >> 16) & 0x8000u;
+    int32_t e = static_cast<int32_t>((x >> 23) & 0xFF) - 127 + 15;
+    uint32_t m = x & 0x7FFFFFu;
+    uint16_t h;
+    if (e <= 0) {                         // tiny or zero (denormals flushed: a picture coordinate that small is 0)
+        h = static_cast<uint16_t>(sign);
+    } else if (e >= 31) {
+        h = static_cast<uint16_t>(sign | 0x7BFFu);   // clamp to the largest half (never inf)
+    } else {
+        uint32_t r = (static_cast<uint32_t>(e) << 10) | (m >> 13);
+        if (m & 0x1000u) ++r;             // round to nearest
+        h = static_cast<uint16_t>(sign | r);
+    }
+    lastIn = f; lastOut = h;
+    return h;
 }
 
-void uploadBuffer(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& verts) {
-    if (vao == 0) {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-    }
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER,
-                 verts.size() * sizeof(Vertex),
-                 verts.empty() ? nullptr : verts.data(),
-                 GL_STATIC_DRAW);
-    setupVertexAttributes();
+inline PackedVertex packVertex(const Vertex& v, uint16_t slot = 0) {
+    PackedVertex p;
+    p.x = v.posX; p.y = v.posY; p.z = v.posZ;
+    p.u = toHalf(v.texCoordX); p.v = toHalf(v.texCoordY);
+    p.base = snorm16(v.baseLayer); p.overlay = snorm16(v.overlayLayer);
+    p.tint[0] = unorm8(v.tintR); p.tint[1] = unorm8(v.tintG); p.tint[2] = unorm8(v.tintB);
+    p.shade = unorm8(v.faceShading);
+    p.light[0] = unorm8(v.lightSky); p.light[1] = unorm8(v.lightR); p.light[2] = unorm8(v.lightG); p.light[3] = unorm8(v.lightB);
+    p.tintBase = static_cast<uint8_t>(v.tintBase <= 0.0f ? 0.0f : (v.tintBase >= 255.0f ? 255.0f : v.tintBase + 0.5f));
+    p.tintOverlay = static_cast<uint8_t>(v.tintOverlay <= 0.0f ? 0.0f : (v.tintOverlay >= 255.0f ? 255.0f : v.tintOverlay + 0.5f));
+    p.slot = slot;
+    return p;
 }
+
+// The packed vertex layout (attribute 9, the batching slot, is only turned on in an arena: everywhere else it stays off and reads 0)
+void setPackedLayout(rhi::VertexBuffer& buf, bool withSlot) {
+    using T = rhi::AttrType;
+    const int stride = static_cast<int>(sizeof(PackedVertex));
+    if (withSlot)
+        buf.setLayoutBytes(stride, {
+            { 0, 3, T::Float,  false, offsetof(PackedVertex, x) },
+            { 1, 3, T::UByte,  true,  offsetof(PackedVertex, tint) },
+            { 2, 2, T::Half,   false, offsetof(PackedVertex, u) },
+            { 3, 1, T::Short,  false, offsetof(PackedVertex, base) },
+            { 4, 1, T::Short,  false, offsetof(PackedVertex, overlay) },
+            { 5, 1, T::UByte,  false, offsetof(PackedVertex, tintBase) },
+            { 6, 1, T::UByte,  false, offsetof(PackedVertex, tintOverlay) },
+            { 7, 1, T::UByte,  true,  offsetof(PackedVertex, shade) },
+            { 8, 4, T::UByte,  true,  offsetof(PackedVertex, light) },
+            { 9, 1, T::UShort, false, offsetof(PackedVertex, slot) } });
+    else
+        buf.setLayoutBytes(stride, {
+            { 0, 3, T::Float,  false, offsetof(PackedVertex, x) },
+            { 1, 3, T::UByte,  true,  offsetof(PackedVertex, tint) },
+            { 2, 2, T::Half,   false, offsetof(PackedVertex, u) },
+            { 3, 1, T::Short,  false, offsetof(PackedVertex, base) },
+            { 4, 1, T::Short,  false, offsetof(PackedVertex, overlay) },
+            { 5, 1, T::UByte,  false, offsetof(PackedVertex, tintBase) },
+            { 6, 1, T::UByte,  false, offsetof(PackedVertex, tintOverlay) },
+            { 7, 1, T::UByte,  true,  offsetof(PackedVertex, shade) },
+            { 8, 4, T::UByte,  true,  offsetof(PackedVertex, light) } });
+}
+
+void uploadBuffer(rhi::VertexBuffer& buf, const std::vector<Vertex>& verts) {
+    if (!buf.valid()) setPackedLayout(buf, false);
+    static thread_local std::vector<PackedVertex> packed;
+    packed.resize(verts.size());
+    for (size_t i = 0; i < verts.size(); ++i) packed[i] = packVertex(verts[i]);
+    buf.setDataBytes(packed.empty() ? nullptr : packed.data(), packed.size() * sizeof(PackedVertex));
+    if (renderprof::enabled()) renderprof::c().bytesUploaded += packed.size() * sizeof(PackedVertex);
+}
+
+
+} // namespace (anonymous)
+
+// ---- Batched chunk drawing: shared vertex arenas + a per-chunk data texture ---------------------------------
+namespace chunkarena {
+bool enabled = !(std::getenv("BS_NO_BATCH") && *std::getenv("BS_NO_BATCH") && *std::getenv("BS_NO_BATCH") != '0');
+namespace {
+constexpr int kArenaVerts = 1 << 20;      // 32 MB per arena (1,048,576 PackedVertex)
+constexpr size_t kMaxArenas = 16;         // 512 MB at most; after that chunks draw on their own
+struct Arena {
+    rhi::VertexBuffer buffer;
+    std::vector<std::pair<int, int>> freeList;   // (first, count), sorted by first, neighbours merged
+    std::vector<int> firsts; std::vector<int> counts;
+};
+std::vector<Arena> g_arenas;
+std::vector<int> g_freeSlots;
+int g_nextSlot = 0;
+std::vector<float> g_slotData(static_cast<size_t>(kMaxSlots) * 4, 0.0f);
+rhi::Texture2D g_dataTex;
+
+bool takeRange(Arena& a, int count, int& first) {
+    for (size_t i = 0; i < a.freeList.size(); ++i) {
+        if (a.freeList[i].second < count) continue;
+        first = a.freeList[i].first;
+        a.freeList[i].first += count; a.freeList[i].second -= count;
+        if (a.freeList[i].second == 0) a.freeList.erase(a.freeList.begin() + static_cast<long>(i));
+        return true;
+    }
+    return false;
+}
+void giveRange(Arena& a, int first, int count) {
+    size_t i = 0;
+    while (i < a.freeList.size() && a.freeList[i].first < first) ++i;
+    a.freeList.insert(a.freeList.begin() + static_cast<long>(i), {first, count});
+    if (i + 1 < a.freeList.size() && a.freeList[i].first + a.freeList[i].second == a.freeList[i + 1].first) {
+        a.freeList[i].second += a.freeList[i + 1].second; a.freeList.erase(a.freeList.begin() + static_cast<long>(i) + 1);
+    }
+    if (i > 0 && a.freeList[i - 1].first + a.freeList[i - 1].second == a.freeList[i].first) {
+        a.freeList[i - 1].second += a.freeList[i].second; a.freeList.erase(a.freeList.begin() + static_cast<long>(i));
+    }
+}
+bool makeArena() {
+    if (g_arenas.size() >= kMaxArenas) return false;
+    Arena a;
+    setPackedLayout(a.buffer, true);
+    a.buffer.allocateBytes(static_cast<size_t>(kArenaVerts) * sizeof(PackedVertex));
+    a.freeList.push_back({0, kArenaVerts});
+    g_arenas.push_back(std::move(a));
+    return true;
+}
+} // namespace
+
+int acquireSlot() {
+    if (!g_freeSlots.empty()) { const int s = g_freeSlots.back(); g_freeSlots.pop_back(); return s; }
+    return g_nextSlot < kMaxSlots ? g_nextSlot++ : -1;
+}
+void releaseSlot(int slot) { if (slot >= 0) g_freeSlots.push_back(slot); }
+void setSlot(int slot, float ox, float oy, float oz, float fade) {
+    float* d = &g_slotData[static_cast<size_t>(slot) * 4];
+    d[0] = ox; d[1] = oy; d[2] = oz; d[3] = fade;
+}
+void beginFrame() { for (Arena& a : g_arenas) { a.firsts.clear(); a.counts.clear(); } }
+void add(int arena, int first, int count) {
+    Arena& a = g_arenas[static_cast<size_t>(arena)];
+    a.firsts.push_back(first); a.counts.push_back(count);
+}
+int drawAll(int unit, int& rangesDrawn) {
+    rangesDrawn = 0;
+    if (!g_dataTex.valid()) g_dataTex.uploadRGBA32F(kMaxSlots, 1, g_slotData.data());
+    g_dataTex.bind(unit);
+    // (64 KB: the whole table, every frame; simpler than tracking which chunks moved or faded)
+    g_dataTex.updateRGBA32F(kMaxSlots, 1, g_slotData.data());
+    rhi::selectTextureUnit(0);
+    int calls = 0;
+    for (Arena& a : g_arenas) {
+        if (a.firsts.empty()) continue;
+        a.buffer.drawTrianglesMulti(a.firsts.data(), a.counts.data(), static_cast<int>(a.firsts.size()));
+        rangesDrawn += static_cast<int>(a.firsts.size());
+        ++calls;
+    }
+    return calls;
+}
+size_t arenaCount() { return g_arenas.size(); }
+size_t arenaBytes() { return g_arenas.size() * static_cast<size_t>(kArenaVerts) * sizeof(PackedVertex); }
+
+// Puts a chunk's opaque vertices in an arena (returns false: no room / not batchable -> the caller uses its own VAO)
+bool store(ChunkMesh& m, const std::vector<Vertex>& verts) {
+    const int n = static_cast<int>(verts.size());
+    if (n == 0 || n > kArenaVerts) return false;
+    int arena = -1, first = 0;
+    for (size_t i = 0; i < g_arenas.size() && arena < 0; ++i) if (takeRange(g_arenas[i], n, first)) arena = static_cast<int>(i);
+    if (arena < 0 && makeArena() && takeRange(g_arenas.back(), n, first)) arena = static_cast<int>(g_arenas.size()) - 1;
+    if (arena < 0) return false;
+    static thread_local std::vector<PackedVertex> packed;
+    packed.resize(verts.size());
+    const uint16_t slot = static_cast<uint16_t>(m.batchSlot);
+    for (size_t i = 0; i < verts.size(); ++i) packed[i] = packVertex(verts[i], slot);
+    g_arenas[static_cast<size_t>(arena)].buffer.updateBytes(static_cast<size_t>(first) * sizeof(PackedVertex), packed.data(),
+                                                            static_cast<size_t>(n) * sizeof(PackedVertex));
+    if (renderprof::enabled()) renderprof::c().bytesUploaded += static_cast<uint64_t>(n) * sizeof(PackedVertex);
+    m.arenaId = arena; m.arenaFirst = first; m.arenaCount = n;
+    return true;
+}
+void drop(ChunkMesh& m) {
+    if (m.arenaId >= 0 && static_cast<size_t>(m.arenaId) < g_arenas.size()) giveRange(g_arenas[static_cast<size_t>(m.arenaId)], m.arenaFirst, m.arenaCount);
+    m.arenaId = -1; m.arenaFirst = m.arenaCount = 0;
+}
+} // namespace chunkarena
+
+namespace {
 
 // The fluid a block belongs to (water, lava, modded fluids), or nullptr. See Fluids.h.
 inline const FluidDef* fluidOf(BlockId id) {
@@ -299,27 +484,21 @@ void ChunkMesh::buildSingleBlock(BlockId id, const float light[4], std::vector<V
     }
 }
 
-void ChunkMesh::uploadVertices(GLuint& vao, GLuint& vbo, const std::vector<Vertex>& verts) {
-    uploadBuffer(vao, vbo, verts);
+void ChunkMesh::uploadVertices(rhi::VertexBuffer& buffer, const std::vector<Vertex>& verts) {
+    uploadBuffer(buffer, verts);
 }
 
 bool ChunkMesh::smoothLighting = true;
 bool ChunkMesh::ambientOcclusion = true;
+// Greedy meshing (see generateMeshData). BS_NO_GREEDY=1 switches it off, for comparing.
+bool ChunkMesh::greedyMeshing = !(std::getenv("BS_NO_GREEDY") && *std::getenv("BS_NO_GREEDY") && *std::getenv("BS_NO_GREEDY") != '0');
 
 ChunkMesh::~ChunkMesh() {
-    if (opaqueVAO != 0)      glDeleteVertexArrays(1, &opaqueVAO);
-    if (opaqueVBO != 0)      glDeleteBuffers(1, &opaqueVBO);
-    if (transparentVAO != 0) glDeleteVertexArrays(1, &transparentVAO);
-    if (transparentVBO != 0) glDeleteBuffers(1, &transparentVBO);
-    if (liquidVAO != 0)      glDeleteVertexArrays(1, &liquidVAO);
-    if (liquidVBO != 0)      glDeleteBuffers(1, &liquidVBO);
-    if (blendVAO != 0)       glDeleteVertexArrays(1, &blendVAO);
-    if (blendVBO != 0)       glDeleteBuffers(1, &blendVBO);
-    if (tintVAO != 0)        glDeleteVertexArrays(1, &tintVAO);
-    if (tintVBO != 0)        glDeleteBuffers(1, &tintVBO);
+    chunkarena::drop(*this);
+    chunkarena::releaseSlot(batchSlot);
 }
 
-void ChunkMesh::generateMeshData(const ChunkData& data) {
+void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
     cpuOpaqueVertices.clear();
     cpuTransparentVertices.clear();
     cpuLiquidVertices.clear();
@@ -328,7 +507,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
     cpuModelBlocks.clear();
 
     auto& registry = BlockRegistry::getInstance();
-    FluidRegistry::get().refresh();   // block ids by name: never stale
+    if (!onWorker) FluidRegistry::get().refresh();   // block ids by name: never stale (a worker's caller did this on the main thread)
     const FluidDef* waterFluid = FluidRegistry::get().byName("water");
 
     // ---- Light (Light.h) ----
@@ -421,6 +600,149 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             verts[i].tintR = r * k;
             verts[i].tintG = g * k;
             verts[i].tintB = b * k;
+        }
+    };
+
+    // ---- Greedy meshing ----
+    // Full cube faces that look the same all over (same picture, tint, shade and light at all four corners) are collected
+    // here instead of being drawn one by one. After the loop, neighbouring faces of one kind that line up in a flat
+    // plane are merged into one large quad whose picture repeats (the texture array wraps). The picture is the same;
+    // the vertex count is not. Faces whose corners differ (smooth light and ambient occlusion at edges, biome colour
+    // changes) stay single quads, so nothing about the look changes. Waving plants/leaves are never merged.
+    struct GreedyAttr {
+        float tint[3]; float base, overlay, tintBase, tintOverlay, shade; float light[4];
+        bool operator==(const GreedyAttr& o) const { return std::memcmp(this, &o, sizeof(GreedyAttr)) == 0; }
+    };
+    struct GreedyHash {
+        size_t operator()(const GreedyAttr& a) const {
+            const unsigned char* p = reinterpret_cast<const unsigned char*>(&a);
+            uint64_t h = 1469598103934665603ull;
+            for (size_t i = 0; i < sizeof(GreedyAttr); ++i) { h ^= p[i]; h *= 1099511628211ull; }
+            return static_cast<size_t>(h);
+        }
+    };
+    struct GreedyCell { uint8_t x, z, f; uint16_t y; uint32_t attr; };
+    std::vector<GreedyAttr> gAttrs;
+    std::unordered_map<GreedyAttr, uint32_t, GreedyHash> gAttrIds;
+    std::vector<GreedyCell> gCells;
+    uint64_t statCubeFaces = 0, statQuads = 0, statDiffer = 0, statWave = 0, statMerged = 0;
+    const bool greedyOn = greedyMeshing;
+
+    // can this face be merged? (all four corners identical, and nothing about the picture moves with the vertex)
+    auto greedyAttrOf = [&](const Vertex (&q)[4], GreedyAttr& out) -> bool {
+        for (int i = 1; i < 4; ++i) {
+            if (q[i].tintR != q[0].tintR || q[i].tintG != q[0].tintG || q[i].tintB != q[0].tintB ||
+                q[i].baseLayer != q[0].baseLayer || q[i].overlayLayer != q[0].overlayLayer ||
+                q[i].tintBase != q[0].tintBase || q[i].tintOverlay != q[0].tintOverlay || q[i].faceShading != q[0].faceShading ||
+                q[i].lightSky != q[0].lightSky || q[i].lightR != q[0].lightR || q[i].lightG != q[0].lightG || q[i].lightB != q[0].lightB)
+                { ++statDiffer; return false; }
+        }
+        const int l = static_cast<int>(q[0].baseLayer);
+        const auto& waves = layerWaves();
+        if (l >= 0 && l < static_cast<int>(waves.size()) && waves[l] != 0) { ++statWave; return false; }   // (waving: each corner sways on its own)
+        const auto& fl = layerFluids();
+        if (l >= 0 && l < static_cast<int>(fl.size()) && fl[l] != 0) { ++statWave; return false; }          // (water look moves with the surface)
+        std::memset(&out, 0, sizeof(out));
+        out.tint[0] = q[0].tintR; out.tint[1] = q[0].tintG; out.tint[2] = q[0].tintB;
+        out.base = q[0].baseLayer; out.overlay = q[0].overlayLayer; out.tintBase = q[0].tintBase; out.tintOverlay = q[0].tintOverlay;
+        out.shade = q[0].faceShading;
+        out.light[0] = q[0].lightSky; out.light[1] = q[0].lightR; out.light[2] = q[0].lightG; out.light[3] = q[0].lightB;
+        return true;
+    };
+    int gLastId = -1;
+    auto greedyAdd = [&](int f, int x, int y, int z, const GreedyAttr& a) {
+        uint32_t id;
+        if (gLastId >= 0 && gAttrs[gLastId] == a) id = static_cast<uint32_t>(gLastId);
+        else {
+            auto it = gAttrIds.find(a);
+            if (it == gAttrIds.end()) { it = gAttrIds.emplace(a, static_cast<uint32_t>(gAttrs.size())).first; gAttrs.push_back(a); }
+            id = it->second;
+        }
+        gLastId = static_cast<int>(id);
+        gCells.push_back({ static_cast<uint8_t>(x), static_cast<uint8_t>(z), static_cast<uint8_t>(f), static_cast<uint16_t>(y), id });
+    };
+
+    // after every block has been visited: merge and emit
+    auto greedyFlush = [&]() {
+        if (gCells.empty()) return;
+        // bucket the cells by face direction and slice (the layer of blocks the face lies in)
+        auto sliceOf = [](const GreedyCell& c) { return c.f < 2 ? c.x : c.f < 4 ? c.y : c.z; };
+        std::vector<uint32_t> start(6 * 256 + 1, 0);
+        for (const GreedyCell& c : gCells) ++start[c.f * 256 + sliceOf(c) + 1];
+        for (size_t i = 1; i < start.size(); ++i) start[i] += start[i - 1];
+        std::vector<GreedyCell> sorted(gCells.size());
+        { std::vector<uint32_t> fill(start.begin(), start.end() - 1);
+          for (const GreedyCell& c : gCells) sorted[fill[c.f * 256 + sliceOf(c)]++] = c; }
+
+        constexpr int A = CHUNK_WIDTH;                 // the in-plane axes: a (always 16 wide) and b (16 or 256)
+        std::vector<int32_t> grid(static_cast<size_t>(A) * CHUNK_HEIGHT, -1);
+        for (int f = 0; f < 6; ++f) {
+            const int aAxis = f < 2 ? 2 : 0;           // x faces: a = z, b = y; y faces: a = x, b = z; z faces: a = x, b = y
+            const int bAxis = f < 2 ? 1 : f < 4 ? 2 : 1;
+            const int B = (f >= 2 && f < 4) ? CHUNK_WIDTH : CHUNK_HEIGHT;
+            for (int s = 0; s < 256; ++s) {
+                const uint32_t lo = start[f * 256 + s], hi = start[f * 256 + s + 1];
+                if (lo == hi) continue;
+                int bMin = B, bMax = -1;
+                for (uint32_t i = lo; i < hi; ++i) {
+                    const GreedyCell& c = sorted[i];
+                    const int pos[3] = { c.x, c.y, c.z };
+                    const int a = pos[aAxis], b = pos[bAxis];
+                    grid[static_cast<size_t>(b) * A + a] = static_cast<int32_t>(c.attr);
+                    bMin = std::min(bMin, b); bMax = std::max(bMax, b);
+                }
+                for (int b = bMin; b <= bMax; ++b) {
+                    for (int a = 0; a < A; ++a) {
+                        const int32_t id = grid[static_cast<size_t>(b) * A + a];
+                        if (id < 0) continue;
+                        int w = 1;
+                        while (a + w < A && grid[static_cast<size_t>(b) * A + a + w] == id) ++w;
+                        int h = 1;
+                        for (; b + h <= bMax; ++h) {
+                            bool full = true;
+                            for (int k = 0; k < w; ++k) if (grid[static_cast<size_t>(b + h) * A + a + k] != id) { full = false; break; }
+                            if (!full) break;
+                        }
+                        for (int j = 0; j < h; ++j) for (int k = 0; k < w; ++k) grid[static_cast<size_t>(b + j) * A + a + k] = -1;
+
+                        // the quad: the corners of the first cell's face, stretched over w x h cells
+                        int base[3] = { 0, 0, 0 };
+                        base[f < 2 ? 0 : f < 4 ? 1 : 2] = s;
+                        base[aAxis] = a; base[bAxis] = b;
+                        float fv[4][3];
+                        faceCorners(f, static_cast<float>(base[0]), static_cast<float>(base[1]), static_cast<float>(base[2]),
+                                    static_cast<float>(base[1]) + 1.0f, fv);
+                        // the picture's two directions follow corners 0->1 (u) and 1->2 (v)
+                        int axU = 0, axV = 0;
+                        for (int k = 0; k < 3; ++k) {
+                            if (std::fabs(fv[1][k] - fv[0][k]) > 0.5f) axU = k;
+                            if (std::fabs(fv[2][k] - fv[1][k]) > 0.5f) axV = k;
+                        }
+                        const float extA = static_cast<float>(w), extB = static_cast<float>(h);
+                        const float extU = axU == aAxis ? extA : extB;
+                        const float extV = axV == aAxis ? extA : extB;
+                        static const float kU[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
+                        static const float kV[4] = { 1.0f, 1.0f, 0.0f, 0.0f };
+                        const GreedyAttr& at = gAttrs[static_cast<size_t>(id)];
+                        Vertex q[4];
+                        for (int i = 0; i < 4; ++i) {
+                            float p[3] = { fv[i][0], fv[i][1], fv[i][2] };
+                            if (p[aAxis] > static_cast<float>(base[aAxis]) + 0.5f) p[aAxis] += extA - 1.0f;
+                            if (p[bAxis] > static_cast<float>(base[bAxis]) + 0.5f) p[bAxis] += extB - 1.0f;
+                            Vertex v{};
+                            v.posX = p[0]; v.posY = p[1]; v.posZ = p[2];
+                            v.texCoordX = kU[i] * extU; v.texCoordY = kV[i] * extV;
+                            v.tintR = at.tint[0]; v.tintG = at.tint[1]; v.tintB = at.tint[2];
+                            v.baseLayer = at.base; v.overlayLayer = at.overlay; v.tintBase = at.tintBase; v.tintOverlay = at.tintOverlay;
+                            v.faceShading = at.shade;
+                            v.lightSky = at.light[0]; v.lightR = at.light[1]; v.lightG = at.light[2]; v.lightB = at.light[3];
+                            q[i] = v;
+                        }
+                        pushQuad(cpuOpaqueVertices, q);
+                        ++statQuads;
+                    }
+                }
+            }
         }
     };
 
@@ -953,8 +1275,13 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
             // See-through blocks are drawn with the faces turned away culled (WorldRenderer), so
             // a block's far side can't paint over its near one. Liquids keep both sides: their
             // surface shows from underneath too.
+            if (!blended && !renderingWater) ++statCubeFaces;
+            if (greedyOn && !blended && !renderingWater && !turned && selfProp.pattern == "cube") {
+                GreedyAttr ga;
+                if (greedyAttrOf(q, ga)) { greedyAdd(f, x, y, z, ga); continue; }
+            }
             if (blended && renderingWater) pushDoubleSided(cpuLiquidVertices, q);
-            else pushQuad(buf, q);
+            else { pushQuad(buf, q); if (!blended && !renderingWater) ++statQuads; }
             if (blended && renderProp.tintView && !renderingWater) pushQuad(cpuTintVertices, q);
         }
     };
@@ -1030,16 +1357,34 @@ void ChunkMesh::generateMeshData(const ChunkData& data) {
         }
     }
 
+    greedyFlush();
+    if (renderprof::enabled()) {
+        static std::mutex statLock;               // (several worker threads add to the same counters)
+        std::lock_guard<std::mutex> hold(statLock);
+        auto& k = renderprof::c();
+        k.cubeFaces += statCubeFaces; k.quadsOut += statQuads; k.facesDiffer += statDiffer; k.facesWave += statWave;
+        k.vertsOut += cpuOpaqueVertices.size() + cpuTransparentVertices.size() + cpuLiquidVertices.size();
+    }
+    meshReadyForUpload = true;
+}
+
+void ChunkMesh::takeMeshData(ChunkMesh& from) {
+    cpuOpaqueVertices.swap(from.cpuOpaqueVertices);
+    cpuTransparentVertices.swap(from.cpuTransparentVertices);
+    cpuLiquidVertices.swap(from.cpuLiquidVertices);
+    cpuTintVertices.swap(from.cpuTintVertices);
+    cpuMirrors.swap(from.cpuMirrors);
+    cpuModelBlocks.swap(from.cpuModelBlocks);
     meshReadyForUpload = true;
 }
 
 void ChunkMesh::uploadMesh() {
     if (!meshReadyForUpload) return;
 
-    opaqueVertexCount      = static_cast<GLsizei>(cpuOpaqueVertices.size());
-    transparentVertexCount = static_cast<GLsizei>(cpuTransparentVertices.size());
-    liquidVertexCount      = static_cast<GLsizei>(cpuLiquidVertices.size());
-    tintVertexCount        = static_cast<GLsizei>(cpuTintVertices.size());
+    opaqueVertexCount      = static_cast<int>(cpuOpaqueVertices.size());
+    transparentVertexCount = static_cast<int>(cpuTransparentVertices.size());
+    liquidVertexCount      = static_cast<int>(cpuLiquidVertices.size());
+    tintVertexCount        = static_cast<int>(cpuTintVertices.size());
 
     // Water together with ice / glass: one list that is drawn sorted (drawBlendSorted)
     blendCpu.clear();
@@ -1048,20 +1393,27 @@ void ChunkMesh::uploadMesh() {
         blendCpu.reserve(cpuLiquidVertices.size() + cpuTransparentVertices.size());
         blendCpu.insert(blendCpu.end(), cpuLiquidVertices.begin(), cpuLiquidVertices.end());
         blendCpu.insert(blendCpu.end(), cpuTransparentVertices.begin(), cpuTransparentVertices.end());
-        blendCount = static_cast<GLsizei>(blendCpu.size());
+        blendCount = static_cast<int>(blendCpu.size());
         blendEye = glm::vec3(1e9f);        // sorted the first time it is drawn
-        uploadBuffer(blendVAO, blendVBO, blendCpu);
+        uploadBuffer(blend, blendCpu);
     } else {
         std::vector<Vertex>().swap(blendCpu);
     }
 
-    uploadBuffer(opaqueVAO,      opaqueVBO,      cpuOpaqueVertices);
-    uploadBuffer(transparentVAO, transparentVBO, cpuTransparentVertices);
-    if (liquidVertexCount > 0 || liquidVAO != 0) uploadBuffer(liquidVAO, liquidVBO, cpuLiquidVertices);
-    if (tintVertexCount > 0 || tintVAO != 0) uploadBuffer(tintVAO, tintVBO, cpuTintVertices);
+    // Opaque geometry of the world's chunks goes into the shared arena (batched drawing); anything else, or a
+    // full arena, keeps its own VAO as before.
+    chunkarena::drop(*this);
+    bool inArena = false;
+    if (chunkarena::enabled && batchSlot >= 0) {
+        if (cpuOpaqueVertices.empty()) inArena = true;                    // nothing to draw (and nothing to keep)
+        else inArena = chunkarena::store(*this, cpuOpaqueVertices);
+        if (inArena && opaque.valid()) opaque.release();                  // (was drawn on its own before)
+    }
+    if (!inArena) uploadBuffer(opaque, cpuOpaqueVertices);
+    uploadBuffer(transparent, cpuTransparentVertices);
+    if (liquidVertexCount > 0 || liquid.valid()) uploadBuffer(liquid, cpuLiquidVertices);
+    if (tintVertexCount > 0 || tint.valid()) uploadBuffer(tint, cpuTintVertices);
 
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glBindVertexArray(0);
 
     // The GPU has its own copy now; free the CPU-side vertices
     std::vector<Vertex>().swap(cpuOpaqueVertices);
@@ -1078,35 +1430,27 @@ void ChunkMesh::uploadMesh() {
 }
 
 void ChunkMesh::drawOpaque() const {
-    if (opaqueVertexCount == 0 || opaqueVAO == 0) return;
-    glBindVertexArray(opaqueVAO);
-    glDrawArrays(GL_TRIANGLES, 0, opaqueVertexCount);
-    glBindVertexArray(0);
+    if (opaqueVertexCount == 0 || !opaque.valid()) return;   // (arena chunks are drawn by WorldRenderer in one batch)
+    opaque.drawTriangles(0, opaqueVertexCount);
 }
 
 void ChunkMesh::drawTint() const {
-    if (tintVertexCount == 0 || tintVAO == 0) return;
-    glBindVertexArray(tintVAO);
-    glDrawArrays(GL_TRIANGLES, 0, tintVertexCount);
-    glBindVertexArray(0);
+    if (tintVertexCount == 0 || !tint.valid()) return;
+    tint.drawTriangles(0, tintVertexCount);
 }
 
 void ChunkMesh::drawLiquid() const {
-    if (liquidVertexCount == 0 || liquidVAO == 0) return;
-    glBindVertexArray(liquidVAO);
-    glDrawArrays(GL_TRIANGLES, 0, liquidVertexCount);
-    glBindVertexArray(0);
+    if (liquidVertexCount == 0 || !liquid.valid()) return;
+    liquid.drawTriangles(0, liquidVertexCount);
 }
 
 void ChunkMesh::drawTransparent() const {
-    if (transparentVertexCount == 0 || transparentVAO == 0) return;
-    glBindVertexArray(transparentVAO);
-    glDrawArrays(GL_TRIANGLES, 0, transparentVertexCount);
-    glBindVertexArray(0);
+    if (transparentVertexCount == 0 || !transparent.valid()) return;
+    transparent.drawTriangles(0, transparentVertexCount);
 }
 
 bool ChunkMesh::drawBlendSorted(const glm::vec3& eyeLocal, bool allowSort) {
-    if (blendCount == 0 || blendVAO == 0) return false;
+    if (blendCount == 0 || !blend.valid()) return false;
     bool sorted = false;
     const glm::vec3 d = eyeLocal - blendEye;
     const bool first = blendEye.x > 1e8f;
@@ -1126,13 +1470,12 @@ bool ChunkMesh::drawBlendSorted(const glm::vec3& eyeLocal, bool allowSort) {
         out.reserve(blendCpu.size());
         for (const auto& o : order) out.insert(out.end(), blendCpu.begin() + o.second * 6, blendCpu.begin() + o.second * 6 + 6);
         blendCpu.swap(out);
-        glBindBuffer(GL_ARRAY_BUFFER, blendVBO);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, blendCpu.size() * sizeof(Vertex), blendCpu.data());
+        std::vector<PackedVertex> packed(blendCpu.size());
+        for (size_t i = 0; i < blendCpu.size(); ++i) packed[i] = packVertex(blendCpu[i]);
+        blend.updateBytes(0, packed.data(), packed.size() * sizeof(PackedVertex));
         blendEye = eyeLocal;
         sorted = true;
     }
-    glBindVertexArray(blendVAO);
-    glDrawArrays(GL_TRIANGLES, 0, blendCount);
-    glBindVertexArray(0);
+    blend.drawTriangles(0, blendCount);
     return sorted;
 }

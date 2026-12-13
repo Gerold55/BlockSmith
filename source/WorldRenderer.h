@@ -3,6 +3,7 @@
 // when the world reports a chunk changed, uploads them, fades new chunks in and draws
 // what's inside the view. The World itself knows nothing about this.
 
+#include "rhi/Rhi.h"
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <chrono>
@@ -14,6 +15,7 @@
 
 class ChunkMesh;
 
+class MeshWorker;
 class WorldRenderer {
 public:
     using ChunkCoord = World::ChunkCoord;
@@ -25,14 +27,14 @@ public:
     void update(World& world, const glm::vec3& playerPos);
 
     // Draws all visible chunk meshes (opaque then transparent).
-    void render(GLuint shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye);
+    void render(const rhi::ProgramView& shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye);
     // The same in two halves, so everything else in the world (mobs, items, players,
     // particles...) can be drawn between them: solid blocks and plants first, then - after
     // everything else - water, glass and other see-through blocks, so what's under the water
     // is seen through it instead of drawn over it. renderTransparent uses the chunks
     // renderOpaque found visible this frame.
-    void renderOpaque(GLuint shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye);
-    void renderTransparent(GLuint shaderProgram);
+    void renderOpaque(const rhi::ProgramView& shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye);
+    void renderTransparent(const rhi::ProgramView& shaderProgram);
 
     // Fraction (0..1) of chunks within `radius` of pos that are loaded, meshed and on the GPU.
     float areaReadyProgress(const World& world, const glm::vec3& pos, int radius) const;
@@ -68,24 +70,30 @@ private:
     };
 
     void rebuildMeshes(const World& world, const glm::vec3& playerPos);
+    void rebuildMeshesAsync(const World& world, const glm::vec3& playerPos);
     void uploadMeshes();
     float chunkFade(const ChunkCoord& c) const;
-    void drawList(GLuint shaderProgram, std::vector<Visible>& list) const;
+    void drawList(const rhi::ProgramView& shaderProgram, std::vector<Visible>& list) const;
     void collectVisible(const glm::mat4& viewProj, const glm::vec3& eye, std::vector<Visible>& list);
-    void drawOpaque(GLuint shaderProgram, std::vector<Visible>& list) const;
-    void drawTransparent(GLuint shaderProgram, const std::vector<Visible>& list) const;
+    void drawOpaque(const rhi::ProgramView& shaderProgram, std::vector<Visible>& list) const;
+    void drawTransparent(const rhi::ProgramView& shaderProgram, const std::vector<Visible>& list) const;
     // Stained glass seen through: what's already drawn behind it is multiplied by its colour
-    void drawTint(GLuint shaderProgram, const std::vector<Visible>& list) const;
+    void drawTint(const rhi::ProgramView& shaderProgram, const std::vector<Visible>& list) const;
     glm::vec3 m_eye{0.0f};              // the eye of this frame (sorting see-through faces)
     std::vector<Visible> m_visible;     // this frame's chunks (renderOpaque -> renderTransparent)
 
     std::unordered_map<ChunkCoord, std::unique_ptr<ChunkMesh>, PairHash> m_meshes;
     std::unordered_set<ChunkCoord, PairHash> m_needsMesh;     // waiting to be (re)built
     std::unordered_set<ChunkCoord, PairHash> m_needsUpload;   // built, waiting for the GPU
+    std::unordered_set<ChunkCoord, PairHash> m_inFlight;      // on a mesh worker right now (MeshWorker.h)
+    std::unique_ptr<MeshWorker> m_worker;                     // null: mesh on the main thread (BS_MESH_THREADS=0)
+    bool m_workerInit = false;
+    float m_snapshotBudgetMs = 1.5f;                          // main-thread time per frame spent copying chunks for the workers
     std::unordered_map<ChunkCoord, Clock::time_point, PairHash> m_firstUpload;
 
     unsigned m_seenResetCount = 0;
     bool m_forceRebuild = false;   // set by clear(true): re-mesh every loaded chunk on the next update
+    bool m_probeQuarter = false, m_probeQuarterAtSample = false;   // RenderProfile.h fill probe
     float m_meshBudgetMs = 4.0f;
     float m_uploadBudgetMs = 3.0f;
 };

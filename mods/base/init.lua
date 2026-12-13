@@ -74,6 +74,10 @@ loadScript("controller.lua")  -- game controller: settings, button setup, pointe
 loadScript("loading.lua")       -- the loading screen (world, progress bar, tips)
 loadScript("main_menu.lua")    -- the title screen (the engine draws the panorama; this decides the rest)
 loadScript("fog.lua")           -- fog settings
+loadScript("clouds.lua")        -- cloud looks (clouds.register_look)
+loadScript("player_params.lua")  -- player movement numbers (engine.set_player_params)
+loadScript("sunshafts.lua")   -- sun shaft look (sky.set_sun_shafts{...})
+loadScript("bloom.lua")       -- bloom look (sky.set_bloom{...})
 loadScript("chat.lua")          -- chat commands
 loadScript("hud.lua")           -- HUD pieces servers and mods show: timers, scoreboards, titles...
 loadScript("explosions.lua")    -- explosions: attach blasts to blocks and items

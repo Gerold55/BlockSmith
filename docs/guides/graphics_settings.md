@@ -7,22 +7,33 @@ switches Minecraft has, plus three presets that set them all at once.
 
 | Setting | Choices | What it does |
 |---|---|---|
-| **Graphics Preset** | Fast / Balanced / Fancy | Sets view distance, leaves, particles, clouds and the shader options together. None is lit while the settings are mixed. |
+| **Graphics Preset** | Low-end / Fast / Balanced / Fancy | Sets view distance, leaves, particles, clouds and the shader options together. None is lit while the settings are mixed. |
 | Render Distance | 2 - 16 chunks | How far the world is drawn. The biggest single cost. |
 | Max Framerate | 30 - 260 fps (260 = Unlimited) | Frame limit while VSync is off. Saves power and heat. |
 | **Leaves** | Fast / Fancy | Fast: no faces between two leaf blocks, so a tree is a hollow shell. Far fewer triangles, nearly the same look from outside. |
 | **Particles** | All / Decreased / Minimal | Keeps 100% / 50% / 15% of every particle (block bits, smoke, sparks, mod particles). Rain and snow are thinned too (100% / 60% / 35%). |
 | **Clouds** | Off / Fast / Fancy | Fast draws 9 cloud tiles instead of 49. Off draws none. |
 | Waving Water, Leaves & Plants | On / Off | (Shaders section) Off: everything stands still. |
+| **Ambient Occlusion** | On / Off | Soft dark corners where blocks meet, baked into the chunk meshes when they are built. Off: flat faces, and chunks are built faster. Changing it builds every chunk again. |
 | Shaders, Bloom, Mirrors, ... | | Unchanged; the presets switch them. |
 
 What each preset sets:
 
-| | Fast | Balanced | Fancy |
-|---|---|---|---|
-| Render distance | 6 | 10 | 14 |
-| Leaves | Fast | Fancy | Fancy |
-| Particles | Minimal | Decreased | All |
+| | Low-end | Fast | Balanced | Fancy |
+|---|---|---|---|---|
+| Render distance | 4 (capped) | 6 | 10 | 14 |
+| Leaves | Fast | Fast | Fancy | Fancy |
+| Particles | Minimal | Minimal | Decreased | All |
+| Clouds | Off | Fast | Fancy | Fancy |
+| Shaders (traced lighting and shadows) | Off | Off | Off | High |
+| Ambient Occlusion | Off | On | On | On |
+| Waving, Bloom, Filmic, Mirrors, Water reflections, Connected glass | Off | Off (mirrors/connected glass as set) | see table above | On |
+| Max framerate | 60 | unchanged | unchanged | unchanged |
+
+**Low-end** is for old laptops and integrated graphics: a short view, no traced lighting ("shadows"),
+no baked corner shading, nothing that waves, no bloom or reflections. (BlockSmith has no screen-space
+AO pass: its AO is the Ambient Occlusion setting above, and its shadows are the **Shaders** setting.)
+A computer that cannot run the Shaders also starts with Ambient Occlusion off, the first time it starts.
 | Clouds | Fast | Fancy | Fancy |
 | Waving | Off | On | On |
 | Shaders / Bloom / Filmic / Water reflections | Off | Off | High / On / On / On |
@@ -85,3 +96,17 @@ graphics_defaults = 1 # written after the first-start check; delete the line to 
 ## View Bobbing (Settings > Video > Hand)
 
 Like Minecraft: while you walk on the ground the whole view sways a little with your steps (a small up-and-down, side-to-side and tilt), and the hand swings with it. It follows how fast you walk, fades out in the air and while flying, and is off in third person and when paused. Switch it off for a steady camera and hand. The setting id is `view_bobbing` (0/1, default 1; `engine.get_video_settings()` lists it). Only what is drawn moves: where you aim, dig and place is not affected. Code: `FirstPersonView::cameraBob()` in `source/FirstPerson.cpp`, applied to the view matrix in `source/main.cpp`.
+
+
+## The look: Low / Medium / High (final colour pass)
+
+Lighting Quality also picks how the finished picture is graded (`source/BlockSmithShaders.cpp`, `lookForTier`):
+
+| | Low (lighting off) | Medium (lighting 1) | High (lighting 2) |
+|---|---|---|---|
+| Colour pass | not drawn | saturation 1.20, contrast 1.04 | saturation 1.30, contrast 1.07 |
+| Warm sunlight tint | - | slight | stronger |
+| Sunset split-toning (golden lights, violet shadows) | - | half strength | full |
+| Soft highlight shoulder, vignette | - | light | stronger |
+
+Bloom, sun shafts, filmic and water reflections stay separate settings (High's preset turns them all on).

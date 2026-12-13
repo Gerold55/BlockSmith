@@ -2,7 +2,7 @@
 // Draws other players (multiplayer) as simple coloured figures with the world shader,
 // and works out where their name tags go on screen.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -16,7 +16,7 @@ public:
     PlayerAvatars& operator=(const PlayerAvatars&) = delete;
 
     // Call after the world is drawn (world shader, depth test on).
-    void render(const net::PlayerMap& players, GLuint worldShader,
+    void render(const net::PlayerMap& players, unsigned int worldShader,
                 const glm::mat4& view, const glm::mat4& proj);
 
     struct NameTag {
@@ -30,6 +30,6 @@ public:
                                          int width, int height, float maxDistance = 48.0f);
 
 private:
-    GLuint m_vao = 0, m_vbo = 0;
+    rhi::VertexBuffer m_buffer;
     std::vector<float> m_data;
 };

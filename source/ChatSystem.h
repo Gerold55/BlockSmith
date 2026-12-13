@@ -3,7 +3,7 @@
 // In multiplayer, typed messages are handed to the message sender (see main.cpp),
 // which sends them to the server; otherwise they're shown locally.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <cstddef>
 #include <deque>
@@ -79,7 +79,7 @@ public:
     // What opens a link the player agreed to (default: weblink::open, the system browser)
     void setLinkOpener(std::function<bool(const std::string&)> opener) { m_linkOpener = std::move(opener); }
 
-    void renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader, int screenWidth, int screenHeight);
+    void renderChatOverlay(FontRenderer* fontRenderer, unsigned int fontShader, int screenWidth, int screenHeight);
 
     bool isOpen = false;
     bool suppressNextChar = false;   // skip the 'T' that opened the chat
@@ -151,7 +151,6 @@ private:
     Completer m_completer;
 
     bool m_gpuReady = false;
-    GLuint m_rectProgram = 0;
-    GLuint m_rectVAO = 0;
-    GLuint m_rectVBO = 0;
+    rhi::Program m_rectProgram;        // flat coloured rectangles in clip space
+    rhi::VertexBuffer m_rect;          // one rectangle (6 vertices: x, y, r, g, b, a)
 };

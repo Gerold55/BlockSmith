@@ -60,17 +60,13 @@ void plainBox(std::vector<Vertex>& out, const glm::vec3& lo, const glm::vec3& hi
     }
 }
 
-void setupAttributes() {
-    const GLsizei stride = sizeof(Vertex);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, posX));         glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintR));        glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, texCoordX));    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, baseLayer));    glEnableVertexAttribArray(3);
-    glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, overlayLayer)); glEnableVertexAttribArray(4);
-    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintBase));     glEnableVertexAttribArray(5);
-    glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tintOverlay));  glEnableVertexAttribArray(6);
-    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, faceShading));  glEnableVertexAttribArray(7);
-    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, lightSky));     glEnableVertexAttribArray(8);
+// The block shader's inputs for a held block or the arm drawn with it (the same every time)
+void setHandUniforms(const rhi::ProgramView& p, const glm::vec4& light) {
+    p.setInt("u_IsGUI", 0);
+    p.setInt("u_Unlit", 0);
+    p.setInt("u_VoxelLight", 0);
+    p.setVec4("u_FallbackLight", light.x, light.y, light.z, light.w);
+    p.setFloat("u_ChunkFade", 1.0f);
 }
 
 } // namespace
@@ -183,40 +179,43 @@ void FirstPersonView::buildMesh(BlockId id) {
         // down from the shoulder at (0, 0, 0)
         plainBox(verts, glm::vec3(-0.125f, -0.75f, -0.125f), glm::vec3(0.125f, 0.0f, 0.125f), skinColor);
     }
-    if (m_vao == 0) { glGenVertexArrays(1, &m_vao); glGenBuffers(1, &m_vbo); }
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(Vertex), verts.data(), GL_DYNAMIC_DRAW);
-    setupAttributes();
-    glBindVertexArray(0);
+    if (!m_buffer.valid()) {
+        using A = rhi::VertexAttributeRaw;
+        const auto F = rhi::AttrType::Float;
+        m_buffer.setLayoutBytes(sizeof(Vertex), {
+            A{0, 3, F, false, offsetof(Vertex, posX)},      A{1, 3, F, false, offsetof(Vertex, tintR)},
+            A{2, 2, F, false, offsetof(Vertex, texCoordX)}, A{3, 1, F, false, offsetof(Vertex, baseLayer)},
+            A{4, 1, F, false, offsetof(Vertex, overlayLayer)}, A{5, 1, F, false, offsetof(Vertex, tintBase)},
+            A{6, 1, F, false, offsetof(Vertex, tintOverlay)},  A{7, 1, F, false, offsetof(Vertex, faceShading)},
+            A{8, 4, F, false, offsetof(Vertex, lightSky)} });
+    }
+    m_buffer.setDataBytes(verts.data(), verts.size() * sizeof(Vertex), true);
     m_vertexCount = static_cast<int>(verts.size());
 }
 
-void FirstPersonView::drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj, const glm::mat4& view) {
-    glUseProgram(shader);
-    glUniformMatrix4fv(glGetUniformLocation(shader, "model"), 1, GL_FALSE, glm::value_ptr(model));
-    glUniformMatrix4fv(glGetUniformLocation(shader, "view"), 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(shader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-    glBindVertexArray(m_vao);
+void FirstPersonView::drawVertices(unsigned int shader, const glm::mat4& model, const glm::mat4& proj, const glm::mat4& view) {
+    const rhi::ProgramView p(shader);
+    p.use();
+    p.setMat4("model", glm::value_ptr(model));
+    p.setMat4("view", glm::value_ptr(view));
+    p.setMat4("projection", glm::value_ptr(proj));
     itemglint::setUniforms(shader, glint);
-    glDrawArrays(GL_TRIANGLES, 0, m_vertexCount);
+    m_buffer.drawTriangles(0, m_vertexCount);
     itemglint::setUniforms(shader, false);
-    glBindVertexArray(0);
 }
 
-void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint textureArray, int width, int height,
+void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader, unsigned int textureArray, int width, int height,
                              const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel, bool leftHanded) {
     if (!enabled || width <= 0 || height <= 0) return;
 
     // Its own projection (the hand doesn't stretch with the field of view setting) and depth
     const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / height, 0.05f, 10.0f);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::clearDepth();
+    rhi::setDepthTest(true);
+    rhi::setDepthFuncLessEqual(false);
+    rhi::setDepthWrite(true);
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
     // Everything is placed for the right hand; left-handed players get the mirror image
     const glm::mat4 mirror = leftHanded ? glm::scale(glm::mat4(1.0f), glm::vec3(-1.0f, 1.0f, 1.0f)) : glm::mat4(1.0f);
@@ -244,22 +243,18 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
     {   // the held picture changes while a bow is drawn: rebuild the card when its stage changes
         int pl = -1;
         if (m_held != 0) pl = pictureLayerOf(BlockRegistry::getInstance().getBlock(m_held));
-        if (m_meshFor != m_held || m_vao == 0 || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
+        if (m_meshFor != m_held || !m_buffer.valid() || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
     }
 
     if (m_held != 0) {
-        glUseProgram(blockShader);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
-        glUniform1i(glGetUniformLocation(blockShader, "textureArray"), 0);
-        glUniform1i(glGetUniformLocation(blockShader, "u_IsGUI"), 0);
-        glUniform1i(glGetUniformLocation(blockShader, "u_Unlit"), 0);
-        glUniform1i(glGetUniformLocation(blockShader, "u_VoxelLight"), 0);
-        glUniform4f(glGetUniformLocation(blockShader, "u_FallbackLight"), light.x, light.y, light.z, light.w);
-        glUniform1f(glGetUniformLocation(blockShader, "u_ChunkFade"), 1.0f);
-        GLint fogWas = 0;
-        const GLint fogLoc = glGetUniformLocation(blockShader, "u_FogEnabled");
-        if (fogLoc >= 0) { glGetUniformiv(blockShader, fogLoc, &fogWas); glUniform1i(fogLoc, 0); }
+        const rhi::ProgramView block(blockShader);
+        block.use();
+        rhi::bindNativeTextureArray(0, textureArray);
+        block.setInt("textureArray", 0);
+        setHandUniforms(block, light);
+        const rhi::Uniform fogLoc = block.find("u_FogEnabled");
+        const int fogWas = block.getInt(fogLoc);
+        if (fogLoc.valid()) fogLoc.setInt(0);
 
         // Where Minecraft holds things (measured against its screenshots): (0.56, -0.52, -0.72),
         // with its swing: out to the side and back, up then down, forward, while turning
@@ -282,7 +277,7 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
         if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty())
             modelDrawn = modelitem::g_draw && modelitem::g_draw(m_held, glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
         if (!modelDrawn) drawVertices(blockShader, m, proj);
-        if (fogLoc >= 0) glUniform1i(fogLoc, fogWas);
+        if (fogLoc.valid()) fogLoc.setInt(fogWas);
     } else {
         // Empty hand: the arm rising from the bottom corner with the hand end towards you, like
         // Minecraft's (fitted to its screenshots). The arm hangs from the shoulder at the origin.
@@ -298,9 +293,10 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
 
         bool drawn = false;
         if (playerModel && playerModel->loaded) {
-            glUseProgram(modelShader);
-            glUniformMatrix4fv(glGetUniformLocation(modelShader, "view"), 1, GL_FALSE, glm::value_ptr(glm::mat4(1.0f)));
-            glUniformMatrix4fv(glGetUniformLocation(modelShader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
+            const rhi::ProgramView modelProgram(modelShader);
+            modelProgram.use();
+            modelProgram.setMat4("view", glm::value_ptr(glm::mat4(1.0f)));
+            modelProgram.setMat4("projection", glm::value_ptr(proj));
             for (const std::string& bone : leftHanded ? leftArmBones : rightArmBones) {
                 // The left arm is already the mirror of the right one: mirror it back
                 glm::mat4 armM = leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m;
@@ -323,23 +319,20 @@ void FirstPersonView::render(GLuint blockShader, GLuint modelShader, GLuint text
             }
         }
         if (!drawn) {
-            glUseProgram(blockShader);
-            glUniform1i(glGetUniformLocation(blockShader, "u_IsGUI"), 0);
-            glUniform1i(glGetUniformLocation(blockShader, "u_Unlit"), 0);
-            glUniform1i(glGetUniformLocation(blockShader, "u_VoxelLight"), 0);
-            glUniform4f(glGetUniformLocation(blockShader, "u_FallbackLight"), light.x, light.y, light.z, light.w);
-            glUniform1f(glGetUniformLocation(blockShader, "u_ChunkFade"), 1.0f);
-            GLint fogWas = 0;
-            const GLint fogLoc = glGetUniformLocation(blockShader, "u_FogEnabled");
-            if (fogLoc >= 0) { glGetUniformiv(blockShader, fogLoc, &fogWas); glUniform1i(fogLoc, 0); }
+            const rhi::ProgramView block(blockShader);
+            block.use();
+            setHandUniforms(block, light);
+            const rhi::Uniform fogLoc = block.find("u_FogEnabled");
+            const int fogWas = block.getInt(fogLoc);
+            if (fogLoc.valid()) fogLoc.setInt(0);
             drawVertices(blockShader, m, proj);
-            if (fogLoc >= 0) glUniform1i(fogLoc, fogWas);
+            if (fogLoc.valid()) fogLoc.setInt(fogWas);
         }
     }
-    glClear(GL_DEPTH_BUFFER_BIT);   // the HUD draws on top without fighting the hand
+    rhi::clearDepth();   // the HUD draws on top without fighting the hand
 }
 
-void FirstPersonView::renderThirdPerson(GLuint blockShader, GLuint textureArray, const glm::mat4& view,
+void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int textureArray, const glm::mat4& view,
                                         const glm::mat4& proj, const glm::vec4& light,
                                         const std::shared_ptr<AnimatedModel>& playerModel,
                                         const glm::mat4& modelWorld, bool leftHanded) {
@@ -362,7 +355,7 @@ void FirstPersonView::renderThirdPerson(GLuint blockShader, GLuint textureArray,
     {   // the held picture changes while a bow is drawn: rebuild the card when its stage changes
         int pl = -1;
         if (m_held != 0) pl = pictureLayerOf(BlockRegistry::getInstance().getBlock(m_held));
-        if (m_meshFor != m_held || m_vao == 0 || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
+        if (m_meshFor != m_held || !m_buffer.valid() || pl != m_meshPicLayer) { buildMesh(m_held); m_meshPicLayer = pl; }
     }
 
     // In the arm's own frame: down the arm is -Y and the model's front is -Z, as it hangs at rest
@@ -398,18 +391,14 @@ void FirstPersonView::renderThirdPerson(GLuint blockShader, GLuint textureArray,
     if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty() && modelitem::g_draw &&
         modelitem::g_draw(m_held, m, view, proj)) return;
 
-    glUseProgram(blockShader);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
-    glUniform1i(glGetUniformLocation(blockShader, "textureArray"), 0);
-    glUniform1i(glGetUniformLocation(blockShader, "u_IsGUI"), 0);
-    glUniform1i(glGetUniformLocation(blockShader, "u_Unlit"), 0);
-    glUniform1i(glGetUniformLocation(blockShader, "u_VoxelLight"), 0);
-    glUniform4f(glGetUniformLocation(blockShader, "u_FallbackLight"), light.x, light.y, light.z, light.w);
-    glUniform1f(glGetUniformLocation(blockShader, "u_ChunkFade"), 1.0f);
-    const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
+    const rhi::ProgramView block(blockShader);
+    block.use();
+    rhi::bindNativeTextureArray(0, textureArray);
+    block.setInt("textureArray", 0);
+    setHandUniforms(block, light);
+    const bool cullWas = rhi::cullEnabled();
+    rhi::setCull(false);
+    rhi::setDepthTest(true);
     drawVertices(blockShader, m, proj, view);
-    if (cullWas) glEnable(GL_CULL_FACE);
+    if (cullWas) rhi::setCull(true);
 }

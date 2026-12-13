@@ -13,6 +13,7 @@
 // Rules are asked once per (name, meta) and remembered, so they must depend only on those two (not on the time or the world).
 
 #include <glad/glad.h>
+#include "../source/rhi/Rhi.h"
 #include <sol/sol.hpp>
 #include <functional>
 #include <iostream>
@@ -131,13 +132,12 @@ inline void install(sol::table engine, sol::state_view lua, std::function<std::s
 // Sets the glint uniforms of a program that has them (the world shader: u_Glint ...)
 inline void setUniforms(GLuint program, bool on) {
     const State& s = state();
-    const GLint loc = glGetUniformLocation(program, "u_Glint");
-    if (loc < 0) return;
-    glUniform1i(loc, on ? 1 : 0);
+    const rhi::ProgramView p(program);
+    p.setInt("u_Glint", on ? 1 : 0);   // (a program without the uniform ignores it)
     if (!on) return;
-    glUniform3f(glGetUniformLocation(program, "u_GlintColor"), s.color[0], s.color[1], s.color[2]);
-    glUniform1f(glGetUniformLocation(program, "u_GlintStrength"), s.strength);
-    glUniform1f(glGetUniformLocation(program, "u_GlintSpeed"), s.speed);
+    p.setVec3("u_GlintColor", s.color[0], s.color[1], s.color[2]);
+    p.setFloat("u_GlintStrength", s.strength);
+    p.setFloat("u_GlintSpeed", s.speed);
 }
 
 } // namespace itemglint

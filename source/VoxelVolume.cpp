@@ -58,7 +58,7 @@ uint8_t VoxelVolume::opacityOf(BlockId blockId) {
 
 // (No GL calls here: the global volume is destroyed after the window and its GL context are
 // gone, and the texture goes with the context anyway)
-VoxelVolume::~VoxelVolume() = default;
+VoxelVolume::~VoxelVolume() { m_tex.abandon(); }
 
 void VoxelVolume::clear() {
     m_haveOrigin = false;
@@ -75,18 +75,9 @@ void VoxelVolume::markAll() {
 
 void VoxelVolume::update(const World& world, const glm::vec3& camera, const std::vector<std::pair<int, int>>& changed,
                          bool extendedRange) {
-    if (!m_tex) {
+    if (!m_tex.valid()) {
         m_cells.assign(static_cast<size_t>(kSize) * kHeight * kSize, 0);
-        glGenTextures(1, &m_tex);
-        glBindTexture(GL_TEXTURE_3D, m_tex);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, kSize, kHeight, kSize, 0, GL_RED, GL_UNSIGNED_BYTE, m_cells.data());
-        glBindTexture(GL_TEXTURE_3D, 0);
+        m_tex.allocateR8(kSize, kHeight, kSize, m_cells.data());
     }
     buildOpacity();
 
@@ -162,7 +153,8 @@ void VoxelVolume::fillColumn(const World& world, int ccx, int ccz) {
             uint8_t* row = &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(wy) * kSize +
                                     static_cast<size_t>(tz0 + lz) * kSize * kHeight];
             for (int lx = 0; lx < CHUNK_WIDTH; ++lx) {
-                const BlockId id = data->getLocalBlock(lx, wy, lz);
+                const BlockId id = data->getLocalBlock(lx, wy, lz);
+
                 uint8_t o = g_opacity[id];
                 // a waterlogged slab or stairs: the shaders treat the cell as water too
                 if (o == 200 && (data->getLocalMetadata(lx, wy, lz) & shape::kWaterlogged) &&
@@ -173,27 +165,18 @@ void VoxelVolume::fillColumn(const World& world, int ccx, int ccz) {
         }
     }
     // Upload that 16 x 256 x 16 box
-    glBindTexture(GL_TEXTURE_3D, m_tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, kSize);
-    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, kHeight);
-    glTexSubImage3D(GL_TEXTURE_3D, 0, tx0, 0, tz0, CHUNK_WIDTH, kHeight, CHUNK_WIDTH, GL_RED, GL_UNSIGNED_BYTE,
-                    &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(tz0) * kSize * kHeight]);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
-    glBindTexture(GL_TEXTURE_3D, 0);
+    m_tex.updateR8(tx0, 0, tz0, CHUNK_WIDTH, kHeight, CHUNK_WIDTH,
+                   &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(tz0) * kSize * kHeight], kSize, kHeight);
 }
 
-void VoxelVolume::bind(GLuint program, int unit, bool enabled) const {
-    glActiveTexture(GL_TEXTURE0 + unit);
-    glBindTexture(GL_TEXTURE_3D, m_tex);
-    glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(program, "u_Voxels"), unit);
-    glUniform3i(glGetUniformLocation(program, "u_VoxOrigin"), m_origin.x, m_origin.y, m_origin.z);
-    glUniform1i(glGetUniformLocation(program, "u_VoxSize"), m_activeSize);
-    glUniform1i(glGetUniformLocation(program, "u_VoxEnabled"), (enabled && m_tex && m_haveOrigin) ? 1 : 0);
+void VoxelVolume::bind(const rhi::ProgramView& program, int unit, bool enabled) const {
+    m_tex.bind(unit);
+    program.setInt("u_Voxels", unit);
+    program.setIVec3("u_VoxOrigin", m_origin.x, m_origin.y, m_origin.z);
+    program.setInt("u_VoxSize", m_activeSize);
+    program.setInt("u_VoxEnabled", (enabled && m_tex.valid() && m_haveOrigin) ? 1 : 0);
     // Which chunk columns hold the blocks that are there now (not ones waiting to be filled)
-    GLint valid[256] = {};
+    int valid[256] = {};
     const int n = m_activeSize / CHUNK_WIDTH;
     const int nx0 = floorDivV(m_origin.x, CHUNK_WIDTH), nz0 = floorDivV(m_origin.z, CHUNK_WIDTH);
     for (int i = 0; i < n; ++i)
@@ -202,5 +185,5 @@ void VoxelVolume::bind(GLuint program, int unit, bool enabled) const {
             if (m_dirty.count({ cx, cz })) continue;
             valid[(cx & 15) + (cz & 15) * 16] = 1;
         }
-    glUniform1iv(glGetUniformLocation(program, "u_VoxColValid"), 256, valid);
+    program.setIntArray("u_VoxColValid", valid, 256);
 }

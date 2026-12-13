@@ -8,7 +8,7 @@
 //   - a world light level (the block and model shaders multiply sunlight by it)
 //   - lightning flashes over the whole screen
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <random>
@@ -28,7 +28,7 @@ struct PrecipitationSettings {
     float sway = 0.0f;               // side-to-side drift (snow), blocks per second
     glm::vec2 wind{0.0f};            // x, z drift, blocks per second
     glm::vec4 color{0.62f, 0.68f, 0.8f, 0.5f};
-    GLuint texture = 0;              // optional picture (0 = drawn shape)
+    unsigned int texture = 0;        // optional picture (an OpenGL texture name from the shared loader; 0 = drawn shape)
     float radius = 22.0f;            // area around the camera that gets particles
     float height = 20.0f;            // how far above the camera they start
     int maxParticles = 6000;
@@ -88,7 +88,8 @@ private:
     float m_light = 1.0f;
     float m_flash = 0.0f, m_flashDecay = 0.0f;
 
-    GLuint m_particleProgram = 0, m_overlayProgram = 0;
-    GLuint m_vao = 0, m_vbo = 0, m_emptyVao = 0;
+    rhi::Program m_particleProgram, m_overlayProgram;
+    rhi::VertexBuffer m_buffer;
+    rhi::FullscreenPass m_fullscreen;
     std::vector<float> m_verts;
 };

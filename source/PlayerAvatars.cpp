@@ -44,28 +44,12 @@ void addBox(std::vector<float>& out, const glm::mat4& m, glm::vec3 lo, glm::vec3
 } // namespace
 
 PlayerAvatars::PlayerAvatars() {
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    const GLsizei stride = kFloatsPerVertex * sizeof(float);
-    const int sizes[8] = {3, 3, 2, 1, 1, 1, 1, 1};
-    size_t offset = 0;
-    for (GLuint i = 0; i < 8; ++i) {
-        glVertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, stride,
-                              reinterpret_cast<void*>(offset * sizeof(float)));
-        glEnableVertexAttribArray(i);
-        offset += static_cast<size_t>(sizes[i]);
-    }
-    glBindVertexArray(0);
+    m_buffer.setLayout(kFloatsPerVertex, { {0, 3, 0}, {1, 3, 3}, {2, 2, 6}, {3, 1, 8}, {4, 1, 9}, {5, 1, 10}, {6, 1, 11}, {7, 1, 12} });
 }
 
-PlayerAvatars::~PlayerAvatars() {
-    glDeleteVertexArrays(1, &m_vao);
-    glDeleteBuffers(1, &m_vbo);
-}
+PlayerAvatars::~PlayerAvatars() = default;
 
-void PlayerAvatars::render(const net::PlayerMap& players, GLuint worldShader,
+void PlayerAvatars::render(const net::PlayerMap& players, unsigned int worldShader,
                            const glm::mat4& view, const glm::mat4& proj) {
     m_data.clear();
     for (const auto& [id, p] : players) {
@@ -90,24 +74,21 @@ void PlayerAvatars::render(const net::PlayerMap& players, GLuint worldShader,
     }
     if (m_data.empty()) return;
 
-    glUseProgram(worldShader);
-    glUniformMatrix4fv(glGetUniformLocation(worldShader, "view"), 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(worldShader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
+    const rhi::ProgramView program(worldShader);
+    program.use();
+    program.setMat4("view", glm::value_ptr(view));
+    program.setMat4("projection", glm::value_ptr(proj));
     const glm::mat4 identity(1.0f);
-    glUniformMatrix4fv(glGetUniformLocation(worldShader, "model"), 1, GL_FALSE, glm::value_ptr(identity));
-    glUniform1f(glGetUniformLocation(worldShader, "u_ChunkFade"), 1.0f);
-    glUniform1i(glGetUniformLocation(worldShader, "u_IsGUI"), 0);
+    program.setMat4("model", glm::value_ptr(identity));
+    program.setFloat("u_ChunkFade", 1.0f);
+    program.setInt("u_IsGUI", 0);
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(true);
+    rhi::setBlend(rhi::Blend::None);
 
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_data.size() * sizeof(float)),
-                 m_data.data(), GL_DYNAMIC_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_data.size() / kFloatsPerVertex));
-    glBindVertexArray(0);
+    m_buffer.setData(m_data.data(), m_data.size(), true);
+    m_buffer.drawTriangles(0, static_cast<int>(m_data.size() / kFloatsPerVertex));
 }
 
 std::vector<PlayerAvatars::NameTag> PlayerAvatars::nameTags(const net::PlayerMap& players,

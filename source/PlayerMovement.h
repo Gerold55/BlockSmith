@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 class World;
 struct GLFWwindow;
@@ -33,6 +35,38 @@ struct PhysicsMul {
     float gravity = 1.0f;   // 0 = floats, 0.2 = slow falling
 };
 extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
+
+// The numbers behind how a player moves. They are data, not code: a game's Lua sets them with
+// player_physics.set{...} (mods/base/physics.lua holds the defaults), the server keeps them in one place and
+// sends them to joined clients (shared key "engine:player_physics") so both sides move the same way.
+// The defaults here are the values the engine always had, so nothing changes if no mod sets them.
+struct PlayerPhysicsParams {
+    float walk = 4.3f;            // blocks per second
+    float sprint = 7.0f;
+    float sneak = 1.3f;
+    float fly = 10.9f;            // creative flying
+    float flySprint = 21.6f;
+    float flyVertical = 7.5f;     // up (Jump) and down (Sneak) while flying
+    float flyGlide = 12.0f;       // how fast flying speed builds up and dies away (higher = snappier)
+    float jump = 8.0f;            // take-off speed
+    float gravity = 22.0f;        // blocks per second per second (times the dimension's gravity and the player's multiplier)
+    float waterGravity = 4.0f;    // sink rate in swimmable fluid
+    float waterDrag = 0.85f;      // vertical speed kept each step in a fluid (1 = none)
+    float swimUp = 4.0f;          // Jump in a fluid
+    float swimDown = 3.0f;        // Sneak in a fluid
+    float surfaceKick = 6.5f;     // Jump with the legs in a fluid: climbs out onto a ledge
+    float stepHeight = 0.6f;      // walks up ledges this high without jumping
+    // Every value is kept inside sane limits by sanitize(); encode/decode are the network form ("walk=4.3;sprint=7;...")
+    void sanitize();
+    std::string encode() const;
+    bool decode(const std::string& text);   // false if the text isn't a parameter list (nothing changed)
+    bool operator==(const PlayerPhysicsParams& o) const { return encode() == o.encode(); }
+};
+// Used by stepMovement on this computer. The server owns the real values; a joined client copies the server's.
+extern PlayerPhysicsParams g_PlayerPhysics;
+// Names a Lua table may use (and the ranges): one list for get/set/validation.
+struct PlayerPhysicsField { const char* name; float PlayerPhysicsParams::*member; float lo, hi; };
+const std::vector<PlayerPhysicsField>& playerPhysicsFields();
 
 struct MoveState {
     glm::vec3 position{0.0f};

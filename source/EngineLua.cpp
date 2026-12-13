@@ -53,7 +53,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                 if (!s_uiImages.count(key)) {
                     const std::string prefix = "skin:" + who + ":";   // (an older picture of the same player goes)
                     for (auto it = s_uiImages.begin(); it != s_uiImages.end();) {
-                        if (it->first.rfind(prefix, 0) == 0) { if (it->second) glDeleteTextures(1, &it->second); it = s_uiImages.erase(it); }
+                        if (it->first.rfind(prefix, 0) == 0) { if (it->second) { unsigned int old = it->second; rhi::deleteNativeTexture(old); } it = s_uiImages.erase(it); }
                         else ++it;
                     }
                     int w = 0, h = 0, n = 0;
@@ -61,15 +61,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                     unsigned char* px = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()), static_cast<int>(png.size()), &w, &h, &n, 4);
                     GLuint tex = 0;
                     if (px && w >= 8 && h >= 8 && w <= 256 && h <= 256) {
-                        glGenTextures(1, &tex);
-                        glBindTexture(GL_TEXTURE_2D, tex);
-                        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                        glBindTexture(GL_TEXTURE_2D, 0);
+                        tex = rhi::uploadNativeTextureRGBA8(0, w, h, px);
                     }
                     if (px) stbi_image_free(px);
                     s_uiImages[key] = tex;
@@ -77,11 +69,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             const GLuint tex = s_uiImages.count(key) ? s_uiImages[key] : 0;
             if (tex == 0) return { sol::lua_nil, 0, 0 };
-            GLint tw = 0, th = 0;
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
-            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
-            glBindTexture(GL_TEXTURE_2D, 0);
+            int tw = 0, th = 0;
+            rhi::nativeTextureSize(tex, tw, th);
             return { sol::make_object(lua.lua_state(), key), static_cast<int>(tw), static_cast<int>(th) };
         };
         // ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])
@@ -113,8 +102,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             if (flipX) std::swap(u0, u1);
             if (flipY) std::swap(v0, v1);
-            GLint vp[4];
-            glGetIntegerv(GL_VIEWPORT, vp);
+            int vp[4];
+            rhi::getViewport(vp);
             const float sw = static_cast<float>(vp[2]), sh = static_cast<float>(vp[3]);
             if (sw <= 0 || sh <= 0) return;
             // Corners in pixels (bottom-left, bottom-right, top-right, top-left), turned around the centre
@@ -131,34 +120,20 @@ void registerEngineLua(EngineLuaCtx& c) {
             for (int i = 0; i < 4; ++i) { nx[i] = px[i] / sw * 2.0f - 1.0f; ny[i] = 1.0f - py[i] / sh * 2.0f; }
             const float verts[24] = { nx[0], ny[0], u0, v1,  nx[1], ny[1], u1, v1,  nx[2], ny[2], u1, v0,
                                       nx[0], ny[0], u0, v1,  nx[2], ny[2], u1, v0,  nx[3], ny[3], u0, v0 };
-            static GLuint vao = 0, vbo = 0;
-            if (vao == 0) {
-                glGenVertexArrays(1, &vao);
-                glGenBuffers(1, &vbo);
-                glBindVertexArray(vao);
-                glBindBuffer(GL_ARRAY_BUFFER, vbo);
-                glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-                glEnableVertexAttribArray(0);
-                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
-                glEnableVertexAttribArray(1);
-            }
+            static rhi::VertexBuffer& quad = *new rhi::VertexBuffer;   // (never freed: it outlives the window's context)
+            if (!quad.valid()) quad.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
             uidraw::flush();                       // shapes drawn before it stay underneath
             uidraw::applyClip();
-            glUseProgram(texturedUIProgram);
-            glDisable(GL_DEPTH_TEST);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glUniform1i(glGetUniformLocation(texturedUIProgram, "u_Texture"), 0);
-            const GLint tintLoc = glGetUniformLocation(texturedUIProgram, "u_Tint");
-            glUniform4f(tintLoc, tint[0], tint[1], tint[2], tint[3]);
-            glBindVertexArray(vao);
-            glBindBuffer(GL_ARRAY_BUFFER, vbo);
-            glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_DYNAMIC_DRAW);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-            glBindVertexArray(0);
-            glUniform4f(tintLoc, 1.0f, 1.0f, 1.0f, 1.0f);   // (the program is shared: back to no tint)
+            rhi::useProgram(texturedUIProgram);
+            const rhi::ProgramView textured(texturedUIProgram);
+            rhi::setDepthTest(false);
+            rhi::setBlend(rhi::Blend::Alpha);
+            rhi::bindNativeTexture(0, tex);
+            textured.setInt("u_Texture", 0);
+            textured.setVec4("u_Tint", tint[0], tint[1], tint[2], tint[3]);
+            quad.setData(verts, 24, true);
+            quad.drawTriangles();
+            textured.setVec4("u_Tint", 1.0f, 1.0f, 1.0f, 1.0f);   // (the program is shared: back to no tint)
         };
         // ui.world_thumbnail(world) -> a path for ui.draw_image (the world's thumbnail.png), or nil
         //   if it has none. A newer picture (the world was played since) is loaded fresh.
@@ -175,7 +150,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             auto it = seen.find(path);
             if (it != seen.end() && it->second != when) {          // changed: forget the old picture
                 auto img = s_uiImages.find(path);
-                if (img != s_uiImages.end()) { if (img->second) glDeleteTextures(1, &img->second); s_uiImages.erase(img); }
+                if (img != s_uiImages.end()) { if (img->second) { unsigned int old = img->second; rhi::deleteNativeTexture(old); } s_uiImages.erase(img); }
             }
             seen[path] = when;
             return sol::make_object(lv, path);
@@ -184,12 +159,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         uiTable["get_image_size"] = [uiImage](const std::string& path) -> std::tuple<sol::optional<int>, sol::optional<int>> {
             const GLuint tex = uiImage(path);
             if (tex == 0) return { sol::nullopt, sol::nullopt };
-            GLint w = 0, h = 0, prev = 0;
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
-            glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
+            int w = 0, h = 0;
+            rhi::nativeTextureSize(tex, w, h);
             return { w, h };
         };
 
@@ -202,8 +173,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!g_MainMenu) return false;
             uidraw::flush();                       // (keeps drawing order)
             uidraw::applyClip();
-            GLint vp[4];
-            glGetIntegerv(GL_VIEWPORT, vp);
+            int vp[4];
+            rhi::getViewport(vp);
             const std::string st = state.value_or("normal");
             const int code = st == "hover" ? 1 : st == "disabled" ? 2 : st == "selected" ? 3 : 0;
             return g_MainMenu->drawButton(texturedUIProgram, x, y, w, h, code, danger.value_or(false), vp[2], vp[3]);
@@ -250,7 +221,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             glfwGetFramebufferSize(window, &windowSize.width, &windowSize.height);
 
             resetUIRenderState();
-            glUseProgram(fontProgram);
+            rhi::useProgram(fontProgram);
             const glm::vec2 s = uiTextScale(scale, windowSize);   // same size at any window size
             g_FontRenderer->renderText(fontProgram, text, x, y, s.x, s.y, glm::vec4(r, g, b, a), windowSize);
         };
@@ -662,19 +633,10 @@ void registerEngineLua(EngineLuaCtx& c) {
                 stbi_set_flip_vertically_on_load(false);
                 unsigned char* px = stbi_load(file.c_str(), &w, &h, &n, 4);
                 if (!px) throw sol::error("sky.set_layer: can't read picture '" + *tex + "'");
-                if (L->tex) { GLuint old = L->tex; glDeleteTextures(1, &old); }
-                GLuint g = 0;
-                glGenTextures(1, &g);
-                glBindTexture(GL_TEXTURE_2D, g);
-                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glBindTexture(GL_TEXTURE_2D, 0);
+                L->tex = std::make_unique<rhi::Texture2D>();   // (a new picture replaces the old one)
+                L->tex->uploadRGBA8(w, h, px, rhi::Filter::Linear, rhi::Wrap::RepeatU);
                 stbi_image_free(px);
-                L->tex = g; L->texW = w; L->texH = h;
+                L->texW = w; L->texH = h;
                 L->frames = (h > w && h % w == 0) ? h / w : 1;
                 L->aspect = static_cast<float>(w) / static_cast<float>(h / L->frames);
             }
@@ -708,10 +670,9 @@ void registerEngineLua(EngineLuaCtx& c) {
         };
         skyTable["remove_layer"] = [](const std::string& id) {
             for (auto it = g_SkyLayers.begin(); it != g_SkyLayers.end(); ++it)
-                if (it->id == id) { if (it->tex) { GLuint g = it->tex; glDeleteTextures(1, &g); } g_SkyLayers.erase(it); return; }
+                if (it->id == id) { g_SkyLayers.erase(it); return; }
         };
         skyTable["clear_layers"] = []() {
-            for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
             g_SkyLayers.clear();
         };
         skyTable["get_layers"] = [](sol::this_state ts) {
@@ -817,16 +778,114 @@ void registerEngineLua(EngineLuaCtx& c) {
                 radius.value_or(cur.radius), intensity.value_or(cur.intensity));
         };
         skyTable["remove_light"] = [](int id) { if (g_LightingSystem) g_LightingSystem->removePointLight(id); };
-        // sky.set_bloom(strength [, threshold]): how much bright things glow (default 0.6) and how
-        // bright they must be (0..1, default 0.75) - when the player has Bloom on (Settings).
-        // sky.get_bloom() -> on, strength, threshold
-        skyTable["set_bloom"] = [](float strength, sol::optional<float> threshold) {
-            g_BloomStrength = std::clamp(strength, 0.0f, 2.0f);
-            if (threshold) g_BloomThreshold = std::clamp(*threshold, 0.0f, 0.99f);
+        // sky.set_bloom(strength [, threshold])  or  sky.set_bloom{ strength = 0.6, threshold = 0.75, up_weight = 0.8, ... }:
+        // how much bright things glow (default 0.6, 0..2) and how bright they must be (0..1, default 0.75) - when the
+        // player has Bloom on (Settings; their Bloom Amount slider multiplies the strength). The table can change every
+        // other number of the look too (all with defaults and ranges: mods/base/bloom.lua); only the fields you give
+        // change; out-of-range values are clamped, NaN is ignored, unknown fields are reported once on the console.
+        // sky.get_bloom() -> on, strength, threshold   sky.get_bloom_params() -> table of everything
+        // sky.reset_bloom() -> the engine's defaults
+        skyTable["set_bloom"] = [](sol::object arg, sol::optional<float> threshold) {
+            auto num = [](const sol::object& o, float lo, float hi, float& out) {
+                if (o.is<double>() && std::isfinite(o.as<double>())) out = std::clamp(o.as<float>(), lo, hi);
+            };
+            if (arg.is<double>()) {
+                num(arg, 0.0f, 2.0f, g_BloomStrength);
+                if (threshold && std::isfinite(*threshold)) g_BloomThreshold = std::clamp(*threshold, 0.0f, 0.99f);
+                return;
+            }
+            if (!arg.is<sol::table>()) return;
+            for (const auto& kv : arg.as<sol::table>()) {
+                if (!kv.first.is<std::string>()) continue;
+                const std::string k = kv.first.as<std::string>();
+                if (k == "strength") { num(kv.second, 0.0f, 2.0f, g_BloomStrength); continue; }
+                if (k == "threshold") { num(kv.second, 0.0f, 0.99f, g_BloomThreshold); continue; }
+                if (k == "tint") {
+                    if (!kv.second.is<sol::table>()) continue;
+                    sol::table c = kv.second.as<sol::table>();
+                    sol::optional<float> r = c[1], g = c[2], b = c[3];
+                    if (!r) { r = c["r"]; g = c["g"]; b = c["b"]; }
+                    if (r && g && b && std::isfinite(*r + *g + *b))
+                        g_BloomParams.tint = glm::vec3(std::clamp(*r, 0.0f, 2.0f), std::clamp(*g, 0.0f, 2.0f), std::clamp(*b, 0.0f, 2.0f));
+                    continue;
+                }
+                bool known = false;
+                for (const auto& f : bloomFields()) {
+                    if (k != f.name) continue;
+                    known = true;
+                    num(kv.second, f.lo, f.hi, g_BloomParams.*(f.member));
+                    break;
+                }
+                if (!known) std::cerr << "[Sky] bloom: unknown field '" << k << "' (see mods/base/bloom.lua)" << std::endl;
+            }
         };
+        skyTable["get_bloom_params"] = [](sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table t = lv.create_table();
+            t["strength"] = g_BloomStrength;
+            t["threshold"] = g_BloomThreshold;
+            for (const auto& f : bloomFields()) t[f.name] = g_BloomParams.*(f.member);
+            sol::table c = lv.create_table();
+            c[1] = g_BloomParams.tint.r; c[2] = g_BloomParams.tint.g; c[3] = g_BloomParams.tint.b;
+            t["tint"] = c;
+            return t;
+        };
+        skyTable["reset_bloom"] = []() { g_BloomParams = BloomParams{}; g_BloomStrength = 0.6f; g_BloomThreshold = 0.75f; };
         // sky.set_sun_shafts(strength): how much the air glows where sunlight gets through
         // (0 = none, default 0.5, up to 2) - when the player's lighting quality is High
-        skyTable["set_sun_shafts"] = [](float strength) { g_SunShaftStrength = std::clamp(strength, 0.0f, 2.0f); };
+        // sky.set_sun_shafts(strength)  or  sky.set_sun_shafts{ strength = 0.5, steps = 16, ... }: the number is how much
+        // the air glows; the table can also change every other number of the look (all of them, with defaults and ranges,
+        // are listed in mods/base/sunshafts.lua). Only the fields you give change. Numbers outside the range are
+        // clamped, NaN is ignored, an unknown field is reported once on the console.
+        // sky.get_sun_shafts() -> table of everything; sky.reset_sun_shafts() -> the engine's defaults.
+        skyTable["set_sun_shafts"] = [](sol::object arg) {
+            if (arg.is<double>()) {
+                const double v = arg.as<double>();
+                if (std::isfinite(v)) g_SunShaftStrength = std::clamp(static_cast<float>(v), 0.0f, 2.0f);
+                return;
+            }
+            if (!arg.is<sol::table>()) return;
+            sol::table t = arg.as<sol::table>();
+            auto readVec3 = [](const sol::object& o, float lo, float hi, glm::vec3& out) {
+                if (!o.is<sol::table>()) return;
+                sol::table c = o.as<sol::table>();
+                sol::optional<float> r = c[1], g = c[2], b = c[3];
+                if (!r) { r = c["r"]; g = c["g"]; b = c["b"]; }
+                if (r && g && b && std::isfinite(*r + *g + *b))
+                    out = glm::vec3(std::clamp(*r, lo, hi), std::clamp(*g, lo, hi), std::clamp(*b, lo, hi));
+            };
+            for (const auto& kv : t) {
+                if (!kv.first.is<std::string>()) continue;
+                const std::string k = kv.first.as<std::string>();
+                if (k == "strength") {
+                    if (kv.second.is<double>() && std::isfinite(kv.second.as<double>()))
+                        g_SunShaftStrength = std::clamp(kv.second.as<float>(), 0.0f, 2.0f);
+                    continue;
+                }
+                if (k == "water_color") { readVec3(kv.second, 0.0f, 1.0f, g_SunShaftParams.waterColor); continue; }
+                if (k == "water_absorb") { readVec3(kv.second, 0.0f, 4.0f, g_SunShaftParams.waterAbsorb); continue; }
+                bool known = false;
+                for (const auto& f : sunShaftFields()) {
+                    if (k != f.name) continue;
+                    known = true;
+                    if (kv.second.is<double>() && std::isfinite(kv.second.as<double>()))
+                        g_SunShaftParams.*(f.member) = std::clamp(kv.second.as<float>(), f.lo, f.hi);
+                    break;
+                }
+                if (!known) std::cerr << "[Sky] sun shafts: unknown field '" << k << "' (see mods/base/sunshafts.lua)" << std::endl;
+            }
+        };
+        skyTable["get_sun_shafts"] = [](sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table t = lv.create_table();
+            t["strength"] = g_SunShaftStrength;
+            for (const auto& f : sunShaftFields()) t[f.name] = g_SunShaftParams.*(f.member);
+            auto vec = [&](const glm::vec3& v) { sol::table c = lv.create_table(); c[1] = v.r; c[2] = v.g; c[3] = v.b; return c; };
+            t["water_color"] = vec(g_SunShaftParams.waterColor);
+            t["water_absorb"] = vec(g_SunShaftParams.waterAbsorb);
+            return t;
+        };
+        skyTable["reset_sun_shafts"] = []() { g_SunShaftParams = SunShaftParams{}; g_SunShaftStrength = 0.5f; };
         skyTable["get_bloom"] = []() {
             return std::make_tuple(g_BloomOn && g_GpuCaps.bloom, g_BloomStrength, g_BloomThreshold);
         };
@@ -983,8 +1042,130 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!g_Clouds) return;
             CloudSettings s = g_Clouds->settings(); s.texturePath = path; g_Clouds->setSettings(s);
         };
-        // clouds.set_weather(name, seconds) -> true if known: "clear" (none), "cloudy", "rain",
-        // "thunder"/"storm" (one huge dark mass), "snow", "blizzard" (bunched together)
+        // ---- Cloud looks are data, registered here by Lua (mods/base/clouds.lua has the engine's classic six) ----
+        // clouds.register_look(name, { threshold, clump, darken, thickness, height, speed, cell_size, opacity,
+        //     fade_start, fade_end, color = {r,g,b} | "#rrggbb", night_color = ... }): a named look clouds.set_weather(name, seconds)
+        //     fades to. Only the fields you give change (threshold: higher = fewer clouds, above 1 = none; below 0 = one solid mass).
+        //     Registering a name again replaces it.
+        //     speed = a FACTOR on the drift speed for this look (1 = the base speed; storms 1.5). The base speed is
+        //     clouds.set_scroll_speed(blocksPerSecond) / clouds.set{ scroll_speed = } and is never changed by weather.
+        //     (A look's scroll_speed is ignored: use speed.)
+        // clouds.get_look(name) -> table or nil; clouds.looks() -> sorted list of names
+        // clouds.set{ ...the same fields... }: change the clouds now (no fade). clouds.get() -> the clouds as they are now.
+        auto readColor = [](const sol::object& o) -> std::optional<glm::vec3> {
+            if (o.is<sol::table>()) {
+                sol::table t = o.as<sol::table>();
+                sol::optional<float> r = t[1], g = t[2], b = t[3];
+                if (!r) { r = t["r"]; g = t["g"]; b = t["b"]; }
+                if (r && g && b && std::isfinite(*r + *g + *b)) return glm::vec3(std::clamp(*r, 0.0f, 1.0f), std::clamp(*g, 0.0f, 1.0f), std::clamp(*b, 0.0f, 1.0f));
+            } else if (o.is<std::string>()) {
+                const std::string h = o.as<std::string>();
+                if (h.size() == 7 && h[0] == '#') {
+                    char* end = nullptr; const long v = std::strtol(h.c_str() + 1, &end, 16);
+                    if (end && *end == 0) return glm::vec3(((v >> 16) & 255) / 255.0f, ((v >> 8) & 255) / 255.0f, (v & 255) / 255.0f);
+                }
+            }
+            return std::nullopt;
+        };
+        auto readLook = [readColor](const sol::table& t) {
+            CloudLook l;
+            auto num = [&](const char* k, std::optional<float>& dst, float lo, float hi) {
+                sol::optional<float> v = t[k];
+                if (v && std::isfinite(*v)) dst = std::clamp(*v, lo, hi);
+            };
+            num("opacity", l.opacity, 0.0f, 1.0f);       num("height", l.height, -64.0f, 2000.0f);
+            num("thickness", l.thickness, 0.25f, 64.0f); num("cell_size", l.cellSize, 0.5f, 64.0f);
+            num("threshold", l.threshold, -1.0f, 2.0f);  num("scroll_speed", l.scrollSpeed, -100.0f, 100.0f);
+            num("speed", l.speedScale, 0.0f, 20.0f);
+            num("fade_start", l.fadeStart, 0.0f, 5000.0f); num("fade_end", l.fadeEnd, 1.0f, 5000.0f);
+            num("darken", l.darken, 0.0f, 1.0f);         num("clump", l.clump, 0.0f, 1.0f);
+            l.color = readColor(t["color"]); l.nightColor = readColor(t["night_color"]);
+            return l;
+        };
+        auto lookTable = [](sol::state_view lua, const CloudLook& l) {
+            sol::table t = lua.create_table();
+            auto put = [&](const char* k, const std::optional<float>& v) { if (v) t[k] = *v; };
+            put("opacity", l.opacity); put("height", l.height); put("thickness", l.thickness); put("cell_size", l.cellSize);
+            put("threshold", l.threshold); put("scroll_speed", l.scrollSpeed); put("speed", l.speedScale); put("fade_start", l.fadeStart);
+            put("fade_end", l.fadeEnd); put("darken", l.darken); put("clump", l.clump);
+            auto col = [&](const char* k, const std::optional<glm::vec3>& c) {
+                if (!c) return; sol::table a = lua.create_table(); a[1] = c->x; a[2] = c->y; a[3] = c->z; t[k] = a; };
+            col("color", l.color); col("night_color", l.nightColor);
+            return t;
+        };
+        // clouds.set_shape{ ... }: the SHAPE of the sky - how the pattern is made and drawn (looks change the weather,
+        // the shape changes what the clouds are made of). Only the fields you give change. All fields, ranges and the
+        // engine's defaults are listed in mods/base/clouds.lua. Numbers outside the range are clamped, NaN is ignored,
+        // an unknown field is reported once on the console. clouds.get_shape() -> table; clouds.reset_shape() -> defaults.
+        cloudTable["set_shape"] = [](sol::table t) {
+            if (!g_Clouds) return;
+            CloudShape sh = g_Clouds->shape();
+            bool rebuild = false;
+            for (const auto& kv : t) {
+                if (!kv.first.is<std::string>()) continue;
+                const std::string k = kv.first.as<std::string>();
+                bool known = false;
+                for (const auto& f : cloudShapeFields()) {
+                    if (k != f.name) continue;
+                    known = true;
+                    if (kv.second.is<double>() && std::isfinite(kv.second.as<double>())) {
+                        const float v = std::clamp(kv.second.as<float>(), f.lo, f.hi);
+                        if (sh.*(f.member) != v && f.rebuild) rebuild = true;
+                        sh.*(f.member) = v;
+                    }
+                    break;
+                }
+                if (!known) std::cerr << "[Clouds] set_shape: unknown field '" << k << "' (see mods/base/clouds.lua)" << std::endl;
+            }
+            g_Clouds->setShape(sh, rebuild);
+        };
+        cloudTable["get_shape"] = [](sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table t = lv.create_table();
+            if (g_Clouds) for (const auto& f : cloudShapeFields()) t[f.name] = g_Clouds->shape().*(f.member);
+            return t;
+        };
+        cloudTable["reset_shape"] = []() { if (g_Clouds) g_Clouds->setShape(CloudShape{}, true); };
+        cloudTable["register_look"] = [readLook](const std::string& name, sol::table t) {
+            if (!g_Clouds || name.empty()) return false;
+            g_Clouds->registerLook(name, readLook(t));
+            return true;
+        };
+        cloudTable["get_look"] = [lookTable](sol::this_state ts, const std::string& name) -> sol::object {
+            sol::state_view lua(ts);
+            if (!g_Clouds) return sol::nil;
+            const auto it = g_Clouds->looks().find(name);
+            if (it == g_Clouds->looks().end()) return sol::nil;
+            return lookTable(lua, it->second);
+        };
+        cloudTable["looks"] = [](sol::this_state ts) {
+            sol::state_view lua(ts);
+            sol::table out = lua.create_table();
+            int i = 1;
+            if (g_Clouds) for (const auto& kv : g_Clouds->looks()) out[i++] = kv.first;   // (a std::map: sorted)
+            return out;
+        };
+        cloudTable["set"] = [readLook](sol::table t) {
+            if (!g_Clouds) return;
+            CloudSettings s = g_Clouds->settings();
+            readLook(t).applyTo(s);
+            sol::optional<std::string> tex = t["texture"];
+            if (tex) s.texturePath = *tex;
+            g_Clouds->setSettings(s);
+        };
+        cloudTable["get"] = [lookTable](sol::this_state ts) {
+            sol::state_view lua(ts);
+            CloudSettings s = g_Clouds ? g_Clouds->settings() : CloudSettings{};
+            CloudLook l;
+            l.color = s.color; l.nightColor = s.nightColor; l.opacity = s.opacity; l.height = s.height; l.thickness = s.thickness;
+            l.cellSize = s.cellSize; l.threshold = s.threshold; l.scrollSpeed = s.scrollSpeed; l.speedScale = s.speedScale; l.fadeStart = s.fadeStart;
+            l.fadeEnd = s.fadeEnd; l.darken = s.darken; l.clump = s.clump;
+            sol::table t = lookTable(lua, l);
+            if (!s.texturePath.empty()) t["texture"] = s.texturePath;
+            return t;
+        };
+        // clouds.set_weather(name, seconds) -> true if a look of that name is registered (clouds.register_look; the base
+        // mod registers "clear" (none), "cloudy", "rain", "thunder"/"storm" (one huge dark mass), "snow", "blizzard")
         cloudTable["set_weather"] = [](const std::string& name, sol::optional<float> seconds) {
             return g_Clouds && g_Clouds->setWeather(name, seconds.value_or(0.0f));
         };
@@ -1072,7 +1253,13 @@ void registerEngineLua(EngineLuaCtx& c) {
         auto fogTable = lua.create_named_table("fog");
         fogTable["set_enabled"]      = [](bool on) { g_Fog.enabled = on; };
         fogTable["set_exponential"]  = [](bool on) { g_Fog.exponential = on; };
-        fogTable["set_range"]        = [](float s, float e) { g_Fog.start = s; g_Fog.end = e; };
+        fogTable["set_range"]        = [](float s, float e) { g_Fog.start = s; g_Fog.end = e; g_Fog.relStart = g_Fog.relEnd = -1.0f; };   // (blocks; switches the relative range off)
+        // fog.set_relative(startFraction, endFraction): the haze begins / ends at these fractions of the render distance
+        // (0.75, 1.0 = Minecraft-like). Follows the Render distance setting, so 16 chunks gives a 256-block view.
+        fogTable["set_relative"]     = [](float s, float e) {
+            g_Fog.relEnd = glm::clamp(e, 0.05f, 1.0f);
+            g_Fog.relStart = glm::clamp(s, 0.0f, g_Fog.relEnd - 0.01f);
+        };
         fogTable["set_density"]      = [](float d) { g_Fog.density = d; };
         fogTable["set_rain_scale"]   = [](float s) { g_Fog.rainScale = glm::clamp(s, 0.0f, 1.0f); };
         fogTable["set_day_color"]    = [](float r, float g, float b) { g_Fog.dayColor = glm::vec3(r, g, b); };
@@ -1431,6 +1618,9 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             return g_Server.running() && g_Server.pushPlayer(name, v);
         };
+        g_ServerApi.publishPhysicsParams = [](const std::string& v) {
+            if (g_Server.running()) g_Server.setShared("engine:player_physics", v);   // LAN players move the same way
+        };
         g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g) {
             if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g}; return true; }
             return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g);
@@ -1449,16 +1639,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             stbi_set_flip_vertically_on_load(false);
             unsigned char* px = stbi_load(file.c_str(), &w, &h, &n, 4);
             if (!px) return 0;
-            GLuint t = 0;
-            glGenTextures(1, &t);
-            glBindTexture(GL_TEXTURE_2D, t);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glBindTexture(GL_TEXTURE_2D, 0);
+            const GLuint t = rhi::uploadNativeTextureRGBA8(0, w, h, px);
             stbi_image_free(px);
             return t;
         };
@@ -2030,11 +2211,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_CrackTexture = path.empty() ? 0 : loadStandardTexture(path);
             int n = stages.value_or(0);
             if (g_CrackTexture != 0 && n <= 0) {
-                GLint w = 0, h = 0;
-                glBindTexture(GL_TEXTURE_2D, g_CrackTexture);
-                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
-                glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
-                glBindTexture(GL_TEXTURE_2D, 0);
+                int w = 0, h = 0;
+                rhi::nativeTextureSize(g_CrackTexture, w, h);
                 n = (w > 0 && h >= w) ? h / w : 1;
             }
             g_CrackStages = std::clamp(n > 0 ? n : 10, 1, 64);
@@ -2552,6 +2730,30 @@ void registerEngineLua(EngineLuaCtx& c) {
                     e["options"] = opts;
                     e["note"] = std::string("Water, leaves and plants move in the wind. Works at every Shaders level. Off: everything stands still");
                 }
+                if (std::string(s.id) == "ambient_occlusion") {
+                    sol::table opts = lua.create_table();
+                    for (int v = 0; v < 2; ++v) {
+                        sol::table o = lua.create_table();
+                        o["label"] = std::string(v ? "On" : "Off");
+                        o["value"] = v;
+                        opts[v + 1] = o;
+                    }
+                    e["options"] = opts;
+                    e["note"] = std::string("Soft dark corners where blocks meet. Off: flat faces, and chunks are built faster (older computers)");
+                }
+                if (std::string(s.id) == "renderer") {
+                    sol::table opts = lua.create_table();
+                    const char* names[2] = { "OpenGL", "Vulkan" };
+                    for (int v = 0; v < 2; ++v) {
+                        sol::table o = lua.create_table();
+                        o["label"] = std::string(names[v]);
+                        o["value"] = v;
+                        opts[v + 1] = o;
+                    }
+                    e["options"] = opts;
+                    e["note"] = std::string("Running on ") + rhi::apiName() + ". A change applies after you restart the game. Vulkan is new and experimental: "
+                                "if it can't start, the game uses OpenGL.";
+                }
                 if (std::string(s.id) == "mirrors") {
                     sol::table opts = lua.create_table();
                     for (int v = 0; v < 2; ++v) {
@@ -2629,7 +2831,6 @@ void registerEngineLua(EngineLuaCtx& c) {
         auto resetSkyForNextWorld = []() {
             g_Aurora = AuroraState{};
             g_SkyLook = SkyLook{};
-            for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
             g_SkyLayers.clear();
             g_LightSettings = LightSettings{};
             g_Fog = FogSettings{};
@@ -2638,7 +2839,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_Weather.setSkyTint(glm::vec4(0.0f));
             g_Weather.setLight(1.0f);
             g_Weather.setPrecipitation(PrecipitationSettings{});
-            if (g_Clouds) g_Clouds->setWeather("clear", 0.0f);
+            if (g_Clouds) { g_Clouds->setWeather("clear", 0.0f); g_Clouds->clearLooks(); g_Clouds->setShape(CloudShape{}, true); }   // (looks are registered by Lua again as the mods load)
         };
         engineTable["quit_to_menu"] = [window, &lua, resetSkyForNextWorld]() {
             resetSkyForNextWorld();
@@ -3050,6 +3251,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             for (const auto& [k, v] : g_SharedValues) g_Server.setShared(k, v);   // weather etc.
             g_Server.setShared(ClientModRules::kSharedKey, lanClientModRules().encode());   // players' client mods
+            g_Server.setShared("engine:player_physics", g_PlayerPhysics.encode());          // how everybody moves
             // Players who join get this world's game mode; only the host can change it
             {
                 const auto it = g_ModStorage.find("world:game_mode");

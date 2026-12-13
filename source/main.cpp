@@ -1,8 +1,10 @@
 // main.cpp: the window, sessions (mod loading and reloading) and the main loop.
 // The shared state is in EngineCore.h; the Lua API is in EngineLua.cpp.
 #define BLOCKSMITH_MAIN_TU
+#include "rhi/vulkan/ShaderBlobs.h"
 #include "MultiblockLua.h"
 #include "EngineCore.h"
+#include "RenderProfile.h"
 #include "BlockCallbacks.h"
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
@@ -23,16 +25,15 @@ int main(int argc, char** argv) {
     try {
         if (!glfwInit()) return -1;
 
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-        glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-        glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+        rhi::vkblobs::registerAll();   // the SPIR-V of every shader (tools/vulkan_shaders.py), used only if Vulkan is the chosen renderer
+        rhi::chooseApi(argc, argv, settingsFile().string());
 
         // Window title: the game being played, on the BlockSmith engine
         std::string windowTitle = "BlockSmith";
         for (const auto& g : getAvailableGames()) {
             if (g.folderName == g_ActiveGameFolder) windowTitle = g.title + " - BlockSmith";
         }
-        GLFWwindow* window = glfwCreateWindow(1280, 720, windowTitle.c_str(), NULL, NULL);
+        GLFWwindow* window = rhi::createWindow(1280, 720, windowTitle.c_str());
         if (!window) { glfwTerminate(); return -1; }
         // The window's icon is always BlockSmith's. On Windows it comes from the .exe (the
         // GLFW_ICON resource in BlockSmith.rc); elsewhere from icons/blocksmith.png.
@@ -52,11 +53,8 @@ int main(int argc, char** argv) {
             }
         }
 #endif
-        glfwMakeContextCurrent(window);
-        glfwSwapInterval(1); // vsync (1 = once per screen refresh)
-
-        if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
-            std::cerr << "[Error] Failed to initialize GLAD\n";
+        if (!rhi::initGraphicsOnWindow(window)) {   // (vsync on: one frame per screen refresh)
+            std::cerr << "[Error] Failed to initialize the graphics API\n";
             return -1;
         }
         installGLErrorReporting();
@@ -65,6 +63,7 @@ int main(int argc, char** argv) {
         struct WindowShutdown {
             GLFWwindow* window;
             ~WindowShutdown() {
+                rhi::shutdownGraphics();   // (Vulkan frees its device here; OpenGL needs nothing: the context dies with the window)
                 glfwDestroyWindow(window);
                 glfwTerminate();
             }
@@ -112,18 +111,16 @@ int main(int argc, char** argv) {
 
         // Which graphics card we actually got (see NvOptimusEnablement at the top of this file)
         {
-            const char* vendor = reinterpret_cast<const char*>(glGetString(GL_VENDOR));
-            const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-            const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-            g_GpuName = renderer ? renderer : "unknown";
-            std::cout << "[Graphics] GPU: " << g_GpuName << " (" << (vendor ? vendor : "?") << ", OpenGL "
-                      << (version ? version : "?") << ")" << std::endl;
+            const std::string vendor = rhi::driverVendor(), renderer = rhi::driverRenderer(), version = rhi::driverVersion();
+            g_GpuName = renderer.empty() ? "unknown" : renderer;
+            std::cout << "[Graphics] GPU: " << g_GpuName << " (" << (vendor.empty() ? "?" : vendor) << ", " << rhi::apiName() << " "
+                      << (version.empty() ? "?" : version) << ")" << std::endl;
             static bool reported = false;   // (once, not again for every session)
             if (!reported) {
                 reported = true;
                 diag::addReportLine(std::string("Protocol: ") + net::kVersionName);
-                diag::addReportLine("Graphics: " + g_GpuName + " (" + (vendor ? vendor : "?") + ", OpenGL " +
-                                    (version ? version : "?") + ")");
+                diag::addReportLine("Graphics: " + g_GpuName + " (" + (vendor.empty() ? std::string("?") : vendor) + ", " + rhi::apiName() + " " +
+                                    (version.empty() ? std::string("?") : version) + ")");
                 diag::addReportLine("Settings: " + fs::absolute(settingsFile()).string());
                 diag::printSystemReport();
             }
@@ -410,9 +407,8 @@ int main(int argc, char** argv) {
             }
         });
 
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        rhi::setDepthTest(true);
+        rhi::setBlend(rhi::Blend::Alpha);
 
         initTextureArray();
 
@@ -427,49 +423,20 @@ int main(int argc, char** argv) {
             ~ClientModsPointer() { g_ClientMods = nullptr; }
         } clientModsPointer(&clientMods);
 
-        auto compileShader = [](GLenum type, const char* src) {
-            GLuint shader = glCreateShader(type);
-            glShaderSource(shader, 1, &src, NULL);
-            glCompileShader(shader);
-            // A shader this graphics driver won't take: say so (otherwise whatever it draws
-            // just doesn't show, with no clue why)
-            GLint ok = 0;
-            glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-            if (!ok) {
-                char log[2048];
-                glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-                std::cerr << "[Shader] " << (type == GL_VERTEX_SHADER ? "vertex" : "fragment")
-                          << " shader failed on this graphics driver:\n" << log << std::endl;
-            }
-            return shader;
-        };
+        GLuint uiProgram = rhi::createProgramHandle("uiProgram", uiVertexShaderSource, uiFragmentShaderSource);
 
-        GLuint uiProgram = glCreateProgram();
-        glAttachShader(uiProgram, compileShader(GL_VERTEX_SHADER, uiVertexShaderSource));
-        glAttachShader(uiProgram, compileShader(GL_FRAGMENT_SHADER, uiFragmentShaderSource));
-        glLinkProgram(uiProgram);
+        GLuint texturedUIProgram = rhi::createProgramHandle("texturedUIProgram", texturedUIVertexShaderSource, texturedUIFragmentShaderSource);
+        rhi::useProgram(texturedUIProgram);   // no tint unless ui.draw_image asks (uniforms start at 0)
+        rhi::ProgramView(texturedUIProgram).setVec4("u_Tint", 1.0f, 1.0f, 1.0f, 1.0f);
+        rhi::useProgram(0);
 
-        GLuint texturedUIProgram = glCreateProgram();
-        glAttachShader(texturedUIProgram, compileShader(GL_VERTEX_SHADER, texturedUIVertexShaderSource));
-        glAttachShader(texturedUIProgram, compileShader(GL_FRAGMENT_SHADER, texturedUIFragmentShaderSource));
-        glLinkProgram(texturedUIProgram);
-        glUseProgram(texturedUIProgram);   // no tint unless ui.draw_image asks (uniforms start at 0)
-        glUniform4f(glGetUniformLocation(texturedUIProgram, "u_Tint"), 1.0f, 1.0f, 1.0f, 1.0f);
-        glUseProgram(0);
+        GLuint fontProgram = rhi::createProgramHandle("fontProgram", fontVertexShaderSource, fontFragmentShaderSource);
 
-        GLuint fontProgram = glCreateProgram();
-        glAttachShader(fontProgram, compileShader(GL_VERTEX_SHADER, fontVertexShaderSource));
-        glAttachShader(fontProgram, compileShader(GL_FRAGMENT_SHADER, fontFragmentShaderSource));
-        glLinkProgram(fontProgram);
-
-        GLuint modelShaderProgram = glCreateProgram();
-        glAttachShader(modelShaderProgram, compileShader(GL_VERTEX_SHADER, modelVertexShaderSource));
-        glAttachShader(modelShaderProgram, compileShader(GL_FRAGMENT_SHADER, modelFragmentShaderSource));
-        glLinkProgram(modelShaderProgram);
-        glUseProgram(modelShaderProgram);
-        glUniform1f(glGetUniformLocation(modelShaderProgram, "u_WeatherLight"), 1.0f);   // full light until weather says otherwise
-        glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LocalLight"), 1.0f, 1.0f, 1.0f);
-        glUniform4f(glGetUniformLocation(modelShaderProgram, "u_Tint"), 0.0f, 0.0f, 0.0f, 0.0f);
+        GLuint modelShaderProgram = rhi::createProgramHandle("modelShaderProgram", modelVertexShaderSource, modelFragmentShaderSource);
+        rhi::useProgram(modelShaderProgram);
+        rhi::ProgramView(modelShaderProgram).setFloat("u_WeatherLight", 1.0f);   // full light until weather says otherwise
+        rhi::ProgramView(modelShaderProgram).setVec3("u_LocalLight", 1.0f, 1.0f, 1.0f);
+        rhi::ProgramView(modelShaderProgram).setVec4("u_Tint", 0.0f, 0.0f, 0.0f, 0.0f);
 
         g_ModelShader = modelShaderProgram;
         installModelItemDrawing();
@@ -496,10 +463,15 @@ int main(int argc, char** argv) {
             if (!s_gpuChecked) {
                 s_gpuChecked = true;
                 const auto it = g_Settings.find("gpu_check");
-                g_GpuCaps = detectGpuCaps(it != g_Settings.end() && (it->second == "off" || it->second == "false" || it->second == "0"));
+                // (BS_GPU_CHECK=off does the same without touching settings.txt: used by the render tests,
+                // which run on a software renderer where bloom and traced lighting are normally refused)
+                const char* envCheck = std::getenv("BS_GPU_CHECK");
+                const bool envOff = envCheck && std::string(envCheck) == "off";
+                g_GpuCaps = detectGpuCaps(envOff || (it != g_Settings.end() && (it->second == "off" || it->second == "false" || it->second == "0")));
             }
             g_LightQuality = currentVideoSetting("light_quality");
             g_BloomOn = currentVideoSetting("bloom") != 0;
+            g_BloomAmount = currentVideoSetting("bloom_amount") / 100.0f;
             g_FilmicOn = currentVideoSetting("filmic") != 0;
             g_MirrorsOn = currentVideoSetting("mirrors") != 0;
         }
@@ -623,13 +595,12 @@ int main(int argc, char** argv) {
             glfwGetFramebufferSize(window, &fw, &fh);
             if (fw <= 0 || fh <= 0) return;   // minimised: nothing to draw, events are pumped
             g_LoadingStatus = what;
-            glViewport(0, 0, fw, fh);
-            glClearColor(0.12f, 0.12f, 0.12f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-            glDisable(GL_DEPTH_TEST);
+            rhi::setViewportRect(0, 0, fw, fh);
+            rhi::clear(true, true, 0.12f, 0.12f, 0.12f, 1.0f);
+            rhi::setDepthTest(false);
             const float p = modFiles.empty() ? 0.0f : 0.9f * float(modsRun) / float(modFiles.size());
             drawLoadingScreen(uiProgram, fontProgram, p, fw, fh);
-            glfwSwapBuffers(window);
+            rhi::presentFrame(window);
         };
 
         auto runModFile = [&](const fs::path& file) {
@@ -868,63 +839,42 @@ int main(int argc, char** argv) {
         std::cout << "[World] Generating chunks on " << chunkGenerator.threadCount() << " background thread"
                   << (chunkGenerator.threadCount() == 1 ? "" : "s") << std::endl;
 
-        GLuint shaderProgram = glCreateProgram();
-        glAttachShader(shaderProgram, compileShader(GL_VERTEX_SHADER, vertexShaderSource));
-        glAttachShader(shaderProgram, compileShader(GL_FRAGMENT_SHADER, fragmentShaderSource));
-        glLinkProgram(shaderProgram);
+        GLuint shaderProgram = rhi::createProgramHandle("shaderProgram", vertexShaderSource, fragmentShaderSource);
         {
-            GLint ok = 0;
-            glGetProgramiv(shaderProgram, GL_LINK_STATUS, &ok);
-            if (!ok) {
-                char log[2048];
-                glGetProgramInfoLog(shaderProgram, sizeof(log), nullptr, log);
-                std::cerr << "[Shader] the world shader failed to link on this graphics driver:\n" << log << std::endl;
-            }
+            if (!shaderProgram) std::cerr << "[Shader] the world shader failed on this graphics driver (see above)" << std::endl;
             // Every texture it reads gets its own unit right away (two kinds of texture on one
             // unit - as they all are, on 0, until set - and strict drivers refuse every draw)
-            glUseProgram(shaderProgram);
-            glUniform1i(glGetUniformLocation(shaderProgram, "textureArray"), 0);
-            glUniform1i(glGetUniformLocation(shaderProgram, "u_Voxels"), 3);
-            glUniform1i(glGetUniformLocation(shaderProgram, "u_AnimTable"), 4);
-            glUniform1i(glGetUniformLocation(shaderProgram, "u_SceneColor"), 5);
-            glUniform1i(glGetUniformLocation(shaderProgram, "u_SceneDepth"), 6);
+            rhi::useProgram(shaderProgram);
+            rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
+            rhi::ProgramView(shaderProgram).setInt("u_Voxels", 3);
+            rhi::ProgramView(shaderProgram).setInt("u_AnimTable", 4);
+            rhi::ProgramView(shaderProgram).setInt("u_ChunkData", 15);   // (batched chunk drawing: its own unit, never shared with a sampler of another type)
+            rhi::ProgramView(shaderProgram).setInt("u_SceneColor", 5);
+            rhi::ProgramView(shaderProgram).setInt("u_SceneDepth", 6);
         }
-        glUseProgram(shaderProgram);
-        glUniform1f(glGetUniformLocation(shaderProgram, "u_WeatherLight"), 1.0f);
-        glUniform4f(glGetUniformLocation(shaderProgram, "u_FallbackLight"), 1.0f, 0.0f, 0.0f, 0.0f);
-        glUniform1f(glGetUniformLocation(shaderProgram, "u_MinLight"), g_LightSettings.minLight);
-        glUniform1f(glGetUniformLocation(shaderProgram, "u_Brightness"), g_LightSettings.effectiveBrightness());
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_Gamma"), g_LightSettings.gammaLift());
-        glUniform1f(glGetUniformLocation(shaderProgram, "u_BlockLightScale"), g_LightSettings.blockLightScale);
+        rhi::useProgram(shaderProgram);
+        rhi::ProgramView(shaderProgram).setFloat("u_WeatherLight", 1.0f);
+        rhi::ProgramView(shaderProgram).setVec4("u_FallbackLight", 1.0f, 0.0f, 0.0f, 0.0f);
+        rhi::ProgramView(shaderProgram).setFloat("u_MinLight", g_LightSettings.minLight);
+        rhi::ProgramView(shaderProgram).setFloat("u_Brightness", g_LightSettings.effectiveBrightness());
+                    rhi::ProgramView(shaderProgram).setFloat("u_Gamma", g_LightSettings.gammaLift());
+        rhi::ProgramView(shaderProgram).setFloat("u_BlockLightScale", g_LightSettings.blockLightScale);
 
-        GLuint sunProgram = glCreateProgram();
-        glAttachShader(sunProgram, compileShader(GL_VERTEX_SHADER, sunVertexShaderSource));
-        glAttachShader(sunProgram, compileShader(GL_FRAGMENT_SHADER, sunFragmentShaderSource));
-        glLinkProgram(sunProgram);
+        GLuint sunProgram = rhi::createProgramHandle("sunProgram", sunVertexShaderSource, sunFragmentShaderSource);
 
-        GLuint wireframeProgram = glCreateProgram();
-        glAttachShader(wireframeProgram, compileShader(GL_VERTEX_SHADER, wireframeVertexShaderSource));
-        glAttachShader(wireframeProgram, compileShader(GL_FRAGMENT_SHADER, wireframeFragmentShaderSource));
-        glLinkProgram(wireframeProgram);
+        GLuint wireframeProgram = rhi::createProgramHandle("wireframeProgram", wireframeVertexShaderSource, wireframeFragmentShaderSource);
 
         float sunVertices[] = { -12.0f, 12.0f, 0.0f, 0.0f, 1.0f, -12.0f, -12.0f, 0.0f, 0.0f, 0.0f, 12.0f, -12.0f, 0.0f, 1.0f, 0.0f, 12.0f, 12.0f, 0.0f, 1.0f, 1.0f };
         unsigned int sunIndices[] = { 0, 1, 2, 2, 3, 0 };
-        GLuint sunVAO, sunVBO, sunEBO;
-        glGenVertexArrays(1, &sunVAO); glGenBuffers(1, &sunVBO); glGenBuffers(1, &sunEBO);
-        glBindVertexArray(sunVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, sunVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(sunVertices), sunVertices, GL_STATIC_DRAW);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, sunEBO); glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(sunIndices), sunIndices, GL_STATIC_DRAW);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0); glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float))); glEnableVertexAttribArray(1);
-        glBindVertexArray(0);
+        rhi::VertexBuffer sunQuad;   // the sun and the moon: one picture-quad (4 vertices, 6 indices)
+        sunQuad.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
+        sunQuad.setData(sunVertices, sizeof(sunVertices) / sizeof(float));
+        sunQuad.setIndices(sunIndices, 6);
 
         float crosshairVertices[] = { -0.015f, 0.0f, 1,1,1,0.8f, 0.015f, 0.0f, 1,1,1,0.8f, 0.0f, -0.025f, 1,1,1,0.8f, 0.0f, 0.025f, 1,1,1,0.8f };
-        GLuint crosshairVAO, crosshairVBO;
-        glGenVertexArrays(1, &crosshairVAO); glGenBuffers(1, &crosshairVBO);
-        glBindVertexArray(crosshairVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, crosshairVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(crosshairVertices), crosshairVertices, GL_STATIC_DRAW);
-        glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(1); glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
+        rhi::VertexBuffer crosshairBuf;
+        crosshairBuf.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
+        crosshairBuf.setData(crosshairVertices, sizeof(crosshairVertices) / sizeof(float));
 
         Player player;
         ParticleSystem particles;   // particles (ParticleSystem.h; needs the GL context, so created here)
@@ -1156,9 +1106,8 @@ int main(int argc, char** argv) {
             animationClock() = glfwGetTime();
             if (g_TextureArrayID != 0) {
                 uploadAnimTable();
-                glActiveTexture(GL_TEXTURE4);
-                glBindTexture(GL_TEXTURE_2D, g_AnimTableTex);
-                glActiveTexture(GL_TEXTURE0);
+                rhi::bindNativeTexture(4, g_AnimTableTex);
+                rhi::selectTextureUnit(0);
             }   // (fading on, also while the sky isn't drawn: loading, menus)
             {
                 static int frames = 0;
@@ -1207,6 +1156,8 @@ int main(int argc, char** argv) {
                 if (!changed.empty()) {
                     sol::protected_function fn = lua["on_shared_changed"];
                     for (const auto& k : changed) {
+                        if (k == "engine:player_physics" && g_Client.state() == GameClient::State::Joined)
+                            g_PlayerPhysics.decode(g_Client.getShared(k));   // the server's movement numbers (PlayerMovement.h)
                         if (!fn.valid()) break;
                         const std::string value = g_Client.state() == GameClient::State::Joined
                             ? g_Client.getShared(k) : g_SharedValues[k];
@@ -2508,14 +2459,15 @@ int main(int argc, char** argv) {
             const glm::vec3 skyClear = normalSky ? glm::vec3(0.5f, 0.8f, 0.95f)
                                      : (dimType.effects == "end" ? dimType.skyColor : dimType.fogColor);
             const glm::vec3 clearCol = glm::mix(skyClear, underwaterFog, blend);
-            glClearColor(clearCol.r, clearCol.g, clearCol.b, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            rhi::clear(true, true, clearCol.r, clearCol.g, clearCol.b, 1.0f);
 
             if (g_CurrentGameState == GameState::PLAYING) {
                 const glm::vec3 aboveFog   = normalSky ? fogColorForSun(g_Fog, sunDir.y) : dimType.fogColor;
                 const float loadedEdge     = g_WorldInstance->renderDistanceBlocks();
-                const float aboveEnd       = glm::min(effectiveFogEnd(g_Fog, g_LightingSystem->weatherRainIntensity), loadedEdge - 8.0f);
-                const float aboveStart     = effectiveFogStart(g_Fog, aboveEnd);
+                FogSettings fogNow = g_Fog;   // (a relative range, fog.set_relative, is worked out from the live render distance)
+                if (fogNow.relEnd > 0.0f) { fogNow.end = loadedEdge * fogNow.relEnd; fogNow.start = loadedEdge * fogNow.relStart; }
+                const float aboveEnd       = glm::min(effectiveFogEnd(fogNow, g_LightingSystem->weatherRainIntensity), loadedEdge - 8.0f);
+                const float aboveStart     = effectiveFogStart(fogNow, aboveEnd);
 
                 const glm::vec3 fogCol     = glm::mix(aboveFog, underwaterFog, blend);
                 const float     fogStart   = glm::mix(aboveStart, underwaterVis * g_Underwater.fogStartFraction, blend);
@@ -2540,29 +2492,27 @@ int main(int argc, char** argv) {
                     g_Skybox->time = static_cast<float>(std::fmod(glfwGetTime(), 100000.0));
                     if (dimType.showSky) g_Skybox->render(view, proj, sunDir.y);
 
-                    glDepthMask(GL_FALSE);
-                    glUseProgram(sunProgram);
+                    rhi::setDepthWrite(false);
+                    rhi::useProgram(sunProgram);
 
                     glm::vec3 sunWorldPos = player.position + (sunDir * 80.0f);
                     glm::mat4 sunModel = glm::translate(glm::mat4(1.0f), sunWorldPos);
                     sunModel[0][0] = view[0][0]; sunModel[0][1] = view[1][0]; sunModel[0][2] = view[2][0];
                     sunModel[1][0] = view[0][1]; sunModel[1][1] = view[1][1]; sunModel[1][2] = view[2][1];
                     sunModel[2][0] = view[0][2]; sunModel[2][1] = view[1][2]; sunModel[2][2] = view[2][2];
-                    glUniformMatrix4fv(glGetUniformLocation(sunProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                    glUniformMatrix4fv(glGetUniformLocation(sunProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                    glUniformMatrix4fv(glGetUniformLocation(sunProgram, "model"), 1, GL_FALSE, glm::value_ptr(sunModel));
+                    rhi::ProgramView(sunProgram).setMat4("projection", glm::value_ptr(proj));
+                    rhi::ProgramView(sunProgram).setMat4("view", glm::value_ptr(view));
+                    rhi::ProgramView(sunProgram).setMat4("model", glm::value_ptr(sunModel));
 
                     if (g_LightingSystem->sunTextureID != 0) {
-                        glActiveTexture(GL_TEXTURE0);
-                        glBindTexture(GL_TEXTURE_2D, g_LightingSystem->sunTextureID);
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_Texture"), 0);
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_HasTexture"), 1);
+                        rhi::bindNativeTexture(0, g_LightingSystem->sunTextureID);
+                        rhi::ProgramView(sunProgram).setInt("u_Texture", 0);
+                        rhi::ProgramView(sunProgram).setInt("u_HasTexture", 1);
                     } else {
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_HasTexture"), 0);
+                        rhi::ProgramView(sunProgram).setInt("u_HasTexture", 0);
                     }
 
-                    glBindVertexArray(sunVAO);
-                    if (dimType.showSun) glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+                    if (dimType.showSun) sunQuad.drawIndexedTriangles(6);
 
                     glm::vec3 moonDir = -sunDir;
                     glm::vec3 moonWorldPos = player.position + (moonDir * 80.0f);
@@ -2572,43 +2522,39 @@ int main(int argc, char** argv) {
                     moonModel[2][0] = view[0][2]; moonModel[2][1] = view[1][2]; moonModel[2][2] = view[2][2];
                     {   const float ms = glm::clamp(g_LightingSystem->moonScale, 0.2f, 8.0f);
                         for (int c = 0; c < 3; ++c) for (int r = 0; r < 3; ++r) moonModel[c][r] *= ms; }
-                    glUniformMatrix4fv(glGetUniformLocation(sunProgram, "model"), 1, GL_FALSE, glm::value_ptr(moonModel));
+                    rhi::ProgramView(sunProgram).setMat4("model", glm::value_ptr(moonModel));
 
                     GLuint activeMoonTex = g_LightingSystem->moonTextureIDs[moonPhase] != 0
                         ? g_LightingSystem->moonTextureIDs[moonPhase]
                         : g_LightingSystem->moonTextureIDs[0];
                     if (activeMoonTex != 0) {
-                        glActiveTexture(GL_TEXTURE0);
-                        glBindTexture(GL_TEXTURE_2D, activeMoonTex);
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_Texture"), 0);
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_HasTexture"), 1);
+                        rhi::bindNativeTexture(0, activeMoonTex);
+                        rhi::ProgramView(sunProgram).setInt("u_Texture", 0);
+                        rhi::ProgramView(sunProgram).setInt("u_HasTexture", 1);
                     } else {
-                        glUniform1i(glGetUniformLocation(sunProgram, "u_HasTexture"), 0);
+                        rhi::ProgramView(sunProgram).setInt("u_HasTexture", 0);
                     }
-                    if (dimType.showMoon) glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
-
-                    glBindVertexArray(0);
-                    glDepthMask(GL_TRUE);
+                    if (dimType.showMoon) sunQuad.drawIndexedTriangles(6);
+                    rhi::setDepthWrite(true);
 
                     // Weather: greys/darkens the sky, sun and moon (sky.set_sky_tint)
                     if (dimType.showWeather) g_Weather.drawSkyTint();
                 }
 
-                glUseProgram(shaderProgram);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-                glUniform1i(glGetUniformLocation(shaderProgram, "textureArray"), 0);
-                glUniform3f(glGetUniformLocation(shaderProgram, "u_SunDir"), sunDir.x, sunDir.y, sunDir.z);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_Time"), static_cast<float>(glfwGetTime()));
-                glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
+                rhi::useProgram(shaderProgram);
+                rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
+                rhi::ProgramView(shaderProgram).setVec3("u_SunDir", sunDir.x, sunDir.y, sunDir.z);
+                rhi::ProgramView(shaderProgram).setFloat("u_Time", static_cast<float>(glfwGetTime()));
+                rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(proj));
+                rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(view));
 
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_FogEnabled"), fogOn ? 1 : 0);
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_FogExp"), fogExp ? 1 : 0);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_FogStart"), fogStart);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_FogEnd"), fogEnd);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_FogDensity"), fogDensity);
-                glUniform3f(glGetUniformLocation(shaderProgram, "u_FogColor"), fogCol.r, fogCol.g, fogCol.b);
+                rhi::ProgramView(shaderProgram).setInt("u_FogEnabled", fogOn ? 1 : 0);
+                rhi::ProgramView(shaderProgram).setInt("u_FogExp", fogExp ? 1 : 0);
+                rhi::ProgramView(shaderProgram).setFloat("u_FogStart", fogStart);
+                rhi::ProgramView(shaderProgram).setFloat("u_FogEnd", fogEnd);
+                rhi::ProgramView(shaderProgram).setFloat("u_FogDensity", fogDensity);
+                rhi::ProgramView(shaderProgram).setVec3("u_FogColor", fogCol.r, fogCol.g, fogCol.b);
                 // Fog takes the sky's colour behind it (where there's a normal sky, not under
                 // water; rain greys it)
                 {
@@ -2616,27 +2562,27 @@ int main(int argc, char** argv) {
                     // (in bad weather too: the weather's tint below greys both alike)
                     (void)rain;
                     const float skyFog = (normalSky && dimType.showSky && blend <= 0.0f) ? 1.0f : 0.0f;
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyFog"), skyFog);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyBrightness"), g_LightQuality > 0 ? 0.86f : 1.0f);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyHalo"), g_LightQuality > 0 ? 1.0f : 0.0f);
-                    setSkyLookUniforms(shaderProgram);
+                    rhi::ProgramView(shaderProgram).setFloat("u_SkyFog", skyFog);
+                    rhi::ProgramView(shaderProgram).setFloat("u_SkyBrightness", g_LightQuality > 0 ? 0.86f : 1.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_SkyHalo", g_LightQuality > 0 ? 1.0f : 0.0f);
+                    setSkyLookUniforms(rhi::ProgramView(shaderProgram));
                     // An aurora's glow on the land (night only, unless it's set to show by day; none
                     // where the dimension draws no sky): mostly its low colour, a little of the high
                     {
                         const float night = g_Aurora.nightOnly ? glm::clamp((-sunDir.y + 0.05f) * 4.0f, 0.0f, 1.0f) : 1.0f;
                         const float amount = (dimType.showSky ? 1.0f : 0.0f) * g_Aurora.current * g_Aurora.light * night * 0.09f;
                         const glm::vec3 glow = (g_Aurora.low * 0.75f + g_Aurora.high * 0.25f) * amount;
-                        glUniform3f(glGetUniformLocation(shaderProgram, "u_AuroraLight"), glow.r, glow.g, glow.b);
+                        rhi::ProgramView(shaderProgram).setVec3("u_AuroraLight", glow.r, glow.g, glow.b);
                     }
                     {
                         const glm::vec4 tint = (normalSky && dimType.showWeather && blend <= 0.0f) ? g_Weather.drawnSkyTint() : glm::vec4(0.0f);
-                        glUniform4f(glGetUniformLocation(shaderProgram, "u_WeatherTint"), tint.r, tint.g, tint.b, glm::clamp(tint.a, 0.0f, 1.0f));
+                        rhi::ProgramView(shaderProgram).setVec4("u_WeatherTint", tint.r, tint.g, tint.b, glm::clamp(tint.a, 0.0f, 1.0f));
                     }
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_CamWaterDepth"), submerged ? waterDepth : 0.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_CamWaterDepth", submerged ? waterDepth : 0.0f);
                 }
-                glUniform3f(glGetUniformLocation(shaderProgram, "u_UnderwaterTint"), underwaterTint.r, underwaterTint.g, underwaterTint.b);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_UnderwaterAmount"), tintAmount);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_WeatherLight"), g_Weather.worldLight());
+                rhi::ProgramView(shaderProgram).setVec3("u_UnderwaterTint", underwaterTint.r, underwaterTint.g, underwaterTint.b);
+                rhi::ProgramView(shaderProgram).setFloat("u_UnderwaterAmount", tintAmount);
+                rhi::ProgramView(shaderProgram).setFloat("u_WeatherLight", g_Weather.worldLight());
 
                 // Moving lights: the item in the player's hand, then lights added by mods (sky.add_light)
                 g_HeldLight.update(world);
@@ -2644,20 +2590,19 @@ int main(int argc, char** argv) {
                 for (const PointLight& pl : g_LightingSystem->getPointLights()) {
                     if (pl.active && pointLights.size() < 16) pointLights.push_back(pl);
                 }
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_NumPointLights"), static_cast<int>(pointLights.size()));
+                rhi::ProgramView(shaderProgram).setInt("u_NumPointLights", static_cast<int>(pointLights.size()));
                 for (size_t i = 0; i < pointLights.size() && i < 16; ++i) {
                     std::string base = "u_PointLights[" + std::to_string(i) + "].";
-                    glUniform3f(glGetUniformLocation(shaderProgram, (base + "position").c_str()), pointLights[i].position.x, pointLights[i].position.y, pointLights[i].position.z);
-                    glUniform3f(glGetUniformLocation(shaderProgram, (base + "color").c_str()), pointLights[i].color.x, pointLights[i].color.y, pointLights[i].color.z);
-                    glUniform1f(glGetUniformLocation(shaderProgram, (base + "radius").c_str()), pointLights[i].radius);
-                    glUniform1f(glGetUniformLocation(shaderProgram, (base + "intensity").c_str()), pointLights[i].intensity);
+                    rhi::ProgramView(shaderProgram).setVec3((base + "position").c_str(), pointLights[i].position.x, pointLights[i].position.y, pointLights[i].position.z);
+                    rhi::ProgramView(shaderProgram).setVec3((base + "color").c_str(), pointLights[i].color.x, pointLights[i].color.y, pointLights[i].color.z);
+                    rhi::ProgramView(shaderProgram).setFloat((base + "radius").c_str(), pointLights[i].radius);
+                    rhi::ProgramView(shaderProgram).setFloat((base + "intensity").c_str(), pointLights[i].intensity);
                 }
 
-                glEnable(GL_DEPTH_TEST);
-                glEnable(GL_BLEND);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 0);
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_IsGUI"), 0);
+                rhi::setDepthTest(true);
+                rhi::setBlend(rhi::Blend::Alpha);
+                rhi::ProgramView(shaderProgram).setInt("u_Unlit", 0);
+                rhi::ProgramView(shaderProgram).setInt("u_IsGUI", 0);
 
                 // Another dimension (the server sent us, or we went ourselves): its chunks, not the
                 // old ones' meshes; on_dimension_change(to, from) for this game's mods
@@ -2706,20 +2651,17 @@ int main(int argc, char** argv) {
                     const auto meshed = worldRenderer.takeMeshedChunks();
                     if (g_LightQuality > 0) g_Voxels.update(world, camWorld, meshed, g_LightQuality > 0);
                     else if (!meshed.empty()) g_Voxels.clear();   // (filled again when it's turned back on)
-                    g_Voxels.bind(shaderProgram, 3, g_LightQuality > 0);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_TraceSteps"), g_LightQuality >= 2 ? 96 : 48);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SunSteps"),
-                                g_LightQuality >= 2 ? 80 : g_LightQuality == 1 ? 40 : 0);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_ShadowFadeStart"),
-                                g_LightQuality > 0 ? 80.0f : 44.0f);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_ShadowFadeEnd"),
-                                g_LightQuality > 0 ? 96.0f : 58.0f);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_Filmic"), g_FilmicOn ? 1 : 0);
+                    g_Voxels.bind(rhi::ProgramView(shaderProgram), 3, g_LightQuality > 0);
+                    rhi::ProgramView(shaderProgram).setInt("u_TraceSteps", g_LightQuality >= 2 ? 96 : 48);
+                    rhi::ProgramView(shaderProgram).setInt("u_SunSteps", g_LightQuality >= 2 ? 80 : g_LightQuality == 1 ? 40 : 0);
+                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeStart", g_LightQuality > 0 ? 80.0f : 44.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_ShadowFadeEnd", g_LightQuality > 0 ? 96.0f : 58.0f);
+                    rhi::ProgramView(shaderProgram).setInt("u_Filmic", g_FilmicOn ? 1 : 0);
                     // (the reflection samplers live on their own units, even when unused: two
                     // sampler types may not share a unit)
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SceneColor"), 5);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SceneDepth"), 6);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SSR"), 0);
+                    rhi::ProgramView(shaderProgram).setInt("u_SceneColor", 5);
+                    rhi::ProgramView(shaderProgram).setInt("u_SceneDepth", 6);
+                    rhi::ProgramView(shaderProgram).setInt("u_SSR", 0);
                     // The moon's soft shadows: at night, with the moon up, by how full it is (phase 0
                     // full .. 4 new), weaker in rain; none where the dimension has no moon
                     {
@@ -2731,45 +2673,43 @@ int main(int argc, char** argv) {
                         const float moonUp = glm::smoothstep(0.02f, 0.25f, md.y);
                         const float rain = glm::clamp(g_LightingSystem->weatherRainIntensity, 0.0f, 1.0f);
                         const float moonShadow = world.dimensionType().showMoon ? night * moonUp * full * (1.0f - 0.7f * rain) : 0.0f;
-                        glUniform3f(glGetUniformLocation(shaderProgram, "u_MoonDir"), md.x, md.y, md.z);
-                        glUniform1f(glGetUniformLocation(shaderProgram, "u_MoonShadow"), moonShadow);
+                        rhi::ProgramView(shaderProgram).setVec3("u_MoonDir", md.x, md.y, md.z);
+                        rhi::ProgramView(shaderProgram).setFloat("u_MoonShadow", moonShadow);
                     }
                     g_Spotlights.tracing = g_LightQuality > 0;
                     g_Spotlights.beamSamples = g_LightQuality >= 2 ? 40 : 24;
                     g_Spotlights.beamTraceSteps = g_LightQuality >= 2 ? 48 : 0;
-                    g_Spotlights.upload(shaderProgram, camWorld, static_cast<float>(glfwGetTime()));
-                    glUniform3f(glGetUniformLocation(shaderProgram, "u_CameraPos"), camWorld.x, camWorld.y, camWorld.z);
+                    g_Spotlights.upload(rhi::ProgramView(shaderProgram), camWorld, static_cast<float>(glfwGetTime()));
+                    rhi::ProgramView(shaderProgram).setVec3("u_CameraPos", camWorld.x, camWorld.y, camWorld.z);
                 }
                 // Block light: chunks use the light in their vertices; everything else drawn with
                 // this shader afterwards (players, particles) uses the light where the camera is
                 {
                     const uint16_t here = world.getLightAt(glm::ivec3(glm::floor(eyePos)));
-                    glUniform4f(glGetUniformLocation(shaderProgram, "u_FallbackLight"), light::sky(here) / 15.0f,
+                    rhi::ProgramView(shaderProgram).setVec4("u_FallbackLight", light::sky(here) / 15.0f,
                                 light::red(here) / 15.0f, light::green(here) / 15.0f, light::blue(here) / 15.0f);
                     // (a dimension's ambient light: the darkest it gets there)
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_MinLight"),
-                                std::max(g_LightSettings.minLight, world.dimensionType().ambientLight));
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_Brightness"), g_LightSettings.effectiveBrightness());
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_Gamma"), g_LightSettings.gammaLift());
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_BlockLightScale"), g_LightSettings.blockLightScale);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);
+                    rhi::ProgramView(shaderProgram).setFloat("u_MinLight", std::max(g_LightSettings.minLight, world.dimensionType().ambientLight));
+                    rhi::ProgramView(shaderProgram).setFloat("u_Brightness", g_LightSettings.effectiveBrightness());
+                    rhi::ProgramView(shaderProgram).setFloat("u_Gamma", g_LightSettings.gammaLift());
+                    rhi::ProgramView(shaderProgram).setFloat("u_BlockLightScale", g_LightSettings.blockLightScale);
+                    rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 1);
                 }
                 // Solid blocks and plants now; water, glass and the like at the very end (after
                 // mobs, items, players, particles), so whatever is in or behind the water is seen
                 // through it rather than drawn over it
                 // (Settings > Shaders > Waving: only the world's own blocks move, not held items or things in hand)
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), g_WavingOn ? 1.0f : 0.0f);
-                worldRenderer.renderOpaque(shaderProgram, proj * view, eyePos);
-                glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), 0.0f);
+                rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", g_WavingOn ? 1.0f : 0.0f);
+                worldRenderer.renderOpaque(rhi::ProgramView(shaderProgram), proj * view, eyePos);
+                rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", 0.0f);
 
                 // Text on signs (SignText.h), on the boards just drawn
                 if (g_FontRenderer) {
                     static SignTextRenderer signText;
                     signText.draw(world, *g_FontRenderer, proj * view, eyePos,
                                   glm::clamp(sunDir.y * 2.0f + 0.5f, 0.15f, 1.0f));
-                    glUseProgram(shaderProgram);
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
+                    rhi::useProgram(shaderProgram);
+                    rhi::bindNativeTextureArray(0, g_TextureArrayID);
                 }
 
                 // Falling blocks (sand, gravel): drawn where they are this frame, as the same
@@ -2777,12 +2717,12 @@ int main(int argc, char** argv) {
                 {
                     const auto falling = world.fallingBlocks();
                     if (!falling.empty()) {
-                        static GLuint fallVao = 0, fallVbo = 0;
+                        static rhi::VertexBuffer fallBuf;
                         static std::vector<Vertex> verts;
-                        const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-                        glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_Detached"), 1);
-                        glDisable(GL_BLEND);
+                        const rhi::Uniform modelLoc = rhi::ProgramView(shaderProgram).find("model");
+                        rhi::ProgramView(shaderProgram).setFloat("u_ChunkFade", 1.0f);
+                        rhi::ProgramView(shaderProgram).setInt("u_Detached", 1);
+                        rhi::setBlend(rhi::Blend::None);
                         for (const auto& fb : falling) {
                             const glm::ivec3 cell(static_cast<int>(std::floor(fb.pos.x)),
                                                   static_cast<int>(std::floor(fb.pos.y + 0.5f)),
@@ -2792,15 +2732,13 @@ int main(int argc, char** argv) {
                                                   light::green(l) / 15.0f, light::blue(l) / 15.0f };
                             ChunkMesh::buildSingleBlock(fb.id, lv, verts);
                             if (verts.empty()) continue;
-                            ChunkMesh::uploadVertices(fallVao, fallVbo, verts);
+                            ChunkMesh::uploadVertices(fallBuf, verts);
                             const glm::mat4 model = glm::translate(glm::mat4(1.0f), fb.pos);
-                            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-                            glBindVertexArray(fallVao);
-                            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
+                            modelLoc.setMat4(glm::value_ptr(model));
+                            fallBuf.drawTriangles(0, static_cast<int>(verts.size()));
                         }
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_Detached"), 0);
-                        glBindVertexArray(0);
-                        glEnable(GL_BLEND);
+                        rhi::ProgramView(shaderProgram).setInt("u_Detached", 0);
+                        rhi::setBlend(rhi::Blend::Alpha);
                     }
                 }
                 // Builds moving (world.move_region): meshed once, as the world draws its chunks, and
@@ -2815,9 +2753,9 @@ int main(int argc, char** argv) {
                     }
                     if (!moving.empty()) {
                         auto& breg = BlockRegistry::getInstance();
-                        const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-                        glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_Detached"), 1);
+                        const rhi::Uniform modelLoc = rhi::ProgramView(shaderProgram).find("model");
+                        rhi::ProgramView(shaderProgram).setFloat("u_ChunkFade", 1.0f);
+                        rhi::ProgramView(shaderProgram).setInt("u_Detached", 1);
                         for (const auto& m : moving) {
                             MovingVisual& vis = g_MovingVisuals[m.id];
                             if (vis.world != &world) {
@@ -2877,21 +2815,20 @@ int main(int argc, char** argv) {
                             }
                             // solid blocks, then see-through ones (glass, leaves, water) over them
                             for (int pass = 0; pass < 2; ++pass) {
-                                if (pass == 0) { glDisable(GL_BLEND); glDepthMask(GL_TRUE); }
-                                else { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE); }
+                                if (pass == 0) { rhi::setBlend(rhi::Blend::None); rhi::setDepthWrite(true); }
+                                else { rhi::setBlend(rhi::Blend::Alpha); rhi::setDepthWrite(false); }
                                 for (const auto& piece : vis.pieces) {
                                     const glm::vec3 at = m.corner + glm::vec3(piece.at) - glm::vec3(0.0f, static_cast<float>(m.from.y), 0.0f);
                                     const glm::mat4 model = glm::translate(glm::mat4(1.0f), at);
-                                    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
+                                    modelLoc.setMat4(glm::value_ptr(model));
                                     if (pass == 0) piece.mesh->drawOpaque();
                                     else { piece.mesh->drawLiquid(); piece.mesh->drawTransparent(); }
                                 }
                             }
                         }
-                        glDepthMask(GL_TRUE);
-                        glEnable(GL_BLEND);
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_Detached"), 0);
+                        rhi::setDepthWrite(true);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        rhi::ProgramView(shaderProgram).setInt("u_Detached", 0);
                     }
                 }
 
@@ -2910,12 +2847,12 @@ int main(int argc, char** argv) {
                 };
                 std::vector<MirrorMob> mirrorMobs;
                 {
-                    static GLuint itemVao = 0, itemVbo = 0;
+                    static rhi::VertexBuffer itemBuf;
                     static std::vector<Vertex> verts;
-                    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
+                    const rhi::Uniform modelLoc = rhi::ProgramView(shaderProgram).find("model");
                     auto& breg = BlockRegistry::getInstance();
                     const float now = static_cast<float>(glfwGetTime());
-                    const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
+                    const bool cullWas = rhi::cullEnabled();
                     bool any = false;
                     for (const EntityView& v : entityViews) {
                         const bool item = v.type == EntityManager::kItemType;
@@ -2974,29 +2911,27 @@ int main(int argc, char** argv) {
                         }
                         if (verts.empty()) continue;
                         if (!any) {
-                            glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-                            glDisable(GL_BLEND);
-                            glDisable(GL_CULL_FACE);
+                            rhi::ProgramView(shaderProgram).setFloat("u_ChunkFade", 1.0f);
+                            rhi::setBlend(rhi::Blend::None);
+                            rhi::setCull(false);
                             any = true;
                         }
-                        ChunkMesh::uploadVertices(itemVao, itemVbo, verts);
-                        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-                        glBindVertexArray(itemVao);
-                        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
+                        ChunkMesh::uploadVertices(itemBuf, verts);
+                        modelLoc.setMat4(glm::value_ptr(model));
+                        itemBuf.drawTriangles(0, static_cast<int>(verts.size()));
                         // two or more: a second one, a little apart (like Minecraft's stacks)
                         if (v.itemCount > 1 && item) {
                             const glm::mat4 second = glm::translate(glm::mat4(1.0f), glm::vec3(0.12f, 0.1f, 0.08f)) * model;
-                            glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(second));
-                            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
+                            modelLoc.setMat4(glm::value_ptr(second));
+                            itemBuf.drawTriangles(0, static_cast<int>(verts.size()));
                         }
                     }
                     if (any) {
-                        glBindVertexArray(0);
-                        glEnable(GL_BLEND);
-                        if (cullWas) glEnable(GL_CULL_FACE);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        if (cullWas) rhi::setCull(true);
                     }
                 }
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
+                rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 0);
 
                 // Other players (multiplayer)
                 const net::PlayerMap& otherPlayers = playersHere();
@@ -3056,7 +2991,7 @@ int main(int argc, char** argv) {
                     if (!remotePm) return;
                     sol::protected_function pose = lua["update_remote_player_animation"];
                     const double now = glfwGetTime();
-                    const GLint localLight = glGetUniformLocation(modelShader, "u_LocalLight");
+                    const rhi::Uniform localLight = rhi::ProgramView(modelShader).find("u_LocalLight");
                     for (const auto& [id, pv] : otherPlayers) {
                         if (!pv.hasPosition) continue;
                         RemoteLook& lk = s_looks[id];
@@ -3071,22 +3006,14 @@ int main(int argc, char** argv) {
                             lk.lastTime = now;
                         }
                         if (pv.skinVersion != lk.skinVersion) {                // a new skin: make its picture
-                            if (lk.tex) { glDeleteTextures(1, &lk.tex); lk.tex = 0; }
+                            if (lk.tex) rhi::deleteNativeTexture(lk.tex);
                             lk.skinVersion = pv.skinVersion;
                             int w = 0, h = 0, n = 0;
                             stbi_set_flip_vertically_on_load(false);
                             unsigned char* px = pv.skin.empty() ? nullptr
                                 : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(pv.skin.data()), static_cast<int>(pv.skin.size()), &w, &h, &n, 4);
                             if (px && w >= 8 && h >= 8 && w <= 256 && h <= 256) {
-                                glGenTextures(1, &lk.tex);
-                                glBindTexture(GL_TEXTURE_2D, lk.tex);
-                                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-                                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                                glBindTexture(GL_TEXTURE_2D, 0);
+                                lk.tex = rhi::uploadNativeTextureRGBA8(0, w, h, px);
                             }
                             if (px) stbi_image_free(px);
                         }
@@ -3100,7 +3027,7 @@ int main(int argc, char** argv) {
                         glm::mat4 mm = glm::translate(glm::mat4(1.0f), pv.position);
                         mm = glm::rotate(mm, glm::radians(-pv.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));   // (as the local model: faces where they look)
                         const glm::vec3 lit = modelLightAt(pv.position + glm::vec3(0.0f, 1.0f, 0.0f));
-                        glUniform3f(localLight, lit.r, lit.g, lit.b);
+                        localLight.setVec3(lit.r, lit.g, lit.b);
                         const GLuint keepTex = remotePm->texture;
                         const GLuint keepTex0 = remotePm->textures.empty() ? 0 : remotePm->textures[0].id;
                         if (lk.tex) { remotePm->texture = lk.tex; if (!remotePm->textures.empty()) remotePm->textures[0].id = lk.tex; }
@@ -3110,7 +3037,7 @@ int main(int argc, char** argv) {
                         if (!remotePm->textures.empty()) remotePm->textures[0].id = keepTex0;
                     }
                     for (auto it = s_looks.begin(); it != s_looks.end();) {   // players who left
-                        if (otherPlayers.find(it->first) == otherPlayers.end()) { if (it->second.tex) glDeleteTextures(1, &it->second.tex); it = s_looks.erase(it); }
+                        if (otherPlayers.find(it->first) == otherPlayers.end()) { if (it->second.tex) rhi::deleteNativeTexture(it->second.tex); it = s_looks.erase(it); }
                         else ++it;
                     }
                 };
@@ -3121,7 +3048,7 @@ int main(int argc, char** argv) {
                     runAmbientEffects(world, player.position, deltaTime);   // torches smoking, lava popping...
                     particles.update(deltaTime, &world, player.position);
                 }
-                particles.render(view, proj, shaderProgram, g_TextureArrayID, &world);
+                particles.render(view, proj, rhi::ProgramView(shaderProgram), g_TextureArrayID, &world);
 
                 g_Clouds->update(deltaTime);
                 if (blend <= 0.5f && dimType.showClouds) {   // (a dimension may have none)
@@ -3131,13 +3058,13 @@ int main(int argc, char** argv) {
                                        fogCol);
                 }
 
-                glUseProgram(modelShaderProgram);
-                glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LightDir"), sunDir.x, sunDir.y, sunDir.z);
-                glUniform3f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterTint"), underwaterTint.r, underwaterTint.g, underwaterTint.b);
-                glUniform1f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterAmount"), tintAmount);
-                glUniform1f(glGetUniformLocation(modelShaderProgram, "u_WeatherLight"), g_Weather.worldLight());
+                rhi::useProgram(modelShaderProgram);
+                rhi::ProgramView(modelShaderProgram).setMat4("projection", glm::value_ptr(proj));
+                rhi::ProgramView(modelShaderProgram).setMat4("view", glm::value_ptr(view));
+                rhi::ProgramView(modelShaderProgram).setVec3("u_LightDir", sunDir.x, sunDir.y, sunDir.z);
+                rhi::ProgramView(modelShaderProgram).setVec3("u_UnderwaterTint", underwaterTint.r, underwaterTint.g, underwaterTint.b);
+                rhi::ProgramView(modelShaderProgram).setFloat("u_UnderwaterAmount", tintAmount);
+                rhi::ProgramView(modelShaderProgram).setFloat("u_WeatherLight", g_Weather.worldLight());
 
                 glm::mat4 modelMatrix = glm::translate(glm::mat4(1.0f), player.position);
                 // Models face -Z; turn that to where the player looks (yaw 0 = +X), so F5 shows its back
@@ -3146,7 +3073,7 @@ int main(int argc, char** argv) {
                 // Player model: only in third person (in first person the camera is inside its head)
                 {
                     const glm::vec3 lit = modelLightAt(player.position + glm::vec3(0.0f, 1.0f, 0.0f));
-                    glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LocalLight"), lit.r, lit.g, lit.b);
+                    rhi::ProgramView(modelShaderProgram).setVec3("u_LocalLight", lit.r, lit.g, lit.b);
                 }
                 if (g_ThirdPerson) {
                     // Why there's no body to see is said once (in the console), not left a mystery
@@ -3181,7 +3108,7 @@ int main(int argc, char** argv) {
                 for (const auto& [id, inst] : g_ModelInstances) {
                     if (!inst.visible || !inst.model) continue;
                     const glm::vec3 lit = modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
-                    glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LocalLight"), lit.r, lit.g, lit.b);
+                    rhi::ProgramView(modelShaderProgram).setVec3("u_LocalLight", lit.r, lit.g, lit.b);
                     glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position);
                     m = glm::rotate(m, glm::radians(inst.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
                     m = glm::scale(m, glm::vec3(inst.scale));
@@ -3191,7 +3118,7 @@ int main(int argc, char** argv) {
                 // Custom JSON/3D-model blocks: every one in the loaded chunks near the camera (placed by hand,
                 // by a mod, or saved in the world)
                 {
-                    const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
+                    const rhi::Uniform localLight = rhi::ProgramView(modelShaderProgram).find("u_LocalLight");
                     auto& reg = BlockRegistry::getInstance();
                     static std::vector<glm::ivec4> modelCells;
                     g_SeeModelCells.clear();
@@ -3208,10 +3135,10 @@ int main(int argc, char** argv) {
                         // Drawn later, in the see-through pass, far to near: whatever is behind the glass (mobs, water, other glass) is already
                         // in the picture when the pane is blended over it, instead of being drawn on top of it afterwards.
                         if (see) { g_SeeModelCells.push_back(cell); continue; }
-                        const GLboolean blendWas = glIsEnabled(GL_BLEND), cullWas = glIsEnabled(GL_CULL_FACE);
-                        if (see) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE); }
+                        const bool blendWas = rhi::blendEnabled(), cullWas = rhi::cullEnabled();
+                        if (see) { rhi::setBlend(rhi::Blend::Alpha); rhi::setCull(false); rhi::setDepthWrite(false); }
                         loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
-                        if (see) { glDepthMask(GL_TRUE); if (cullWas) glEnable(GL_CULL_FACE); if (!blendWas) glDisable(GL_BLEND); }
+                        if (see) { rhi::setDepthWrite(true); if (cullWas) rhi::setCull(true); if (!blendWas) rhi::setBlend(rhi::Blend::None); }
                     }
                 }
 
@@ -3221,8 +3148,8 @@ int main(int argc, char** argv) {
                 // = facing +x (east), 90 = +z (south).
                 {
                     const double now = glfwGetTime();
-                    const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
-                    const GLint tintLoc = glGetUniformLocation(modelShaderProgram, "u_Tint");
+                    const rhi::Uniform localLight = rhi::ProgramView(modelShaderProgram).find("u_LocalLight");
+                    const rhi::Uniform tintLoc = rhi::ProgramView(modelShaderProgram).find("u_Tint");
                     std::unordered_set<uint32_t> present;
                     for (const EntityView& v : entityViews) {
                         present.insert(v.id);
@@ -3277,9 +3204,9 @@ int main(int argc, char** argv) {
                         }
                         // light where it stands (sunlight in caves is dark; torches light it)
                         const glm::vec3 lit = modelLightAt(v.pos + glm::vec3(0.0f, std::min(v.height * 0.5f, 1.0f), 0.0f));
-                        glUniform3f(localLight, lit.r, lit.g, lit.b);
-                        if (now < look.hurtUntil) glUniform4f(tintLoc, 1.0f, 0.15f, 0.1f, 0.45f);
-                        else glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
+                        localLight.setVec3(lit.r, lit.g, lit.b);
+                        if (now < look.hurtUntil) tintLoc.setVec4(1.0f, 0.15f, 0.1f, 0.45f);
+                        else tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
                         glm::mat4 m = glm::translate(glm::mat4(1.0f), v.pos);
                         m = glm::rotate(m, glm::radians(-v.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
                         if (v.pitch != 0.0f) m = glm::rotate(m, glm::radians(v.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
@@ -3289,8 +3216,8 @@ int main(int argc, char** argv) {
                         // (again in a mirror, posed the same: Mirrors.h)
                         mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil });
                     }
-                    glUniform3f(localLight, 1.0f, 1.0f, 1.0f);
-                    glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
+                    localLight.setVec3(1.0f, 1.0f, 1.0f);
+                    tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
                     for (auto it = g_EntityLooks.begin(); it != g_EntityLooks.end();) {
                         if (present.count(it->first)) { ++it; continue; }
                         // A mob gone from near you died (or a mod took it away): Minecraft's white "poof".
@@ -3349,47 +3276,45 @@ int main(int argc, char** argv) {
                         const glm::vec4 clipPlane = g_Mirrors.clipPlane();
                         const glm::vec4 noClip(0.0f, 0.0f, 0.0f, 1.0f);
                         const glm::vec3 mcam = g_Mirrors.reflect(camWorld);
-                        const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
+                        const bool cullWas = rhi::cullEnabled();
                         g_Mirrors.begin(clearCol);
                         if (!skyHidden && dimType.showSky) g_Skybox->render(mview, proj, sunDir.y);
                         if (dimType.showWeather && !skyHidden) g_Weather.drawSkyTint();
                         // the blocks (solid, then see-through)
-                        glUseProgram(shaderProgram);
-                        glActiveTexture(GL_TEXTURE0);
-                        glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-                        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(mproj));
-                        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(mview));
-                        glUniform3f(glGetUniformLocation(shaderProgram, "u_CameraPos"), mcam.x, mcam.y, mcam.z);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_SSR"), 0);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_IsGUI"), 0);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 0);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);
-                        glUniform4fv(glGetUniformLocation(shaderProgram, "u_ClipPlane"), 1, glm::value_ptr(clipPlane));
-                        glEnable(GL_CLIP_DISTANCE0);
-                        glEnable(GL_DEPTH_TEST);
-                        glDepthFunc(GL_LESS);
-                        glEnable(GL_BLEND);
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                        worldRenderer.render(shaderProgram, mproj * mview, mcam);
-                        glUseProgram(shaderProgram);
-                        glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
-                        glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
+                        rhi::useProgram(shaderProgram);
+                        rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                        rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(mproj));
+                        rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(mview));
+                        rhi::ProgramView(shaderProgram).setVec3("u_CameraPos", mcam.x, mcam.y, mcam.z);
+                        rhi::ProgramView(shaderProgram).setInt("u_SSR", 0);
+                        rhi::ProgramView(shaderProgram).setInt("u_IsGUI", 0);
+                        rhi::ProgramView(shaderProgram).setInt("u_Unlit", 0);
+                        rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 1);
+                        rhi::ProgramView(shaderProgram).setVec4v("u_ClipPlane", glm::value_ptr(clipPlane));
+                        rhi::setClipPlane(true);
+                        rhi::setDepthTest(true);
+                        rhi::setDepthFuncLessEqual(false);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        worldRenderer.render(rhi::ProgramView(shaderProgram), mproj * mview, mcam);
+                        rhi::useProgram(shaderProgram);
+                        rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 0);
+                        rhi::ProgramView(shaderProgram).setFloat("u_ChunkFade", 1.0f);
                         if (!otherPlayers.empty() && !remotePm) playerAvatars.render(otherPlayers, shaderProgram, mview, mproj);
                         // models: you (in first person too - it's your reflection), models placed
                         // by mods, mobs
-                        glUseProgram(modelShaderProgram);
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(mproj));
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(mview));
-                        glUniform4fv(glGetUniformLocation(modelShaderProgram, "u_ClipPlane"), 1, glm::value_ptr(clipPlane));
-                        const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
-                        const GLint tintLoc = glGetUniformLocation(modelShaderProgram, "u_Tint");
+                        rhi::useProgram(modelShaderProgram);
+                        rhi::ProgramView(modelShaderProgram).setMat4("projection", glm::value_ptr(mproj));
+                        rhi::ProgramView(modelShaderProgram).setMat4("view", glm::value_ptr(mview));
+                        rhi::ProgramView(modelShaderProgram).setVec4v("u_ClipPlane", glm::value_ptr(clipPlane));
+                        const rhi::Uniform localLight = rhi::ProgramView(modelShaderProgram).find("u_LocalLight");
+                        const rhi::Uniform tintLoc = rhi::ProgramView(modelShaderProgram).find("u_Tint");
                         try {
                             sol::object modelObj = lua["g_PlayerModel"];
                             if (modelObj.is<std::shared_ptr<AnimatedModel>>()) {
                                 auto pm = modelObj.as<std::shared_ptr<AnimatedModel>>();
                                 if (pm && pm->loaded) {
                                     const glm::vec3 lit = modelLightAt(player.position + glm::vec3(0.0f, 1.0f, 0.0f));
-                                    glUniform3f(localLight, lit.r, lit.g, lit.b);
+                                    localLight.setVec3(lit.r, lit.g, lit.b);
                                     pm->draw(modelShaderProgram, modelMatrix);
                                     equip::drawWorn(*pm, modelShaderProgram, modelMatrix, equip::local().slots);
                                 }
@@ -3400,7 +3325,7 @@ int main(int argc, char** argv) {
                         for (const auto& [id, inst] : g_ModelInstances) {
                             if (!inst.visible || !inst.model) continue;
                             const glm::vec3 lit = modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
-                            glUniform3f(localLight, lit.r, lit.g, lit.b);
+                            localLight.setVec3(lit.r, lit.g, lit.b);
                             glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position);
                             m = glm::rotate(m, glm::radians(inst.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
                             m = glm::scale(m, glm::vec3(inst.scale));
@@ -3409,29 +3334,28 @@ int main(int argc, char** argv) {
                         for (const MirrorMob& mm : mirrorMobs) {
                             mm.model->resetPose();
                             if (mm.anim) mm.anim->apply(*mm.model, mm.t);
-                            glUniform3f(localLight, mm.lit.r, mm.lit.g, mm.lit.b);
-                            if (mm.hurt) glUniform4f(tintLoc, 1.0f, 0.15f, 0.1f, 0.45f);
-                            else glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
+                            localLight.setVec3(mm.lit.r, mm.lit.g, mm.lit.b);
+                            if (mm.hurt) tintLoc.setVec4(1.0f, 0.15f, 0.1f, 0.45f);
+                            else tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
                             mm.model->draw(modelShaderProgram, mm.m);
                         }
-                        glUniform3f(localLight, 1.0f, 1.0f, 1.0f);
-                        glUniform4f(tintLoc, 0.0f, 0.0f, 0.0f, 0.0f);
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                        glUniform4fv(glGetUniformLocation(modelShaderProgram, "u_ClipPlane"), 1, glm::value_ptr(noClip));
-                        glDisable(GL_CLIP_DISTANCE0);
+                        localLight.setVec3(1.0f, 1.0f, 1.0f);
+                        tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
+                        rhi::ProgramView(modelShaderProgram).setMat4("projection", glm::value_ptr(proj));
+                        rhi::ProgramView(modelShaderProgram).setMat4("view", glm::value_ptr(view));
+                        rhi::ProgramView(modelShaderProgram).setVec4v("u_ClipPlane", glm::value_ptr(noClip));
+                        rhi::setClipPlane(false);
                         g_Mirrors.end();
-                        if (cullWas) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+                        if (cullWas) rhi::setCull(true); else rhi::setCull(false);
                         // back to this camera
-                        glUseProgram(shaderProgram);
-                        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                        glUniform3f(glGetUniformLocation(shaderProgram, "u_CameraPos"), camWorld.x, camWorld.y, camWorld.z);
-                        glUniform4fv(glGetUniformLocation(shaderProgram, "u_ClipPlane"), 1, glm::value_ptr(noClip));
+                        rhi::useProgram(shaderProgram);
+                        rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(proj));
+                        rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(view));
+                        rhi::ProgramView(shaderProgram).setVec3("u_CameraPos", camWorld.x, camWorld.y, camWorld.z);
+                        rhi::ProgramView(shaderProgram).setVec4v("u_ClipPlane", glm::value_ptr(noClip));
                         g_Mirrors.composite(proj * view, g_TextureArrayID);
-                        glEnable(GL_BLEND);
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                        glEnable(GL_DEPTH_TEST);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        rhi::setDepthTest(true);
                     }
                 }
 
@@ -3447,24 +3371,23 @@ int main(int argc, char** argv) {
                         ssr = g_SceneCopy.capture(fbw, fbh);
                         if (ssr) g_SceneCopy.bind(5, 6);
                     }
-                    glUseProgram(shaderProgram);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SSR"), ssr ? 1 : 0);
+                    rhi::useProgram(shaderProgram);
+                    rhi::ProgramView(shaderProgram).setInt("u_SSR", ssr ? 1 : 0);
                     {
                         const glm::mat4 vp = proj * view;
-                        glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "u_ViewProj"), 1, GL_FALSE, glm::value_ptr(vp));
+                        rhi::ProgramView(shaderProgram).setMat4("u_ViewProj", glm::value_ptr(vp));
                     }
-                    glActiveTexture(GL_TEXTURE0);
-                    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-                    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_IsGUI"), 0);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 0);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(GL_LESS);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), g_WavingOn ? 1.0f : 0.0f);
-                    worldRenderer.renderTransparent(shaderProgram);
-                    glUniform1f(glGetUniformLocation(shaderProgram, "u_WaveStrength"), 0.0f);
+                    rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                    rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(proj));
+                    rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(view));
+                    rhi::ProgramView(shaderProgram).setInt("u_IsGUI", 0);
+                    rhi::ProgramView(shaderProgram).setInt("u_Unlit", 0);
+                    rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 1);
+                    rhi::setDepthTest(true);
+                    rhi::setDepthFuncLessEqual(false);
+                    rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", g_WavingOn ? 1.0f : 0.0f);
+                    worldRenderer.renderTransparent(rhi::ProgramView(shaderProgram));
+                    rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", 0.0f);
                     // See-through model blocks (glass panes, light rays, mirrors), far to near, over everything drawn so far
                     if (!g_SeeModelCells.empty()) {
                         const glm::vec3 eye3 = glm::vec3(glm::inverse(view)[3]);
@@ -3472,20 +3395,20 @@ int main(int argc, char** argv) {
                             const glm::vec3 da = glm::vec3(a.x + 0.5f, a.y + 0.5f, a.z + 0.5f) - eye3, db = glm::vec3(b.x + 0.5f, b.y + 0.5f, b.z + 0.5f) - eye3;
                             return glm::dot(da, da) > glm::dot(db, db);
                         });
-                        glUseProgram(modelShaderProgram);
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                        glUniformMatrix4fv(glGetUniformLocation(modelShaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                        glUniform3f(glGetUniformLocation(modelShaderProgram, "u_LightDir"), sunDir.x, sunDir.y, sunDir.z);
-                        glUniform3f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterTint"), underwaterTint.r, underwaterTint.g, underwaterTint.b);
-                        glUniform1f(glGetUniformLocation(modelShaderProgram, "u_UnderwaterAmount"), tintAmount);
-                        glUniform1f(glGetUniformLocation(modelShaderProgram, "u_WeatherLight"), g_Weather.worldLight());
+                        rhi::useProgram(modelShaderProgram);
+                        rhi::ProgramView(modelShaderProgram).setMat4("projection", glm::value_ptr(proj));
+                        rhi::ProgramView(modelShaderProgram).setMat4("view", glm::value_ptr(view));
+                        rhi::ProgramView(modelShaderProgram).setVec3("u_LightDir", sunDir.x, sunDir.y, sunDir.z);
+                        rhi::ProgramView(modelShaderProgram).setVec3("u_UnderwaterTint", underwaterTint.r, underwaterTint.g, underwaterTint.b);
+                        rhi::ProgramView(modelShaderProgram).setFloat("u_UnderwaterAmount", tintAmount);
+                        rhi::ProgramView(modelShaderProgram).setFloat("u_WeatherLight", g_Weather.worldLight());
                         const glm::vec4 noClipSee(0.0f, 0.0f, 0.0f, 1.0f);
-                        glUniform4fv(glGetUniformLocation(modelShaderProgram, "u_ClipPlane"), 1, glm::value_ptr(noClipSee));
-                        const GLint localLight = glGetUniformLocation(modelShaderProgram, "u_LocalLight");
+                        rhi::ProgramView(modelShaderProgram).setVec4v("u_ClipPlane", glm::value_ptr(noClipSee));
+                        const rhi::Uniform localLight = rhi::ProgramView(modelShaderProgram).find("u_LocalLight");
                         auto& reg = BlockRegistry::getInstance();
                         const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
-                        const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
-                        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_CULL_FACE); glDepthMask(GL_FALSE);
+                        const bool cullWas = rhi::cullEnabled();
+                        rhi::setBlend(rhi::Blend::Alpha); rhi::setCull(false); rhi::setDepthWrite(false);
                         for (const glm::ivec4& cell : g_SeeModelCells) {
                             const BlockId id = world.getBlockAt(glm::ivec3(cell.x, cell.y, cell.z));
                             if (id == 0) continue;
@@ -3493,8 +3416,8 @@ int main(int argc, char** argv) {
                             if (prop.modelPath.empty()) continue;
                             loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
                         }
-                        glDepthMask(GL_TRUE); if (cullWas) glEnable(GL_CULL_FACE);
-                        glUseProgram(shaderProgram);
+                        rhi::setDepthWrite(true); if (cullWas) rhi::setCull(true);
+                        rhi::useProgram(shaderProgram);
                     }
                     // Spotlight beams in the air (Spotlights.h), over everything
                     g_Spotlights.drawBeams(proj * view, glm::vec3(glm::inverse(view)[3]), g_Voxels,
@@ -3509,7 +3432,7 @@ int main(int argc, char** argv) {
                         const glm::vec3 sunCol = glm::mix(sunset, day, glm::clamp(sunDir.y + 0.15f, 0.0f, 1.0f));
                         const float rain = g_LightingSystem ? g_LightingSystem->weatherRainIntensity : 0.0f;
                         g_SunShafts.apply(width, height, glm::inverse(proj * view), glm::vec3(glm::inverse(view)[3]), sunDir,
-                                          sunCol, g_SunShaftStrength * up * (1.0f - 0.7f * glm::clamp(rain, 0.0f, 1.0f)), g_Voxels);
+                                          sunCol, g_SunShaftStrength * up * (1.0f - 0.7f * glm::clamp(rain, 0.0f, 1.0f)), g_Voxels, g_SunShaftParams);
                     }
                     // (fading out through the fog: bright distant fog and sky don't glow)
                     if (g_BloomOn && g_GpuCaps.bloom) {
@@ -3517,64 +3440,55 @@ int main(int argc, char** argv) {
                         const float fadeStart = fogOn ? (fogExp ? 0.0f : fogStart * 0.6f) : loadedEdge * 0.6f;
                         // (with the realistic look, sunlit sand and snow are already near white: only
                         // what's brighter than that - lamps, glints, the sun's edge - glows)
-                        const float thr = g_LightQuality > 0 ? std::max(g_BloomThreshold, 0.88f) : g_BloomThreshold;
-                        const float str = g_LightQuality > 0 ? g_BloomStrength * 0.7f : g_BloomStrength;
-                        g_Bloom.apply(width, height, str, thr, fadeStart, fadeEnd, 0.1f, 500.0f);
+                        const float thr = g_LightQuality > 0 ? std::max(g_BloomThreshold, g_BloomParams.tracedMinThreshold) : g_BloomThreshold;
+                        // (g_BloomAmount: the player's own Bloom Amount slider multiplies what the game chose)
+                        const float str = (g_LightQuality > 0 ? g_BloomStrength * g_BloomParams.tracedStrengthScale : g_BloomStrength) * g_BloomAmount;
+                        g_Bloom.apply(width, height, str, thr, fadeStart, fadeEnd, 0.1f, 500.0f, g_BloomParams);
                     }
-                    glUseProgram(shaderProgram);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
-                    glUniform1i(glGetUniformLocation(shaderProgram, "u_SSR"), 0);
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                    rhi::useProgram(shaderProgram);
+                    rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 0);
+                    rhi::ProgramView(shaderProgram).setInt("u_SSR", 0);
+                    rhi::setBlend(rhi::Blend::Alpha);
                 }
 
                 // Outline boxes mods asked for (engine.set_outline): solid where they're in view, and
                 // faintly through whatever is in front of them, so a selection can always be found
                 if (!g_Outlines.empty()) {
-                    static GLuint olVAO = 0, olVBO = 0;
-                    if (olVAO == 0) {
+                    static rhi::VertexBuffer& olBuf = *new rhi::VertexBuffer;
+                    if (!olBuf.valid()) {
                         const float e[] = {   // the 12 edges of a unit cube (0..1)
                             0,0,0, 1,0,0,  1,0,0, 1,1,0,  1,1,0, 0,1,0,  0,1,0, 0,0,0,
                             0,0,1, 1,0,1,  1,0,1, 1,1,1,  1,1,1, 0,1,1,  0,1,1, 0,0,1,
                             0,0,0, 0,0,1,  1,0,0, 1,0,1,  1,1,0, 1,1,1,  0,1,0, 0,1,1 };
-                        glGenVertexArrays(1, &olVAO);
-                        glGenBuffers(1, &olVBO);
-                        glBindVertexArray(olVAO);
-                        glBindBuffer(GL_ARRAY_BUFFER, olVBO);
-                        glBufferData(GL_ARRAY_BUFFER, sizeof(e), e, GL_STATIC_DRAW);
-                        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-                        glEnableVertexAttribArray(0);
-                        glBindVertexArray(0);
+                        olBuf.setLayout(3, { {0, 3, 0} });
+                        olBuf.setData(e, sizeof(e) / sizeof(float));
                     }
-                    glUseProgram(wireframeProgram);
-                    glUniformMatrix4fv(glGetUniformLocation(wireframeProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                    glUniformMatrix4fv(glGetUniformLocation(wireframeProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                    const GLint olModel = glGetUniformLocation(wireframeProgram, "model");
-                    const GLint olColor = glGetUniformLocation(wireframeProgram, "u_Color");
-                    glDisable(GL_CULL_FACE);
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                    glDepthMask(GL_FALSE);
-                    glLineWidth(2.0f);
-                    glBindVertexArray(olVAO);
+                    rhi::useProgram(wireframeProgram);
+                    rhi::ProgramView(wireframeProgram).setMat4("projection", glm::value_ptr(proj));
+                    rhi::ProgramView(wireframeProgram).setMat4("view", glm::value_ptr(view));
+                    const rhi::Uniform olModel = rhi::ProgramView(wireframeProgram).find("model");
+                    const rhi::Uniform olColor = rhi::ProgramView(wireframeProgram).find("u_Color");
+                    rhi::setCull(false);
+                    rhi::setBlend(rhi::Blend::Alpha);
+                    rhi::setDepthWrite(false);
+                    rhi::setLineWidth(2.0f);
                     for (int pass = 0; pass < 2; ++pass) {
-                        if (pass == 0) glDisable(GL_DEPTH_TEST); else { glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); }
+                        if (pass == 0) rhi::setDepthTest(false); else { rhi::setDepthTest(true); rhi::setDepthFuncLessEqual(true); }
                         for (const auto& [key, b] : g_Outlines) {
                             glm::mat4 m = glm::translate(glm::mat4(1.0f), b.mn - glm::vec3(0.004f));
                             m = glm::scale(m, b.mx - b.mn + glm::vec3(0.008f));   // (a hair bigger: never inside the blocks' faces)
-                            glUniformMatrix4fv(olModel, 1, GL_FALSE, glm::value_ptr(m));
-                            glUniform4f(olColor, b.color.r, b.color.g, b.color.b, pass == 0 ? b.color.a * 0.3f : b.color.a);
-                            glDrawArrays(GL_LINES, 0, 24);
+                            olModel.setMat4(glm::value_ptr(m));
+                            olColor.setVec4(b.color.r, b.color.g, b.color.b, pass == 0 ? b.color.a * 0.3f : b.color.a);
+                            olBuf.drawLines(0, 24);
                         }
                     }
-                    glBindVertexArray(0);
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(GL_LESS);
-                    glDepthMask(GL_TRUE);
+                    rhi::setDepthTest(true);
+                    rhi::setDepthFuncLessEqual(false);
+                    rhi::setDepthWrite(true);
                 }
 
                 if (isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen) && rayResult.hit) {
-                    glUseProgram(wireframeProgram);
+                    rhi::useProgram(wireframeProgram);
                     // The outline fits the block's shape: a full cube, or a door's panel (DoorShape.h)
                     glm::vec3 selMin(0.0f), selMax(1.0f);
                     {
@@ -3613,19 +3527,19 @@ int main(int argc, char** argv) {
                     }
                     glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(rayResult.blockPos) + (selMin + selMax) * 0.5f);
                     model = glm::scale(model, (selMax - selMin) + glm::vec3(0.002f));   // a hair bigger: no z-fighting
-                    glUniformMatrix4fv(glGetUniformLocation(wireframeProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-                    glUniformMatrix4fv(glGetUniformLocation(wireframeProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-                    glUniformMatrix4fv(glGetUniformLocation(wireframeProgram, "model"), 1, GL_FALSE, glm::value_ptr(model));
+                    rhi::ProgramView(wireframeProgram).setMat4("projection", glm::value_ptr(proj));
+                    rhi::ProgramView(wireframeProgram).setMat4("view", glm::value_ptr(view));
+                    rhi::ProgramView(wireframeProgram).setMat4("model", glm::value_ptr(model));
 
-                    glEnable(GL_DEPTH_TEST);
-                    glDepthFunc(GL_LESS);
-                    glDepthMask(GL_TRUE);
-                    glDisable(GL_BLEND);
-                    glDisable(GL_CULL_FACE);
-                    glLineWidth(3.0f);
+                    rhi::setDepthTest(true);
+                    rhi::setDepthFuncLessEqual(false);
+                    rhi::setDepthWrite(true);
+                    rhi::setBlend(rhi::Blend::None);
+                    rhi::setCull(false);
+                    rhi::setLineWidth(3.0f);
 
-                    static GLuint boxVAO = 0, boxVBO = 0;
-                    if (boxVAO == 0) {
+                    static rhi::VertexBuffer& boxBuf = *new rhi::VertexBuffer;
+                    if (!boxBuf.valid()) {
                         float vertices[] = {
                             -0.5f, -0.5f, -0.5f,  0.5f, -0.5f, -0.5f,
                              0.5f, -0.5f, -0.5f,  0.5f,  0.5f, -0.5f,
@@ -3642,30 +3556,22 @@ int main(int argc, char** argv) {
                              0.5f,  0.5f, -0.5f,  0.5f,  0.5f,  0.5f,
                             -0.5f,  0.5f, -0.5f, -0.5f,  0.5f,  0.5f
                         };
-                        glGenVertexArrays(1, &boxVAO);
-                        glGenBuffers(1, &boxVBO);
-                        glBindVertexArray(boxVAO);
-                        glBindBuffer(GL_ARRAY_BUFFER, boxVBO);
-                        glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-                        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-                        glEnableVertexAttribArray(0);
-                        glBindVertexArray(0);
+                        boxBuf.setLayout(3, { {0, 3, 0} });
+                        boxBuf.setData(vertices, sizeof(vertices) / sizeof(float));
                     }
 
-                    glUniform4f(glGetUniformLocation(wireframeProgram, "u_Color"), 0.0f, 0.0f, 0.0f, 0.9f);
-                    glBindVertexArray(boxVAO);
-                    glDrawArrays(GL_LINES, 0, 24);
-                    glBindVertexArray(0);
+                    rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.0f, 0.0f, 0.0f, 0.9f);
+                    boxBuf.drawLines(0, 24);
 
                     // Survival digging: the crack picture (engine.set_dig_crack_texture) grows stage by
                     // stage over the block; without one, the block darkens in steps
                     if (g_Dig.active && g_Dig.progress > 0.0f && g_Dig.pos == glm::ivec3(rayResult.blockPos)) {
                         const float p = glm::clamp(g_Dig.progress, 0.0f, 0.999f);
-                        glEnable(GL_BLEND);
-                        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                        glDepthMask(GL_FALSE);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        rhi::setDepthWrite(false);
                         if (g_CrackTexture != 0) {
-                            static GLuint crackProg = 0, texVAO = 0, texVBO = 0;
+                            static unsigned int crackProg = 0;
+                            static rhi::VertexBuffer& texBuf = *new rhi::VertexBuffer;
                             if (crackProg == 0) {
                                 const char* vs = "#version 330 core\n"
                                     "layout (location = 0) in vec3 aPos; layout (location = 1) in vec2 aUV;\n"
@@ -3674,10 +3580,7 @@ int main(int argc, char** argv) {
                                 const char* fs = "#version 330 core\n"
                                     "in vec2 vUV; out vec4 FragColor; uniform sampler2D u_Tex;\n"
                                     "void main() { vec4 c = texture(u_Tex, vUV); if (c.a < 0.02) discard; FragColor = c; }\n";
-                                crackProg = glCreateProgram();
-                                glAttachShader(crackProg, compileShader(GL_VERTEX_SHADER, vs));
-                                glAttachShader(crackProg, compileShader(GL_FRAGMENT_SHADER, fs));
-                                glLinkProgram(crackProg);
+                                crackProg = rhi::createProgramHandle("crack", vs, fs);
                                 // 6 faces x 2 triangles, each face with its own 0..1 picture
                                 const float h = 0.503f;
                                 const float faces[6][4][3] = {
@@ -3692,56 +3595,39 @@ int main(int argc, char** argv) {
                                     v[n++] = faces[f][i][0]; v[n++] = faces[f][i][1]; v[n++] = faces[f][i][2];
                                     v[n++] = uv[i][0]; v[n++] = uv[i][1];
                                 }
-                                glGenVertexArrays(1, &texVAO);
-                                glGenBuffers(1, &texVBO);
-                                glBindVertexArray(texVAO);
-                                glBindBuffer(GL_ARRAY_BUFFER, texVBO);
-                                glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW);
-                                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
-                                glEnableVertexAttribArray(0);
-                                glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
-                                glEnableVertexAttribArray(1);
+                                texBuf.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
+                                texBuf.setData(v, sizeof(v) / sizeof(float));
                             }
                             const glm::mat4 mvp = proj * view * model;
-                            glUseProgram(crackProg);
-                            glUniformMatrix4fv(glGetUniformLocation(crackProg, "u_MVP"), 1, GL_FALSE, glm::value_ptr(mvp));
-                            glUniform1f(glGetUniformLocation(crackProg, "u_Stage"), std::floor(p * g_CrackStages));
-                            glUniform1f(glGetUniformLocation(crackProg, "u_Stages"), static_cast<float>(g_CrackStages));
-                            glActiveTexture(GL_TEXTURE0);
-                            glBindTexture(GL_TEXTURE_2D, g_CrackTexture);
-                            glUniform1i(glGetUniformLocation(crackProg, "u_Tex"), 0);
-                            glBindVertexArray(texVAO);
-                            glDrawArrays(GL_TRIANGLES, 0, 36);
-                            glBindVertexArray(0);
+                            rhi::useProgram(crackProg);
+                            rhi::ProgramView(crackProg).setMat4("u_MVP", glm::value_ptr(mvp));
+                            rhi::ProgramView(crackProg).setFloat("u_Stage", std::floor(p * g_CrackStages));
+                            rhi::ProgramView(crackProg).setFloat("u_Stages", static_cast<float>(g_CrackStages));
+                            rhi::bindNativeTexture(0, g_CrackTexture);
+                            rhi::ProgramView(crackProg).setInt("u_Tex", 0);
+                            texBuf.drawTriangles(0, 36);
                         } else {
-                            static GLuint crackVAO = 0, crackVBO = 0;
-                            if (crackVAO == 0) {
+                            static rhi::VertexBuffer& crackBuf = *new rhi::VertexBuffer;
+                            if (!crackBuf.valid()) {
                                 // 36 vertices: the 6 faces of a cube, a hair bigger than the block
                                 const float h = 0.502f;
                                 const float c[8][3] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
                                 const int f[36] = { 0,1,2, 0,2,3,  4,6,5, 4,7,6,  0,4,5, 0,5,1,  3,2,6, 3,6,7,  0,3,7, 0,7,4,  1,5,6, 1,6,2 };
                                 float v[108];
                                 for (int i = 0; i < 36; ++i) for (int k = 0; k < 3; ++k) v[i * 3 + k] = c[f[i]][k];
-                                glGenVertexArrays(1, &crackVAO);
-                                glGenBuffers(1, &crackVBO);
-                                glBindVertexArray(crackVAO);
-                                glBindBuffer(GL_ARRAY_BUFFER, crackVBO);
-                                glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW);
-                                glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-                                glEnableVertexAttribArray(0);
+                                crackBuf.setLayout(3, { {0, 3, 0} });
+                                crackBuf.setData(v, sizeof(v) / sizeof(float));
                             }
                             const float stage = std::floor(p * 10.0f) / 10.0f;   // like Minecraft's 10 stages
-                            glUniform4f(glGetUniformLocation(wireframeProgram, "u_Color"), 0.05f, 0.04f, 0.03f, 0.08f + stage * 0.55f);
-                            glBindVertexArray(crackVAO);
-                            glDrawArrays(GL_TRIANGLES, 0, 36);
-                            glBindVertexArray(0);
+                            rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.05f, 0.04f, 0.03f, 0.08f + stage * 0.55f);
+                            crackBuf.drawTriangles(0, 36);
                         }
-                        glDepthMask(GL_TRUE);
+                        rhi::setDepthWrite(true);
                     }
 
                     // Restore the state the rest of the frame expects (culling was off before)
-                    glDisable(GL_CULL_FACE);
-                    glEnable(GL_BLEND);
+                    rhi::setCull(false);
+                    rhi::setBlend(rhi::Blend::Alpha);
                 }
 
                 // Weather: rain/snow around the camera (not underwater), then lightning flashes
@@ -3798,19 +3684,18 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                if (g_LightQuality > 0) g_BlockSmithShaders.apply(width, height, sunDir.y);
+                if (g_LightQuality > 0) g_BlockSmithShaders.apply(width, height, sunDir.y, BlockSmithShaders::lookForTier(g_LightQuality));
 
                 // ---------------- HUD ----------------
-                glDisable(GL_DEPTH_TEST);
+                rhi::setDepthTest(false);
                 // F1 hides all of this (the crosshair, hotbar and HUDs), like Minecraft
                 if (!g_HudHidden) {
-                glUseProgram(uiProgram);
+                rhi::useProgram(uiProgram);
                 // (no crosshair when the camera faces the player: it would point at nothing)
                 if (isCursorDisabled && !g_ThirdPersonFront && (!g_ChatSystem || !g_ChatSystem->isOpen)) {
-                    glBindVertexArray(crosshairVAO);
-                    glLineWidth(2.0f);
-                    glDrawArrays(GL_LINES, 0, 4);
-                    glBindVertexArray(0);
+
+                    rhi::setLineWidth(2.0f);
+                    crosshairBuf.drawLines(0, 4);
                 }
 
                 // 1. Hotbar (background + 3D icons) - drawn BEFORE the inventory so the
@@ -3818,12 +3703,11 @@ int main(int argc, char** argv) {
                 g_Hotbar->updateBuffers(width, height);
                 g_Hotbar->renderSlots(uiProgram, texturedUIProgram);
 
-                glEnable(GL_DEPTH_TEST);
-                glUseProgram(shaderProgram);
-                glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 1);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-                glUniform1i(glGetUniformLocation(shaderProgram, "textureArray"), 0);
+                rhi::setDepthTest(true);
+                rhi::useProgram(shaderProgram);
+                rhi::ProgramView(shaderProgram).setInt("u_Unlit", 1);
+                rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
 
                 g_Hotbar->render3DIcons(shaderProgram, g_TextureArrayID);
 
@@ -3833,10 +3717,9 @@ int main(int argc, char** argv) {
                     const Dimensions2D screen{width, height};
                     const Dimensions2D base = g_FontRenderer->baseSize();
                     const float rawCap = std::max(g_FontRenderer->capHeight(1.0f, base), 0.001f);
-                    glDisable(GL_DEPTH_TEST);
-                    glEnable(GL_BLEND);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                    glUseProgram(fontProgram);
+                    rhi::setDepthTest(false);
+                    rhi::setBlend(rhi::Blend::Alpha);
+                    rhi::useProgram(fontProgram);
                     for (int i = 0; i < g_Hotbar->slotCount; ++i) {
                         const HotbarSlot slot = g_Hotbar->getSlot(i);
                         if (slot.blockId == 0 || slot.count <= 1) continue;
@@ -3855,7 +3738,7 @@ int main(int argc, char** argv) {
                     }
                 }
 
-                glDisable(GL_DEPTH_TEST);
+                rhi::setDepthTest(false);
 
                 // HUD drawn by mods (hearts, hunger, air... see mods/survival): render_hud(W, H)
                 {
@@ -3863,14 +3746,14 @@ int main(int argc, char** argv) {
                     if (hud.valid() && hud.get_type() == sol::type::function) {
                         g_Inventory.renderLuaScreen(window, lua, "render_hud", static_cast<float>(width),
                                                     static_cast<float>(height), uiProgram, texturedUIProgram);
-                        glDisable(GL_DEPTH_TEST);
+                        rhi::setDepthTest(false);
                     }
                     {   // the wear bars of tools (tools.show_wear_bar)
                         sol::object th = lua["__tools_hud"];
                         if (th.valid() && th.get_type() == sol::type::function) {
                             g_Inventory.renderLuaScreen(window, lua, "__tools_hud", static_cast<float>(width),
                                                         static_cast<float>(height), uiProgram, texturedUIProgram);
-                            glDisable(GL_DEPTH_TEST);
+                            rhi::setDepthTest(false);
                         }
                     }
                 }
@@ -3879,7 +3762,7 @@ int main(int argc, char** argv) {
                 if (g_ClientMods && g_ClientMods->active()) {
                     g_Inventory.renderLuaScreen(window, lua, "__client_hud", static_cast<float>(width),
                                                 static_cast<float>(height), uiProgram, texturedUIProgram);
-                    glDisable(GL_DEPTH_TEST);
+                    rhi::setDepthTest(false);
                 }
 
                 // The held item's name above the hotbar for a moment after switching, like Minecraft
@@ -3891,7 +3774,7 @@ int main(int argc, char** argv) {
                         g_FontRenderer->renderText(fontProgram, t, x + 2.0f, y + 2.0f, s.x, s.y, glm::vec4(0.1f, 0.1f, 0.1f, c.a * 0.85f), screen);
                         g_FontRenderer->renderText(fontProgram, t, x, y, s.x, s.y, c, screen);
                     };
-                    glUseProgram(fontProgram);
+                    rhi::useProgram(fontProgram);
                     if (g_Hotbar) {
                         const BlockId held = g_Hotbar->getActiveBlockId();
 
@@ -3922,7 +3805,7 @@ int main(int argc, char** argv) {
 
                 // 2. Creative inventory (drawn by inventory.lua)
                 g_Inventory.renderCreativeInventory(window, lua, static_cast<float>(width), static_cast<float>(height), uiProgram, texturedUIProgram);
-                glDisable(GL_DEPTH_TEST);
+                rhi::setDepthTest(false);
 
                 // 3. A mod's inventory screen (render_inventory), with ui.* drawing available
                 {
@@ -3930,7 +3813,7 @@ int main(int argc, char** argv) {
                     if (inv.valid() && inv.get_type() == sol::type::function) {
                         g_Inventory.renderLuaScreen(window, lua, "render_inventory", static_cast<float>(width),
                                                     static_cast<float>(height), uiProgram, texturedUIProgram);
-                        glDisable(GL_DEPTH_TEST);
+                        rhi::setDepthTest(false);
                     }
                 }
 
@@ -3939,7 +3822,7 @@ int main(int argc, char** argv) {
                     g_Inventory.renderLuaScreen(window, lua, (g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_render" : g_SettingsInGame ? "render_settings" : "render_pause_menu",
                                                 static_cast<float>(width), static_cast<float>(height),
                                                 uiProgram, texturedUIProgram);
-                    glDisable(GL_DEPTH_TEST);
+                    rhi::setDepthTest(false);
                 }
 
                 // Name tags above other players (multiplayer)
@@ -3947,7 +3830,7 @@ int main(int argc, char** argv) {
                     const net::PlayerMap& others = playersHere();
                     if (!others.empty() && g_FontRenderer) {
                         resetUIRenderState();
-                        glUseProgram(fontProgram);
+                        rhi::useProgram(fontProgram);
                         const Dimensions2D screen{width, height};
                         const glm::vec3 camPos = glm::vec3(glm::inverse(view)[3]);
                         for (const auto& tag : PlayerAvatars::nameTags(others, view, proj, camPos, width, height)) {
@@ -3975,7 +3858,7 @@ int main(int argc, char** argv) {
                         if (clip.w <= 0.05f) continue;
                         const glm::vec3 ndc = glm::vec3(clip) / clip.w;
                         if (ndc.x < -1.2f || ndc.x > 1.2f || ndc.y < -1.2f || ndc.y > 1.2f) continue;
-                        if (!started) { resetUIRenderState(); glUseProgram(fontProgram); started = true; }
+                        if (!started) { resetUIRenderState(); rhi::useProgram(fontProgram); started = true; }
                         const float scale = 0.5f;
                         const float tw = g_FontRenderer->textWidth(v.nametag, scale, screen);
                         const float x = (ndc.x * 0.5f + 0.5f) * width - tw * 0.5f;
@@ -3998,7 +3881,7 @@ int main(int argc, char** argv) {
                 // whether a background window is being slowed down
                 if (g_ShowDebugInfo && g_FontRenderer) {
                     resetUIRenderState();
-                    glUseProgram(fontProgram);
+                    rhi::useProgram(fontProgram);
                     const Dimensions2D screen{width, height};
                     std::vector<std::string> lines;
                     lines.push_back("FPS: " + std::to_string(static_cast<int>(g_Fps)) +
@@ -4154,7 +4037,7 @@ int main(int argc, char** argv) {
                 resetUIRenderState();
                 if (g_ChatSystem && !chatUnderInventory) g_ChatSystem->renderChatOverlay(g_FontRenderer, fontProgram, width, height);
 
-                glEnable(GL_DEPTH_TEST);
+                rhi::setDepthTest(true);
             } else if (g_CurrentGameState == GameState::LOADING) {
                 std::cout << "[ReloadDiag] GameState::LOADING progress=" << g_LoadingProgress << std::endl; std::cout.flush();
                 resetUIRenderState();
@@ -4165,7 +4048,7 @@ int main(int argc, char** argv) {
                     resetUIRenderState();
                     g_Inventory.renderLuaScreen(window, lua, "render_loading", static_cast<float>(width), static_cast<float>(height),
                                                 uiProgram, texturedUIProgram);
-                    glDisable(GL_DEPTH_TEST);
+                    rhi::setDepthTest(false);
                 } else {
                     drawLoadingScreen(uiProgram, fontProgram, g_LoadingProgress, width, height);
                 }
@@ -4221,7 +4104,7 @@ int main(int argc, char** argv) {
                     resetUIRenderState();
                     g_Inventory.renderLuaScreen(window, lua, "render_main_menu", static_cast<float>(sw), static_cast<float>(sh),
                                                 uiProgram, texturedUIProgram);
-                    glDisable(GL_DEPTH_TEST);
+                    rhi::setDepthTest(false);
                 } else if (g_MainMenu) {
                     g_MainMenu->updateAndBuildBuffers(mx, my, sw, sh);
                     {   // what the mouse is on, for the narrator (on_title_hover in narrator.lua)
@@ -4297,8 +4180,12 @@ int main(int argc, char** argv) {
                 }
             }
 
-            glfwSwapBuffers(window);
+            rhi::presentFrame(window);
+            static double profileFrameStart = glfwGetTime();
+            if (renderprof::enabled())   // BS_PROFILE=1 (RenderProfile.h): the frame's own work, before the frame limiter waits
+                renderprof::frameEnd((glfwGetTime() - profileFrameStart) * 1000.0);
             limitFrameRate(currentVideoSetting("vsync") != 0);   // Settings > Video > Max Framerate
+            profileFrameStart = glfwGetTime();
         }
 
         // Closing the window (or Quit Game) while playing saves the world first
@@ -4314,7 +4201,7 @@ int main(int argc, char** argv) {
         g_ItemReleaseHandlers.clear();
         g_Pinger.clear();
         g_Lan.stop();
-        for (auto& [addr, t] : g_ServerIcons) if (t.tex) glDeleteTextures(1, &t.tex);
+        for (auto& [addr, t] : g_ServerIcons) if (t.tex) rhi::deleteNativeTexture(t.tex);
         g_ServerIcons.clear();
 
         // Everything still holding the session's Lua functions lets go while the Lua state exists

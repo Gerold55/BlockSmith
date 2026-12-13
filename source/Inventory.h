@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <GLFW/glfw3.h>
 #include <sol/sol.hpp>
 

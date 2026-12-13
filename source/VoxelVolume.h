@@ -10,7 +10,7 @@
 //   the volume wraps around (cell & 255), and only chunk columns that come into range are filled.
 
 #include "World.h"
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <set>
@@ -39,17 +39,18 @@ public:
                 bool extendedRange = false);
     // Binds the texture to `unit` and sets the shader's u_Voxels / u_VoxOrigin / u_VoxEnabled
     // (enabled = false: no tracing - the lighting quality setting is Off)
-    void bind(GLuint program, int unit, bool enabled = true) const;
+    void bind(const rhi::ProgramView& program, int unit, bool enabled = true) const;
     void clear();                              // (a new world: everything filled again)
-    bool ready() const { return m_tex != 0; }
+    bool ready() const { return m_tex.valid(); }
 
     // How much light a block stops, 0..255 (shared with tests)
-    static uint8_t opacityOf(BlockId blockId);
+    static uint8_t opacityOf(BlockId blockId);
+
     // The blocks changed (a reload): work out how much light each stops again
     static void invalidateOpacity();
 
 private:
-    GLuint m_tex = 0;
+    rhi::Texture3D m_tex;
     glm::ivec3 m_origin{ 0 };                  // the lowest cell inside (a multiple of 16 on X and Z; Y is 0)
     int m_activeSize = kStandardSize;
     bool m_haveOrigin = false;

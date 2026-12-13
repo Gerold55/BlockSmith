@@ -48,50 +48,7 @@ bool         s_wasOpen = false;
 // GL state guard
 // ===========================================================================
 
-struct GLStateGuard {
-    GLint program = 0, vao = 0, arrayBuffer = 0, activeTex = 0, tex2DArray = 0, tex2D = 0;
-    GLint depthFunc = GL_LESS;
-    GLint blendSrcRGB = 0, blendDstRGB = 0, blendSrcA = 0, blendDstA = 0;
-    GLboolean depth = GL_FALSE, cull = GL_FALSE, blend = GL_FALSE, scissor = GL_FALSE;
-    GLboolean depthMask = GL_TRUE;
-
-    GLStateGuard() {
-        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuffer);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTex);
-        glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D_ARRAY, &tex2DArray);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex2D);
-        glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrcRGB);
-        glGetIntegerv(GL_BLEND_DST_RGB, &blendDstRGB);
-        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcA);
-        glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstA);
-        depth   = glIsEnabled(GL_DEPTH_TEST);
-        cull    = glIsEnabled(GL_CULL_FACE);
-        blend   = glIsEnabled(GL_BLEND);
-        scissor = glIsEnabled(GL_SCISSOR_TEST);
-        glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
-        glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMask);
-    }
-
-    ~GLStateGuard() {
-        glUseProgram(program);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, arrayBuffer);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, tex2DArray);
-        glBindTexture(GL_TEXTURE_2D, tex2D);
-        glActiveTexture(activeTex);
-        glBlendFuncSeparate(blendSrcRGB, blendDstRGB, blendSrcA, blendDstA);
-        glDepthFunc(depthFunc);
-        glDepthMask(depthMask);
-        depth   ? glEnable(GL_DEPTH_TEST)   : glDisable(GL_DEPTH_TEST);
-        cull    ? glEnable(GL_CULL_FACE)    : glDisable(GL_CULL_FACE);
-        blend   ? glEnable(GL_BLEND)        : glDisable(GL_BLEND);
-        scissor ? glEnable(GL_SCISSOR_TEST) : glDisable(GL_SCISSOR_TEST);
-    }
-};
+using GLStateGuard = rhi::FullStateGuard;   // (see rhi/Rhi.h)
 
 // ===========================================================================
 // Low-level drawing
@@ -107,23 +64,10 @@ const FaceDefinition* getIconFace(const BlockProperty& block) {
     return nullptr;
 }
 
-GLuint compileShader(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Inventory] Icon shader compile error: " << log << std::endl;
-    }
-    return s;
-}
-
-GLuint getIconProgram() {
-    static GLuint program = 0;
-    if (program) return program;
+// The icon shader (a block face from the texture array, tinted, optionally with the enchantment glint)
+rhi::Program& getIconProgram() {
+    static rhi::Program program;
+    if (program.valid()) return program;
 
     const char* vs = R"(#version 330 core
         layout(location = 0) in vec2 aPos;
@@ -157,31 +101,15 @@ GLuint getIconProgram() {
             FragColor = c;
         })";
 
-    GLuint v = compileShader(GL_VERTEX_SHADER, vs);
-    GLuint f = compileShader(GL_FRAGMENT_SHADER, fs);
-    program = glCreateProgram();
-    glAttachShader(program, v);
-    glAttachShader(program, f);
-    glLinkProgram(program);
-    glDeleteShader(v);
-    glDeleteShader(f);
-
-    GLint ok = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetProgramInfoLog(program, sizeof(log), nullptr, log);
-        std::cerr << "[Inventory] Icon shader link error: " << log << std::endl;
-    }
+    program.create("Inventory icon", vs, fs);
     return program;
 }
 
 void resetUIState() {
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
     uidraw::applyClip();          // the scissor test follows ui.push_clip (off when there's none)
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setBlend(rhi::Blend::Alpha);
 }
 
 // ---- Batched coloured triangles (rectangles and every shape) ----
@@ -191,24 +119,13 @@ std::vector<float> s_batch;
 
 void flushBatch() {
     if (s_batch.empty()) return;
-    static GLuint vao = 0, vbo = 0;
-    if (!vao) {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
-        glEnableVertexAttribArray(1);
-    }
+    static rhi::VertexBuffer batch;
+    static bool layoutSet = false;
+    if (!layoutSet) { batch.setLayout(6, { {0, 2, 0}, {1, 4, 2} }); layoutSet = true; }
     resetUIState();
-    glUseProgram(s_ctx.uiProgram);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(s_batch.size() * sizeof(float)), s_batch.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(s_batch.size() / 6));
-    glBindVertexArray(0);
+    rhi::ProgramView(s_ctx.uiProgram).use();
+    batch.setData(s_batch.data(), s_batch.size(), true);
+    batch.drawTriangles();
     s_batch.clear();
 }
 
@@ -328,40 +245,28 @@ void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float 
         for (int k = 0; k < 5; ++k)
             vertices[i * 5 + k] = v[idx[i]][k];
 
-    static GLuint vao = 0, vbo = 0;
-    if (!vao) {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(2 * sizeof(float)));
-        glEnableVertexAttribArray(1);
-    }
+    static rhi::VertexBuffer quad;
+    static bool layoutSet = false;
+    if (!layoutSet) { quad.setLayout(5, { {0, 2, 0}, {1, 3, 2} }); layoutSet = true; }
 
-    GLuint prog = getIconProgram();
+    rhi::Program& prog = getIconProgram();
     resetUIState();
-    glUseProgram(prog);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-    glUniform1i(glGetUniformLocation(prog, "uTex"), 0);
-    glUniform4f(glGetUniformLocation(prog, "uTint"), r, g, b, 1.0f);
-    glUniform1i(glGetUniformLocation(prog, "uGlint"), s_iconGlint ? 1 : 0);
+    prog.use();
+    rhi::bindNativeTextureArray(0, g_TextureArrayID);
+    prog.setInt("uTex", 0);
+    prog.setVec4("uTint", r, g, b, 1.0f);
+    prog.setInt("uGlint", s_iconGlint ? 1 : 0);
     if (s_iconGlint) {
         const itemglint::State& gs = itemglint::state();
         static const auto t0 = std::chrono::steady_clock::now();
-        glUniform3f(glGetUniformLocation(prog, "uGlintColor"), gs.color[0], gs.color[1], gs.color[2]);
-        glUniform1f(glGetUniformLocation(prog, "uGlintStrength"), gs.strength);
-        glUniform1f(glGetUniformLocation(prog, "uGlintSpeed"), gs.speed);
-        glUniform1f(glGetUniformLocation(prog, "uGlintTime"), std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count());
+        prog.setVec3("uGlintColor", gs.color[0], gs.color[1], gs.color[2]);
+        prog.setFloat("uGlintStrength", gs.strength);
+        prog.setFloat("uGlintSpeed", gs.speed);
+        prog.setFloat("uGlintTime", std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count());
     }
 
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_DYNAMIC_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    quad.setData(vertices, 30, true);
+    quad.drawTriangles();
 }
 
 void drawFace(const FaceDefinition& face, const glm::vec3& tint, const QuadCorner c[4], float shade) {
@@ -453,7 +358,7 @@ void drawItemIcon(BlockId id, float x, float y, float s) {
     // a model block: its model, turned like the cubes (unless it has an inventory_image)
     if (!block.modelPath.empty() && block.inventoryLayer < 0) {
         flushBatch();   // the rectangles drawn before (slot backgrounds) stay underneath the model
-        GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
+        int vp[4]; rhi::getViewport(vp);
         const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(vp[2]), static_cast<float>(vp[3]), 0.0f, -100.0f, 100.0f);
         if (modelitem::drawIcon(id, x + s * 0.5f, y + s * 0.5f, s * 0.62f, ortho)) return;
     }
@@ -534,15 +439,15 @@ struct LastPress { double t = -10.0, x = 0, y = 0; int clicks = 0; } s_lastPress
 } // namespace
 
 void applyClip() {
-    if (s_clips.empty()) { glDisable(GL_SCISSOR_TEST); return; }
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    if (s_clips.empty()) { rhi::setScissor(false); return; }
+    int vp[4];
+    rhi::getViewport(vp);
     const ClipRect& c = s_clips.back();
     const int x = static_cast<int>(std::floor(c.x)), y = static_cast<int>(std::floor(c.y));
     const int w = std::max(0, static_cast<int>(std::ceil(c.x + c.w)) - x);
     const int h = std::max(0, static_cast<int>(std::ceil(c.y + c.h)) - y);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(x, vp[3] - (y + h), w, h);          // GL counts from the bottom
+    rhi::setScissor(true);
+    rhi::setScissorRect(x, vp[3] - (y + h), w, h);          // (counted from the bottom)
 }
 void pushClip(float x, float y, float w, float h) {
     flushBatch();
@@ -792,8 +697,7 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
     ui.set_function("draw_text", [](const std::string& text, float x, float y, float scale,
                                      float r, float g, float b, sol::optional<float> a) {
         if (!s_ctx.active || !g_FontRenderer) return;
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        rhi::bindNativeTextureArray(0, 0);
         Dimensions2D winSize{ static_cast<int>(s_ctx.W), static_cast<int>(s_ctx.H) };
         GLuint prog = kTextUsesTexturedProgram ? s_ctx.texturedProgram : s_ctx.uiProgram;
         g_FontRenderer->renderText(prog, text, x, y, scale, scale,

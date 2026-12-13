@@ -243,6 +243,8 @@ inline bool g_FilmicOn = true;          // filmic exposure for Lighting Low/High
 inline SceneCopy g_SceneCopy;           // the frame before water is drawn: water reflections (High)
 inline float g_BloomStrength = 0.6f, g_BloomThreshold = 0.75f;   // (a game can tune them: sky.set_bloom)
 inline Bloom g_Bloom;
+inline BloomParams g_BloomParams;      // (every other number of the look: sky.set_bloom{...}, mods/base/bloom.lua)
+inline float g_BloomAmount = 1.0f;      // the player's own multiplier (Settings > Bloom Amount, 0..2)
 inline BlockSmithShaders g_BlockSmithShaders;
 // Sun shafts in the air (SunShafts.h; lighting quality High), and how strong a game wants them
 inline SunShafts g_SunShafts;
@@ -1103,8 +1105,7 @@ inline void saveWorldThumbnail(int width, int height) {
     std::error_code ec;
     if (!fs::is_directory(dir, ec)) return;
     std::vector<uint8_t> frame(static_cast<size_t>(width) * height * 3);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, frame.data());
+    rhi::readScreenRGB(width, height, frame.data());
     // The biggest 16:9 area in the middle, shrunk to 320x180 by averaging
     const int TW = 320, TH = 180;
     int cw = width, ch = width * 9 / 16;
@@ -2044,28 +2045,16 @@ inline void uploadAnimTable() {
         const auto& wv = layerWaves();
         for (size_t i = 0; i < wv.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) row[i * 4 + 3] = static_cast<float>(wv[i]);
     }
-    if (g_AnimTableTex == 0) glGenTextures(1, &g_AnimTableTex);
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, g_AnimTableTex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, MAX_TEXTURE_LAYERS, 1, 0, GL_RGBA, GL_FLOAT, row.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glActiveTexture(GL_TEXTURE0);
+    {   // (a new table each time: the layer count can change)
+        unsigned int old = g_AnimTableTex;
+        g_AnimTableTex = rhi::createNativeTextureRGBA32F(MAX_TEXTURE_LAYERS, 1, row.data());
+        rhi::deleteNativeTexture(old);
+    }
 }
 
 inline void initTextureArray() {
-    GLint maxLayers = 256;
-    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maxLayers);
-    MAX_TEXTURE_LAYERS = std::clamp(static_cast<int>(maxLayers), 256, 8192);
-    glGenTextures(1, &g_TextureArrayID);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    MAX_TEXTURE_LAYERS = std::clamp(rhi::maxArrayTextureLayers(), 256, 8192);
+    g_TextureArrayID = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS);
 }
 
 // ===========================================================================
@@ -2199,9 +2188,7 @@ inline void uploadLayer(int layer, const TextureSource& src) {
     if (!ok) px.assign(static_cast<size_t>(TEX_SIZE) * TEX_SIZE * 4, 255);   // missing texture: white
     if (src.connMask) clearConnectedEdges(px, TEX_SIZE, src.connMask);
 
-    glBindTexture(GL_TEXTURE_2D_ARRAY, g_TextureArrayID);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, TEX_SIZE, TEX_SIZE, 1, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    rhi::updateNativeTextureArrayLayer(g_TextureArrayID, layer, TEX_SIZE, TEX_SIZE, px.data());
 }
 
 // Every .png in the game's folder and the mods folders, by file name (lower case), like
@@ -2390,15 +2377,8 @@ inline bool uploadStandard(GLuint texID, const TextureSource& src) {
     }
     if (!data) return false;
 
-    glBindTexture(GL_TEXTURE_2D, texID);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    rhi::uploadNativeTextureRGBA8Into(texID, width, height, data);
     stbi_image_free(data);
-    glBindTexture(GL_TEXTURE_2D, 0);
 
     std::cout << "[Texture] Loaded " << file << " (" << width << "x" << height << ")" << std::endl;
     return true;
@@ -2470,12 +2450,11 @@ inline GLuint loadStandardTexture(const std::string& path) {
         return 0;
     }
 
-    GLuint texID = 0;
-    glGenTextures(1, &texID);
+    GLuint texID = rhi::newNativeTextureHandle();
     const TextureSource src{ path, found ? finalPath : "" };
     if (!uploadStandard(texID, src)) {
         std::cerr << "[Texture] Failed to decode: " << (found ? finalPath : path) << std::endl;
-        glDeleteTextures(1, &texID);
+        rhi::deleteNativeTexture(texID);
         return 0;
     }
     g_StandardTextureSources[texID] = src;
@@ -2784,7 +2763,7 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
                                    int bx, int by, int bz,
                                    uint8_t meta,
                                    GLuint modelShaderProgram,
-                                   GLint localLight,
+                                   const rhi::Uniform& localLight,
                                    const std::string& explicitTex = "",
                                    const std::function<BlockId(int, int, int)>* blockAt = nullptr) {
     // connect_center_models: the centre depends on which of the four sides are joined (a pane's post leaves out the faces an arm covers)
@@ -2813,9 +2792,9 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
         static_cast<float>(by),
         static_cast<float>(bz) + 0.5f
     );
-    if (localLight >= 0) {
+    if (localLight.valid()) {
         const glm::vec3 lit = modelLightAt(worldPos + glm::vec3(0.0f, 0.25f, 0.0f));
-        glUniform3f(localLight, lit.r, lit.g, lit.b);
+        localLight.setVec3(lit.r, lit.g, lit.b);
     }
 
     // Bedrock / Blockbench / Java model files are already in blocks (16 pixels each); b3d meshes are in their own units
@@ -2877,33 +2856,32 @@ inline void installModelItemDrawing() {
 
         // Where a GL error comes from (reported once per place) - an error pending from before is cleared first so it isn't blamed on us
         auto glStage = [&](const char* where) {
-            const GLenum err = glGetError();
-            if (err == GL_NO_ERROR) return;
+            const unsigned int err = rhi::pendingDriverError();
+            if (err == 0) return;
             static std::unordered_set<std::string> said;
             if (said.insert(where).second)
                 std::cerr << "[ModelItem] GL error 0x" << std::hex << err << std::dec << " " << where << " (block " << prop.name << ")" << std::endl;
         };
         glStage("pending before the item was drawn (not from the item)");
-        GLint prog = 0; glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
-        const GLboolean cullWas = glIsEnabled(GL_CULL_FACE), depthWas = glIsEnabled(GL_DEPTH_TEST);
-        glUseProgram(g_ModelShader);
-        glUniformMatrix4fv(glGetUniformLocation(g_ModelShader, "view"), 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(g_ModelShader, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
-        glUniform3f(glGetUniformLocation(g_ModelShader, "u_LocalLight"), 1.0f, 1.0f, 1.0f);
-        glUniform3f(glGetUniformLocation(g_ModelShader, "u_LightDir"), 0.35f, 0.9f, 0.4f);
-        glUniform1f(glGetUniformLocation(g_ModelShader, "u_UnderwaterAmount"), 0.0f);
-        glUniform1f(glGetUniformLocation(g_ModelShader, "u_WeatherLight"), 1.0f);
+        const unsigned int prog = rhi::currentProgram();
+        const bool cullWas = rhi::cullEnabled(), depthWas = rhi::depthTestEnabled();
+        rhi::useProgram(g_ModelShader);
+        rhi::ProgramView(g_ModelShader).setMat4("view", glm::value_ptr(view));
+        rhi::ProgramView(g_ModelShader).setMat4("projection", glm::value_ptr(proj));
+        rhi::ProgramView(g_ModelShader).setVec3("u_LocalLight", 1.0f, 1.0f, 1.0f);
+        rhi::ProgramView(g_ModelShader).setVec3("u_LightDir", 0.35f, 0.9f, 0.4f);
+        rhi::ProgramView(g_ModelShader).setFloat("u_UnderwaterAmount", 0.0f);
+        rhi::ProgramView(g_ModelShader).setFloat("u_WeatherLight", 1.0f);
         glStage("setting the shader's uniforms");
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_DEPTH_TEST);
-        glClear(GL_DEPTH_BUFFER_BIT);   // the HUD sits on top of the world: icons get their own depth
+        rhi::setCull(false);
+        rhi::setDepthTest(true);
+        rhi::clearDepth();   // the HUD sits on top of the world: icons get their own depth
         glStage("glClear / state");
         model->draw(g_ModelShader, world);
         glStage("model->draw");
-        glBindVertexArray(0);
-        if (cullWas) glEnable(GL_CULL_FACE);
-        if (!depthWas) glDisable(GL_DEPTH_TEST);
-        glUseProgram(static_cast<GLuint>(prog));
+        if (cullWas) rhi::setCull(true);
+        if (!depthWas) rhi::setDepthTest(false);
+        rhi::useProgram(prog);
         glStage("restoring the program");
         return true;
     };
@@ -3215,7 +3193,7 @@ inline GLuint serverIconTexture(const std::string& address, const std::vector<ui
     const uint32_t h = hashBytes(png);
     if (t.bytes == png.size() && t.hash == h) return t.failed ? 0 : t.tex;   // unchanged
 
-    if (t.tex) glDeleteTextures(1, &t.tex);
+    if (t.tex) rhi::deleteNativeTexture(t.tex);
     t = ServerIconTexture{};
     t.bytes = png.size();
     t.hash = h;
@@ -3225,45 +3203,24 @@ inline GLuint serverIconTexture(const std::string& address, const std::vector<ui
     stbi_set_flip_vertically_on_load(false);
     unsigned char* d = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &w, &hgt, &n, 4);
     if (!d) { t.failed = true; return 0; }
-    glGenTextures(1, &t.tex);
-    glBindTexture(GL_TEXTURE_2D, t.tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, hgt, 0, GL_RGBA, GL_UNSIGNED_BYTE, d);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);   // keep pixel art crisp
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    t.tex = rhi::uploadNativeTextureRGBA8(0, w, hgt, d);   // (nearest: keeps pixel art crisp)
     stbi_image_free(d);
     return t.tex;
 }
 
 // Draws a texture at pixel position (top-left x, y) with the textured UI shader.
 inline void drawUITexture(GLuint program, GLuint tex, float x, float y, float w, float h, int fbW, int fbH) {
-    static GLuint vao = 0, vbo = 0;
-    if (vao == 0) {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, 24 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
-        glEnableVertexAttribArray(1);
-    }
+    static rhi::VertexBuffer& quad = *new rhi::VertexBuffer;   // (never freed: it outlives the window's context)
+    if (!quad.valid()) quad.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
     const float x0 = x / fbW * 2.0f - 1.0f, x1 = (x + w) / fbW * 2.0f - 1.0f;
     const float y0 = 1.0f - y / fbH * 2.0f, y1 = 1.0f - (y + h) / fbH * 2.0f;   // y0 = top
     const float v[24] = { x0, y0, 0, 0,  x1, y0, 1, 0,  x1, y1, 1, 1,
                           x0, y0, 0, 0,  x1, y1, 1, 1,  x0, y1, 0, 1 };
-    glUseProgram(program);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glUniform1i(glGetUniformLocation(program, "u_Texture"), 0);
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    glBindVertexArray(0);
+    rhi::useProgram(program);
+    rhi::bindNativeTexture(0, tex);
+    rhi::ProgramView(program).setInt("u_Texture", 0);
+    quad.setData(v, 24, true);
+    quad.drawTriangles();
 }
 
 inline fs::path serversFile() { return settingsFile().parent_path() / "servers.txt"; }
@@ -3978,24 +3935,7 @@ inline void resetKeybinds() {
 #ifndef APIENTRY
 #define APIENTRY
 #endif
-typedef void (APIENTRY* GLDebugProcBS)(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length,
-                                       const GLchar* message, const void* userParam);
-typedef void (APIENTRY* GLDebugMessageCallbackBS)(GLDebugProcBS callback, const void* userParam);
-inline void APIENTRY glErrorReport(GLenum, GLenum type, GLuint id, GLenum, GLsizei, const GLchar* message, const void*) {
-    if (type != 0x824C /* GL_DEBUG_TYPE_ERROR */) return;
-    static std::map<GLuint, int> seen;
-    if (++seen[id] > 3 || seen.size() > 40) return;          // (the first few of each kind)
-    std::cerr << "[GL] " << message << std::endl;
-}
-inline void installGLErrorReporting() {
-    auto cb = reinterpret_cast<GLDebugMessageCallbackBS>(glfwGetProcAddress("glDebugMessageCallback"));
-    if (!cb) cb = reinterpret_cast<GLDebugMessageCallbackBS>(glfwGetProcAddress("glDebugMessageCallbackARB"));
-    if (!cb) return;
-    glEnable(0x92E0);   // GL_DEBUG_OUTPUT
-    glEnable(0x8242);   // GL_DEBUG_OUTPUT_SYNCHRONOUS: reported during the call that failed
-    cb(glErrorReport, nullptr);
-    while (glGetError() != GL_NO_ERROR) {}
-}
+inline void installGLErrorReporting() { rhi::installDriverDiagnostics(); }
 
 // Video settings: value limits, current value, and applying them.
 struct VideoSetting { const char* id; int minV, maxV, step; };
@@ -4003,14 +3943,17 @@ const VideoSetting kVideoSettings[] = {
     { "fov",             30, 110, 5 },
     { "render_distance",  2,  16, 1 },
     { "vsync",            0,   1, 1 },
+    { "renderer",         0,   1, 1 },   // graphics API: 0 = OpenGL, 1 = Vulkan; read at start-up (rhi::chooseApi), so it applies after a restart
     { "main_hand",        0,   1, 1 },   // 0 = right, 1 = left (left-handed players)
     { "view_bobbing",     0,   1, 1 },   // 1 = the camera and hand sway while walking (Minecraft View Bobbing); 0 = steady
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
     { "bloom",            0,   1, 1 },   // bright things glow
+    { "bloom_amount",     0, 200, 10 },  // the player's own multiplier of the glow, percent (100 = as the game set it)
     { "filmic",           0,   1, 1 },   // filmic exposure for Lighting Low/High (a film curve; the eye adjusts)
     { "mirrors",          0,   1, 1 },   // mirror blocks reflect (Mirrors.h); off: plain silvered glass
     { "waving",           0,   1, 1 },   // water, leaves and plants wave (vertex shader); 0 = still
+    { "ambient_occlusion", 0,  1, 1 },   // dark corners where blocks meet, baked into the chunk meshes (ChunkMesh::ambientOcclusion); 0 = flat faces, meshes faster
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
     // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
     { "connected_glass",  0,   1, 1 },   // 1 = glass blocks join their neighbours (no frame between them); 0 = every block framed
@@ -4051,6 +3994,13 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "fov") return static_cast<int>(std::lround(g_FieldOfView));
     if (id == "render_distance") return g_WorldInstance ? g_WorldInstance->renderDistance() : settingInt(id, 10);
     if (id == "vsync") return settingInt(id, 1);
+    if (id == "renderer") {   // (settings.txt may hold the words: renderer = vulkan)
+        const auto it = g_Settings.find(id);
+        if (it == g_Settings.end()) return 0;
+        std::string v = it->second;
+        for (auto& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return (v == "vulkan" || v == "1") ? 1 : 0;
+    }
     if (id == "main_hand") return settingInt(id, 0);
     if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
@@ -4058,9 +4008,11 @@ inline int currentVideoSetting(const std::string& id) {
     // (Off unless the player chose a level: the standard look by default, the realistic one opt-in)
     if (id == "light_quality") return std::clamp(settingInt(id, 0), 0, g_GpuCaps.maxLightQuality);
     if (id == "bloom") return g_GpuCaps.bloom ? std::clamp(settingInt(id, 0), 0, 1) : 0;
+    if (id == "bloom_amount") return std::clamp(settingInt(id, 100), 0, 200);
     if (id == "udp_input") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "mirrors") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "waving") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "ambient_occlusion") return std::clamp(settingInt(id, 1), 0, 1);
     // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
     if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
     if (id == "connected_glass") return std::clamp(settingInt(id, 0), 0, 1);
@@ -4077,13 +4029,21 @@ inline int currentVideoSetting(const std::string& id) {
 inline void applyVideoSetting(const std::string& id, int value) {
     if (id == "fov") g_FieldOfView = static_cast<float>(value);
     else if (id == "render_distance") { if (g_WorldInstance) g_WorldInstance->setRenderDistance(value); }
-    else if (id == "vsync") glfwSwapInterval(value ? 1 : 0);
+    else if (id == "vsync") rhi::setVsync(value != 0);
     else if (id == "brightness") g_LightSettings.playerBrightness = std::clamp(value, 0, 100) / 100.0f;
     else if (id == "light_quality") g_LightQuality = std::clamp(value, 0, g_GpuCaps.maxLightQuality);
     else if (id == "bloom") g_BloomOn = value != 0 && g_GpuCaps.bloom;
+    else if (id == "bloom_amount") g_BloomAmount = std::clamp(value, 0, 200) / 100.0f;
     else if (id == "filmic") g_FilmicOn = value != 0;
     else if (id == "mirrors") g_MirrorsOn = value != 0;
     else if (id == "waving") g_WavingOn = value != 0;
+    else if (id == "ambient_occlusion") {
+        const bool on = value != 0;
+        if (on != ChunkMesh::ambientOcclusion) {
+            ChunkMesh::ambientOcclusion = on;
+            if (g_WorldInstance) g_WorldInstance->markAllDirty();   // every face is shaded again: mesh the world again
+        }
+    }
     else if (id == "water_reflections") g_WaterReflections = value;
     else if (id == "connected_glass") {
         const bool on = value != 0;
@@ -4113,9 +4073,9 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     // Lighting and visual effects are the player's own choice: only a click in their Settings changes them.
     // A game's or server's mods (which run in the player's game too) can't switch them on.
     // (network input opens a port: the player's choice only, too)
-    if ((id == "light_quality" || id == "bloom" || id == "filmic" ||
+    if ((id == "light_quality" || id == "bloom" || id == "bloom_amount" || id == "filmic" ||
          id == "udp_input" || id == "mirrors" || id == "water_reflections" || id == "waving" ||
-         id == "leaves" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
+         id == "renderer" || id == "leaves" || id == "ambient_occlusion" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
         error = "Only the player can change this, in Settings";
         return false;
     }
@@ -4148,12 +4108,17 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
 struct GraphicsPreset { const char* name; std::vector<std::pair<const char*, int>> values; };
 inline const std::vector<GraphicsPreset>& graphicsPresets() {
     static const std::vector<GraphicsPreset> p = {
+        // Low-end: for old laptops and integrated graphics. A short view, no traced lighting ("shadows"),
+        // no baked corner shading (ambient occlusion), no bloom/filmic/reflections, no waving.
+        { "Low-end",  { {"render_distance", 4},  {"leaves", 0}, {"particles", 2}, {"clouds", 0}, {"waving", 0},
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0},
+                        {"ambient_occlusion", 0}, {"connected_glass", 0}, {"max_fps", 60} } },
         { "Fast",     { {"render_distance", 6},  {"leaves", 0}, {"particles", 2}, {"clouds", 1}, {"waving", 0},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
         { "Balanced", { {"render_distance", 10}, {"leaves", 1}, {"particles", 1}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
         { "Fancy",    { {"render_distance", 14}, {"leaves", 1}, {"particles", 0}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1} } },
+                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1}, {"ambient_occlusion", 1} } },
     };
     return p;
 }
@@ -4164,9 +4129,9 @@ inline void applyLowSpecDefaultsOnce() {
     if (g_Settings.count("graphics_defaults")) return;
     g_Settings["graphics_defaults"] = "1";
     if (g_GpuCaps.maxLightQuality > 0) { saveSettings(); return; }
-    const char* ids[] = { "leaves", "particles", "clouds", "render_distance", "waving" };
-    const int vals[]  = { 0,        1,           1,        6,                 0 };
-    for (int i = 0; i < 5; ++i) if (!g_Settings.count(ids[i])) g_Settings[ids[i]] = std::to_string(vals[i]);
+    const char* ids[] = { "leaves", "particles", "clouds", "render_distance", "waving", "ambient_occlusion" };
+    const int vals[]  = { 0,        1,           1,        6,                 0,        0 };
+    for (int i = 0; i < 6; ++i) if (!g_Settings.count(ids[i])) g_Settings[ids[i]] = std::to_string(vals[i]);
     saveSettings();
     std::cout << "[Graphics] this graphics card can't run the Shaders: starting with the light settings (Fast leaves, fewer particles and clouds, view 6)" << std::endl;
 }
@@ -4776,6 +4741,7 @@ layout (location = 5) in float aTintBase;
 layout (location = 6) in float aTintOverlay;
 layout (location = 7) in float aFaceShading;
 layout (location = 8) in vec4 aLight;   // sunlight, red, green, blue (0..1), see Light.h
+layout (location = 9) in float aChunkSlot;   // batched chunks only (ChunkMesh.h, chunkarena): this chunk's row in u_ChunkData; 0 elsewhere
 
 out vec3 TintColor;
 out vec4 VoxelLight;
@@ -4787,6 +4753,7 @@ out float TintOverlay;
 out float LightIntensity;
 out vec3 FragPos;
 out vec3 WorldPos;
+flat out float ChunkFade;     // 1 = fully there; below 1 the chunk is still fading in (dithered away in the fragment shader)
 
 uniform mat4 model;
 uniform mat4 view;
@@ -4796,6 +4763,9 @@ uniform int u_Unlit;
 uniform float u_Time;
 uniform vec4 u_ClipPlane;     // a mirror's reflection: what's behind the glass is cut away (Mirrors.h)
 uniform sampler2D u_AnimTable;   // per texture layer: frames, frame time, fluid, how it waves (TextureAnim.h)
+uniform int u_Batched;           // 1 = the chunk's origin and fade come from u_ChunkData (one draw call for many chunks); 0 = model / u_ChunkFade
+uniform sampler2D u_ChunkData;   // batched drawing: per slot, rgb = the chunk's origin, a = fade
+uniform float u_ChunkFade;
 uniform float u_WaveStrength;    // 0 = everything still (Settings > Shaders > Waving, and everything that isn't the world)
 
 // ---- Waving water, leaves and plants ------------------------------------------------------------------------
@@ -4842,6 +4812,12 @@ void main() {
     TintBase = aTintBase;
     TintOverlay = aTintOverlay;
 
+    ChunkFade = u_ChunkFade;
+    if (u_Batched == 1) {
+        vec4 cd = texelFetch(u_ChunkData, ivec2(int(aChunkSlot + 0.5), 0), 0);
+        pos += cd.xyz;                       // (model is the identity then)
+        ChunkFade = cd.w;
+    }
     WorldPos = (model * vec4(pos, 1.0)).xyz;
 
     if (u_Unlit == 1) {
@@ -4878,6 +4854,7 @@ in float TintOverlay;
 in float LightIntensity;
 in vec3 FragPos;
 in vec3 WorldPos;
+flat in float ChunkFade;   // (from the vertex shader: this chunk's fade-in, per chunk even when many are drawn at once)
 in vec4 VoxelLight;
 
 out vec4 FragColorOut;
@@ -4923,7 +4900,6 @@ uniform vec3  u_FogColor;
 uniform vec3  u_UnderwaterTint;
 uniform float u_UnderwaterAmount;
 uniform float u_WeatherLight;
-uniform float u_ChunkFade;
 uniform int   u_TintPass;         // 1 = stained glass as a colour filter (multiply blending; WorldRenderer::drawTint)
 
 // Block light (Light.h). Chunks carry light per corner; anything else drawn with this shader
@@ -5033,10 +5009,10 @@ void main() {
     vec3 surfN = cross(dFdx(WorldPos), dFdy(WorldPos));
     surfN = dot(surfN, surfN) > 1e-12 ? normalize(surfN) : vec3(0.0, 1.0, 0.0);
 
-    if (u_Unlit == 0 && u_IsGUI == 0 && u_ChunkFade < 1.0) {
+    if (u_Unlit == 0 && u_IsGUI == 0 && ChunkFade < 1.0) {
         // (interleaved gradient noise: no sin(), and an even spread of dither across the screen)
         float threshold = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        if (threshold > u_ChunkFade) discard;
+        if (threshold > ChunkFade) discard;
     }
 
     if (BaseLayer >= 0.0) {
@@ -5641,7 +5617,7 @@ void main() {
 
 inline void framebuffer_size_callback(GLFWwindow* window, int width, int height) {
     if (width == 0 || height == 0) return;
-    glViewport(0, 0, width, height);
+    rhi::setViewportRect(0, 0, width, height);
 }
 
 inline void scroll_callback(GLFWwindow* window, double xoffset, double yoffset) {
@@ -5724,15 +5700,12 @@ inline glm::vec2 uiTextScale(float scale, const Dimensions2D& fb) {
 }
 
 inline void resetUIRenderState() {
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
     uidraw::applyClip();          // ui.push_clip (scissor off when there's no clip)
-    glDepthMask(GL_TRUE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
-    glBindVertexArray(0);
+    rhi::setDepthWrite(true);
+    rhi::setBlend(rhi::Blend::Alpha);
+    rhi::bindNativeTexture(0, 0);
 }
 
 // How far around the spawn the loading screen waits for chunks (generated, meshed and uploaded) before the player
@@ -5753,40 +5726,27 @@ inline int loadingRadius() {
 }
 
 inline void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progress, int width, int height) {
-    static GLuint vao = 0, vbo = 0;
-    if (vao == 0) {
-        glGenVertexArrays(1, &vao);
-        glGenBuffers(1, &vbo);
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
-        glEnableVertexAttribArray(1);
-        glBindVertexArray(0);
-    }
+    static rhi::VertexBuffer& quads = *new rhi::VertexBuffer;   // (never freed: it outlives the window's context)
+    if (!quads.valid()) quads.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
 
     auto quad = [&](float x0, float y0, float x1, float y1, glm::vec4 c) {
         const float v[36] = {
             x0, y0, c.r, c.g, c.b, c.a,  x1, y0, c.r, c.g, c.b, c.a,  x1, y1, c.r, c.g, c.b, c.a,
             x0, y0, c.r, c.g, c.b, c.a,  x1, y1, c.r, c.g, c.b, c.a,  x0, y1, c.r, c.g, c.b, c.a
         };
-        glBindVertexArray(vao);
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_DYNAMIC_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
+        quads.setData(v, 36, true);
+        quads.drawTriangles();
     };
 
-    glUseProgram(uiProgram);
+    rhi::useProgram(uiProgram);
     quad(-1.0f, -1.0f, 1.0f, 1.0f, glm::vec4(0.12f, 0.12f, 0.12f, 1.0f));
     quad(-0.40f, -0.12f, 0.40f, -0.06f, glm::vec4(0.05f, 0.05f, 0.05f, 1.0f));
     const float fillX = -0.40f + 0.80f * glm::clamp(progress, 0.0f, 1.0f);
     quad(-0.40f, -0.12f, fillX, -0.06f, glm::vec4(0.35f, 0.75f, 0.35f, 1.0f));
-    glBindVertexArray(0);
 
     if (g_FontRenderer) {
         const Dimensions2D screen{width, height};
-        glUseProgram(fontProgram);
+        rhi::useProgram(fontProgram);
         g_FontRenderer->renderText(fontProgram, "Loading world...",
                                    width * 0.5f - 120.0f, height * 0.5f + 60.0f,
                                    1.2f, 1.2f, glm::vec4(1.0f), screen);
@@ -5816,10 +5776,13 @@ inline void drawLoadingScreen(GLuint uiProgram, GLuint fontProgram, float progre
 inline void resetForReload() {
     std::cout << "[Mods] Reloading for '" << g_Reload.world << "' (game " << g_Reload.game << ")" << std::endl;
     std::cout << "[ReloadDiag] resetForReload gen=" << g_SessionGeneration << " world='" << g_ActiveWorldName << "'" << std::endl; std::cout.flush();
+    g_PlayerPhysics = PlayerPhysicsParams{};   // the next world starts with the engine's own movement numbers until its Lua sets them
     ++g_SessionGeneration;
     g_Spotlights.clear();                // (mods' spotlights go with the mods)
     g_BloomStrength = 0.6f;              // (and a game's bloom tuning)
+    g_BloomParams = BloomParams{};
     g_SunShaftStrength = 0.5f;
+    g_SunShaftParams = SunShaftParams{};   // (a game's sun-shaft look)
     g_BloomThreshold = 0.75f;
     g_Voxels.clear();
     VoxelVolume::invalidateOpacity();
@@ -5832,18 +5795,18 @@ inline void resetForReload() {
 
     std::cout << "[ReloadDiag] resetForReload cleared block/fluid/light/cave" << std::endl; std::cout.flush();
     // Textures: the block texture array and every picture loaded by name
-    if (g_TextureArrayID) { glDeleteTextures(1, &g_TextureArrayID); g_TextureArrayID = 0; }
+    rhi::deleteNativeTextureArray(g_TextureArrayID);
     layerAnimations().clear(); layerFluids().clear(); layerWaves().clear();          // (the layers are given out again)
     layerAnimationsChanged() = true;
     g_NextTextureLayer = 0;
     g_LayerSources.clear();
     g_ConnectedBase.clear();
     g_BlockModelCache = BlockModelCacheT{};   // (before the pictures go: the models hold them)
-    for (const auto& [tex, src] : g_StandardTextureSources) { GLuint t = tex; glDeleteTextures(1, &t); }
+    for (const auto& [tex, src] : g_StandardTextureSources) { unsigned int t = tex; rhi::deleteNativeTexture(t); }
     g_StandardTextureSources.clear();
     g_TextureIndex.clear();
     g_TextureIndexRoots.clear();
-    if (g_CrackTexture) { glDeleteTextures(1, &g_CrackTexture); g_CrackTexture = 0; }
+    rhi::deleteNativeTexture(g_CrackTexture);
     g_CrackStages = 10;
 
     // Which mods ran, and what they set
@@ -5881,8 +5844,7 @@ inline void resetForReload() {
     g_LightSettings = LightSettings{};
     g_Aurora = AuroraState{};            // (mods set it again)
     g_SkyLook = SkyLook{};
-    for (SkyLayer& l : g_SkyLayers) if (l.tex) { GLuint g = l.tex; glDeleteTextures(1, &g); }
-    g_SkyLayers.clear();
+    g_SkyLayers.clear();   // (each layer's picture frees itself)
     g_HeldLight = HeldLight{};
     g_Fog = FogSettings{};
     g_Underwater = UnderwaterSettings{};

@@ -1,12 +1,13 @@
 #pragma once
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <vector>
 #include <string>
 
 struct HotbarSlot {
-    BlockId blockId = 0;
+    BlockId blockId = 0;
+
     int count = 0;
     std::string meta;   // the stack's data (a tool's wear...): text without spaces
 };
@@ -47,10 +48,9 @@ public:
     std::vector<HotbarSlot> slots;
 
 private:
-    GLuint slotVAO = 0, slotVBO = 0;
-    GLuint iconVAO = 0, iconVBO = 0;
+    rhi::VertexBuffer m_icons;
     unsigned int iconVertexCount = 0;
-    GLuint glintVAO = 0, glintVBO = 0;      // the icons that shimmer (ItemGlint.h), drawn after the others
+    rhi::VertexBuffer m_glints;             // the icons that shimmer (ItemGlint.h), drawn after the others
     unsigned int glintVertexCount = 0;
 
     float creativeX = 0, creativeY = 0, creativeW = 0, creativeH = 0;

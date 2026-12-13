@@ -1,5 +1,5 @@
 #include "GpuCheck.h"
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -8,16 +8,6 @@
 #include <vector>
 
 namespace {
-
-GLuint compile(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) { glDeleteShader(s); return 0; }
-    return s;
-}
 
 const char* kVS = R"(
 #version 330 core
@@ -65,76 +55,45 @@ bool isSoftware(const std::string& r) {
 // The test, in ms for one 1920x1080 frame; < 0 if it couldn't run
 float runTest() {
     const int W = 960, H = 540;
-    GLint prevFbo = 0, prevProg = 0, prevVp[4];
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-    glGetIntegerv(GL_VIEWPORT, prevVp);
+    rhi::StateScope scope;   // (the program, viewport, state and render target come back afterwards)
 
     // a volume of faint "blocks", so rays never stop early
     std::vector<uint8_t> cells(128 * 128 * 128);
     uint32_t seed = 12345;
     for (auto& c : cells) { seed = seed * 1664525u + 1013904223u; c = static_cast<uint8_t>((seed >> 24) & 3); }
-    GLuint vol = 0, tex = 0, fbo = 0, vao = 0;
-    glGenTextures(1, &vol);
-    glBindTexture(GL_TEXTURE_3D, vol);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, 128, 128, 128, 0, GL_RED, GL_UNSIGNED_BYTE, cells.data());
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glGenFramebuffers(1, &fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    rhi::Texture3D vol;
+    vol.allocateR8(128, 128, 128, cells.data());
+    rhi::Texture2D target;
+    target.allocate(W, H, rhi::Format::RGBA8, rhi::Filter::Nearest);
+    rhi::RenderTarget rt;
+    rt.setColor(target);
     float ms = -1.0f;
-    const GLuint vs = compile(GL_VERTEX_SHADER, kVS), fs = compile(GL_FRAGMENT_SHADER, kFS);
-    GLuint prog = 0;
-    if (vs && fs && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        prog = glCreateProgram();
-        glAttachShader(prog, vs);
-        glAttachShader(prog, fs);
-        glLinkProgram(prog);
-        GLint ok = 0;
-        glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-        if (ok) {
-            glGenVertexArrays(1, &vao);
-            glBindVertexArray(vao);
-            glUseProgram(prog);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_3D, vol);
-            glUniform1i(glGetUniformLocation(prog, "vol"), 0);
-            glViewport(0, 0, W, H);
-            glDisable(GL_DEPTH_TEST);
-            glDisable(GL_BLEND);
-            glDrawArrays(GL_TRIANGLES, 0, 3);          // warm up (compiling, uploads)
-            glFinish();
-            // Timed on the CPU around glFinish (waits for the GPU to finish): works with every
-            // driver and GL loader, NVIDIA, AMD or Intel alike. The best of three.
-            float best = 1e9f;
-            for (int run = 0; run < 3; ++run) {
-                const auto t0 = std::chrono::steady_clock::now();
-                glDrawArrays(GL_TRIANGLES, 0, 3);
-                glFinish();
-                const auto t1 = std::chrono::steady_clock::now();
-                best = std::min(best, std::chrono::duration<float, std::milli>(t1 - t0).count());
-            }
-            ms = best * (1920.0f * 1080.0f) / (static_cast<float>(W) * H);
-            glBindVertexArray(0);
-            glDeleteVertexArrays(1, &vao);
+    rhi::Program prog;
+    if (prog.create("GPU check", kVS, kFS)) {
+        rhi::FullscreenPass pass;
+        rt.bind();
+        prog.use();
+        vol.bind(0);
+        prog.setInt("vol", 0);
+        rhi::setDepthTest(false);
+        rhi::setBlend(rhi::Blend::None);
+        pass.begin();
+        pass.draw();                                // warm up (compiling, uploads)
+        rhi::waitForGpu();
+        // Timed on the CPU around the wait for the GPU to finish: works with every driver, NVIDIA, AMD or Intel alike.
+        // The best of three.
+        float best = 1e9f;
+        for (int run = 0; run < 3; ++run) {
+            const auto t0 = std::chrono::steady_clock::now();
+            pass.draw();
+            rhi::waitForGpu();
+            const auto t1 = std::chrono::steady_clock::now();
+            best = std::min(best, std::chrono::duration<float, std::milli>(t1 - t0).count());
         }
+        ms = best * (1920.0f * 1080.0f) / (static_cast<float>(W) * H);
+        pass.end();
     }
-    if (prog) glDeleteProgram(prog);
-    if (vs) glDeleteShader(vs);
-    if (fs) glDeleteShader(fs);
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFbo));
-    glDeleteFramebuffers(1, &fbo);
-    glDeleteTextures(1, &tex);
-    glDeleteTextures(1, &vol);
-    glUseProgram(static_cast<GLuint>(prevProg));
-    glViewport(prevVp[0], prevVp[1], prevVp[2], prevVp[3]);
-    glEnable(GL_DEPTH_TEST);
+    scope.restoreViewport();
     return ms;
 }
 
@@ -142,15 +101,19 @@ float runTest() {
 
 GpuCaps detectGpuCaps(bool skipTest) {
     GpuCaps c;
-    const GLubyte* r = glGetString(GL_RENDERER);
-    c.renderer = r ? reinterpret_cast<const char*>(r) : "unknown";
+    const std::string r = rhi::driverRenderer();
+    c.renderer = r.empty() ? "unknown" : r;
     c.software = isSoftware(c.renderer);
     if (skipTest) {
         std::cout << "[GPU] " << c.renderer << ": check skipped (gpu_check = off) - every setting allowed" << std::endl;
         return c;
     }
-    GLint max3d = 0;
-    glGetIntegerv(GL_MAX_3D_TEXTURE_SIZE, &max3d);
+    if (rhi::vulkan()) {   // the timing test is an OpenGL shader with no Vulkan version yet: do not misreport that as "card too slow"
+        if (isSoftware(c.renderer)) { c.software = true; c.maxLightQuality = 0; c.bloom = false; c.lightReason = c.bloomReason = "Not available: no graphics card driver (software rendering)"; }
+        std::cout << "[GPU] " << c.renderer << " (Vulkan): timing test not available yet - " << (c.software ? "software driver, lighting and bloom off" : "every setting allowed") << std::endl;
+        return c;
+    }
+    const int max3d = rhi::maxTexture3DSize();
     if (c.software) {
         c.maxLightQuality = 0;
         c.bloom = false;

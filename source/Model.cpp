@@ -35,15 +35,11 @@ glm::mat4 eulerMatrix(const glm::vec3& deg) {
 }
 
 // 1x1 white texture for models without one
-GLuint whiteTexture() {
-    static GLuint tex = 0;
+unsigned int whiteTexture() {
+    static unsigned int tex = 0;
     if (tex == 0) {
         const unsigned char white[4] = { 255, 255, 255, 255 };
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        tex = rhi::createNativeTextureRGBA8(1, 1, white, rhi::Filter::Nearest, rhi::Wrap::Clamp);
     }
     return tex;
 }
@@ -74,33 +70,13 @@ Mesh::Mesh(const std::vector<ModelVertex>& vertices) {
         center = (lo + hi) * 0.5f;
     }
 
-    glGenVertexArrays(1, &VAO);
-    glGenBuffers(1, &VBO);
-
-    glBindVertexArray(VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(ModelVertex), vertices.data(), GL_STATIC_DRAW);
-
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, position));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, normal));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(ModelVertex), (void*)offsetof(ModelVertex, texCoords));
-    glEnableVertexAttribArray(2);
-
-    glBindVertexArray(0);
-}
-
-Mesh::~Mesh() {
-    if (VBO) glDeleteBuffers(1, &VBO);
-    if (VAO) glDeleteVertexArrays(1, &VAO);
+    buffer.setLayout(8, { {0, 3, 0}, {1, 3, 3}, {2, 2, 6} });
+    buffer.setData(reinterpret_cast<const float*>(vertices.data()), vertices.size() * 8);
 }
 
 void Mesh::draw() const {
-    if (VAO == 0 || vertexCount == 0) return;
-    glBindVertexArray(VAO);
-    glDrawArrays(GL_TRIANGLES, 0, vertexCount);
-    glBindVertexArray(0);
+    if (vertexCount == 0 || !buffer.valid()) return;
+    buffer.drawTriangles(0, vertexCount);
 }
 
 // ===========================================================================
@@ -144,10 +120,10 @@ void AnimatedModel::loadFromFile(const std::string& filepath) {
 
 AnimatedModel::~AnimatedModel() {
     for (const ModelTexture& t : textures)
-        if (t.owned && t.id) glDeleteTextures(1, &t.id);
+        if (t.owned && t.id) { unsigned int id = t.id; rhi::deleteNativeTexture(id); }
 }
 
-GLuint AnimatedModel::textureFor(int index) const {
+unsigned int AnimatedModel::textureFor(int index) const {
     if (index > 0 && index < static_cast<int>(textures.size()) && textures[index].id) return textures[index].id;
     return texture != 0 ? texture : 0;
 }
@@ -159,23 +135,23 @@ std::shared_ptr<Bone> AnimatedModel::getBone(const std::string& name) {
 
 // What a draw of some bones changes (worn armour): another picture, only some bones, and where the mesh-centre uniform is
 struct DrawOpts {
-    GLuint tex = 0;                              // 0 = each mesh's own picture
-    GLint centerLoc = -1;                        // the shader's u_MeshCenter (-1: not growing)
+    unsigned int tex = 0;                        // 0 = each mesh's own picture
+    rhi::Uniform centerLoc;                      // the shader's u_MeshCenter (invalid: not growing)
     const std::set<std::string>* only = nullptr; // null = every bone
 };
 
 // `bound`: the texture bound now (meshes using another of the model's textures switch it)
-static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<Bone>& bone, GLint modelLoc,
-                              const glm::mat4& parentMatrix, GLuint& bound, const DrawOpts* opts = nullptr) {
+static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<Bone>& bone, const rhi::Uniform& modelLoc,
+                              const glm::mat4& parentMatrix, unsigned int& bound, const DrawOpts* opts = nullptr) {
     const glm::mat4 globalMatrix = parentMatrix * bone->getLocalTransform();
 
     if (!bone->meshes.empty() && (!opts || !opts->only || opts->only->count(bone->name))) {
-        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(globalMatrix));
+        modelLoc.setMat4(glm::value_ptr(globalMatrix));
         for (const auto& m : bone->meshes) {
-            GLuint tex = (opts && opts->tex) ? opts->tex : model.textureFor(m->textureIndex);
+            unsigned int tex = (opts && opts->tex) ? opts->tex : model.textureFor(m->textureIndex);
             if (tex == 0) tex = whiteTexture();
-            if (tex != bound) { glBindTexture(GL_TEXTURE_2D, tex); bound = tex; }
-            if (opts && opts->centerLoc >= 0) glUniform3fv(opts->centerLoc, 1, glm::value_ptr(m->center));
+            if (tex != bound) { rhi::bindNativeTexture(0, tex); bound = tex; }
+            if (opts && opts->centerLoc.valid()) opts->centerLoc.setVec3(m->center.x, m->center.y, m->center.z);
             m->draw();
         }
     }
@@ -185,45 +161,44 @@ static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<
 }
 
 // Some of the bones, in the pose they have now, with another picture and every part `inflate` blocks bigger (worn armour)
-void AnimatedModel::drawBones(GLuint shaderProgram, const glm::mat4& worldTransform, const std::set<std::string>& names,
-                              GLuint tex, float inflate) const {
+void AnimatedModel::drawBones(unsigned int shaderProgramId, const glm::mat4& worldTransform, const std::set<std::string>& names,
+                              unsigned int tex, float inflate) const {
     if (!loaded || tex == 0 || names.empty()) return;
-    glUseProgram(shaderProgram);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    const GLint texLoc = glGetUniformLocation(shaderProgram, "texture_diffuse1");
-    if (texLoc >= 0) glUniform1i(texLoc, 0);
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-    const GLint inflateLoc = glGetUniformLocation(shaderProgram, "u_Inflate");
-    if (inflateLoc >= 0) glUniform1f(inflateLoc, inflate);
+    const rhi::ProgramView program(shaderProgramId);
+    program.use();
+    rhi::bindNativeTexture(0, tex);
+    const rhi::Uniform texLoc = program.find("texture_diffuse1");
+    if (texLoc.valid()) texLoc.setInt(0);
+    const rhi::Uniform modelLoc = program.find("model");
+    const rhi::Uniform inflateLoc = program.find("u_Inflate");
+    if (inflateLoc.valid()) inflateLoc.setFloat(inflate);
     DrawOpts opts;
     opts.tex = tex;
     opts.only = &names;
-    opts.centerLoc = inflateLoc >= 0 ? glGetUniformLocation(shaderProgram, "u_MeshCenter") : -1;
+    if (inflateLoc.valid()) opts.centerLoc = program.find("u_MeshCenter");
     glm::mat4 root = glm::scale(worldTransform, glm::vec3(scale));
     const bool mirror = !isB3D;      // (as draw(): Bedrock models store X mirrored)
-    GLint frontWas = GL_CCW;
-    glGetIntegerv(GL_FRONT_FACE, &frontWas);
+    const rhi::CullState cullWas = rhi::saveCull();
     if (mirror) {
         root = glm::scale(root, glm::vec3(-1.0f, 1.0f, 1.0f));
-        glFrontFace(frontWas == GL_CW ? GL_CCW : GL_CW);
+        rhi::setFrontFaceClockwise(!cullWas.clockwiseFront);
     }
-    GLuint bound = tex;
+    unsigned int bound = tex;
     for (const auto& rootBone : rootBones) drawBoneRecursive(*this, rootBone, modelLoc, root, bound, &opts);
-    if (mirror) glFrontFace(static_cast<GLenum>(frontWas));
-    if (inflateLoc >= 0) glUniform1f(inflateLoc, 0.0f);
+    if (mirror) rhi::setFrontFaceClockwise(cullWas.clockwiseFront);
+    if (inflateLoc.valid()) inflateLoc.setFloat(0.0f);
 }
 
-void AnimatedModel::draw(GLuint shaderProgram, const glm::mat4& worldTransform) const {
+void AnimatedModel::draw(unsigned int shaderProgramId, const glm::mat4& worldTransform) const {
     if (!loaded) return;
 
-    glUseProgram(shaderProgram);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture != 0 ? texture : whiteTexture());
-    const GLint texLoc = glGetUniformLocation(shaderProgram, "texture_diffuse1");
-    if (texLoc >= 0) glUniform1i(texLoc, 0);
+    const rhi::ProgramView program(shaderProgramId);
+    program.use();
+    rhi::bindNativeTexture(0, texture != 0 ? texture : whiteTexture());
+    const rhi::Uniform texLoc = program.find("texture_diffuse1");
+    if (texLoc.valid()) texLoc.setInt(0);
 
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
+    const rhi::Uniform modelLoc = program.find("model");
     glm::mat4 root = glm::scale(worldTransform, glm::vec3(scale));
     // Bedrock / Blockbench models store X mirrored (Blockbench flips it back when it shows them):
     // without flipping it here too, the whole model came out as its mirror image - the right
@@ -232,17 +207,16 @@ void AnimatedModel::draw(GLuint shaderProgram, const glm::mat4& worldTransform) 
     // (swapped from whatever it is now: drawn in a mirror's reflection (Mirrors.h) the rule is
     // already turned round, and setting it outright showed the inside of the model's far side)
     const bool mirror = !isB3D;
-    GLint frontWas = GL_CCW;
-    glGetIntegerv(GL_FRONT_FACE, &frontWas);
+    const rhi::CullState cullWas = rhi::saveCull();
     if (mirror) {
         root = glm::scale(root, glm::vec3(-1.0f, 1.0f, 1.0f));
-        glFrontFace(frontWas == GL_CW ? GL_CCW : GL_CW);
+        rhi::setFrontFaceClockwise(!cullWas.clockwiseFront);
     }
-    GLuint bound = texture != 0 ? texture : whiteTexture();
+    unsigned int bound = texture != 0 ? texture : whiteTexture();
     for (const auto& rootBone : rootBones) {
         drawBoneRecursive(*this, rootBone, modelLoc, root, bound);
     }
-    if (mirror) glFrontFace(static_cast<GLenum>(frontWas));
+    if (mirror) rhi::setFrontFaceClockwise(cullWas.clockwiseFront);
 }
 
 // ===========================================================================
@@ -660,7 +634,7 @@ bool decodeBase64(const std::string& in, size_t from, std::vector<unsigned char>
 }
 
 // A texture from a "data:image/png;base64,..." source, or 0 (with `why` set)
-GLuint textureFromDataUrl(const std::string& src, std::string& why) {
+unsigned int textureFromDataUrl(const std::string& src, std::string& why) {
     const std::string prefix = "data:image/png;base64,";
     if (src.compare(0, prefix.size(), prefix) != 0) { why = "not a PNG picture"; return 0; }
     std::vector<unsigned char> png;
@@ -676,16 +650,8 @@ GLuint textureFromDataUrl(const std::string& src, std::string& why) {
     stbi_set_flip_vertically_on_load(false);
     unsigned char* px = stbi_load_from_memory(png.data(), static_cast<int>(png.size()), &w, &h, &n, 4);
     if (!px) { why = "its data is damaged"; return 0; }
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);   // pixel art stays crisp
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    // pixel art stays crisp: nearest filtering
+    unsigned int tex = rhi::createNativeTextureRGBA8(w, h, px, rhi::Filter::Nearest, rhi::Wrap::Clamp);
     stbi_image_free(px);
     return tex;
 }
@@ -1287,7 +1253,7 @@ bool AnimatedModel::boneMatrix(const std::string& name, const glm::mat4& world, 
     return false;
 }
 
-bool AnimatedModel::drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world, GLuint tex, float inflate) {
+bool AnimatedModel::drawBone(unsigned int shaderProgramId, const std::string& name, const glm::mat4& world, unsigned int tex, float inflate) {
     if (!loaded) return false;
     auto bone = getBone(name);
     if (!bone) return false;
@@ -1316,28 +1282,28 @@ bool AnimatedModel::drawBone(GLuint shaderProgram, const std::string& name, cons
         for (auto& c : b->children) stack.push_back(c.get());
     }
 
-    glUseProgram(shaderProgram);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture != 0 ? texture : whiteTexture());
-    const GLint texLoc = glGetUniformLocation(shaderProgram, "texture_diffuse1");
-    if (texLoc >= 0) glUniform1i(texLoc, 0);
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
+    const rhi::ProgramView program(shaderProgramId);
+    program.use();
+    rhi::bindNativeTexture(0, texture != 0 ? texture : whiteTexture());
+    const rhi::Uniform texLoc = program.find("texture_diffuse1");
+    if (texLoc.valid()) texLoc.setInt(0);
+    const rhi::Uniform modelLoc = program.find("model");
     // Recentre only the selected bone: cancel its own rest position and pivot so its pivot point
     // (the shoulder, for an arm) lands at the origin of `world`. Bones under it keep their rest
     // positions, so the subtree keeps its shape.
     const glm::mat4 root = glm::translate(glm::scale(world, glm::vec3(scale)), -(bone->pivot + bone->restPosition));
-    GLuint bound = texture != 0 ? texture : whiteTexture();
+    unsigned int bound = texture != 0 ? texture : whiteTexture();
     DrawOpts opts;
-    GLint inflateLoc = -1;
+    rhi::Uniform inflateLoc;
     if (tex != 0) {                         // worn armour on this arm: its picture, a little bigger
-        opts.tex = tex; opts.centerLoc = -1;
-        inflateLoc = glGetUniformLocation(shaderProgram, "u_Inflate");
-        if (inflateLoc >= 0 && inflate != 0.0f) { glUniform1f(inflateLoc, inflate); opts.centerLoc = glGetUniformLocation(shaderProgram, "u_MeshCenter"); }
-        glBindTexture(GL_TEXTURE_2D, tex);
+        opts.tex = tex;
+        inflateLoc = program.find("u_Inflate");
+        if (inflateLoc.valid() && inflate != 0.0f) { inflateLoc.setFloat(inflate); opts.centerLoc = program.find("u_MeshCenter"); }
+        rhi::bindNativeTexture(0, tex);
         bound = tex;
     }
     drawBoneRecursive(*this, bone, modelLoc, root, bound, tex != 0 ? &opts : nullptr);
-    if (inflateLoc >= 0) glUniform1f(inflateLoc, 0.0f);
+    if (inflateLoc.valid()) inflateLoc.setFloat(0.0f);
 
     for (const Saved& sv : saved) { sv.b->rotation = sv.r; sv.b->position = sv.p; sv.b->animScale = sv.s; }
     return true;

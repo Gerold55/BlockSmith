@@ -5,9 +5,61 @@
 #include "DoorShape.h"
 #include "BlockShape.h"
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <algorithm>
 
 // Moved here from Player::update unchanged, so singleplayer movement feels exactly the same.
 PhysicsMul g_LocalPhysics;
+PlayerPhysicsParams g_PlayerPhysics;
+
+const std::vector<PlayerPhysicsField>& playerPhysicsFields() {
+    static const std::vector<PlayerPhysicsField> f = {
+        { "walk", &PlayerPhysicsParams::walk, 0.0f, 50.0f },           { "sprint", &PlayerPhysicsParams::sprint, 0.0f, 80.0f },
+        { "sneak", &PlayerPhysicsParams::sneak, 0.0f, 50.0f },         { "fly", &PlayerPhysicsParams::fly, 0.0f, 100.0f },
+        { "fly_sprint", &PlayerPhysicsParams::flySprint, 0.0f, 150.0f }, { "fly_vertical", &PlayerPhysicsParams::flyVertical, 0.0f, 60.0f },
+        { "fly_glide", &PlayerPhysicsParams::flyGlide, 0.5f, 100.0f }, { "jump", &PlayerPhysicsParams::jump, 0.0f, 40.0f },
+        { "gravity", &PlayerPhysicsParams::gravity, -100.0f, 100.0f }, { "water_gravity", &PlayerPhysicsParams::waterGravity, -50.0f, 50.0f },
+        { "water_drag", &PlayerPhysicsParams::waterDrag, 0.0f, 1.0f }, { "swim_up", &PlayerPhysicsParams::swimUp, 0.0f, 30.0f },
+        { "swim_down", &PlayerPhysicsParams::swimDown, 0.0f, 30.0f },  { "surface_kick", &PlayerPhysicsParams::surfaceKick, 0.0f, 30.0f },
+        { "step_height", &PlayerPhysicsParams::stepHeight, 0.0f, 1.25f },
+    };
+    return f;
+}
+void PlayerPhysicsParams::sanitize() {
+    for (const auto& f : playerPhysicsFields()) {
+        float& v = this->*f.member;
+        if (!std::isfinite(v)) v = PlayerPhysicsParams{}.*f.member;
+        v = std::min(std::max(v, f.lo), f.hi);
+    }
+}
+std::string PlayerPhysicsParams::encode() const {
+    std::string out;
+    for (const auto& f : playerPhysicsFields()) {
+        char buf[48]; std::snprintf(buf, sizeof buf, "%s=%.4f;", f.name, this->*f.member); out += buf;
+    }
+    return out;
+}
+bool PlayerPhysicsParams::decode(const std::string& text) {
+    PlayerPhysicsParams p;
+    bool any = false;
+    size_t i = 0;
+    while (i < text.size()) {
+        const size_t semi = text.find(';', i), end = semi == std::string::npos ? text.size() : semi;
+        const std::string item = text.substr(i, end - i);
+        const size_t eq = item.find('=');
+        if (eq != std::string::npos) {
+            const std::string key = item.substr(0, eq);
+            char* stop = nullptr; const float v = std::strtof(item.c_str() + eq + 1, &stop);
+            for (const auto& f : playerPhysicsFields()) if (key == f.name && stop != item.c_str() + eq + 1) { p.*f.member = v; any = true; }
+        }
+        i = end + 1;
+    }
+    if (!any) return false;
+    p.sanitize();
+    *this = p;
+    return true;
+}
 
 void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, const World& world) {
     if (deltaTime > kMaxMoveStep) deltaTime = kMaxMoveStep;
@@ -18,7 +70,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
     // --- 1. CHECK IF PLAYER IS SUBMERGED IN A SWIMMABLE FLUID (water, lava, modded) ---
     bool inWater = false;
-    float swimSpeed = 2.2f;
+    float swimSpeed = 2.2f;   // (a fluid's own swim_speed replaces this)
+    const PlayerPhysicsParams& pp = g_PlayerPhysics;
     int headX = static_cast<int>(std::floor(position.x));
     int headY = static_cast<int>(std::floor(position.y + 1.0f));
     int headZ = static_cast<int>(std::floor(position.z));
@@ -67,13 +120,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     if (keyRight)   moveDir += right;
     if (keyLeft)    moveDir -= right;
 
-    float speed = inWater ? swimSpeed : 4.3f;
+    float speed = inWater ? swimSpeed : pp.walk;
     if (flying) {
-        speed = keySprint ? 21.6f : 10.9f;  // Minecraft's flying speeds (blocks per second)
+        speed = keySprint ? pp.flySprint : pp.fly;  // Minecraft's flying speeds (blocks per second)
     } else if (!inWater && keySneak) {
-        speed = 1.3f;                       // sneaking: slow walk
+        speed = pp.sneak;                   // sneaking: slow walk
     } else if (!inWater && keySprint) {
-        speed = 7.0f;
+        speed = pp.sprint;
     }
     speed *= std::clamp(state.phys.speed, 0.0f, 10.0f);
 
@@ -83,8 +136,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
     if (flying) {
         // Flying glides: speed builds up and dies away quickly instead of snapping
-        const float k = 1.0f - std::exp(-12.0f * deltaTime);
-        const glm::vec3 target(moveDir.x * speed, (keyJump ? 7.5f : 0.0f) - (keySneak ? 7.5f : 0.0f), moveDir.z * speed);
+        const float k = 1.0f - std::exp(-pp.flyGlide * deltaTime);
+        const glm::vec3 target(moveDir.x * speed, (keyJump ? pp.flyVertical : 0.0f) - (keySneak ? pp.flyVertical : 0.0f), moveDir.z * speed);
         velocity += (target - velocity) * k;
     } else {
         velocity.x = moveDir.x * speed;
@@ -95,28 +148,28 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     if (flying) {
         // no gravity: up and down come from Jump and Sneak above
     } else if (inWater) {
-        float waterGravity = -4.0f;
+        float waterGravity = -pp.waterGravity;
         velocity.y += waterGravity * deltaTime;
-        velocity.y *= 0.85f;
+        velocity.y *= pp.waterDrag;
 
         if (keyJump) {
-            velocity.y = 4.0f;              // swim up
+            velocity.y = pp.swimUp;             // swim up
         } else if (keySneak) {
-            velocity.y = -3.0f;             // swim down
+            velocity.y = -pp.swimDown;          // swim down
         }
     } else {
-        float gravity = -22.0f * world.dimensionType().gravity * std::clamp(state.phys.gravity, -2.0f, 4.0f);   // (a dimension's own gravity)
+        float gravity = -pp.gravity * world.dimensionType().gravity * std::clamp(state.phys.gravity, -2.0f, 4.0f);   // (a dimension's own gravity)
         if (!grounded) {
             velocity.y += gravity * deltaTime;
         }
 
         if (keyJump && grounded) {
-            velocity.y = 8.0f * std::clamp(state.phys.jump, 0.0f, 4.0f);
+            velocity.y = pp.jump * std::clamp(state.phys.jump, 0.0f, 4.0f);
             grounded = false;
         } else if (keyJump && legsInFluid) {
             // At the surface: a strong kick that climbs out of the water onto a ledge (like Minecraft), instead of
             // sinking back because the player isn't "on the ground"
-            velocity.y = 6.5f;
+            velocity.y = pp.surfaceKick;
             grounded = false;
         }
     }
@@ -318,7 +371,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     const glm::vec3 startPos = position, startVel = velocity;
     moveHorizontal();
     if (grounded && !flying && (stopX || stopZ)) {
-        constexpr float kStepHeight = 0.6f;
+        const float kStepHeight = pp.stepHeight;
         const glm::vec3 flatPos = position, flatVel = velocity;
         const bool flatStopX = stopX, flatStopZ = stopZ;
         position = startPos;

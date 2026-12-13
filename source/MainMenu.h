@@ -1,7 +1,7 @@
 #ifndef MAIN_MENU_H
 #define MAIN_MENU_H
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -83,17 +83,15 @@ private:
     bool updateRequired = false;
     glm::vec4 updateRect{0.0f};          // where it was drawn (pixels: x, y, w, h)
     double lastMouseX = -1.0, lastMouseY = -1.0;
-    GLuint vao = 0;
-    GLuint vbo = 0;
-    GLuint headerVAO = 0;
-    GLuint headerVBO = 0;
-    GLuint iconVAO = 0;
-    GLuint iconVBO = 0;
-    GLuint buttonVAO = 0;
-    GLuint buttonVBO = 0;
+    rhi::VertexBuffer m_quads;      // the menu's coloured quads (x, y, r, g, b, a in clip space)
+    bool m_quadsReady = false;
+    rhi::VertexBuffer m_header;     // the title picture
+    rhi::VertexBuffer m_icon;       // one game icon
+    rhi::VertexBuffer m_button;     // a button picture's 9 slices
+    rhi::VertexBuffer m_panorama;   // one face of the panorama cube
+    rhi::Program m_panoramaProgram;
     void renderButtonImages(GLuint texturedUIShader, int screenWidth, int screenHeight);
     void renderPanorama(const SubgameInfo& game, int screenWidth, int screenHeight);
-    GLuint panoramaProgram = 0, panoramaVAO = 0, panoramaVBO = 0;
     // Places the buttons for this window size (in pixels, so they stay a usable size in small
     // windows instead of shrinking with them)
     void layout(int screenWidth, int screenHeight);
@@ -116,7 +114,7 @@ private:
     glm::vec4 arrowLeft{0.0f}, arrowRight{0.0f};   // x, y, w, h; w = 0 when there are no arrows
     int hoveredArrow = 0;                   // -1 left, 1 right
     int hoveredGame = -1;
-    GLuint overlayVAO = 0, overlayVBO = 0;  // drawn over the game icons (dimming the others)
+    rhi::VertexBuffer m_overlay;            // drawn over the game icons (dimming the others)
     int overlayCount = 0;
 
     // The logo's place (pixels from the top left), worked out by layout()

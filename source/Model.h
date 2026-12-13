@@ -3,7 +3,7 @@
 // file Blockbench saves, with its textures and animations inside) and Blitz3D .b3d meshes (the
 // format Luanti mods use). Bones can be posed from Lua with set_rotation / set_position.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <map>
@@ -21,14 +21,13 @@ struct ModelVertex {
 class Mesh {
 public:
     explicit Mesh(const std::vector<ModelVertex>& vertices);
-    ~Mesh();
+    ~Mesh() = default;
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
 
     void draw() const;
 
-    GLuint VAO = 0;
-    GLuint VBO = 0;
+    rhi::VertexBuffer buffer;   // position, normal, uv (8 floats a vertex)
     int vertexCount = 0;
     glm::vec3 center{0.0f};   // the middle of the box around its vertices (worn shells grow away from it)
     int textureIndex = 0;   // which of the model's textures (AnimatedModel::textures); 0 = the main one
@@ -66,7 +65,7 @@ struct Bone {
 // the file name to look for when it isn't embedded.
 struct ModelTexture {
     std::string name;
-    GLuint id = 0;          // 0 = not loaded (yet): the model's main texture is used instead
+    unsigned int id = 0;          // 0 = not loaded (yet): the model's main texture is used instead
     bool owned = false;     // made from the file's embedded picture: deleted with the model
 };
 
@@ -87,18 +86,18 @@ public:
     void loadFromBBModel(const std::string& filepath);
 
     std::shared_ptr<Bone> getBone(const std::string& name);
-    void draw(GLuint shaderProgram, const glm::mat4& worldTransform) const;
+    void draw(unsigned int shaderProgram, const glm::mat4& worldTransform) const;
 
     bool loaded = false;
     bool isB3D = false;
     float scale = 1.0f;          // b3d models use 10 units per block, so they default to 0.1
-    GLuint texture = 0;          // 0 = plain white. The main texture: meshes using texture 0
+    unsigned int texture = 0;          // 0 = plain white. The main texture: meshes using texture 0
     std::string textureHint;     // texture file named inside the model (b3d TEXS chunk, a .bbmodel's
                                  // first texture when it isn't embedded)
     // A .bbmodel's textures, in the file's order (texture 0 is also `texture`, unless load_model
     // was given another). Faces using one that couldn't be loaded use the main texture.
     std::vector<ModelTexture> textures;
-    GLuint textureFor(int index) const;
+    unsigned int textureFor(int index) const;
 
     std::map<std::string, std::shared_ptr<Bone>> boneMap;
     std::vector<std::shared_ptr<Bone>> rootBones;
@@ -108,9 +107,9 @@ public:
     // Draws one bone and everything attached to it (e.g. an arm for the first-person view),
     // in the model file's pose, with the bone's pivot at `world`'s origin. False if no such bone.
     // `tex` != 0: that picture instead of the model's own; `inflate` != 0: every part drawn that many blocks bigger (smaller if negative) (worn armour)
-    bool drawBone(GLuint shaderProgram, const std::string& name, const glm::mat4& world, GLuint tex = 0, float inflate = 0.0f);
+    bool drawBone(unsigned int shaderProgram, const std::string& name, const glm::mat4& world, unsigned int tex = 0, float inflate = 0.0f);
     // Draws only the bones named in `names` (the pose as it is now), with `tex`, `inflate` blocks bigger than the body
-    void drawBones(GLuint shaderProgram, const glm::mat4& worldTransform, const std::set<std::string>& names, GLuint tex, float inflate) const;
+    void drawBones(unsigned int shaderProgram, const glm::mat4& worldTransform, const std::set<std::string>& names, unsigned int tex, float inflate) const;
     // Where a bone is now (its current pose), as draw() would put it with `world`: the matrix
     // that takes the model file's coordinates (blocks) to the world. False if no such bone.
     bool boneMatrix(const std::string& name, const glm::mat4& world, glm::mat4& out) const;

@@ -134,15 +134,18 @@ local LABELS = {
     fov             = "Field of View",
     render_distance = "Render Distance",
     vsync           = "VSync",
+    renderer        = "Graphics API",
     main_hand       = "Main Hand",
     view_bobbing    = "View Bobbing",
     brightness      = "Brightness",
     light_quality   = "Shaders",
     bloom           = "Bloom",
+    bloom_amount    = "Bloom Amount",
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
     waving          = "Waving Water, Leaves & Plants",
+    ambient_occlusion = "Ambient Occlusion",
     connected_glass = "Connected Glass",
     leaves          = "Leaves",
     particles       = "Particles",
@@ -159,7 +162,7 @@ local LABELS = {
 -- Settings most players never need, shown only with "Advanced" on (the switch in the sidebar,
 -- remembered in settings.txt). The rest is what everyone uses.
 local ADVANCED = {
-    vsync = true, bloom = true, filmic = true, mirrors = true, water_reflections = true,     -- Video
+    vsync = true, bloom = true, bloom_amount = true, filmic = true, mirrors = true, water_reflections = true,     -- Video
     volume_ambient = true,                                         -- Sound
     port = true, udp_input = true,                                 -- Network
 }
@@ -189,6 +192,7 @@ local function value_text(s)
     end
     if s.id:find("^volume_") then return (s.value == 0) and "Off" or (s.value .. "%") end
     if s.id == "narrator_rate" then return (s.value == 0) and "Normal" or ((s.value > 0 and "+" or "") .. s.value) end
+    if s.id == "bloom_amount" then return s.value .. "%" end
     if s.id == "narrator_volume" then return s.value .. "%" end
     if s.id == "hud_scale" then return s.value .. "%" end
     return tostring(s.value)
@@ -379,7 +383,7 @@ local function refresh()
         state.voice_output = { id = "voice_output", kind = "dropdown", label = "Voice Chat Output", options = opts,
             value = dev.voice_output or "", note = "Players' voices play here. Send it to its own device and OBS can record it as a separate track." }
     end
-    -- The graphics presets (Fast / Balanced / Fancy): one row of buttons that sets many things at once.
+    -- The graphics presets (Low-end / Fast / Balanced / Fancy): one row of buttons that sets many things at once.
     -- None is lit while the settings are mixed ("Custom").
     state.preset = nil
     if engine and engine.get_graphics_presets then
@@ -389,7 +393,7 @@ local function refresh()
             if p.matches then current = p.name end
         end
         state.preset = { id = "graphics_preset", options = opts, value = current,
-            note = "Sets the view distance, leaves, particles, clouds and shaders together. Fast is for older computers. You can still change each one below" }
+            note = "Sets the view distance, leaves, particles, clouds and shaders together. Fast is for older computers, Low-end for the oldest (short view, no shaders or corner shading). You can still change each one below" }
     end
     state.video, state.sound = {}, {}
     for _, s in ipairs((engine and engine.get_video_settings and engine.get_video_settings()) or {}) do
@@ -502,7 +506,7 @@ local function entries()
     elseif state.tab == "video" then
         if state.preset then section("Graphics"); row(state.preset) end
         section("Display")
-        local lighting = { light_quality = true, waving = true, bloom = true, filmic = true, mirrors = true, water_reflections = true }
+        local lighting = { light_quality = true, waving = true, bloom = true, bloom_amount = true, filmic = true, mirrors = true, water_reflections = true }
         local perf = { leaves = 1, particles = 2, clouds = 3 }          -- the Fast / Fancy switches: their own section
         for _, s in ipairs(state.video) do if s.id ~= "main_hand" and s.id ~= "view_bobbing" and not lighting[s.id] and not perf[s.id] then row(s) end end
         do

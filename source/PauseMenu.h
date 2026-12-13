@@ -1,7 +1,7 @@
 #ifndef PAUSEMENU_H
 #define PAUSEMENU_H
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <sol/sol.hpp>
@@ -22,8 +22,7 @@ class PauseMenu {
 public:
     std::vector<LuaMenuElement> activeElements;
 
-    GLuint vao = 0;
-    GLuint vbo = 0;
+    rhi::VertexBuffer m_quads;      // 6 floats a vertex: position (2), colour (4)
 
     PauseMenu();
     ~PauseMenu();

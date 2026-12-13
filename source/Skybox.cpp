@@ -1,6 +1,7 @@
 #include "Skybox.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <cmath>
 #include <iostream>
 #include <algorithm>
 #include <cmath>
@@ -340,16 +341,8 @@ void main() {
 }
 )";
 
-Skybox::Skybox() {}
-Skybox::~Skybox() {
-    if (VAO) glDeleteVertexArrays(1, &VAO);
-    if (VBO) glDeleteBuffers(1, &VBO);
-    if (shaderProgram) glDeleteProgram(shaderProgram);
-    if (layerProgram) glDeleteProgram(layerProgram);
-}
-
 void Skybox::init() {
-    float skyboxVertices[] = {
+    static const float skyboxVertices[] = {
         -1.0f,  1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f, -1.0f,
          1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
         -1.0f, -1.0f,  1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f, -1.0f,
@@ -363,128 +356,77 @@ void Skybox::init() {
         -1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f, -1.0f,
          1.0f, -1.0f, -1.0f, -1.0f, -1.0f,  1.0f,  1.0f, -1.0f,  1.0f
     };
-
-    glGenVertexArrays(1, &VAO);
-    glGenBuffers(1, &VBO);
-    glBindVertexArray(VAO);
-    glBindBuffer(GL_ARRAY_BUFFER, VBO);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(skyboxVertices), &skyboxVertices, GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), (void*)0);
-    glBindVertexArray(0);
-
-    auto compileShader = [](GLenum type, const char* src) {
-        GLuint shader = glCreateShader(type);
-        glShaderSource(shader, 1, &src, NULL);
-        glCompileShader(shader);
-        return shader;
-    };
-
-    shaderProgram = glCreateProgram();
-    glAttachShader(shaderProgram, compileShader(GL_VERTEX_SHADER, skyboxVertexShader));
-    glAttachShader(shaderProgram, compileShader(GL_FRAGMENT_SHADER, skyboxFragmentShader));
-    glLinkProgram(shaderProgram);
-
-    layerProgram = glCreateProgram();
-    glAttachShader(layerProgram, compileShader(GL_VERTEX_SHADER, skyboxVertexShader));
-    glAttachShader(layerProgram, compileShader(GL_FRAGMENT_SHADER, skyLayerFragmentShader));
-    glLinkProgram(layerProgram);
-}
-
-// The game's own sky (g_SkyLook) into a shader that includes BLOCKSMITH_SKY_GLSL (the sky itself and the world's fog)
-void setSkyLookUniforms(GLuint prog) {
-    const SkyLook& k = g_SkyLook;
-    auto U = [&](const char* n) { return glGetUniformLocation(prog, n); };
-    glUniform1i(U("u_SkyPalette"), k.palette ? 1 : 0);
-    glUniform3f(U("u_SkyZenith"), k.zenith.r, k.zenith.g, k.zenith.b);
-    glUniform3f(U("u_SkyMid"), k.mid.r, k.mid.g, k.mid.b);
-    glUniform3f(U("u_SkyHorizon"), k.horizon.r, k.horizon.g, k.horizon.b);
-    glUniform3f(U("u_SkyBelow"), k.below.r, k.below.g, k.below.b);
-    glUniform1f(U("u_Nebula"), k.nebula);
-    glUniform3f(U("u_NebulaA"), k.nebulaA.r, k.nebulaA.g, k.nebulaA.b);
-    glUniform3f(U("u_NebulaB"), k.nebulaB.r, k.nebulaB.g, k.nebulaB.b);
-    glUniform1f(U("u_NebulaScale"), k.nebulaScale);
-    glUniform1f(U("u_NebulaSpeed"), k.nebulaSpeed);
-    glUniform1f(U("u_Vortex"), k.vortex);
-    glUniform3f(U("u_VortexDir"), k.vortexDir.x, k.vortexDir.y, k.vortexDir.z);
-    glUniform1f(U("u_VortexSize"), k.vortexSize);
-    glUniform3f(U("u_VortexA"), k.vortexA.r, k.vortexA.g, k.vortexA.b);
-    glUniform3f(U("u_VortexB"), k.vortexB.r, k.vortexB.g, k.vortexB.b);
-    glUniform1f(U("u_VortexSpin"), k.vortexSpin);
+    m_cube.setLayout(3, { {0, 3, 0} });
+    m_cube.setData(skyboxVertices, sizeof(skyboxVertices) / sizeof(float));
+    m_sky.create("Skybox", skyboxVertexShader, skyboxFragmentShader);
+    m_layer.create("SkyLayer", skyboxVertexShader, skyLayerFragmentShader);
 }
 
 void Skybox::render(const glm::mat4& view, const glm::mat4& projection, float sunPosY) {
-    glDepthFunc(GL_LEQUAL); // Ensure skybox passes depth test at the far plane
-    glDepthMask(GL_FALSE);  // Disable writing to depth buffer so it stays behind everything
-    glDisable(GL_CULL_FACE); // Disable culling so inner cube faces render properly
+    rhi::setDepthFuncLessEqual(true);   // the sky passes the depth test at the far plane
+    rhi::setDepthWrite(false);          // and doesn't write depth, so it stays behind everything
+    rhi::setCull(false);                // (inner cube faces must render)
 
-    glUseProgram(shaderProgram);
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_SunPosY"), sunPosY);
+    m_sky.use();
+    m_sky.setMat4("view", glm::value_ptr(view));
+    m_sky.setMat4("projection", glm::value_ptr(projection));
+    m_sky.setFloat("u_SunPosY", sunPosY);
     {
         glm::vec3 sd = sunDirection;
         if (glm::dot(sd, sd) < 1e-6f) sd = glm::vec3(0.0f, sunPosY, 0.0f);
         sd.y = sunPosY;            // (the height always matches the time given)
         if (glm::dot(sd, sd) < 1e-6f) sd = glm::vec3(1.0f, 0.0f, 0.0f);
-        glUniform3f(glGetUniformLocation(shaderProgram, "u_SunDir"), sd.x, sd.y, sd.z);
+        m_sky.setVec3("u_SunDir", sd.x, sd.y, sd.z);
     }
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_StarDensity"), starDensity);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_StarBrightness"), starBrightness);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyBrightness"), brightness);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_SkyHalo"), sunHalo);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_Aurora"), aurora);
-    glUniform3f(glGetUniformLocation(shaderProgram, "u_AuroraLow"), auroraLow.r, auroraLow.g, auroraLow.b);
-    glUniform3f(glGetUniformLocation(shaderProgram, "u_AuroraHigh"), auroraHigh.r, auroraHigh.g, auroraHigh.b);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_AuroraSpeed"), auroraSpeed);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_AuroraSize"), auroraSize);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_AuroraDir"), glm::radians(auroraDirection));
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_AuroraNight"), auroraNightOnly ? 1 : 0);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_AuroraPixels"), auroraPixels);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_AuroraHaze"), auroraHaze);
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_Time"), time);
-    setSkyLookUniforms(shaderProgram);
-
-    glBindVertexArray(VAO);
-    glDrawArrays(GL_TRIANGLES, 0, 36);
+    m_sky.setFloat("u_StarDensity", starDensity);
+    m_sky.setFloat("u_StarBrightness", starBrightness);
+    m_sky.setFloat("u_SkyBrightness", brightness);
+    m_sky.setFloat("u_SkyHalo", sunHalo);
+    m_sky.setFloat("u_Aurora", aurora);
+    m_sky.setVec3("u_AuroraLow", auroraLow.r, auroraLow.g, auroraLow.b);
+    m_sky.setVec3("u_AuroraHigh", auroraHigh.r, auroraHigh.g, auroraHigh.b);
+    m_sky.setFloat("u_AuroraSpeed", auroraSpeed);
+    m_sky.setFloat("u_AuroraSize", auroraSize);
+    m_sky.setFloat("u_AuroraDir", glm::radians(auroraDirection));
+    m_sky.setInt("u_AuroraNight", auroraNightOnly ? 1 : 0);
+    m_sky.setFloat("u_AuroraPixels", auroraPixels);
+    m_sky.setFloat("u_AuroraHaze", auroraHaze);
+    m_sky.setFloat("u_Time", time);
+    setSkyLookUniforms(m_sky);
+    m_cube.drawTriangles();
 
     // The picture layers (sky.set_layer), in order, over the sky
-    if (!g_SkyLayers.empty() && layerProgram) {
+    if (!g_SkyLayers.empty() && m_layer.valid()) {
         std::vector<const SkyLayer*> order;
         for (const SkyLayer& l : g_SkyLayers) if (l.tex) order.push_back(&l);
         std::stable_sort(order.begin(), order.end(), [](const SkyLayer* a, const SkyLayer* b) { return a->order < b->order; });
-        glUseProgram(layerProgram);
-        glUniformMatrix4fv(glGetUniformLocation(layerProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-        glUniformMatrix4fv(glGetUniformLocation(layerProgram, "projection"), 1, GL_FALSE, glm::value_ptr(projection));
-        glUniform1f(glGetUniformLocation(layerProgram, "u_Time"), time);
-        glUniform1i(glGetUniformLocation(layerProgram, "u_Tex"), 0);
-        glEnable(GL_BLEND);
-        glActiveTexture(GL_TEXTURE0);
+        m_layer.use();
+        m_layer.setMat4("view", glm::value_ptr(view));
+        m_layer.setMat4("projection", glm::value_ptr(projection));
+        m_layer.setFloat("u_Time", time);
+        m_layer.setInt("u_Tex", 0);
         for (const SkyLayer* l : order) {
-            auto U = [&](const char* n) { return glGetUniformLocation(layerProgram, n); };
-            if (l->blend == 0) glBlendFunc(GL_ONE, GL_ONE); else glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            glBindTexture(GL_TEXTURE_2D, l->tex);
-            glUniform1i(U("u_Dome"), l->dome ? 1 : 0);
-            glUniform3f(U("u_Dir"), l->dir.x, l->dir.y, l->dir.z);
-            glUniform1f(U("u_Size"), std::min(l->size * 0.5f, 1.45f));
-            glUniform1f(U("u_Aspect"), l->aspect);
-            glUniform1f(U("u_Rot"), glm::radians(l->rotation + l->spin * time));
-            glUniform3f(U("u_Color"), l->color.r, l->color.g, l->color.b);
-            glUniform1f(U("u_Strength"), l->strength);
-            glUniform1i(U("u_Blend"), l->blend);
-            glUniform1f(U("u_Frames"), static_cast<float>(l->frames));
-            glUniform1f(U("u_Frame"), l->frameTime > 0.0f && l->frames > 1 ? std::fmod(time / l->frameTime, static_cast<float>(l->frames)) : 0.0f);
-            glUniform1f(U("u_Pulse"), l->pulse);
-            glUniform1f(U("u_PulseSpeed"), l->pulseSpeed);
-            glDrawArrays(GL_TRIANGLES, 0, 36);
+            rhi::setBlend(l->blend == 0 ? rhi::Blend::Additive : rhi::Blend::Alpha);
+            l->tex->bind(0);
+            m_layer.setInt("u_Dome", l->dome ? 1 : 0);
+            m_layer.setVec3("u_Dir", l->dir.x, l->dir.y, l->dir.z);
+            m_layer.setFloat("u_Size", std::min(l->size * 0.5f, 1.45f));
+            m_layer.setFloat("u_Aspect", l->aspect);
+            m_layer.setFloat("u_Rot", glm::radians(l->rotation + l->spin * time));
+            m_layer.setVec3("u_Color", l->color.r, l->color.g, l->color.b);
+            m_layer.setFloat("u_Strength", l->strength);
+            m_layer.setInt("u_Blend", l->blend);
+            m_layer.setFloat("u_Frames", static_cast<float>(l->frames));
+            m_layer.setFloat("u_Frame", l->frameTime > 0.0f && l->frames > 1 ? std::fmod(time / l->frameTime, static_cast<float>(l->frames)) : 0.0f);
+            m_layer.setFloat("u_Pulse", l->pulse);
+            m_layer.setFloat("u_PulseSpeed", l->pulseSpeed);
+            m_cube.drawTriangles();
         }
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glDisable(GL_BLEND);
+        rhi::setBlend(rhi::Blend::None);
     }
-    glBindVertexArray(0);
 
     // Restore default states
-    glEnable(GL_CULL_FACE);
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
+    rhi::setCull(true);
+    rhi::setDepthWrite(true);
+    rhi::setDepthFuncLessEqual(false);
 }

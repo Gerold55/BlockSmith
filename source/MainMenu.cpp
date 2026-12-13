@@ -28,16 +28,8 @@ static GLuint loadMenuTexture(const std::string& path, int* outW = nullptr, int*
     unsigned char* data = stbi_load(path.c_str(), &width, &height, &nrChannels, 4);
     if (!data) return 0;
 
-    GLuint texID;
-    glGenTextures(1, &texID);
-    glBindTexture(GL_TEXTURE_2D, texID);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
     // Button pictures are usually pixel art: keep them crisp when scaled up
-    const GLint filter = pixelArt ? GL_NEAREST : GL_LINEAR;
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    const GLuint texID = rhi::createNativeTextureRGBA8(width, height, data, pixelArt ? rhi::Filter::Nearest : rhi::Filter::Linear, rhi::Wrap::Clamp);
     if (outW) *outW = width;
     if (outH) *outH = height;
 
@@ -72,14 +64,7 @@ static GLuint makeBuiltInButton(bool hover, int& outW, int& outH) {
             p[3] = 255;
         }
     }
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    const GLuint tex = rhi::createNativeTextureRGBA8(W, H, px.data(), rhi::Filter::Nearest, rhi::Wrap::Clamp);
     outW = W;
     outH = H;
     return tex;
@@ -133,34 +118,21 @@ bool MainMenu::hoveredButton(std::string& id, std::string& label) const {
 }
 
 MainMenu::~MainMenu() {
-    if (vao != 0) glDeleteVertexArrays(1, &vao);
-    if (vbo != 0) glDeleteBuffers(1, &vbo);
-    if (headerVAO != 0) glDeleteVertexArrays(1, &headerVAO);
-    if (headerVBO != 0) glDeleteBuffers(1, &headerVBO);
-    if (iconVAO != 0) glDeleteVertexArrays(1, &iconVAO);
-    if (iconVBO != 0) glDeleteBuffers(1, &iconVBO);
-
+    // (the vertex buffers and the panorama shader free themselves; the pictures are raw names for now)
     for (auto& game : availableGames) {
-        if (game.headerTextureID != 0) glDeleteTextures(1, &game.headerTextureID);
-        for (GLuint& t : game.panorama) if (t != 0) glDeleteTextures(1, &t);
-        if (game.iconTextureID != 0) glDeleteTextures(1, &game.iconTextureID);
+        rhi::deleteNativeTexture(game.headerTextureID);
+        for (GLuint& t : game.panorama) rhi::deleteNativeTexture(t);
+        rhi::deleteNativeTexture(game.iconTextureID);
         if (game.buttonIsBuiltIn) continue;   // shared: deleted once below
-        if (game.buttonTextureID != 0) glDeleteTextures(1, &game.buttonTextureID);
-        if (game.buttonHoverTextureID != 0) glDeleteTextures(1, &game.buttonHoverTextureID);
+        rhi::deleteNativeTexture(game.buttonTextureID);
+        rhi::deleteNativeTexture(game.buttonHoverTextureID);
     }
     for (auto& game : availableGames) {
         if (!game.buttonIsBuiltIn) continue;
-        glDeleteTextures(1, &game.buttonTextureID);
-        glDeleteTextures(1, &game.buttonHoverTextureID);
+        rhi::deleteNativeTexture(game.buttonTextureID);
+        rhi::deleteNativeTexture(game.buttonHoverTextureID);
         break;
     }
-    if (overlayVAO != 0) glDeleteVertexArrays(1, &overlayVAO);
-    if (overlayVBO != 0) glDeleteBuffers(1, &overlayVBO);
-    if (panoramaVAO != 0) glDeleteVertexArrays(1, &panoramaVAO);
-    if (panoramaVBO != 0) glDeleteBuffers(1, &panoramaVBO);
-    if (panoramaProgram != 0) glDeleteProgram(panoramaProgram);
-    if (buttonVAO != 0) glDeleteVertexArrays(1, &buttonVAO);
-    if (buttonVBO != 0) glDeleteBuffers(1, &buttonVBO);
 }
 
 void MainMenu::scanSubgames() {
@@ -316,6 +288,9 @@ static std::string gameTitle(const SubgameInfo& g) {
 
 // Seconds since the menu first showed (the scene's animation)
 static float menuSeconds() {
+    // BS_MENU_TIME=<seconds> freezes the animation (used by the render tests).
+    static const char* fixed = std::getenv("BS_MENU_TIME");
+    if (fixed) return static_cast<float>(std::atof(fixed));
     static const auto start = std::chrono::steady_clock::now();
     return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 }
@@ -431,7 +406,7 @@ static glm::vec3 lookDirection(float yawDeg, float pitchDeg) {
 }
 
 void MainMenu::renderPanorama(const SubgameInfo& game, int screenWidth, int screenHeight) {
-    if (panoramaProgram == 0) {
+    if (!m_panoramaProgram.valid()) {
         const char* vs = "#version 330 core\n"
             "layout(location = 0) in vec3 aPos; layout(location = 1) in vec2 aUV;\n"
             "uniform mat4 u_MVP; out vec2 vUV;\n"
@@ -439,21 +414,8 @@ void MainMenu::renderPanorama(const SubgameInfo& game, int screenWidth, int scre
         const char* fs = "#version 330 core\n"
             "in vec2 vUV; uniform sampler2D u_Tex; out vec4 FragColor;\n"
             "void main() { FragColor = vec4(texture(u_Tex, vUV).rgb, 1.0); }\n";
-        auto compile = [](GLenum type, const char* src) {
-            GLuint sh = glCreateShader(type);
-            glShaderSource(sh, 1, &src, nullptr);
-            glCompileShader(sh);
-            GLint ok = 0; glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-            if (!ok) { char log[512]; glGetShaderInfoLog(sh, 512, nullptr, log); std::cerr << "[Menu] Panorama shader: " << log << std::endl; }
-            return sh;
-        };
-        const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
-        panoramaProgram = glCreateProgram();
-        glAttachShader(panoramaProgram, v); glAttachShader(panoramaProgram, f);
-        glLinkProgram(panoramaProgram);
-        glDeleteShader(v); glDeleteShader(f);
-        glGenVertexArrays(1, &panoramaVAO);
-        glGenBuffers(1, &panoramaVBO);
+        m_panoramaProgram.create("Menu panorama", vs, fs);
+        m_panorama.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
     }
 
     // The camera turns slowly, tilting a little up and down, like Minecraft's title screen
@@ -465,19 +427,12 @@ void MainMenu::renderPanorama(const SubgameInfo& game, int screenWidth, int scre
                                             static_cast<float>(screenWidth) / std::max(1, screenHeight), 0.05f, 10.0f);
     const glm::mat4 mvp = proj * glm::lookAt(eye, look, glm::vec3(0.0f, 1.0f, 0.0f));
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glUseProgram(panoramaProgram);
-    glUniformMatrix4fv(glGetUniformLocation(panoramaProgram, "u_MVP"), 1, GL_FALSE, &mvp[0][0]);
-    glUniform1i(glGetUniformLocation(panoramaProgram, "u_Tex"), 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindVertexArray(panoramaVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, panoramaVBO);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::None);
+    m_panoramaProgram.use();
+    m_panoramaProgram.setMat4("u_MVP", &mvp[0][0]);
+    m_panoramaProgram.setInt("u_Tex", 0);
     for (int i = 0; i < 6; ++i) {
         // The face as the game's camera saw it: forward, right and up of that view, a square
         // one unit away and two across (90 degrees)
@@ -490,20 +445,18 @@ void MainMenu::renderPanorama(const SubgameInfo& game, int screenWidth, int scre
             bl.x, bl.y, bl.z, 0, 0,   br.x, br.y, br.z, 1, 0,   tr.x, tr.y, tr.z, 1, 1,
             bl.x, bl.y, bl.z, 0, 0,   tr.x, tr.y, tr.z, 1, 1,   tl.x, tl.y, tl.z, 0, 1,
         };
-        glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_DYNAMIC_DRAW);
-        glBindTexture(GL_TEXTURE_2D, game.panorama[i]);
-        glDrawArrays(GL_TRIANGLES, 0, 6);
+        m_panorama.setData(v, sizeof(v) / sizeof(float), true);
+        rhi::bindNativeTexture(0, game.panorama[i]);
+        m_panorama.drawTriangles();
     }
-    glBindVertexArray(0);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setBlend(rhi::Blend::Alpha);
 }
 
 bool MainMenu::renderBackdrop(int screenWidth, int screenHeight) {
     const SubgameInfo* g = currentGame();
     if (!g || !g->hasPanorama || screenWidth <= 0 || screenHeight <= 0) return false;
     renderPanorama(*g, screenWidth, screenHeight);
-    glDisable(GL_DEPTH_TEST);
+    rhi::setDepthTest(false);
     return true;
 }
 
@@ -792,32 +745,14 @@ void MainMenu::updateAndBuildBuffers(double mouseX, double mouseY, int screenWid
                                 x0, y0, c[0], c[1], c[2], c[3],  x1, y1, c[0], c[1], c[2], c[3],  x0, y1, c[0], c[1], c[2], c[3] };
             ov.insert(ov.end(), std::begin(q), std::end(q));
         }
-        if (overlayVAO == 0) { glGenVertexArrays(1, &overlayVAO); glGenBuffers(1, &overlayVBO); }
-        glBindVertexArray(overlayVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, overlayVBO);
-        glBufferData(GL_ARRAY_BUFFER, ov.size() * sizeof(float), ov.empty() ? nullptr : ov.data(), GL_DYNAMIC_DRAW);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
-        glBindVertexArray(0);
+        m_overlay.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
+        m_overlay.setData(ov.data(), ov.size(), true);
         overlayCount = static_cast<int>(ov.size() / 6);
     }
 
-    if (vao == 0) glGenVertexArrays(1, &vao);
-    if (vbo == 0) glGenBuffers(1, &vbo);
-
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
-
-    GLsizei stride = 6 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-
-    glBindVertexArray(0);
+    m_quads.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
+    m_quads.setData(vertices.data(), vertices.size(), true);
+    m_quadsReady = true;
 }
 
 std::string MainMenu::handleMouseClick(double mouseX, double mouseY, int screenWidth, int screenHeight) {
@@ -879,29 +814,27 @@ std::string MainMenu::handleMouseClick(double mouseX, double mouseY, int screenW
 }
 
 void MainMenu::render(GLuint uiShader, GLuint texturedUIShader, GLuint fontShader, FontRenderer& fontRenderer, int screenWidth, int screenHeight) {
-    if (vao == 0) return;
+    if (!m_quadsReady) return;
 
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setDepthTest(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
     // 0. The game's panorama, if it has one (the drawn landscape otherwise, in the quads below)
     if (const SubgameInfo* g = currentGame(); g && g->hasPanorama) {
         renderPanorama(*g, screenWidth, screenHeight);
-        glDisable(GL_DEPTH_TEST);
+        rhi::setDepthTest(false);
     }
 
     // 1. Background quads and buttons
-    glUseProgram(uiShader);
-    glBindVertexArray(vao);
-    glDrawArrays(GL_TRIANGLES, 0, g_TotalUIVertices);
-    glBindVertexArray(0);
+    const rhi::ProgramView ui(uiShader), textured(texturedUIShader);
+    ui.use();
+    m_quads.drawTriangles(0, g_TotalUIVertices);
 
     // 1b. The game's own button pictures, if it has them
     renderButtonImages(texturedUIShader, screenWidth, screenHeight);
 
     // 2. The games' icons, in their tiles (square, the tile's height)
-    glUseProgram(texturedUIShader);
+    textured.use();
     for (size_t i = 0; i < availableGames.size() && i < gameTiles.size(); ++i) {
         const auto& game = availableGames[i];
         if (game.iconTextureID != 0 && gameTiles[i].z > 0.0f) {
@@ -919,34 +852,20 @@ void MainMenu::render(GLuint uiShader, GLuint texturedUIShader, GLuint fontShade
                 ix,         iconY + iconH, 0.0f, 1.0f
             };
 
-            if (iconVAO == 0) glGenVertexArrays(1, &iconVAO);
-            if (iconVBO == 0) glGenBuffers(1, &iconVBO);
+            m_icon.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
+            m_icon.setData(quadVerts, 24, true);
 
-            glBindVertexArray(iconVAO);
-            glBindBuffer(GL_ARRAY_BUFFER, iconVBO);
-            glBufferData(GL_ARRAY_BUFFER, sizeof(quadVerts), quadVerts, GL_DYNAMIC_DRAW);
+            rhi::bindNativeTexture(0, game.iconTextureID);
+            textured.setInt("u_Texture", 0);
 
-            GLsizei stride = 4 * sizeof(float);
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-            glEnableVertexAttribArray(1);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, game.iconTextureID);
-            glUniform1i(glGetUniformLocation(texturedUIShader, "u_Texture"), 0);
-
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-            glBindVertexArray(0);
+            m_icon.drawTriangles();
         }
     }
 
     // 2b. The other games dimmed
     if (overlayCount > 0) {
-        glUseProgram(uiShader);
-        glBindVertexArray(overlayVAO);
-        glDrawArrays(GL_TRIANGLES, 0, overlayCount);
-        glBindVertexArray(0);
+        ui.use();
+        m_overlay.drawTriangles(0, overlayCount);
     }
 
     // 3. Title header (image, or text fallback)
@@ -970,26 +889,14 @@ void MainMenu::render(GLuint uiShader, GLuint texturedUIShader, GLuint fontShade
                 headerX,           headerY + headerH, 0.0f, 1.0f
             };
 
-            if (headerVAO == 0) glGenVertexArrays(1, &headerVAO);
-            if (headerVBO == 0) glGenBuffers(1, &headerVBO);
+            m_header.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
+            m_header.setData(quadVerts, 24, true);
 
-            glBindVertexArray(headerVAO);
-            glBindBuffer(GL_ARRAY_BUFFER, headerVBO);
-            glBufferData(GL_ARRAY_BUFFER, sizeof(quadVerts), quadVerts, GL_DYNAMIC_DRAW);
+            textured.use();
+            rhi::bindNativeTexture(0, game.headerTextureID);
+            textured.setInt("u_Texture", 0);
 
-            GLsizei stride = 4 * sizeof(float);
-            glEnableVertexAttribArray(0);
-            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-            glEnableVertexAttribArray(1);
-            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-
-            glUseProgram(texturedUIShader);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, game.headerTextureID);
-            glUniform1i(glGetUniformLocation(texturedUIShader, "u_Texture"), 0);
-
-            glDrawArrays(GL_TRIANGLES, 0, 6);
-            glBindVertexArray(0);
+            m_header.drawTriangles();
         }
     }
 
@@ -1148,7 +1055,7 @@ void MainMenu::render(GLuint uiShader, GLuint texturedUIShader, GLuint fontShade
         shadowed(copyright, std::round(screenWidth - margin - cw), baseline, sc, capPx, grey);
     }
 
-    glEnable(GL_DEPTH_TEST);
+    rhi::setDepthTest(true);
 }
 
 // The 9-slice pieces of a button picture for one button (NDC rect, button height in pixels):
@@ -1185,21 +1092,13 @@ static void appendNineSlice(std::vector<float>& v, const SubgameInfo& game, floa
 
 void MainMenu::drawButtonVerts(GLuint texturedUIShader, const std::vector<float>& v, GLuint tex) {
     if (v.empty() || tex == 0) return;
-    if (buttonVAO == 0) glGenVertexArrays(1, &buttonVAO);
-    if (buttonVBO == 0) glGenBuffers(1, &buttonVBO);
-    glUseProgram(texturedUIShader);
-    glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(texturedUIShader, "u_Texture"), 0);
-    glBindVertexArray(buttonVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, buttonVBO);
-    glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(float), v.data(), GL_DYNAMIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size() / 4));
-    glBindVertexArray(0);
+    const rhi::ProgramView textured(texturedUIShader);
+    textured.use();
+    textured.setInt("u_Texture", 0);
+    m_button.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
+    m_button.setData(v.data(), v.size(), true);
+    rhi::bindNativeTexture(0, tex);
+    m_button.drawTriangles();
 }
 
 // Draws over the button picture just drawn: `add` brightens it (hover without a hover
@@ -1207,14 +1106,14 @@ void MainMenu::drawButtonVerts(GLuint texturedUIShader, const std::vector<float>
 void MainMenu::shadeButtonVerts(GLuint texturedUIShader, const std::vector<float>& v, GLuint tex, bool add,
                                 const glm::vec4& color) {
     if (add) {
-        glBlendColor(0.0f, 0.0f, 0.0f, color.a);
-        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE);
+        rhi::setBlendConstant(0.0f, 0.0f, 0.0f, color.a);
+        rhi::setBlend(rhi::Blend::ConstAlphaAdd);
     } else {
-        glBlendColor(color.r, color.g, color.b, 1.0f);
-        glBlendFunc(GL_ZERO, GL_CONSTANT_COLOR);
+        rhi::setBlendConstant(color.r, color.g, color.b, 1.0f);
+        rhi::setBlend(rhi::Blend::ModulateConst);
     }
     drawButtonVerts(texturedUIShader, v, tex);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setBlend(rhi::Blend::Alpha);
 }
 
 const SubgameInfo* MainMenu::buttonGame() const {
@@ -1234,9 +1133,8 @@ bool MainMenu::drawButton(GLuint texturedUIShader, float x, float y, float w, fl
     std::vector<float> v;
     appendNineSlice(v, *game, nx, ny, nw, nh, screenWidth, screenHeight);
 
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setDepthTest(false);
+    rhi::setBlend(rhi::Blend::Alpha);
     const bool lit = state == 1 || state == 3;   // hover, selected
     const GLuint tex = (lit && game->buttonHoverTextureID != 0) ? game->buttonHoverTextureID : game->buttonTextureID;
     drawButtonVerts(texturedUIShader, v, tex);

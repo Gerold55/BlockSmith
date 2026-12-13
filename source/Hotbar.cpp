@@ -92,85 +92,25 @@ void main() {
 )";
 
 struct UiGL {
-    GLuint prog = 0;
-    GLuint vao = 0;
-    GLuint vbo = 0;
-    GLint locScreen = -1;
-    GLint locTex = -1;
-    GLint locTextured = -1;
+    rhi::Program prog;
+    rhi::VertexBuffer vb;
     bool ready = false;
     bool failed = false;
 };
 UiGL g_ui;
 
-GLuint compileStage(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Hotbar shader] compile error: " << log << std::endl;
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
-
-// Builds the UI program and its VAO once. Called from renderSlots, when a context exists.
+// Builds the UI program and its vertex buffer once. Called from renderSlots, when a context exists.
 bool ensureUiGL() {
     if (g_ui.ready) return true;
     if (g_ui.failed) return false;
-
-    GLuint vs = compileStage(GL_VERTEX_SHADER, kUiVS);
-    GLuint fs = compileStage(GL_FRAGMENT_SHADER, kUiFS);
-    if (!vs || !fs) {
-        if (vs) glDeleteShader(vs);
-        if (fs) glDeleteShader(fs);
+    if (!g_ui.prog.create("Hotbar shader", kUiVS, kUiFS)) {
         g_ui.failed = true;
         std::cerr << "[Hotbar shader] UI shader failed to compile" << std::endl;
         return false;
     }
-
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glLinkProgram(prog);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    GLint linked = 0;
-    glGetProgramiv(prog, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        char log[1024];
-        glGetProgramInfoLog(prog, sizeof(log), nullptr, log);
-        std::cerr << "[Hotbar shader] link error: " << log << std::endl;
-        glDeleteProgram(prog);
-        g_ui.failed = true;
-        return false;
-    }
-
-    g_ui.prog = prog;
-    g_ui.locScreen = glGetUniformLocation(prog, "uScreen");
-    g_ui.locTex = glGetUniformLocation(prog, "uTex");
-    g_ui.locTextured = glGetUniformLocation(prog, "uTextured");
-
-    glGenVertexArrays(1, &g_ui.vao);
-    glGenBuffers(1, &g_ui.vbo);
-    glBindVertexArray(g_ui.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_ui.vbo);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void*)offsetof(Vtx, x));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void*)offsetof(Vtx, u));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void*)offsetof(Vtx, r));
-    glBindVertexArray(0);
-
+    g_ui.vb.setLayout(8, { {0, 2, 0}, {1, 2, 2}, {2, 4, 4} });   // Vtx: x, y, u, v, r, g, b, a
     g_ui.ready = true;
-    std::cout << "[Hotbar shader] UI program ready, id=" << prog << std::endl;
+    std::cout << "[Hotbar shader] UI program ready" << std::endl;
     return true;
 }
 
@@ -191,47 +131,22 @@ void addRect(std::vector<Vtx>& o, float x0, float y0, float x1, float y1, const 
 void drawUi(const std::vector<Vtx>& verts, GLuint texture, bool textured, float W, float H) {
     if (verts.empty() || !ensureUiGL()) return;
 
-    glUseProgram(g_ui.prog);
-    glUniform2f(g_ui.locScreen, W, H);
-    glUniform1i(g_ui.locTex, 0);
-    glUniform1i(g_ui.locTextured, textured ? 1 : 0);
+    g_ui.prog.use();
+    g_ui.prog.setVec2("uScreen", W, H);
+    g_ui.prog.setInt("uTex", 0);
+    g_ui.prog.setInt("uTextured", textured ? 1 : 0);
+    rhi::bindNativeTexture(0, textured ? texture : 0);
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, textured ? texture : 0);
-
-    glBindVertexArray(g_ui.vao);
-    glBindBuffer(GL_ARRAY_BUFFER, g_ui.vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vtx)),
-                 verts.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
-    glBindVertexArray(0);
-
-    GLenum err = glGetError();
-    if (err != GL_NO_ERROR) {
-        std::cerr << "[Hotbar draw] GL error 0x" << std::hex << err << std::dec
-                  << " prog=" << g_ui.prog << " vao=" << g_ui.vao
-                  << " verts=" << verts.size() << std::endl;
-    }
+    g_ui.vb.setData(reinterpret_cast<const float*>(verts.data()), verts.size() * (sizeof(Vtx) / sizeof(float)), true);
+    g_ui.vb.drawTriangles();
 }
 
 // Reads the real pixel size of a 2D texture. Falls back to the given defaults.
 void textureSize(GLuint tex, float& w, float& h, float fallbackW, float fallbackH) {
     w = fallbackW;
     h = fallbackH;
-    if (tex == 0) return;
-
-    GLint prev = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    GLint tw = 0, th = 0;
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &tw);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &th);
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
-
-    if (tw > 0 && th > 0) {
-        w = static_cast<float>(tw);
-        h = static_cast<float>(th);
-    }
+    int tw = 0, th = 0;
+    if (rhi::nativeTextureSize(tex, tw, th)) { w = static_cast<float>(tw); h = static_cast<float>(th); }
 }
 
 // ---------------------------------------------------------------------------
@@ -464,10 +379,7 @@ Hotbar::Hotbar() {
     resize(9);
 }
 
-Hotbar::~Hotbar() {
-    if (iconVAO != 0) glDeleteVertexArrays(1, &iconVAO);
-    if (iconVBO != 0) glDeleteBuffers(1, &iconVBO);
-}
+Hotbar::~Hotbar() = default;
 
 void Hotbar::resize(int count) {
     if (count <= 0) count = 1;
@@ -533,65 +445,33 @@ void Hotbar::updateBuffers(int screenWidth, int screenHeight) {
 
     // the shimmering ones: their own buffer, drawn with the glint switched on (render3DIcons)
     glintVertexCount = static_cast<unsigned int>(glintVerts.size() / 13);
-    if (glintVAO == 0) glGenVertexArrays(1, &glintVAO);
-    if (glintVBO == 0) glGenBuffers(1, &glintVBO);
     if (glintVertexCount > 0) {
-        glBindVertexArray(glintVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, glintVBO);
-        glBufferData(GL_ARRAY_BUFFER, glintVerts.size() * sizeof(float), glintVerts.data(), GL_DYNAMIC_DRAW);
-        const GLsizei gs = 13 * sizeof(float);
-        for (int j = 0; j < 8; ++j) glEnableVertexAttribArray(j);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, gs, (void*)0);
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, gs, (void*)(3 * sizeof(float)));
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, gs, (void*)(6 * sizeof(float)));
-        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, gs, (void*)(8 * sizeof(float)));
-        glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, gs, (void*)(9 * sizeof(float)));
-        glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, gs, (void*)(10 * sizeof(float)));
-        glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, gs, (void*)(11 * sizeof(float)));
-        glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, gs, (void*)(12 * sizeof(float)));
-        glBindVertexArray(0);
+        rhi::setVoxelIconLayout(m_glints);
+        m_glints.setData(glintVerts.data(), glintVerts.size(), true);
     }
 
     iconVertexCount = static_cast<unsigned int>(iconVerts.size() / 13);
-
-    if (iconVAO == 0) glGenVertexArrays(1, &iconVAO);
-    if (iconVBO == 0) glGenBuffers(1, &iconVBO);
     if (iconVertexCount == 0) return;
-
-    glBindVertexArray(iconVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, iconVBO);
-    glBufferData(GL_ARRAY_BUFFER, iconVerts.size() * sizeof(float), iconVerts.data(), GL_DYNAMIC_DRAW);
-
-    const GLsizei stride = 13 * sizeof(float);
-    for (int j = 0; j < 8; ++j) glEnableVertexAttribArray(j);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)(6 * sizeof(float)));
-    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, (void*)(8 * sizeof(float)));
-    glVertexAttribPointer(4, 1, GL_FLOAT, GL_FALSE, stride, (void*)(9 * sizeof(float)));
-    glVertexAttribPointer(5, 1, GL_FLOAT, GL_FALSE, stride, (void*)(10 * sizeof(float)));
-    glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, stride, (void*)(11 * sizeof(float)));
-    glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, stride, (void*)(12 * sizeof(float)));
-    glBindVertexArray(0);
+    rhi::setVoxelIconLayout(m_icons);
+    m_icons.setData(iconVerts.data(), iconVerts.size(), true);
 }
 
 void Hotbar::renderSlots(GLuint /*uiShader*/, GLuint /*texturedUIShader*/) {
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    rhi::getViewport(vp);
     const float W = static_cast<float>(vp[2]);
     const float H = static_cast<float>(vp[3]);
 
-    const GLboolean cullWasOn = glIsEnabled(GL_CULL_FACE);
-    const GLboolean depthWasOn = glIsEnabled(GL_DEPTH_TEST);
+    const bool cullWasOn = rhi::cullEnabled();
+    const bool depthWasOn = rhi::depthTestEnabled();
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
     if (!ensureUiGL()) {
-        if (cullWasOn) glEnable(GL_CULL_FACE);
-        if (depthWasOn) glEnable(GL_DEPTH_TEST);
+        if (cullWasOn) rhi::setCull(true);
+        if (depthWasOn) rhi::setDepthTest(true);
         return;
     }
 
@@ -639,13 +519,13 @@ void Hotbar::renderSlots(GLuint /*uiShader*/, GLuint /*texturedUIShader*/) {
         drawUi(v, selectedTextureID, true, W, H);
     }
 
-    if (cullWasOn) glEnable(GL_CULL_FACE);
-    if (depthWasOn) glEnable(GL_DEPTH_TEST);
+    if (cullWasOn) rhi::setCull(true);
+    if (depthWasOn) rhi::setDepthTest(true);
 }
 
 void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
-    GLint vp[4];
-    glGetIntegerv(GL_VIEWPORT, vp);
+    int vp[4];
+    rhi::getViewport(vp);
     const float width = static_cast<float>(vp[2]);
     const float height = static_cast<float>(vp[3]);
     const glm::mat4 orthoProj = glm::ortho(0.0f, width, height, 0.0f, -100.0f, 100.0f);
@@ -665,51 +545,40 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
         }
     } modelIcons{ *this, width, height, orthoProj };
 
-    if ((iconVAO == 0 || iconVertexCount == 0) && glintVertexCount == 0) return;
+    if (iconVertexCount == 0 && glintVertexCount == 0) return;
     const glm::mat4 identity(1.0f);
 
     // Icons only contain their front faces (see appendIcon), so no depth test is needed.
     // Don't rely on whatever state drawing the world or the previous UI left behind.
-    const GLboolean depthWasOn = glIsEnabled(GL_DEPTH_TEST);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDisable(GL_STENCIL_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    const bool depthWasOn = rhi::depthTestEnabled();
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
+    rhi::setScissor(false);
+    rhi::setStencil(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
-    glUseProgram(voxelShader);
+    const rhi::ProgramView voxel(voxelShader);
+    voxel.use();
+    voxel.setInt("u_IsGUI", 1);
+    voxel.setInt("u_Unlit", 1);
 
-    const GLint isGuiLoc = glGetUniformLocation(voxelShader, "u_IsGUI");
-    if (isGuiLoc != -1) glUniform1i(isGuiLoc, 1);
+    rhi::bindNativeTextureArray(0, textureArrayID);
+    voxel.setInt("textureArray", 0);
 
-    const GLint unlitLoc = glGetUniformLocation(voxelShader, "u_Unlit");
-    if (unlitLoc != -1) glUniform1i(unlitLoc, 1);
+    voxel.setMat4("model", glm::value_ptr(identity));
+    voxel.setMat4("view", glm::value_ptr(identity));
+    voxel.setMat4("projection", glm::value_ptr(orthoProj));
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArrayID);
-    glUniform1i(glGetUniformLocation(voxelShader, "textureArray"), 0);
-
-    glUniformMatrix4fv(glGetUniformLocation(voxelShader, "model"), 1, GL_FALSE, glm::value_ptr(identity));
-    glUniformMatrix4fv(glGetUniformLocation(voxelShader, "view"), 1, GL_FALSE, glm::value_ptr(identity));
-    glUniformMatrix4fv(glGetUniformLocation(voxelShader, "projection"), 1, GL_FALSE, glm::value_ptr(orthoProj));
-
-    if (iconVAO != 0 && iconVertexCount > 0) {
-        glBindVertexArray(iconVAO);
-        glDrawArrays(GL_TRIANGLES, 0, iconVertexCount);
-        glBindVertexArray(0);
-    }
-    if (glintVAO != 0 && glintVertexCount > 0) {
+    if (iconVertexCount > 0) m_icons.drawTriangles(0, static_cast<int>(iconVertexCount));
+    if (glintVertexCount > 0) {
         itemglint::setUniforms(voxelShader, true);
-        glBindVertexArray(glintVAO);
-        glDrawArrays(GL_TRIANGLES, 0, glintVertexCount);
-        glBindVertexArray(0);
+        m_glints.drawTriangles(0, static_cast<int>(glintVertexCount));
         itemglint::setUniforms(voxelShader, false);
     }
 
-    if (isGuiLoc != -1) glUniform1i(isGuiLoc, 0);
-    if (unlitLoc != -1) glUniform1i(unlitLoc, 0);
-    if (depthWasOn) glEnable(GL_DEPTH_TEST);
+    voxel.setInt("u_IsGUI", 0);
+    voxel.setInt("u_Unlit", 0);
+    if (depthWasOn) rhi::setDepthTest(true);
 }
 
 // Where the bar is on screen, in pixels (top-left x, y and size), for mods drawing HUD

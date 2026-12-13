@@ -18,6 +18,7 @@
 // Slots: head, chest, legs, feet, glove_left, glove_right (gloves cover the forearms and hands). Worn pieces are sent to the server and from there to everyone, so other players see them (and
 // they see yours): the picture is found by name in each game, like any texture of the server's mods.
 
+#include "../source/rhi/Rhi.h"
 #include <iostream>
 #include <glad/glad.h>
 #include <glm/glm.hpp>
@@ -79,13 +80,13 @@ inline std::function<GLuint(const std::string&)>& loader() { static std::functio
 // name -> GL texture (0: not found). Emptied for each new session (install): a picture is loaded again, never trusted from an older one
 inline std::unordered_map<std::string, GLuint>& textureCache() { static std::unordered_map<std::string, GLuint> c; return c; }
 inline void forgetTextures() {
-    for (auto& kv : textureCache()) if (kv.second != 0 && glIsTexture(kv.second)) glDeleteTextures(1, &kv.second);
+    for (auto& kv : textureCache()) if (kv.second != 0 && rhi::isNativeTexture(kv.second)) rhi::deleteNativeTexture(kv.second);
     textureCache().clear();
 }
 inline GLuint texture(const std::string& name) {
     auto& cache = textureCache();
     auto it = cache.find(name);
-    if (it != cache.end() && (it->second == 0 || glIsTexture(it->second))) return it->second;
+    if (it != cache.end() && (it->second == 0 || rhi::isNativeTexture(it->second))) return it->second;
     GLuint id = loader() ? loader()(name) : 0;
     if (id == 0) std::cerr << "[Equipment] worn picture '" << name << "' was not found: it is found by name like any texture of your mods "
                            << "(put it in a mod's textures folder)" << std::endl;

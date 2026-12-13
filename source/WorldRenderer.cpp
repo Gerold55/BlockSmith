@@ -1,5 +1,8 @@
 #include "WorldRenderer.h"
+#include "RenderProfile.h"
 #include "ChunkMesh.h"
+#include "MeshWorker.h"
+#include "Fluids.h"
 #include "ChunkData.h"
 #include "Types.h"
 #include <glm/gtc/matrix_transform.hpp>
@@ -76,6 +79,7 @@ WorldRenderer::WorldRenderer() = default;
 WorldRenderer::~WorldRenderer() = default;
 
 void WorldRenderer::clear(bool forceRebuild) {
+    if (m_worker) { m_worker->drain(); m_inFlight.clear(); }   // (nothing may still read the registries and textures that are about to change)
     m_meshes.clear();
     m_needsMesh.clear();
     m_needsUpload.clear();
@@ -111,8 +115,55 @@ void WorldRenderer::update(World& world, const glm::vec3& playerPos) {
     uploadMeshes();
 }
 
+// Meshes on worker threads (MeshWorker.h): the main thread copies a chunk and its neighbours (cheap) and, a few
+// frames later, takes the finished vertex lists and uploads them. A chunk that changes while it is being built
+// stays in m_needsMesh and is built again as soon as the first result is in.
+void WorldRenderer::rebuildMeshesAsync(const World& world, const glm::vec3& playerPos) {
+    for (MeshWorker::Result& r : m_worker->takeFinished()) {
+        m_inFlight.erase(r.coord);
+        const auto it = m_meshes.find(r.coord);
+        if (it == m_meshes.end()) continue;               // unloaded meanwhile
+        it->second->takeMeshData(*r.mesh);
+        m_needsUpload.insert(r.coord);
+        m_meshed.push_back(r.coord);
+    }
+    if (m_needsMesh.empty()) return;
+
+    FluidRegistry::get().refresh();                       // (block ids by name; the workers must not do this)
+    const ChunkCoord p{floorDiv(static_cast<int>(std::floor(playerPos.x)), CHUNK_WIDTH),
+                       floorDiv(static_cast<int>(std::floor(playerPos.z)), CHUNK_WIDTH)};
+    std::vector<ChunkCoord> order(m_needsMesh.begin(), m_needsMesh.end());
+    std::sort(order.begin(), order.end(), [p](const ChunkCoord& a, const ChunkCoord& b) {
+        return chunkDist2(a, p) < chunkDist2(b, p);
+    });
+    const size_t maxInFlight = static_cast<size_t>(m_worker->threadCount()) * 3;   // (each waiting job holds ~3 MB of copies)
+    const auto start = Clock::now();
+    for (const ChunkCoord& c : order) {
+        if (m_inFlight.size() >= maxInFlight) break;
+        if (m_inFlight.count(c)) continue;                // built again when the running job is done
+        const ChunkData* data = world.chunkData(c);
+        m_needsMesh.erase(c);
+        if (!data) { m_meshes.erase(c); continue; }       // unloaded meanwhile
+        auto& mesh = m_meshes[c];
+        if (!mesh) {
+            mesh = std::make_unique<ChunkMesh>();
+            mesh->batchSlot = chunkarena::enabled ? chunkarena::acquireSlot() : -1;
+        }
+        m_worker->submit(c, MeshWorker::snapshot(*data));
+        m_inFlight.insert(c);
+        if (elapsedMs(start) >= m_snapshotBudgetMs) break;
+    }
+    if (renderprof::enabled()) renderprof::c().meshThisFrame += elapsedMs(start);
+}
+
 // Rebuilds meshes nearest-first until the mesh budget runs out.
 void WorldRenderer::rebuildMeshes(const World& world, const glm::vec3& playerPos) {
+    if (!m_workerInit) {
+        m_workerInit = true;
+        const int n = MeshWorker::defaultThreads();
+        if (n > 0) m_worker = std::make_unique<MeshWorker>(n);
+    }
+    if (m_worker) { rebuildMeshesAsync(world, playerPos); return; }
     if (m_needsMesh.empty()) return;
 
     const ChunkCoord p{floorDiv(static_cast<int>(std::floor(playerPos.x)), CHUNK_WIDTH),
@@ -131,8 +182,17 @@ void WorldRenderer::rebuildMeshes(const World& world, const glm::vec3& playerPos
             continue;
         }
         auto& mesh = m_meshes[c];
-        if (!mesh) mesh = std::make_unique<ChunkMesh>();
+        if (!mesh) {
+            mesh = std::make_unique<ChunkMesh>();
+            mesh->batchSlot = chunkarena::enabled ? chunkarena::acquireSlot() : -1;   // (-1: no slot left, drawn on its own)
+        }
+        const auto t0 = Clock::now();
         mesh->generateMeshData(*data);
+        if (renderprof::enabled()) {
+            const double ms = renderprof::msSince(t0);
+            auto& k = renderprof::c();
+            k.meshMs.add(ms); ++k.chunksMeshed; k.meshThisFrame += ms;
+        }
         m_needsUpload.insert(c);
         m_meshed.push_back(c);
         if (elapsedMs(start) >= m_meshBudgetMs) break;
@@ -145,7 +205,12 @@ void WorldRenderer::uploadMeshes() {
         if (elapsedMs(start) >= m_uploadBudgetMs) break;
         auto mIt = m_meshes.find(*it);
         if (mIt != m_meshes.end() && mIt->second->meshReadyForUpload) {
+            const auto t0 = Clock::now();
             mIt->second->uploadMesh();
+            if (renderprof::enabled()) {
+                const double ms = renderprof::msSince(t0);
+                renderprof::c().uploadMs.add(ms); renderprof::c().meshThisFrame += ms;
+            }
             // Start the fade-in the first time this chunk's mesh reaches the GPU.
             m_firstUpload.emplace(*it, Clock::now());
         }
@@ -161,27 +226,62 @@ float WorldRenderer::chunkFade(const ChunkCoord& c) const {
 }
 
 namespace {
-void setChunkUniforms(GLint modelLoc, GLint fadeLoc, const glm::vec3& origin, float fade) {
+void setChunkUniforms(const rhi::Uniform& modelLoc, const rhi::Uniform& fadeLoc, const glm::vec3& origin, float fade) {
     const glm::mat4 model = glm::translate(glm::mat4(1.0f), origin);
-    glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(model));
-    glUniform1f(fadeLoc, fade);
+    modelLoc.setMat4(glm::value_ptr(model));
+    fadeLoc.setFloat(fade);
 }
 } // namespace
 
-// Opaque pass nearest-first (early depth rejection)
-void WorldRenderer::drawOpaque(GLuint shaderProgram, std::vector<Visible>& list) const {
+// Opaque pass nearest-first (early depth rejection).
+// Chunks whose opaque vertices live in a shared arena (ChunkMesh.h, chunkarena) are drawn in a few
+// glMultiDrawArrays calls: their position and fade come from the data texture, so nothing changes between
+// chunks. Chunks that don't (arena full, or a program without u_Batched) are drawn one by one as before.
+void WorldRenderer::drawOpaque(const rhi::ProgramView& shaderProgram, std::vector<Visible>& list) const {
     std::sort(list.begin(), list.end(),
               [](const Visible& a, const Visible& b) { return a.dist2 < b.dist2; });
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-    const GLint fadeLoc  = glGetUniformLocation(shaderProgram, "u_ChunkFade");
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    for (const Visible& v : list) {
-        if (v.mesh->opaqueVertexCount > 0 && v.mesh->opaqueVAO != 0) {
-            setChunkUniforms(modelLoc, fadeLoc, v.origin, v.fade);
-            v.mesh->drawOpaque();
+    const rhi::Uniform modelLoc = shaderProgram.find("model");
+    const rhi::Uniform fadeLoc  = shaderProgram.find("u_ChunkFade");
+    const rhi::Uniform batchedLoc = shaderProgram.find("u_Batched");
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(true);
+    rhi::setBlend(rhi::Blend::None);
+    const auto t0 = renderprof::enabled() ? renderprof::Clock::now() : renderprof::Clock::time_point();
+    uint64_t calls = 0;
+    int batchedChunks = 0;
+    if (chunkarena::enabled && batchedLoc.valid()) {
+        chunkarena::beginFrame();
+        for (const Visible& v : list) {
+            const ChunkMesh& m = *v.mesh;
+            if (m.arenaId < 0 || m.arenaCount == 0 || m.batchSlot < 0) continue;
+            chunkarena::setSlot(m.batchSlot, v.origin.x, v.origin.y, v.origin.z, v.fade);
+            chunkarena::add(m.arenaId, m.arenaFirst, m.arenaCount);
+            ++batchedChunks;
         }
+        if (batchedChunks > 0) {
+            constexpr int kDataUnit = 15;
+            const glm::mat4 identity(1.0f);
+            modelLoc.setMat4(glm::value_ptr(identity));
+            batchedLoc.setInt(1);
+            shaderProgram.setInt("u_ChunkData", kDataUnit);
+            int ranges = 0;
+            calls += static_cast<uint64_t>(chunkarena::drawAll(kDataUnit, ranges));
+            batchedLoc.setInt(0);
+        }
+    }
+    for (const Visible& v : list) {
+        const ChunkMesh& m = *v.mesh;
+        if (m.arenaId >= 0 && chunkarena::enabled && batchedLoc.valid()) continue;   // (drawn above)
+        if (m.opaqueVertexCount > 0 && m.opaque.valid()) {
+            setChunkUniforms(modelLoc, fadeLoc, v.origin, v.fade);
+            m.drawOpaque();
+            ++calls;
+        }
+    }
+    if (renderprof::enabled()) {
+        auto& k = renderprof::c();
+        k.drawCalls = calls; k.batchedChunks = static_cast<uint64_t>(batchedChunks);
+        k.submitMs.add(renderprof::msSince(t0));
     }
 }
 
@@ -192,21 +292,15 @@ void WorldRenderer::drawOpaque(GLuint shaderProgram, std::vector<Visible>& list)
 // Liquids are meshed with both sides (ChunkMesh), so their surface still shows from underwater.
 // Chunks go far to near; inside a chunk water and ice/glass are sorted together (ChunkMesh::drawBlendSorted). Before: liquids first, then the other see-through blocks, since faces were not sorted by
 // depth, so water drawn after the ice on top of it covered the ice in lines and patches.
-void WorldRenderer::drawTransparent(GLuint shaderProgram, const std::vector<Visible>& list) const {
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-    const GLint fadeLoc  = glGetUniformLocation(shaderProgram, "u_ChunkFade");
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
-    GLint frontWas = GL_CCW, cullModeWas = GL_BACK;
-    glGetIntegerv(GL_FRONT_FACE, &frontWas);
-    glGetIntegerv(GL_CULL_FACE_MODE, &cullModeWas);
-    glEnable(GL_CULL_FACE);                          // chunk faces are wound counter-clockwise outside
-    // (counter-clockwise as set now: a mirror's reflection (Mirrors.h) has it the other way round)
-    glFrontFace(frontWas == GL_CW ? GL_CW : GL_CCW);
-    glCullFace(GL_BACK);
+void WorldRenderer::drawTransparent(const rhi::ProgramView& shaderProgram, const std::vector<Visible>& list) const {
+    const rhi::Uniform modelLoc = shaderProgram.find("model");
+    const rhi::Uniform fadeLoc  = shaderProgram.find("u_ChunkFade");
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Alpha);
+    const rhi::CullState cullWas = rhi::saveCull();
+    // chunk faces are wound counter-clockwise outside (counter-clockwise as set now: a mirror's reflection (Mirrors.h) has it the other way round)
+    rhi::cullBackFaces(cullWas);
     // Far chunks first. In each chunk the water and the other see-through blocks go together: a chunk that
     // has both draws one list sorted by distance (water in front of ice and ice in front of water both
     // blend the right way round); the others draw their water, then their glass. A few re-sorts a frame.
@@ -219,13 +313,11 @@ void WorldRenderer::drawTransparent(GLuint shaderProgram, const std::vector<Visi
             if (mesh->drawBlendSorted(m_eye - it->origin, closeEnough && sortBudget > 0)) --sortBudget;
             continue;
         }
-        if (mesh->liquidVertexCount > 0 && mesh->liquidVAO != 0) mesh->drawLiquid();
-        if (mesh->transparentVertexCount > 0 && mesh->transparentVAO != 0) mesh->drawTransparent();
+        if (mesh->liquidVertexCount > 0 && mesh->liquid.valid()) mesh->drawLiquid();
+        if (mesh->transparentVertexCount > 0 && mesh->transparent.valid()) mesh->drawTransparent();
     }
-    if (!cullWas) glDisable(GL_CULL_FACE);
-    glFrontFace(static_cast<GLenum>(frontWas));
-    glCullFace(static_cast<GLenum>(cullModeWas));
-    glDepthMask(GL_TRUE);
+    rhi::restoreCull(cullWas);
+    rhi::setDepthWrite(true);
 }
 
 // Tinting glass (BlockProperty::tintView): its faces drawn with multiply blending - the shader's
@@ -237,41 +329,32 @@ void WorldRenderer::drawTransparent(GLuint shaderProgram, const std::vector<Visi
 //    tinted glass came out twice as dark, and darker still in stripes where faces overlapped.
 //  - Drawn before the see-through blocks themselves (renderTransparent), so the glass's own
 //    surface (and the water under ice) isn't darkened by its own filter.
-void WorldRenderer::drawTint(GLuint shaderProgram, const std::vector<Visible>& list) const {
+void WorldRenderer::drawTint(const rhi::ProgramView& shaderProgram, const std::vector<Visible>& list) const {
     bool any = false;
     for (const auto& v : list) if (v.mesh->tintVertexCount > 0) { any = true; break; }
     if (!any) return;
-    const GLint modelLoc = glGetUniformLocation(shaderProgram, "model");
-    const GLint fadeLoc  = glGetUniformLocation(shaderProgram, "u_ChunkFade");
-    const GLint tintLoc  = glGetUniformLocation(shaderProgram, "u_TintPass");
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_DST_COLOR, GL_ZERO);              // result = what's there x the glass colour
-    const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
-    GLint frontWas = GL_CCW, cullModeWas = GL_BACK;
-    glGetIntegerv(GL_FRONT_FACE, &frontWas);
-    glGetIntegerv(GL_CULL_FACE_MODE, &cullModeWas);
-    glEnable(GL_CULL_FACE);                          // chunk faces are wound counter-clockwise outside
-    // (counter-clockwise as set now: a mirror's reflection (Mirrors.h) has it the other way round)
-    glFrontFace(frontWas == GL_CW ? GL_CW : GL_CCW);
-    glCullFace(GL_BACK);
-    if (tintLoc >= 0) glUniform1i(tintLoc, 1);
+    const rhi::Uniform modelLoc = shaderProgram.find("model");
+    const rhi::Uniform fadeLoc  = shaderProgram.find("u_ChunkFade");
+    const rhi::Uniform tintLoc  = shaderProgram.find("u_TintPass");
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Multiply);             // result = what's there x the glass colour
+    const rhi::CullState cullWas = rhi::saveCull();
+    rhi::cullBackFaces(cullWas);                     // (chunk faces are wound counter-clockwise outside; a mirror's reflection has it the other way)
+    if (tintLoc.valid()) tintLoc.setInt(1);
     for (const auto& v : list) {
-        if (v.mesh->tintVertexCount > 0 && v.mesh->tintVAO != 0) {
+        if (v.mesh->tintVertexCount > 0 && v.mesh->tint.valid()) {
             setChunkUniforms(modelLoc, fadeLoc, v.origin, v.fade);
             v.mesh->drawTint();
         }
     }
-    if (tintLoc >= 0) glUniform1i(tintLoc, 0);
-    if (!cullWas) glDisable(GL_CULL_FACE);
-    glFrontFace(static_cast<GLenum>(frontWas));
-    glCullFace(static_cast<GLenum>(cullModeWas));
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_TRUE);
+    if (tintLoc.valid()) tintLoc.setInt(0);
+    rhi::restoreCull(cullWas);
+    rhi::setBlend(rhi::Blend::Alpha);
+    rhi::setDepthWrite(true);
 }
 
-void WorldRenderer::drawList(GLuint shaderProgram, std::vector<Visible>& list) const {
+void WorldRenderer::drawList(const rhi::ProgramView& shaderProgram, std::vector<Visible>& list) const {
     drawOpaque(shaderProgram, list);
     drawTint(shaderProgram, list);          // (before the glass itself: see drawTint)
     drawTransparent(shaderProgram, list);
@@ -297,20 +380,37 @@ void WorldRenderer::collectVisible(const glm::mat4& viewProj, const glm::vec3& e
     }
 }
 
-void WorldRenderer::render(GLuint shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye) {
+void WorldRenderer::render(const rhi::ProgramView& shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye) {
     std::vector<Visible> list;
     collectVisible(viewProj, eye, list);
     drawList(shaderProgram, list);
 }
 
-void WorldRenderer::renderOpaque(GLuint shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye) {
+void WorldRenderer::renderOpaque(const rhi::ProgramView& shaderProgram, const glm::mat4& viewProj, const glm::vec3& eye) {
     collectVisible(viewProj, eye, m_visible);
+    if (!renderprof::enabled()) { drawOpaque(shaderProgram, m_visible); return; }
+    static renderprof::GpuTimer timer;
+    int vp[4]; rhi::getViewport(vp);
+    const float s = renderprof::fillScale();
+    m_probeQuarter = s < 1.0f;
+    if (m_probeQuarter) rhi::setViewportRect(vp[0], vp[1], static_cast<int>(vp[2] * s), static_cast<int>(vp[3] * s));
+    timer.begin();
     drawOpaque(shaderProgram, m_visible);
+    const double ms = timer.end();
+    if (m_probeQuarter) rhi::setViewportRect(vp[0], vp[1], vp[2], vp[3]);
+    if (ms >= 0.0) (m_probeQuarterAtSample ? renderprof::c().gpuOpaqueQuarter : renderprof::c().gpuOpaqueFull).add(ms);
+    m_probeQuarterAtSample = m_probeQuarter;
+    uint64_t verts = 0;
+    for (const Visible& v : m_visible) verts += v.mesh->opaqueVertexCount;
+    renderprof::c().drawVerts = verts; renderprof::c().drawChunks = m_visible.size();
 }
 
-void WorldRenderer::renderTransparent(GLuint shaderProgram) {
+void WorldRenderer::renderTransparent(const rhi::ProgramView& shaderProgram) {
+    static renderprof::GpuTimer timer;
+    timer.begin();
     drawTint(shaderProgram, m_visible);     // (before the glass itself: see drawTint)
     drawTransparent(shaderProgram, m_visible);
+    { const double ms = timer.end(); if (ms >= 0.0) renderprof::c().gpuTransFull.add(ms); }
     m_visible.clear();     // (meshes may be thrown away before the next frame)
 }
 
@@ -324,7 +424,7 @@ float WorldRenderer::areaReadyProgress(const World& world, const glm::vec3& pos,
             ++total;
             const ChunkCoord c{pcx + dx, pcz + dz};
             if (!world.chunkData(c)) continue;                    // not generated yet
-            if (m_needsMesh.count(c) || m_needsUpload.count(c)) continue;
+            if (m_needsMesh.count(c) || m_needsUpload.count(c) || m_inFlight.count(c)) continue;
             const auto it = m_meshes.find(c);
             if (it == m_meshes.end() || !it->second->everUploaded) continue;
             ++done;

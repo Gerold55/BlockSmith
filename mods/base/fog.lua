@@ -1,14 +1,12 @@
 -- fog.lua: Minecraft-style distance fog for the base mod.
 -- Loaded by init.lua. Restart the game after editing.
 
--- The world loads 3 chunks out (16 blocks each), so the loaded edge is 48 blocks.
--- Fog reaches full density just inside that edge, so chunks fade in instead of popping.
-local RENDER_DISTANCE_CHUNKS = 12
-local LOADED_EDGE = RENDER_DISTANCE_CHUNKS * 16
-
+-- The fog follows the Render distance setting (Settings > Video): the haze starts at 75 % of the distance and is thick at the edge, so
+-- 16 chunks really is a 256-block view and chunks still fade in instead of popping. (Before, the range was fixed numbers
+-- worked out for a 12-chunk view, which ended the view early at larger settings.)
 fog.set_enabled(true)
 fog.set_exponential(false)   -- linear fog, like Minecraft's
-fog.set_range(LOADED_EDGE * 0.55, LOADED_EDGE - 2)   -- haze from about 26 to 46 blocks
+fog.set_relative(0.75, 1.0)  -- fractions of the render distance; fog.set_range(start, end) would pin it to blocks instead
 fog.set_rain_scale(0.4)
 
 -- Fog color should match the sky near the horizon, or a seam shows.
@@ -18,19 +16,20 @@ fog.set_night_color(0.04, 0.06, 0.12)
 
 -- Weather narrows the fog a little, the way Minecraft's rain and storms do.
 local fogPresets = {
-    clear  = { near = LOADED_EDGE * 0.55, far = LOADED_EDGE - 2 },
-    cloudy = { near = LOADED_EDGE * 0.50, far = LOADED_EDGE - 2 },
-    rain   = { near = LOADED_EDGE * 0.38, far = LOADED_EDGE - 6 },
-    storm  = { near = LOADED_EDGE * 0.25, far = LOADED_EDGE - 14 },
+    clear  = { near = 0.75, far = 1.00 },
+    cloudy = { near = 0.70, far = 1.00 },
+    rain   = { near = 0.50, far = 0.95 },
+    storm  = { near = 0.30, far = 0.85 },
 }
 
 local originalSetWeather = clouds.set_weather
 clouds.set_weather = function(name, seconds)
-    originalSetWeather(name, seconds)
+    local ok = originalSetWeather(name, seconds)     -- (false: no such cloud look; the result is passed on)
     local p = fogPresets[name]
-    if p then
-        fog.set_range(p.near, p.far)
+    if ok and p then
+        fog.set_relative(p.near, p.far)
     end
+    return ok
 end
 
 -- Underwater look -----------------------------------------------------------
@@ -98,4 +97,4 @@ function get_water_color(x, z)
     return { s[1], s[2], s[3], d[1], d[2], d[3] }
 end
 
-print("[fog.lua] Fog range " .. string.format("%.0f", LOADED_EDGE * 0.55) .. " to " .. (LOADED_EDGE - 2) .. " blocks")
+print("[fog.lua] Fog follows the render distance: haze from 75% of it to the edge")

@@ -24,6 +24,7 @@
 // Kicks from mods wait until flush() (after the network update), so a mod can never remove a
 // player while the server is still handling that player's packet.
 
+#include "PlayerMovement.h"
 #include "ClientModSync.h"
 #include "BlockCallbacks.h"
 #include "LuaSandbox.h"
@@ -237,6 +238,15 @@ public:
         std::cerr << "[Lua] " << hook << ": " << message << std::endl;
     }
 
+    // Called with the encoded values after set/reset_player_params (the host / server sends them to joined players)
+    std::function<void(const std::string&)> publishPhysicsParams;
+    static sol::table playerParamsTable(lua_State* L) {
+        sol::state_view lua(L);
+        sol::table out = lua.create_table();
+        for (const auto& f : playerPhysicsFields()) out[f.name] = g_PlayerPhysics.*f.member;
+        return out;
+    }
+
     // ---- engine.* functions ----
     void addFunctions(sol::table engine) {
         // engine.damage_player(name, amount [, reason]) -> true if it was passed on: the player's game applies it
@@ -260,6 +270,30 @@ public:
                 return std::clamp(v, lo, hi);
             };
             return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f));
+        };
+        // engine.set_player_params{ walk = 4.3, sprint = 7, sneak = 1.3, fly = 10.9, fly_sprint = 21.6, fly_vertical = 7.5,
+        //   fly_glide = 12, jump = 8, gravity = 22, water_gravity = 4, water_drag = 0.85, swim_up = 4, swim_down = 3,
+        //   surface_kick = 6.5, step_height = 0.6 }: the numbers behind how every player moves (PlayerMovement.h). Only the
+        // fields you give change. Out-of-range values are cut to the allowed range. The server's values are sent to joined players,
+        // so everybody moves the same way. Returns the values now in force. (mods/base/player_params.lua sets the game's defaults.)
+        engine["set_player_params"] = [this](sol::table t) {
+            PlayerPhysicsParams p = g_PlayerPhysics;
+            for (const auto& f : playerPhysicsFields()) {
+                sol::optional<float> o = t[f.name];
+                if (o && std::isfinite(*o)) p.*f.member = *o;
+            }
+            p.sanitize();
+            g_PlayerPhysics = p;
+            if (publishPhysicsParams) publishPhysicsParams(p.encode());
+            return playerParamsTable(t.lua_state());
+        };
+        // engine.get_player_params() -> table of the values in force
+        engine["get_player_params"] = [this](sol::this_state ts) { return playerParamsTable(ts.L); };
+        // engine.reset_player_params(): back to the engine's own numbers
+        engine["reset_player_params"] = [this](sol::this_state ts) {
+            g_PlayerPhysics = PlayerPhysicsParams{};
+            if (publishPhysicsParams) publishPhysicsParams(g_PlayerPhysics.encode());
+            return playerParamsTable(ts.L);
         };
         // engine.set_pvp{ reach = 4.5, min_interval = 0.25 }: how far a player can hit (blocks) and the least time between
         // one player's hits (seconds). Whether a hit does anything is on_player_hit's business.

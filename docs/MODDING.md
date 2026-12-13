@@ -3331,7 +3331,7 @@ aurora.on_change(function(active) end)
 
 **Fog:**
 - <a id="fn-fog-set_enabled"></a><a id="fn-fog-set_exponential"></a>`fog.set_enabled(bool)`, `set_exponential(bool)`
-- <a id="fn-fog-set_density"></a><a id="fn-fog-set_rain_scale"></a><a id="fn-fog-set_range"></a>`fog.set_range(start, end)`, `set_density(d)`, `set_rain_scale(s)`
+- <a id="fn-fog-set_density"></a><a id="fn-fog-set_rain_scale"></a><a id="fn-fog-set_range"></a>`fog.set_range(start, end)` (blocks), `fog.set_relative(startFraction, endFraction)` (fractions of the render distance, followed live: `0.75, 1.0` is Minecraft-like and makes 16 chunks a 256-block view; `set_range` switches it off), `set_density(d)`, `set_rain_scale(s)`
 - <a id="fn-fog-set_day_color"></a><a id="fn-fog-set_night_color"></a><a id="fn-fog-set_sunset_color"></a>`fog.set_day_color(r,g,b)`, `set_sunset_color(r,g,b)`, `set_night_color(r,g,b)`
 
 **Underwater:**

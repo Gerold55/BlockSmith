@@ -59,21 +59,6 @@ void main() {
 }
 )";
 
-GLuint compileStage(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Chat] Shader error: " << log << std::endl;
-    }
-    return s;
-}
-
 std::vector<std::string> wrapText(const std::string& text, size_t maxChars) {
     std::vector<std::string> out;
     std::string rest = text;
@@ -114,10 +99,8 @@ ChatSystem::ChatSystem() {
 }
 
 ChatSystem::~ChatSystem() {
-    if (glfwGetCurrentContext() == nullptr) return;
-    if (m_rectVBO) glDeleteBuffers(1, &m_rectVBO);
-    if (m_rectVAO) glDeleteVertexArrays(1, &m_rectVAO);
-    if (m_rectProgram) glDeleteProgram(m_rectProgram);
+    // (the GPU objects free themselves - but only while the window's context still exists)
+    if (glfwGetCurrentContext() == nullptr) { m_rectProgram.abandon(); m_rect.abandon(); }
 }
 
 void ChatSystem::registerCommand(const std::string& name, const std::string& usage,
@@ -664,29 +647,14 @@ void ChatSystem::ensureRectGpu() {
     if (m_gpuReady) return;
     m_gpuReady = true;
 
-    GLuint vs = compileStage(GL_VERTEX_SHADER, kRectVS);
-    GLuint fs = compileStage(GL_FRAGMENT_SHADER, kRectFS);
-    m_rectProgram = glCreateProgram();
-    glAttachShader(m_rectProgram, vs);
-    glAttachShader(m_rectProgram, fs);
-    glLinkProgram(m_rectProgram);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    glGenVertexArrays(1, &m_rectVAO);
-    glGenBuffers(1, &m_rectVBO);
-    glBindVertexArray(m_rectVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_rectVBO);
-    glBufferData(GL_ARRAY_BUFFER, 36 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindVertexArray(0);
+    m_rectProgram.create("Chat", kRectVS, kRectFS);
+    m_rect.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
+    m_rect.allocate(36);
 }
 
 void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader, int screenWidth, int screenHeight) {
     if (!fontRenderer || fontShader == 0) return;
+    const rhi::ProgramView fontProgram(fontShader);
     ensureRectGpu();
 
     // Use the framebuffer size for text, since it may differ from the logical size.
@@ -870,26 +838,22 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     }
 
     // Save state we change so the rest of the frame is unaffected.
-    const GLboolean depthWasOn = glIsEnabled(GL_DEPTH_TEST);
-    const GLboolean cullWasOn  = glIsEnabled(GL_CULL_FACE);
+    const bool depthWasOn = rhi::depthTestEnabled();
+    const bool cullWasOn  = rhi::cullEnabled();
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
     const float scaleX = (W > 0.0f) ? static_cast<float>(fbWidth) / W : 1.0f;
     const float scaleY = (H > 0.0f) ? static_cast<float>(fbHeight) / H : 1.0f;
 
     // Background rectangles, then the text on them. FontRenderer takes pixel coordinates, top-left origin.
     auto drawPass = [&](const std::vector<RectTask>& rects, const std::vector<TextTask>& texts) {
-        glDisable(GL_DEPTH_TEST);                     // (drawing text turns it back on)
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(m_rectProgram);
-        glBindVertexArray(m_rectVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, m_rectVBO);
+        rhi::setDepthTest(false);                     // (drawing text turns it back on)
+        rhi::setCull(false);
+        rhi::setBlend(rhi::Blend::Alpha);
+        m_rectProgram.use();
         for (const auto& rect : rects) {
             const float v[36] = {
                 rect.x0, rect.y0, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
@@ -899,13 +863,12 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
                 rect.x1, rect.y1, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
                 rect.x0, rect.y1, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
             };
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
+            m_rect.updateData(0, v, 36);
+            m_rect.drawTriangles();
         }
-        glBindVertexArray(0);
-        glUseProgram(fontShader);
+        fontProgram.use();
         for (const auto& task : texts) {
-            fontRenderer->renderText(fontShader, task.text, task.x * scaleX, task.y * scaleY,
+            fontRenderer->renderText(fontProgram, task.text, task.x * scaleX, task.y * scaleY,
                                      1.0f, 1.0f, task.color, screen);
         }
     };
@@ -950,6 +913,6 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         drawPass(rectTasks, textTasks);
     }
 
-    if (cullWasOn) glEnable(GL_CULL_FACE);
-    if (depthWasOn) glEnable(GL_DEPTH_TEST);
+    if (cullWasOn) rhi::setCull(true);
+    if (depthWasOn) rhi::setDepthTest(true);
 }

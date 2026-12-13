@@ -1,5 +1,6 @@
 #pragma once
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
+#include <memory>
 #include <glm/glm.hpp>
 #include <vector>
 #include <string>
@@ -24,7 +25,7 @@ inline SkyLook g_SkyLook;
 // round you), drawn over the sky and under the world. Several can be on at once; they draw in `order`.
 struct SkyLayer {
     std::string id;
-    unsigned int tex = 0;                      // GL texture (made by sky.set_layer)
+    std::unique_ptr<rhi::Texture2D> tex;       // the picture (made by sky.set_layer)
     int texW = 0, texH = 0;
     bool dome = false;
     glm::vec3 dir{ 0.0f, 0.6f, -0.8f };        // toward the middle of a sprite
@@ -40,12 +41,30 @@ struct SkyLayer {
     int order = 0;
 };
 inline std::vector<SkyLayer> g_SkyLayers;
-void setSkyLookUniforms(GLuint prog);
+// The game's own sky (g_SkyLook) into a shader that includes BLOCKSMITH_SKY_GLSL. `P` is an rhi::Program or rhi::ProgramView.
+template <class P> void setSkyLookUniforms(const P& p) {
+    const SkyLook& k = g_SkyLook;
+    p.setInt("u_SkyPalette", k.palette ? 1 : 0);
+    p.setVec3("u_SkyZenith", k.zenith.r, k.zenith.g, k.zenith.b);
+    p.setVec3("u_SkyMid", k.mid.r, k.mid.g, k.mid.b);
+    p.setVec3("u_SkyHorizon", k.horizon.r, k.horizon.g, k.horizon.b);
+    p.setVec3("u_SkyBelow", k.below.r, k.below.g, k.below.b);
+    p.setFloat("u_Nebula", k.nebula);
+    p.setVec3("u_NebulaA", k.nebulaA.r, k.nebulaA.g, k.nebulaA.b);
+    p.setVec3("u_NebulaB", k.nebulaB.r, k.nebulaB.g, k.nebulaB.b);
+    p.setFloat("u_NebulaScale", k.nebulaScale);
+    p.setFloat("u_NebulaSpeed", k.nebulaSpeed);
+    p.setFloat("u_Vortex", k.vortex);
+    p.setVec3("u_VortexDir", k.vortexDir.x, k.vortexDir.y, k.vortexDir.z);
+    p.setFloat("u_VortexSize", k.vortexSize);
+    p.setVec3("u_VortexA", k.vortexA.r, k.vortexA.g, k.vortexA.b);
+    p.setVec3("u_VortexB", k.vortexB.r, k.vortexB.g, k.vortexB.b);
+    p.setFloat("u_VortexSpin", k.vortexSpin);
+}
 
 class Skybox {
 public:
-    Skybox();
-    ~Skybox();
+    Skybox() = default;
 
     void init();
     void render(const glm::mat4& view, const glm::mat4& projection, float sunPosY);
@@ -53,8 +72,6 @@ public:
     glm::vec3 sunDirection{ 0.0f, 1.0f, 0.0f };
     // The soft glow around the sun: 0 = none (the standard look), 1 = Lighting Low/High
     float sunHalo = 0.0f;
-
-    GLuint cubemapTexture = 0;
 
     // Stars (set from Lua with sky.set_stars): chance per sky cell (0..1) and brightness (0 = off)
     float starDensity = 0.06f;
@@ -76,10 +93,8 @@ public:
     float time = 0.0f;
 
 private:
-    GLuint VAO = 0;
-    GLuint VBO = 0;
-    GLuint shaderProgram = 0;
-    GLuint layerProgram = 0;
+    rhi::VertexBuffer m_cube;
+    rhi::Program m_sky, m_layer;
 };
 // GLSL: the sky's colour looking along `d` (normalised) with the sun toward `sunDir`, without
 // stars. Shared by the sky and the world's fog, so far-off land fades into exactly the sky

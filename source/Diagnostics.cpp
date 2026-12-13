@@ -538,7 +538,8 @@ LONG WINAPI onWindowsCrash(EXCEPTION_POINTERS* ep) {
     std::ostringstream what;
     what << name << " (code 0x" << std::hex << code << ") at " << describeAddress(reinterpret_cast<DWORD64>(ep->ExceptionRecord->ExceptionAddress));
     if (code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2) {
-        what << ", " << (ep->ExceptionRecord->ExceptionInformation[0] ? "writing" : "reading") << " address 0x"
+        const ULONG_PTR kind = ep->ExceptionRecord->ExceptionInformation[0];
+        what << ", " << (kind == 8 ? "jumping to (a call through a null or bad function pointer)" : kind ? "writing" : "reading") << " address 0x"
              << std::hex << ep->ExceptionRecord->ExceptionInformation[1];
     }
     std::string text = crashHeader(what.str());
@@ -549,7 +550,15 @@ LONG WINAPI onWindowsCrash(EXCEPTION_POINTERS* ep) {
         symInit();
         CONTEXT ctx = *ep->ContextRecord;
         STACKFRAME64 frame{};
-        frame.AddrPC.Offset = ctx.Rip;    frame.AddrPC.Mode = AddrModeFlat;
+        DWORD64 pc = ctx.Rip;
+        if (pc == 0 && ctx.Rsp) {   // a call through a null pointer: the caller is the return address on top of the stack
+            DWORD64 ret = 0;
+            if (ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<LPCVOID>(ctx.Rsp), &ret, sizeof(ret), nullptr) && ret) {
+                text += "  #-  (call through a null function pointer; the caller follows)\n";
+                pc = ret; ctx.Rsp += 8;
+            }
+        }
+        frame.AddrPC.Offset = pc;    frame.AddrPC.Mode = AddrModeFlat;
         frame.AddrFrame.Offset = ctx.Rbp; frame.AddrFrame.Mode = AddrModeFlat;
         frame.AddrStack.Offset = ctx.Rsp; frame.AddrStack.Mode = AddrModeFlat;
         while (k < 48 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(), &frame, &ctx,

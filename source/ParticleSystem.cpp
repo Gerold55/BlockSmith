@@ -33,10 +33,7 @@ glm::vec3 blockTint(BlockId blockId, float texLayer) {
 
 ParticleSystem::ParticleSystem() = default;
 
-ParticleSystem::~ParticleSystem() {
-    if (m_vao) glDeleteVertexArrays(1, &m_vao);
-    if (m_vbo) glDeleteBuffers(1, &m_vbo);
-}
+ParticleSystem::~ParticleSystem() = default;
 
 void ParticleSystem::spawn(const ParticleSpec& p) {
     if (m_particles.size() >= kMaxParticles || p.frames.empty() || !(p.life > 0.0f)) return;
@@ -203,25 +200,24 @@ void ParticleSystem::update(float dt, const World* world, const glm::vec3& playe
     }
 }
 
-void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, GLuint shaderProgram, GLuint textureArrayID,
+void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const rhi::ProgramView& shaderProgram, unsigned int textureArrayID,
                             const World* world) {
     if (m_particles.empty()) return;
 
-    glUseProgram(shaderProgram);
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
+    shaderProgram.use();
+    shaderProgram.setMat4("view", glm::value_ptr(view));
+    shaderProgram.setMat4("projection", glm::value_ptr(proj));
     // Particles are already in world space. Reset the per-chunk uniforms left over from drawing
     // the world (otherwise particles get the last chunk's offset/fade).
     const glm::mat4 identity(1.0f);
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(identity));
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_IsGUI"), 0);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 0);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);   // each particle's own light
+    shaderProgram.setMat4("model", glm::value_ptr(identity));
+    shaderProgram.setFloat("u_ChunkFade", 1.0f);
+    shaderProgram.setInt("u_IsGUI", 0);
+    shaderProgram.setInt("u_Unlit", 0);
+    shaderProgram.setInt("u_VoxelLight", 1);   // each particle's own light
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArrayID);
-    glUniform1i(glGetUniformLocation(shaderProgram, "textureArray"), 0);
+    rhi::bindNativeTextureArray(0, textureArrayID);
+    shaderProgram.setInt("textureArray", 0);
 
     // Camera axes from the view matrix (same for every particle)
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);
@@ -269,21 +265,18 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, GLuint
         vert(c0, u0, v1); vert(c2, u1, v0); vert(c3, u0, v0);
     }
     if (verts.empty()) {
-        glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
+        shaderProgram.setInt("u_VoxelLight", 0);
         return;
     }
-    ChunkMesh::uploadVertices(m_vao, m_vbo, verts);
+    ChunkMesh::uploadVertices(m_buffer, verts);
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setCull(false);
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
-    glBindVertexArray(m_vao);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
-    glBindVertexArray(0);
+    m_buffer.drawTriangles(0, static_cast<int>(verts.size()));
 
-    glDepthMask(GL_TRUE);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
+    rhi::setDepthWrite(true);
+    shaderProgram.setInt("u_VoxelLight", 0);
 }
