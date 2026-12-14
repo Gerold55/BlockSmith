@@ -25,9 +25,15 @@ Verified on Linux in a real client: loads, generates all biomes, portal builds/l
 
 ## A roofed world (no open sky)
 
-The Prism Chasm has no traditional sky. A stone ceiling covers the whole dimension (`PRISM.ceiling`, default y 150) and the only light comes in through small openings in it (radius 3-5, one roughly every 40 blocks; tune with `PRISM.aperture_cell`, `PRISM.aperture_chance`). Each opening is filled with a golden `prism:shaft` light beam that reaches the ground.
+The Prism Chasm is **underground and sealed**: a solid roof (`PRISM.ceiling`, default y 168, solid to 255, bedrock above y 250) with stalactites and vines. The round features in it are not skylights but ancient **Prism Apertures** (light-wells): carved limestone and bronze rings round a stained-glass ring and a glowing Solar Glass eye, set flush into the rock, which cast tilted volumetric shafts of gold / cyan / violet light (the engine's light-well shader, `sky.set_light_wells`) down into the cavern, fading before the floor. Full spec, layer table, placement rules, the shader and art notes: [prism_light_wells.md](prism_light_wells.md). The portal arrives in a sunlit meadow under one (`PRISM.nearest_aperture`) and lights without needing sky.
 
-The dimension registers with `sky = { sky = false, sun = false, moon = false }`, so the engine draws no sky, sun or aurora. Anything beyond the ceiling's draw distance fades into the warm teal haze set by `sky_color` and `fog_color` (`#4d9585`), rather than showing an open sky.
+Inside the cavern: great rock pillars from floor to roof (`pillar_at`), stepped limestone ziggurats (`ziggurat_at`), broad terraced ground with rivers, waterfalls, groves of gold and teal trees, giant crystals, temples and aqueducts; **floating islands** (`PRISM.island_cell`, `island_chance`) holding a grove, mushroom garden, temple or crystal garden, some with waterfalls; and **bridges** between islands of the same level (arched stone or planks, `PRISM.bridge_chance`). `PRISM.islands_near` and `PRISM.bridges_near` are public. `terrain_version` is 3: older chunks keep the old land.
+
+The dimension registers with `sky = { sky = false, sun = false, moon = false }`; the distance fades into the warm haze set by `sky_color` and `fog_color` (`#85775f`).
+
+## Soft light (beams, rays, shafts)
+
+The sunbeam over the portal, the rays between the pylon crystals and the skylight shafts are made of soft pictures (bright core, glow fading to nothing at the edges, so they read as light in the air and not as glass tubes). The beam is four strengths (`prism:beam`, `beam_1`..`beam_3`; strongest at the pool, fading as it climbs `PRISM.beam_height` = 46 blocks). Rays use `prism_ray.png` / `prism_ray_t.png`. Pictures are made by `tools/make_textures.py`. `PRISM.is_light(name)` says whether light passes through a block.
 
 ## The Sunken Prism Vault (the way in) and rays of light
 

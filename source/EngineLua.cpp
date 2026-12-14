@@ -912,6 +912,75 @@ void registerEngineLua(EngineLuaCtx& c) {
             return t;
         };
         skyTable["reset_sun_shafts"] = []() { g_SunShaftParams = SunShaftParams{}; g_SunShaftStrength = 0.8f; };
+        // sky.set_light_wells{ strength = 1, wells = { {x=, y=, z=, radius=8, length=70, dir={dx,dy,dz}, phase=0, intensity=1}, ... },
+        //                      gain = ..., ... }: volumetric shafts of coloured light that fall from a point (LightWells.h) -
+        // a ceiling lens, a stained-glass window. Up to 12 wells; the list has to be refreshed at least every 3 seconds or the
+        // beams switch off by themselves. Only the fields you give change (the look numbers are listed in mods/base/lightwells.lua).
+        // sky.get_light_wells() -> table (strength, count, every look number); sky.clear_light_wells(); sky.reset_light_wells().
+        skyTable["set_light_wells"] = [](sol::object arg) {
+            if (!arg.is<sol::table>()) return;
+            sol::table t = arg.as<sol::table>();
+            auto num = [](const sol::object& o, float def) {
+                return (o.is<double>() && std::isfinite(o.as<double>())) ? static_cast<float>(o.as<double>()) : def;
+            };
+            for (const auto& kv : t) {
+                if (!kv.first.is<std::string>()) continue;
+                const std::string k = kv.first.as<std::string>();
+                if (k == "wells") continue;
+                if (k == "strength") { g_LightWells.params.strength = std::clamp(num(kv.second, 1.0f), 0.0f, 3.0f); continue; }
+                auto readVec3 = [&](glm::vec3& out) {
+                    if (!kv.second.is<sol::table>()) return;
+                    sol::table c = kv.second.as<sol::table>();
+                    sol::optional<float> r = c[1], g = c[2], b = c[3];
+                    if (r && g && b && std::isfinite(*r + *g + *b)) out = glm::vec3(std::clamp(*r, 0.0f, 2.0f), std::clamp(*g, 0.0f, 2.0f), std::clamp(*b, 0.0f, 2.0f));
+                };
+                if (k == "core_color") { readVec3(g_LightWells.params.coreColor); continue; }
+                if (k == "mid_color") { readVec3(g_LightWells.params.midColor); continue; }
+                if (k == "rim_color") { readVec3(g_LightWells.params.rimColor); continue; }
+                bool known = false;
+                for (const auto& f : lightWellFields()) {
+                    if (k != f.name) continue;
+                    known = true;
+                    if (kv.second.is<double>() && std::isfinite(kv.second.as<double>()))
+                        g_LightWells.params.*(f.member) = std::clamp(kv.second.as<float>(), f.lo, f.hi);
+                    break;
+                }
+                if (!known) std::cerr << "[Sky] light wells: unknown field '" << k << "' (see mods/base/lightwells.lua)" << std::endl;
+            }
+            sol::object wl = t["wells"];
+            if (wl.is<sol::table>()) {
+                std::vector<LightWell> list;
+                sol::table wt = wl.as<sol::table>();
+                for (size_t i = 1; i <= wt.size() && list.size() < static_cast<size_t>(LightWells::kMax); ++i) {
+                    sol::object o = wt[i];
+                    if (!o.is<sol::table>()) continue;
+                    sol::table w = o.as<sol::table>();
+                    LightWell lw;
+                    lw.pos = glm::vec3(num(w["x"], 0.0f), num(w["y"], 0.0f), num(w["z"], 0.0f));
+                    lw.radius = std::clamp(num(w["radius"], 8.0f), 0.5f, 64.0f);
+                    lw.length = std::clamp(num(w["length"], 70.0f), 1.0f, 400.0f);
+                    lw.phase = num(w["phase"], 0.0f);
+                    lw.intensity = std::clamp(num(w["intensity"], 1.0f), 0.0f, 4.0f);
+                    sol::object dv = w["dir"];
+                    if (dv.is<sol::table>()) {
+                        sol::table d = dv.as<sol::table>();
+                        lw.dir = glm::vec3(num(d[1], 0.0f), num(d[2], -1.0f), num(d[3], 0.0f));
+                    }
+                    list.push_back(lw);
+                }
+                g_LightWells.set(std::move(list), glfwGetTime());
+            }
+        };
+        skyTable["clear_light_wells"] = []() { g_LightWells.clear(); };
+        skyTable["reset_light_wells"] = []() { g_LightWells.params = LightWellParams{}; };
+        skyTable["get_light_wells"] = [](sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table t = lv.create_table();
+            t["strength"] = g_LightWells.params.strength;
+            t["count"] = static_cast<int>(g_LightWells.wells().size());
+            for (const auto& f : lightWellFields()) t[f.name] = g_LightWells.params.*(f.member);
+            return t;
+        };
         skyTable["get_bloom"] = []() {
             return std::make_tuple(g_BloomOn && g_GpuCaps.bloom, g_BloomStrength, g_BloomThreshold);
         };

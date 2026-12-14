@@ -99,11 +99,14 @@ end
 C.rideable = rideable
 creatures.dismount = function(self) if riding and riding.dismount then riding.dismount(self) end end
 
--- Pigs can be saddled and ridden too (slowly)
-entities.register("creatures:pig", rideable(grazer{ hitbox = { 0.9, 0.9 }, health = 10, model = "pig.geo.json", texture = "pig.png",
-    animations = "pig.animation.json", drops = { { "raw_porkchop", 1, 3 }, { "bone", 0, 1 } } },
-    { seat_height = 0.95, speed = 3.2, sprint_speed = 4.5, jump = 6,
-      animate = function(self, fwd, side) self:set_animation((fwd ~= 0 or side ~= 0) and "walk" or "idle", 1.6) end }))
+-- Pigs can be saddled and ridden too (slowly). Pink ones are the common kind; spotted and black-and-pink ones turn up now and then
+-- (same model, other texture: textures/pig_spotted.png, pig_black.png - all made by tools/gen_creatures.py)
+for _, kind in ipairs({ "", "_spotted", "_black" }) do
+    entities.register("creatures:pig" .. kind, rideable(grazer{ hitbox = { 0.9, 0.9 }, health = 10, model = "pig.geo.json", texture = "pig" .. kind .. ".png",
+        animations = "pig.animation.json", drops = { { "raw_porkchop", 1, 3 }, { "bone", 0, 1 } } },
+        { seat_height = 0.95, speed = 3.2, sprint_speed = 4.5, jump = 6,
+          animate = function(self, fwd, side) self:set_animation((fwd ~= 0 or side ~= 0) and "walk" or "idle", 1.6) end }))
+end
 
 -- Horses (six coats)
 for _, coat in ipairs({ "chestnut", "bay", "black", "white", "palomino", "gray" }) do
@@ -148,6 +151,8 @@ entities.register("creatures:polar_bear", {
 -- Natural spawning
 if entities.register_spawn then
     entities.register_spawn({ name = "creatures:pig", on = { "grass" }, min_light = 9, sky = true, chance = 0.18, group = { 2, 4 }, max_nearby = 5 })
+    entities.register_spawn({ name = "creatures:pig_spotted", on = { "grass" }, min_light = 9, sky = true, chance = 0.03, group = { 1, 2 }, max_nearby = 3 })
+    entities.register_spawn({ name = "creatures:pig_black", on = { "grass" }, min_light = 9, sky = true, chance = 0.03, group = { 1, 2 }, max_nearby = 3 })
     entities.register_spawn({ name = "creatures:cow", on = { "grass" }, min_light = 9, sky = true, chance = 0.14, group = { 2, 4 }, max_nearby = 5 })
     entities.register_spawn({ name = "creatures:cow_brown", on = { "grass" }, min_light = 9, sky = true, chance = 0.04, group = { 1, 3 }, max_nearby = 4 })
     entities.register_spawn({ name = "creatures:golden_cow", on = { "grass" }, min_light = 9, sky = true, chance = 0.006, group = 1, max_nearby = 1 })

@@ -19,6 +19,7 @@
 // BS_MESH_THREADS=0 meshes on the main thread as before; a number sets the thread count.
 
 #include "ChunkData.h"
+#include "WorkerPriority.h"
 #include "ChunkMesh.h"
 #include "Types.h"
 #include "World.h"
@@ -44,7 +45,7 @@ public:
     };
 
     explicit MeshWorker(int threads) {
-        for (int i = 0; i < threads; ++i) m_threads.emplace_back([this] { loop(); });
+        for (int i = 0; i < threads; ++i) m_threads.emplace_back([this] { workerpriority::lower(); loop(); });
     }
     ~MeshWorker() {
         { std::lock_guard<std::mutex> l(m_mutex); m_stop = true; }

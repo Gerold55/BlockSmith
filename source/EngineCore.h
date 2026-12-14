@@ -96,6 +96,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "Bloom.h"
 #include "BlockSmithShaders.h"
 #include "SunShafts.h"
+#include "LightWells.h"
 #include "SceneCopy.h"
 #include "DimensionWorlds.h"
 #include "Net.h"

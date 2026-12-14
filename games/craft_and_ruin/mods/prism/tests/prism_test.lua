@@ -41,7 +41,7 @@ for cx = -3, 3 do for cz = -3, 3 do
     for _, b in pairs(c.blocks) do seen[names[b]] = true end
 end end
 print(string.format("49 chunks: %.1fs, %d blocks set", os.clock() - t0, total))
-for _, need in ipairs({ "prism:travertine", "prism:slate", "prism:limestone", "prism:shaft", "prism:cluster", "water" }) do
+for _, need in ipairs({ "prism:travertine", "prism:slate", "prism:limestone", "prism:solar_glass", "prism:cluster", "water" }) do
     assert(seen[need], "generated at least once: " .. need)
 end
 -- the orchard biome (2) grows dark-striped trees with amber / cyan canopies
@@ -88,3 +88,50 @@ for cx = -30, 30 do for cz = -30, 30 do
 end end
 assert(tseen, "a temple (bronze capitals/hearth) is generated")
 print("prism tests passed")
+
+-- v3: underground cavern, skylights, islands, bridges
+do
+    local ax, az = P.nearest_aperture(0, 0)
+    assert(ax and az, "a skylight exists near the origin")
+    local d = P.aperture_near(ax, az)
+    assert(d and d < 0.05, "nearest_aperture is a skylight centre")
+    local h = P.column(ax, az)
+    assert(h >= P.water + 9, "the ground under a skylight is a sunlit meadow: " .. h)
+    local n = 0
+    for x = -400, 400, 56 do for z = -400, 400, 56 do n = n + #P.islands_near(x, z, x + 55, z + 55) end end
+    assert(n > 40, "floating islands exist: " .. n)
+    local b = 0
+    for x = -400, 400, 100 do for z = -400, 400, 100 do b = b + #P.bridges_near(x, z, x + 99, z + 99) end end
+    assert(b > 5, "bridges exist: " .. b)
+    assert(P.roof_top(5, 5) == 255, "the roof is solid to the top")
+    assert(PRISM.is_light("prism:beam_2") and PRISM.is_light("prism:ray_x") and PRISM.is_light("air") and not PRISM.is_light("stone"), "is_light")
+    print("v3 cavern tests passed")
+end
+
+-- v4 light-well tests: the roof lens is stained glass, the light is the engine's (no shaft blocks are generated), the feeder gives the shader sane wells
+do
+    local c = make(); local ax, az = PRISM.nearest_aperture(0, 0)
+    local cx, cz = math.floor(ax / 16), math.floor(az / 16)
+    local seen2 = {}
+    for dx = -1, 1 do for dz = -1, 1 do
+        local ch = make(); DIM.generate_chunk(ch, cx + dx, cz + dz, 1)
+        for _, b in pairs(ch.blocks) do seen2[names[b]] = true end
+    end end
+    local glassn = 0
+    for k in pairs(seen2) do if k:find("prism:lens_") then glassn = glassn + 1 end end
+    assert(glassn >= 4, "the lens has several stained-glass hues, got " .. glassn)
+    assert(not seen2["prism:shaft"] and not seen2["prism:shaft_rose"], "no shaft blocks any more: the light is drawn by the engine")
+    local list = PRISM.aperture_list(0, 0, 300)
+    assert(#list >= 6, "lenses within 300 blocks: " .. #list)
+    for _, a in ipairs(list) do assert(a.y >= 160 and a.y <= 180 and a.r >= 7 and a.r <= 11) end
+    dofile("../lightwells.lua")
+    local w = PRISM.light_wells(0, 0)
+    assert(#w >= 1 and #w <= 12)
+    for _, e in ipairs(w) do
+        assert(e.length >= 20 and e.length < 100 and e.radius > 4)
+        assert(e.dir[2] == -1 and math.abs(e.dir[1]) < 0.4 and math.abs(e.dir[3]) < 0.4, "light leans only a little")
+    end
+    -- nearest first
+    for i = 2, #w do assert((w[i - 1].x) ^ 2 + (w[i - 1].z) ^ 2 <= (w[i].x) ^ 2 + (w[i].z) ^ 2 + 1) end
+    print("v4 light-well tests passed")
+end

@@ -14,7 +14,7 @@ def tile(fn, seed=1, size=16):
 def save(im, name): im.save(os.path.join(OUT, "prism_" + name + ".png"))
 BRONZE = (176, 122, 58); LIME = (214, 200, 160); GLOW = (255, 236, 150)
 # the ray: a warm soft beam, bright core, translucent edges
-save(tile(lambda x, y, r: (255, 240, 170, 200) if 6 <= x <= 9 else ((255, 220, 120, 110) if 4 <= x <= 11 else (255, 200, 90, 40))), "ray")
+# (the light ray picture, prism_ray.png / prism_ray_t.png, is made by make_textures.py: soft rays)
 # mirror: polished silver-cyan glass in a bronze rim
 def mirror(x, y, r):
     if x in (0, 15) or y in (0, 15): return mul(BRONZE, 1 + r.uniform(-.08, .08))

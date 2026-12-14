@@ -15,7 +15,7 @@ B.ORDER = { "e", "s", "w", "n" }
 
 local function key(x, y, z) return x .. "," .. y .. "," .. z end
 -- what a ray passes through
-local function open(n) return n == "air" or n == "prism:shaft" or n == "prism:beam" or (n and n:sub(1, 10) == "prism:ray_") end
+local function open(n) return n == "air" or (PRISM and PRISM.is_light and PRISM.is_light(n)) or n == "prism:shaft" or n == "prism:beam" or (n and n:sub(1, 10) == "prism:ray_") end
 
 -- Eight directions, 45 degrees apart: 0 east, 1 south-east, 2 south, 3 south-west, 4 west, 5 north-west, 6 north, 7 north-east (x east, z south).
 local DIRIDX = { ["1,0"] = 0, ["1,1"] = 1, ["0,1"] = 2, ["-1,1"] = 3, ["-1,0"] = 4, ["-1,-1"] = 5, ["0,-1"] = 6, ["1,-1"] = 7 }
@@ -38,7 +38,7 @@ local function ray_name(m) if m == 0 then return "air" elseif m == 1 then return
 B.ray_name = ray_name
 -- add (place) or take away (erase) one ray bit in a cell
 local function put_bit(io, x, y, z, n, bit, mode)
-    local m = (n == "air" or n == "prism:shaft" or n == "prism:beam") and 0 or ray_mask(n)
+    local m = (n == "air" or (n and n:sub(1, 10) == "prism:shaf") or (n and n:sub(1, 10) == "prism:beam")) and 0 or ray_mask(n)
     local nm = (mode == "place") and (m | bit) or (m & ~bit)
     if nm ~= m then io.set(x, y, z, ray_name(nm)) end
 end
@@ -96,19 +96,40 @@ local function box(f, t, faces) return { from = f, to = t, faces = faces } end
 local function all(tex) local f = {}; for _, s in ipairs({ "north", "east", "south", "west", "up", "down" }) do f[s] = { texture = tex } end return f end
 local function model(id, tex, el) engine.register_model(id, { textures = tex, elements = el }) end
 
--- Rays are open-ended tubes: no end caps, so where one block joins the next there is no see-through wall left in the middle of the beam.
-local function sides(tex, ...) local f = {}; for _, s in ipairs({ ... }) do f[s] = { texture = tex } end return f end
-local EW, NS, UD = { "east", "west" }, { "north", "south" }, { "up", "down" }
-model("prism_ray_x_m", { ["0"] = "prism_ray" }, { box({ 0, 6, 6 }, { 16, 10, 10 }, sides("#0", "north", "south", "up", "down")) })
-model("prism_ray_z_m", { ["0"] = "prism_ray" }, { box({ 6, 6, 0 }, { 10, 10, 16 }, sides("#0", "east", "west", "up", "down")) })
--- a crossing: four arms and a middle that is open on all four sides (so no walls inside)
-model("prism_ray_xz_m", { ["0"] = "prism_ray" }, {
-    box({ 0, 6, 6 }, { 6, 10, 10 }, sides("#0", "north", "south", "up", "down")), box({ 10, 6, 6 }, { 16, 10, 10 }, sides("#0", "north", "south", "up", "down")),
-    box({ 6, 6, 0 }, { 10, 10, 6 }, sides("#0", "east", "west", "up", "down")), box({ 6, 6, 10 }, { 10, 10, 16 }, sides("#0", "east", "west", "up", "down")),
-    box({ 6, 6, 6 }, { 10, 10, 10 }, sides("#0", "up", "down")) })
+-- Rays are SOFT light (v2): a bright core in a glow that fades to nothing at the edges (the picture does it: prism_ray.png has the glow across its rows,
+-- prism_ray_t.png the same across its columns), in a box 10 pixels thick, so a ray reads as light in the air and not as a glass tube. Still open-ended:
+-- no end caps, so where one block joins the next there is no see-through wall in the middle of the ray.
+-- Texture #0 = glow across the rows (the faces where u runs along the ray), #1 = glow across the columns (the up/down faces of a ray along z).
+local TH0, TH1 = 3, 13                                   -- the ray's thickness: pixels 3..13 of the cell (centre 8)
+local function armx(x0, x1)
+    local uv = { x0, 0, x1, 16 }
+    local f = {}; for _, s in ipairs({ "north", "south", "up", "down" }) do f[s] = { texture = "#0", uv = uv } end
+    return box({ x0, TH0, TH0 }, { x1, TH1, TH1 }, f)
+end
+local function armz(z0, z1)
+    local f = {}
+    for _, s in ipairs({ "east", "west" }) do f[s] = { texture = "#0", uv = { z0, 0, z1, 16 } } end
+    for _, s in ipairs({ "up", "down" }) do f[s] = { texture = "#1", uv = { 0, z0, 16, z1 } } end
+    return box({ TH0, TH0, z0 }, { TH1, TH1, z1 }, f)
+end
+-- the middle of a crossing: open on all four sides (no walls inside), a soft pad above and below
+local function hub()
+    local f = {}; for _, s in ipairs({ "up", "down" }) do f[s] = { texture = "#0", uv = { TH0, 0, TH1, 16 } } end
+    return box({ TH0, TH0, TH0 }, { TH1, TH1, TH1 }, f)
+end
+local RAYTEX = { ["0"] = "prism_ray", ["1"] = "prism_ray_t" }
+local function ray_model(id, el) engine.register_model(id, { textures = RAYTEX, elements = el }) end
+ray_model("prism_ray_x_m", { armx(0, 16) })
+ray_model("prism_ray_z_m", { armz(0, 16) })
+ray_model("prism_ray_xz_m", { armx(0, TH0), armx(TH1, 16), armz(0, TH0), armz(TH1, 16), hub() })
 -- Diagonal rays (45 degrees): a tube rotated about the cell's middle. Built along z, turned by (90 - line angle): "\\" 45 degrees -> +45, "/" 135 -> -45.
-local function diag(rot) local e = box({ 6, 6, -3.3 }, { 10, 10, 19.3 }, sides("#0", "north", "south", "east", "west", "up", "down"))
-    e.rotation = { origin = { 8, 8, 8 }, axis = "y", angle = rot }; return e end
+local function diag(rot)
+    local f = {}
+    for _, s in ipairs({ "east", "west" }) do f[s] = { texture = "#0", uv = { 0, 0, 16, 16 } } end
+    for _, s in ipairs({ "up", "down" }) do f[s] = { texture = "#1", uv = { 0, 0, 16, 16 } } end
+    local e = box({ TH0, TH0, -3.3 }, { TH1, TH1, 19.3 }, f)
+    e.rotation = { origin = { 8, 8, 8 }, axis = "y", angle = rot }; return e
+end
 local function ray_block(name, mdl, creative_model)
     engine.register_block(name, 1, 1, 1, "prism_ray.png", nil, { description = "Light Ray", model = mdl, transparent = true, blend = true, selectable = false,
         walkable = false, hardness = -1, light = 13, light_color = { 1.0, 0.92, 0.55 }, in_creative = false, behavior = "solid" })
@@ -117,13 +138,12 @@ for _, a in ipairs({ "x", "z", "xz" }) do ray_block("prism:ray_" .. a, "prism_ra
 for m = 4, 15 do          -- every mix of east-west (1), north-south (2), "\\" (4), "/" (8)
     local el = {}
     if m & 1 ~= 0 and m & 2 ~= 0 then
-        for _, e in ipairs({ box({ 0, 6, 6 }, { 6, 10, 10 }, sides("#0", "north", "south", "up", "down")), box({ 10, 6, 6 }, { 16, 10, 10 }, sides("#0", "north", "south", "up", "down")),
-            box({ 6, 6, 0 }, { 10, 10, 6 }, sides("#0", "east", "west", "up", "down")), box({ 6, 6, 10 }, { 10, 10, 16 }, sides("#0", "east", "west", "up", "down")) }) do el[#el + 1] = e end
-    elseif m & 1 ~= 0 then el[#el + 1] = box({ 0, 6, 6 }, { 16, 10, 10 }, sides("#0", "north", "south", "up", "down"))
-    elseif m & 2 ~= 0 then el[#el + 1] = box({ 6, 6, 0 }, { 10, 10, 16 }, sides("#0", "east", "west", "up", "down")) end
+        el = { armx(0, TH0), armx(TH1, 16), armz(0, TH0), armz(TH1, 16), hub() }
+    elseif m & 1 ~= 0 then el[#el + 1] = armx(0, 16)
+    elseif m & 2 ~= 0 then el[#el + 1] = armz(0, 16) end
     if m & 4 ~= 0 then el[#el + 1] = diag(45) end
     if m & 8 ~= 0 then el[#el + 1] = diag(-45) end
-    model("prism_ray_m" .. m .. "_m", { ["0"] = "prism_ray" }, el)
+    ray_model("prism_ray_m" .. m .. "_m", el)
     ray_block("prism:ray_m" .. m, "prism_ray_m" .. m .. "_m")
 end
 
@@ -168,7 +188,7 @@ local io = { get = function(x, y, z) return get(x, y, z) end, set = function(x, 
 local function lit_from_sky(x, y, z)       -- a lens only fires with open sky or a sun shaft above it
     for yy = y + 1, math.min(y + 120, 255) do
         local n = get(x, yy, z)
-        if not (n == "air" or n == "prism:shaft" or n == "prism:beam" or n == "prism:gilded_glass" or n == "prism:solar_glass") then return false end
+        if not ((n == "air" or n == "prism:shaft" or n == "prism:beam" or (PRISM and PRISM.is_light and PRISM.is_light(n))) or n == "prism:gilded_glass" or n == "prism:solar_glass") then return false end
     end
     return true
 end

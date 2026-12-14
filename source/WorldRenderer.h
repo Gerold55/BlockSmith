@@ -55,7 +55,9 @@ public:
     // Mirrors (MirrorShape.h) in the meshes within `radius` blocks of pos: x, y, z in the world
     // and the block's metadata
     // Model blocks (register_block `model`) in chunks within `radius` of pos: world x, y, z and metadata
-    void collectModelBlocks(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const;
+    // Model blocks (vines, pylons, crystals, ...) within `radius` of `pos`. With `viewProj`, only those the camera can see (a sphere of
+    // `margin` blocks round each cell against the view frustum): each one costs a draw call, so the ones behind you are not drawn.
+    void collectModelBlocks(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out, const glm::mat4* viewProj = nullptr, float margin = 4.0f) const;
     void collectMirrors(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const;
 
     size_t meshCount() const { return m_meshes.size(); }
@@ -98,4 +100,5 @@ private:
     bool m_probeQuarter = false, m_probeQuarterAtSample = false;   // RenderProfile.h fill probe
     float m_meshBudgetMs = 4.0f;
     float m_uploadBudgetMs = 3.0f;
+    double m_uploadDebtMs = 0.0;          // time a long upload still owes (see uploadMeshes)
 };

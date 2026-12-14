@@ -84,6 +84,10 @@ local SCREENS = {
         title = "Forging",
     },
 }
+-- A chest (or any container block): 9 columns of slots the block owns, above your storage and hotbar. It has no picture,
+-- the plain panel is drawn. inv.open_container(spec) fills `container`; see there.
+SCREENS.container = { grid_w = 0, title = "Container" }
+local container = nil      -- { title, size, get(i) -> stack|nil, set(i, stack|nil), on_close() }
 local screen = "inventory"
 local STORAGE = { x = 9, y = 81 }      -- 9 x 3, 18 pixels apart
 local HOTBAR = { x = 9, y = 142 }
@@ -96,11 +100,11 @@ local SLOT_FILL = { 87 / 255, 87 / 255, 85 / 255 }   -- covers the outline icons
 do
     local resolve = survival.resolve_texture or function(n) return n end
     for id, sc in pairs(SCREENS) do
-        for _, name in ipairs(sc.pictures) do
+        for _, name in ipairs(sc.pictures or {}) do
             local found = engine.find_texture and engine.find_texture(name)
             if found then sc.picture = resolve(name); break end
         end
-        if not sc.picture then print("[Survival] No " .. id .. " picture found (" .. table.concat(sc.pictures, ", ") .. "): drawing a plain one") end
+        if not sc.picture and sc.pictures then print("[Survival] No " .. id .. " picture found (" .. table.concat(sc.pictures, ", ") .. "): drawing a plain one") end
     end
 end
 local function grid_w() return SCREENS[screen].grid_w end
@@ -412,6 +416,11 @@ local function get_slot(id)
     if type(id) == "number" then return slots[id] end
     if id:sub(1, 2) == "e:" then return equipment[id:sub(3)] end
     if id:sub(1, 1) == "g" then return grid[tonumber(id:sub(2))] end
+    if id:sub(1, 1) == "c" then   -- a slot of the open container
+        local s = container and container.get(tonumber(id:sub(2)))
+        if s and (s.count or 0) > 0 then return { name = s.name, count = s.count, meta = s.meta } end
+        return nil
+    end
     if id == "o" then                                  -- the offhand (engine: hotbar.get_offhand)
         local oname, ocount, ometa = hotbar.get_offhand()
         if oname == "" or ocount <= 0 then return nil end
@@ -432,6 +441,7 @@ local function set_slot(id, s)
         save()
         for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, s and s.name or nil) end
     elseif id:sub(1, 1) == "g" then grid[tonumber(id:sub(2))] = s
+    elseif id:sub(1, 1) == "c" then if container then container.set(tonumber(id:sub(2)), s) end
     elseif id == "o" then hotbar.set_offhand(s and s.name or "", s and s.count or 0, s and s.meta or "")
     else hotbar.set_slot(tonumber(id:sub(2)), s and s.name or "", s and s.count or 0, s and s.meta or "") end
 end
@@ -459,6 +469,32 @@ end
 
 local function click_slot(id, button, shift)
     local s = get_slot(id)
+    if shift and button == "left" and container and s and id ~= "output" then
+        -- a container is open: your slots send the stack into it, its slots send it to you
+        if type(id) == "string" and id:sub(1, 1) == "c" then
+            local left = inv.add(s.name, s.count, s.meta)
+            set_slot(id, left > 0 and { name = s.name, count = left, meta = s.meta } or nil)
+        elseif type(id) == "number" or id:sub(1, 1) == "h" then
+            local max = stack_max(s.name)
+            for pass = 1, 2 do   -- matching stacks first, then empty slots
+                for i = 1, container.size do
+                    if s.count <= 0 then break end
+                    local c = get_slot("c" .. i)
+                    if pass == 1 and c and c.name == s.name and (c.meta or "") == (s.meta or "") and c.count < max then
+                        local n = math.min(s.count, max - c.count)
+                        c.count, s.count = c.count + n, s.count - n
+                        set_slot("c" .. i, c)
+                    elseif pass == 2 and not c then
+                        local n = math.min(s.count, max)
+                        set_slot("c" .. i, { name = s.name, count = n, meta = s.meta })
+                        s.count = s.count - n
+                    end
+                end
+            end
+            set_slot(id, s.count > 0 and s or nil)
+        end
+        return
+    end
     if shift and button == "left" then
         if not s then return end
         if type(id) == "number" then
@@ -591,6 +627,11 @@ function inv.set_open(want)
         put_back()
         drag = nil
         screen = "inventory"
+        if container then
+            local c = container
+            container = nil
+            if c.on_close then pcall(c.on_close) end
+        end
     end
     return open
 end
@@ -625,6 +666,22 @@ function inv.open_workbench(which)
     return true
 end
 function inv.get_screen() return open and screen or nil end
+
+-- survival.inventory.open_container{ title = "Chest", size = 27 | 54, get = function(i) -> {name,count,meta}|nil end,
+--                                    set = function(i, stack|nil) end, on_close = function() end }
+-- Opens the container screen: `size` slots (a multiple of 9) in rows above your storage and hotbar. The screen only calls
+-- get / set; where the items live is the caller's business (mods/chests keeps them in block data). All the usual mouse
+-- moves work, and shift-click sends a stack across.
+function inv.open_container(spec)
+    if open then inv.set_open(false) end
+    container = { title = spec.title or "Container", size = math.max(9, math.floor((spec.size or 27) / 9) * 9),
+                  get = spec.get, set = spec.set, on_close = spec.on_close }
+    SCREENS.container.title = container.title
+    screen = "container"
+    open = true
+    if engine.set_inventory_open then engine.set_inventory_open(true) end
+    return true
+end
 
 -- ---------------------------------------------------------------------------
 -- Dragging a stack across slots
@@ -690,8 +747,14 @@ end
 -- ---------------------------------------------------------------------------
 -- The picture at a whole-number scale (crisp pixels), centred
 local function layout(W, H)
-    local s = math.max(1, math.floor(math.min(W * 0.9 / PIC_W, H * 0.85 / PIC_H)))
-    local L = { s = s, w = PIC_W * s, h = PIC_H * s, rects = {} }
+    local ph, sy, hy = PIC_H, STORAGE.y, HOTBAR.y
+    if screen == "container" and container then
+        sy = 18 + (container.size / 9) * STEP + 14
+        hy = sy + 3 * STEP + 4
+        ph = hy + SLOT + 8
+    end
+    local s = math.max(1, math.floor(math.min(W * 0.9 / PIC_W, H * 0.85 / ph)))
+    local L = { s = s, w = PIC_W * s, h = ph * s, rects = {} }
     L.x = math.floor((W - L.w) / 2)
     L.y = math.floor((H - L.h) / 2)
     local function add(id, px, py, size, kind)
@@ -703,15 +766,18 @@ local function layout(W, H)
         -- the offhand: the free corner above the right glove. The picture has no frame there, so it is drawn (see render_inventory)
         if SHOW_OFFHAND_SLOT and hotbar.get_offhand then add("o", 45, 17, SLOT, "slot") end
     end
+    if screen == "container" and container then
+        for i = 0, container.size - 1 do add("c" .. (i + 1), 9 + (i % 9) * STEP, 18 + math.floor(i / 9) * STEP) end
+    end
     for r = 0, sc.grid_w - 1 do
         for c = 0, sc.grid_w - 1 do add("g" .. (r * sc.grid_w + c + 1), sc.grid_x + c * STEP, sc.grid_y + r * STEP) end
     end
-    add("output", sc.output.x, sc.output.y, sc.output.size, "output")
+    if sc.output then add("output", sc.output.x, sc.output.y, sc.output.size, "output") end
     if sc.bin then add("bin", BIN.x, BIN.y, SLOT, "bin") end
     for r = 0, 2 do
-        for c = 0, 8 do add(r * 9 + c + 1, STORAGE.x + c * STEP, STORAGE.y + r * STEP) end
+        for c = 0, 8 do add(r * 9 + c + 1, STORAGE.x + c * STEP, sy + r * STEP) end
     end
-    for c = 0, math.min(9, hotbar.get_slot_count()) - 1 do add("h" .. (c + 1), HOTBAR.x + c * STEP, HOTBAR.y) end
+    for c = 0, math.min(9, hotbar.get_slot_count()) - 1 do add("h" .. (c + 1), HOTBAR.x + c * STEP, hy) end
     return L
 end
 
@@ -730,7 +796,7 @@ end
 local function draw_plain_panel(L)
     -- No picture: a plain panel with the same slots
     ui.draw_rect(L.x, L.y, L.w, L.h, 0.45, 0.44, 0.44, 0.97)
-    ui.draw_text("Inventory", L.x + 70 * L.s, L.y + 3 * L.s, L.s * 0.45, 0.1, 0.1, 0.1)
+    if screen ~= "container" then ui.draw_text("Inventory", L.x + 70 * L.s, L.y + 3 * L.s, L.s * 0.45, 0.1, 0.1, 0.1) end
     for _, r in ipairs(L.rects) do
         ui.draw_rect(r.x - L.s, r.y - L.s, r.size + 2 * L.s, r.size + 2 * L.s, 0.6, 0.58, 0.58, 1)
         ui.draw_rect(r.x, r.y, r.size, r.size, SLOT_FILL[1], SLOT_FILL[2], SLOT_FILL[3], 1)

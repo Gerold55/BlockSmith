@@ -184,6 +184,53 @@ def shaft(x, y, r):
     return band + (34 + int(18 * math.sin((y + x) * .5)),)
 save(tile(shaft, 14), "shaft")
 
+# ---- soft light (v2): beams, rays and shafts are SOFT: a bright core with a glow that fades to nothing at the edges, so a beam reads as light
+# in the air and not as a glass tube. Everything here is periodic in the direction it tiles, so blocks join with no seam.
+def gauss(d, w): return math.exp(-(d / w) ** 2)
+def soft_beam(tier):
+    # the vertical sunbeam over the portal: one picture per height tier (0 strongest, at the pool; 3 faintest, high in the sky)
+    k = (1.0, 0.72, 0.46, 0.22)[tier]
+    def f(x, y, r):
+        d = abs(x - 7.5)
+        a = 0.85 * gauss(d, 2.4) + 0.40 * gauss(d, 6.0)
+        a *= 0.86 + 0.14 * math.sin(2 * math.pi * (y / 16.0) * 2 + x * 0.55)          # slow drifting streaks (repeat every 16 rows: no seam)
+        core = gauss(d, 2.0)
+        col = mix(rainbow(0.08 + x * 0.045, .35, 1.0), (255, 250, 225), 0.55 + 0.45 * core)
+        return tuple(col) + (int(max(0, min(255, 230 * a * k))),)
+    return f
+for t in range(4): save(tile(soft_beam(t), 40 + t), "beam" if t == 0 else "beam%d" % t)
+def soft_ray(transposed):
+    # a ray of light along a block: the glow runs ACROSS the picture (rows, or columns when transposed) and pulses gently along it
+    def f(x, y, r):
+        a_, b_ = (x, y) if not transposed else (y, x)       # b_ = across, a_ = along
+        d = abs(b_ - 7.5)
+        a = 0.95 * gauss(d, 1.9) + 0.45 * gauss(d, 5.2)
+        a *= 0.88 + 0.12 * math.sin(2 * math.pi * a_ / 16.0)
+        core = gauss(d, 1.6)
+        col = mix(rainbow(a_ / 16.0 + b_ * 0.02, .45, 1.0), (255, 246, 210), 0.5 + 0.5 * core)
+        return tuple(col) + (int(max(0, min(255, 235 * a))),)
+    return f
+save(tile(soft_ray(False), 50), "ray"); save(tile(soft_ray(True), 51), "ray_t")
+def shaft_soft(hue, seed):
+    # a sun shaft wall: vertical striations (a wall of light, brighter in streaks), pastel; vertical period 16 so stacked blocks have no seam
+    def f(x, y, r):
+        st = 0.55 + 0.25 * math.sin(2 * math.pi * x / 16.0 * 2 + seed) + 0.2 * math.sin(2 * math.pi * x / 16.0 * 3 + seed * 2.3)
+        st *= 0.9 + 0.1 * math.sin(2 * math.pi * y / 16.0 + x * 0.3)
+        col = mix(rainbow(hue, .38, 1.0), (255, 250, 230), 0.45)
+        return tuple(col) + (int(max(10, min(255, 62 * st))),)
+    return f
+SHAFT_HUES = { "": 0.12, "_rose": 0.93, "_violet": 0.76, "_blue": 0.60, "_cyan": 0.48, "_green": 0.33 }
+for i, (suf, hue) in enumerate(SHAFT_HUES.items()): save(tile(shaft_soft(hue, 1.7 * i + 0.4), 60 + i), "shaft" + suf)
+def pylon_crystal(x, y, r):
+    facet = ((x // 4) + (y // 4)) % 3
+    col = mix(rainbow(x / 22.0 + y / 40.0, .35, 1.0), (255, 252, 235), [0.35, 0.6, 0.8][facet])
+    edge = x in (0, 15) or y in (0, 15)
+    return tuple(mul(col, 0.8 if edge else 1.0)) + (255,)
+save(tile(pylon_crystal, 70), "pylon_crystal")
+
+# the skylight plug: clear glass-like pane with a faint pastel sparkle; light passes, nothing else does
+save(tile(lambda x, y, r: tuple(rainbow(r.random(), .3, 1.0)) + ((70,) if r.random() < .06 else (6,))), "skylight")
+
 # ---- the Gilded Orchard's second canopy (cyan), dark striped bark with glowing cracks
 save(tile(lambda x, y, r: mul((24, 150, 150), 1 + r.uniform(-.12, .12)) + (255,) if r.random() > .09 else (110, 230, 215, 255), 21), "cyan_canopy")
 def bark(x, y, r):
@@ -195,3 +242,27 @@ def bark_top(x, y, r):
     d = max(abs(x - 7.5), abs(y - 7.5))
     return mul((120, 80, 44), 0.8 + 0.2 * (int(d) % 2)) if d < 7 else (50, 32, 22)
 save(tile(bark_top, 23), "dark_bark_top")
+
+# ---- v4: stained-glass lens panes and purple foliage (the ceiling lenses; the third tree colour of the concept art)
+save(tile(lambda x, y, r: mul((150, 40, 190), 1 + r.uniform(-.12, .12)) + (255,) if r.random() > .09 else (230, 130, 250, 255), 24), "violet_canopy")
+def stained(fill, glow):
+    def f(x, y, r):
+        lead = (x in (0, 15)) or (y in (0, 15)) or (x == 7 and y > 1 and y < 14 and False)
+        if lead: return (92, 66, 34, 255)                       # bronze/lead came round each pane
+        d = math.hypot(x - 7.5, y - 7.5) / 10.6
+        c = mix(glow, fill, min(1.0, d * 1.05))                # brighter in the middle of every pane, like light through glass
+        c = mul(c, 1 + r.uniform(-.05, .05) + (0.1 if (x + y) % 6 == 0 else 0))
+        return c + (255,)
+    return f
+for hue, fill, glow in [("rose", (225, 70, 150), (255, 190, 220)), ("violet", (130, 70, 220), (215, 180, 255)),
+                        ("blue", (50, 120, 230), (170, 215, 255)), ("cyan", (40, 200, 195), (190, 255, 245)),
+                        ("green", (70, 200, 110), (200, 255, 200)), ("gold", (235, 170, 40), (255, 240, 170))]:
+    save(tile(stained(fill, glow), 30), "lens_" + hue)
+
+# ---- v4: the cascade (the white-blue curtain of the waterfalls that pour off the floating islands)
+def cascade(x, y, r):
+    streak = (math.sin(x * 2.1) + math.sin(x * 5.3 + 1.7) * 0.6) * 0.5
+    v = 0.5 + 0.35 * streak + 0.12 * math.sin(y * 1.3 + x * 0.9)
+    base = mix((170, 225, 242), (250, 254, 255), max(0.0, min(1.0, v)))
+    return base + (int(215 + 40 * max(0.0, min(1.0, v))),)
+save(tile(cascade, 40), "cascade")

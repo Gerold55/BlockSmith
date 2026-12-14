@@ -46,6 +46,9 @@ struct Counters {
     Stat frameMs;           // whole frame, CPU side (event poll to swap)
     Stat submitMs;          // CPU time to submit the opaque chunk pass (binds, uniforms, draw calls)
     Stat gpuOpaqueFull, gpuOpaqueQuarter, gpuTransFull, gpuTransQuarter;
+    Stat arenaMs;           // creating a new shared vertex arena (a block of graphics memory) - suspected cause of loading hitches
+    Stat gpuLightWells;     // the light-well beam pass (LightWells.h)
+    int lightWellLevel = 0; // its adaptive quality level, 0 (full) .. 3 (cheapest)
     uint64_t chunksMeshed = 0;
     uint64_t vertsOut = 0;          // vertices after greedy merging / packing
     uint64_t cubeFaces = 0;         // cube faces that went through the mesher
@@ -54,6 +57,8 @@ struct Counters {
     uint64_t bytesUploaded = 0;
     uint64_t drawCalls = 0, batchedChunks = 0;   // last frame: draw calls of the opaque pass / chunks inside the arenas
     uint64_t drawVerts = 0, drawChunks = 0;   // last frame's chunk draw
+    uint64_t modelCells = 0, seeCells = 0;   // last frame: model blocks drawn one by one (opaque / see-through pass)
+    Stat modelMs, seeMs;                     // CPU time of those two loops
     double meshThisFrame = 0.0;
 };
 inline Counters& c() { static Counters x; return x; }
@@ -100,6 +105,12 @@ inline void report(double seconds) {
     if (k.gpuTransFull.n)
         std::printf("[Profile]   GPU see-through chunks: full avg %.3f ms%s\n", k.gpuTransFull.avg(),
                     k.gpuTransQuarter.n ? "" : "");
+    if (k.arenaMs.n)
+        std::printf("[Profile]   new vertex arenas this period: %llu, avg %.2f ms, max %.2f ms each (included in upload times)\n",
+                    (unsigned long long)k.arenaMs.n, k.arenaMs.avg(), k.arenaMs.max);
+    if (k.gpuLightWells.n)
+        std::printf("[Profile]   GPU light wells: avg %.3f ms, max %.3f ms; adaptive quality level %d (0 = full, 3 = cheapest)\n",
+                    k.gpuLightWells.avg(), k.gpuLightWells.max, k.lightWellLevel);
     if (k.gpuOpaqueFull.n && k.gpuOpaqueQuarter.n && k.gpuOpaqueFull.avg() > 0.0) {
         const double r = k.gpuOpaqueQuarter.avg() / k.gpuOpaqueFull.avg();
         std::printf("[Profile]   fill probe: a quarter of the pixels costs %.0f%% of the time -> %s\n", r * 100.0,
@@ -108,9 +119,12 @@ inline void report(double seconds) {
     std::printf("[Profile]   last frame: %llu chunks, %llu vertices drawn; opaque pass %llu draw calls (%llu chunks batched); CPU submit avg %.3f ms, max %.3f ms\n",
                 (unsigned long long)k.drawChunks, (unsigned long long)k.drawVerts, (unsigned long long)k.drawCalls,
                 (unsigned long long)k.batchedChunks, k.submitMs.avg(), k.submitMs.max);
+    std::printf("[Profile]   model blocks (one draw call each): %llu opaque-pass (avg %.2f ms CPU), %llu see-through (avg %.2f ms CPU)\n",
+                (unsigned long long)k.modelCells, k.modelMs.avg(), (unsigned long long)k.seeCells, k.seeMs.avg());
     std::fflush(stdout);
+    k.modelMs.reset(); k.seeMs.reset();
     k.submitMs.reset(); k.frameMs.reset(); k.meshMs.reset(); k.uploadMs.reset(); k.meshFrameMs.reset();
-    k.gpuOpaqueFull.reset(); k.gpuOpaqueQuarter.reset(); k.gpuTransFull.reset(); k.gpuTransQuarter.reset();
+    k.gpuOpaqueFull.reset(); k.gpuOpaqueQuarter.reset(); k.gpuTransFull.reset(); k.gpuTransQuarter.reset(); k.gpuLightWells.reset(); k.arenaMs.reset();
     k.facesDiffer = 0; k.facesWave = 0; k.chunksMeshed = 0; k.bytesUploaded = 0; k.cubeFaces = 0; k.quadsOut = 0; k.vertsOut = 0;
 }
 
@@ -125,5 +139,46 @@ inline void frameEnd(double frameMs) {
     const double s = msSince(last) / 1000.0;
     if (s >= 5.0) { report(s); last = Clock::now(); }
 }
+
+// ---------------------------------------------------------------------------
+// Hitch tracer: names the part of the frame that was slow. Off by default; BS_HITCH=1 (or BS_PROFILE=1) switches it on,
+// BS_HITCH_MS=30 sets the limit (a frame slower than that prints one line). The frame is cut at marks; each mark gets the time
+// since the one before, so "lua_update 41.2" means the mods' on_update took 41 ms of that frame:
+//   [Hitch] t=123.4s frame 44.6 ms: events 0.1 | lua_update 41.2 | world_update 0.4 | draw 1.1 | present 1.8
+// "t" is the time since start, so a hitch every 5.0 s (a timer in a mod, autosave, garbage collection) shows as such.
+// ---------------------------------------------------------------------------
+namespace hitch {
+inline bool on() {
+    static const bool v = [] { const char* a = std::getenv("BS_HITCH"); const char* b = std::getenv("BS_PROFILE"); return (a && *a == '1') || (b && *b == '1'); }();
+    return v;
+}
+inline double limitMs() {
+    static const double v = [] { const char* a = std::getenv("BS_HITCH_MS"); return a ? std::atof(a) : 30.0; }();
+    return v;
+}
+struct Trace {
+    static constexpr int kMax = 24;
+    const char* name[kMax]; double ms[kMax]; int n = 0;
+    std::chrono::steady_clock::time_point last;
+};
+inline Trace& t() { static Trace x; return x; }
+inline double sinceStart() { static const auto t0 = std::chrono::steady_clock::now(); return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
+inline void begin() { if (!on()) return; Trace& x = t(); x.n = 0; x.last = std::chrono::steady_clock::now(); sinceStart(); }
+inline void mark(const char* name) {
+    if (!on()) return;
+    Trace& x = t();
+    const auto now = std::chrono::steady_clock::now();
+    if (x.n < Trace::kMax) { x.name[x.n] = name; x.ms[x.n] = std::chrono::duration<double, std::milli>(now - x.last).count(); ++x.n; }
+    x.last = now;
+}
+inline void end(double frameMs) {
+    if (!on() || frameMs < limitMs()) return;
+    Trace& x = t();
+    std::printf("[Hitch] t=%.1fs frame %.1f ms:", sinceStart(), frameMs);
+    for (int i = 0; i < x.n; ++i) std::printf("%s %s %.1f", i ? " |" : "", x.name[i], x.ms[i]);
+    std::printf("\n");
+    std::fflush(stdout);
+}
+} // namespace hitch
 
 } // namespace renderprof

@@ -72,6 +72,7 @@ inline void pushQuad(std::vector<Vertex>& buf, const Vertex (&q)[4]) {
 }
 
 // Same quad, wound both ways, so plants are visible from either side.
+static constexpr int kSortGlassMaxQuads = 3000;   // see uploadMesh: see-through lists up to this many quads are drawn far to near
 inline void pushDoubleSided(std::vector<Vertex>& buf, const Vertex (&q)[4]) {
     pushQuad(buf, q);
     buf.push_back(q[0]); buf.push_back(q[2]); buf.push_back(q[1]);
@@ -227,8 +228,9 @@ void uploadBuffer(rhi::VertexBuffer& buf, const std::vector<Vertex>& verts) {
 namespace chunkarena {
 bool enabled = !(std::getenv("BS_NO_BATCH") && *std::getenv("BS_NO_BATCH") && *std::getenv("BS_NO_BATCH") != '0');
 namespace {
-constexpr int kArenaVerts = 1 << 20;      // 32 MB per arena (1,048,576 PackedVertex)
-constexpr size_t kMaxArenas = 16;         // 512 MB at most; after that chunks draw on their own
+constexpr int kArenaVerts = 1 << 19;      // 16 MB per arena (524,288 PackedVertex). Smaller than before: the graphics driver stalls for a
+                                          // moment each time it hands out a block, and a smaller block stalls for less
+constexpr size_t kMaxArenas = 32;         // 512 MB at most; after that chunks draw on their own
 struct Arena {
     rhi::VertexBuffer buffer;
     std::vector<std::pair<int, int>> freeList;   // (first, count), sorted by first, neighbours merged
@@ -311,7 +313,12 @@ bool store(ChunkMesh& m, const std::vector<Vertex>& verts) {
     if (n == 0 || n > kArenaVerts) return false;
     int arena = -1, first = 0;
     for (size_t i = 0; i < g_arenas.size() && arena < 0; ++i) if (takeRange(g_arenas[i], n, first)) arena = static_cast<int>(i);
-    if (arena < 0 && makeArena() && takeRange(g_arenas.back(), n, first)) arena = static_cast<int>(g_arenas.size()) - 1;
+    if (arena < 0) {
+        const auto t0 = renderprof::enabled() ? renderprof::Clock::now() : renderprof::Clock::time_point();
+        const bool made = makeArena();
+        if (renderprof::enabled() && made) renderprof::c().arenaMs.add(renderprof::msSince(t0));
+        if (made && takeRange(g_arenas.back(), n, first)) arena = static_cast<int>(g_arenas.size()) - 1;
+    }
     if (arena < 0) return false;
     static thread_local std::vector<PackedVertex> packed;
     packed.resize(verts.size());
@@ -1391,7 +1398,11 @@ void ChunkMesh::uploadMesh() {
     // Water together with ice / glass: one list that is drawn sorted (drawBlendSorted)
     blendCpu.clear();
     blendCount = 0;
-    if (liquidVertexCount > 0 && transparentVertexCount > 0 && liquidVertexCount % 6 == 0 && transparentVertexCount % 6 == 0) {
+    // (A chunk whose see-through faces have no water in them is sorted too, when there are several quads and not too many: glass, a portal's light
+    // sheet and a ring of glass tiles drawn in the order the mesher met them show the wrong one in front from some sides. A long list is not
+    // re-sorted every half block, see drawBlendSorted.)
+    const bool glassOnlySortable = liquidVertexCount == 0 && transparentVertexCount > 6 && transparentVertexCount <= 6 * kSortGlassMaxQuads && transparentVertexCount % 6 == 0;
+    if ((liquidVertexCount > 0 && transparentVertexCount > 0 && liquidVertexCount % 6 == 0 && transparentVertexCount % 6 == 0) || glassOnlySortable) {
         blendCpu.reserve(cpuLiquidVertices.size() + cpuTransparentVertices.size());
         blendCpu.insert(blendCpu.end(), cpuLiquidVertices.begin(), cpuLiquidVertices.end());
         blendCpu.insert(blendCpu.end(), cpuTransparentVertices.begin(), cpuTransparentVertices.end());
@@ -1456,7 +1467,9 @@ bool ChunkMesh::drawBlendSorted(const glm::vec3& eyeLocal, bool allowSort) {
     bool sorted = false;
     const glm::vec3 d = eyeLocal - blendEye;
     const bool first = blendEye.x > 1e8f;
-    if ((first || glm::dot(d, d) > 0.25f) && (allowSort || first)) {
+    // (a long list - a roofed cavern's sun shafts, a forest's leaves - costs a sort and an upload: it is re-sorted when you have moved a few blocks, not half a block)
+    const float moved2 = blendCount > 6 * kSortGlassMaxQuads ? 36.0f : 0.25f;
+    if ((first || glm::dot(d, d) > moved2) && (allowSort || first)) {
         // groups of 6 vertices (a quad = 2 triangles; a two-sided quad is 2 groups): far to near
         const size_t groups = blendCpu.size() / 6;
         std::vector<std::pair<float, uint32_t>> order(groups);

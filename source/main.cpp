@@ -1140,9 +1140,11 @@ int main(int argc, char** argv) {
                 if (fpsTimer >= 0.5f) { g_Fps = frames / fpsTimer; frames = 0; fpsTimer = 0.0f; }
             }
 
+            renderprof::hitch::begin();
             uidraw::beginFrame();   // last frame's input is gone; this frame's arrives below
             glfwPollEvents();
             modapi::frame(deltaTime);   // engine modules' per-frame work (api/ModApi.h)
+            renderprof::hitch::mark("events");
             // Controller: its presses become key / mouse / scroll events, held buttons answer isActionDown (Gamepad.h)
             gamepad::poll(window, deltaTime, [&](float dyaw, float dpitch) {
                 if (g_CurrentGameState != GameState::PLAYING || g_Paused || (g_ChatSystem && g_ChatSystem->isOpen)) return;
@@ -1325,6 +1327,7 @@ int main(int argc, char** argv) {
                         g_ReloadNote.clear();
                     }
                 }
+                renderprof::hitch::mark("client_mods");
                 sol::protected_function onUpdate = lua["on_update"];
                 if (onUpdate.valid()) {
                     sol::protected_function_result r = onUpdate(deltaTime);
@@ -1338,6 +1341,7 @@ int main(int argc, char** argv) {
                 }
             }
 
+            renderprof::hitch::mark("lua_update");
             // Entities: move, think (their mods' on_step), get picked up, spawn. Ours to run in
             // singleplayer (not while paused) and when hosting (always: the others still play).
             if (g_CurrentGameState == GameState::PLAYING && g_WorldInstance && entitiesHere() &&
@@ -1362,6 +1366,7 @@ int main(int argc, char** argv) {
                 byDim.erase(g_WorldInstance->dimension());
                 g_DimWorlds.update(lua, std::min(deltaTime, 0.25f), glfwGetTime(), byDim);
             }
+            renderprof::hitch::mark("entities_abm");
 
             int width, height;
             glfwGetFramebufferSize(window, &width, &height);
@@ -1467,6 +1472,7 @@ int main(int argc, char** argv) {
                 }
             }
 
+            renderprof::hitch::mark("net_misc");
             if (g_CurrentGameState == GameState::LOADING && !g_Reload.pending) {
                 if (g_PendingWorldOpen) {
                     g_PendingWorldOpen = false;
@@ -1483,6 +1489,7 @@ int main(int argc, char** argv) {
                 worldRenderer.setMeshBudgetMs(30.0f);
                 worldRenderer.setUploadBudgetMs(30.0f);
                 world.update(player.position, lua);
+                renderprof::hitch::mark("world_update");
                 if (!world.fatalError().empty()) { leaveBrokenWorld(); continue; }
                 worldRenderer.update(world, player.position);
 
@@ -1534,6 +1541,7 @@ int main(int argc, char** argv) {
                 worldRenderer.setMeshBudgetMs(4.0f);
                 worldRenderer.setUploadBudgetMs(3.0f);
             }
+            renderprof::hitch::mark("loading");
             if (g_CurrentGameState == GameState::PLAYING) {
                 // Autosave
                 if (glfwGetTime() - g_LastAutosave >= kAutosaveSeconds) {
@@ -1543,6 +1551,7 @@ int main(int argc, char** argv) {
 
                 // Chunks keep loading even while paused / in menus (other players may need them)
                 world.update(player.position, lua);
+                renderprof::hitch::mark("world_update");
                 if (!world.fatalError().empty()) { leaveBrokenWorld(); continue; }
 
                 if (isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen)) {
@@ -1738,6 +1747,7 @@ int main(int argc, char** argv) {
                 }
             }
 
+            renderprof::hitch::mark("play_pre");
             if (g_CurrentGameState == GameState::PLAYING && isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen)) {
                 BlockId activeBlockId = g_Hotbar->getActiveBlockId();
 
@@ -2445,11 +2455,13 @@ int main(int argc, char** argv) {
             // View bobbing (like Minecraft): the whole camera sways with the steps, not only the hand. The pick ray and
             // the player's real position are untouched: only what is drawn moves.
             g_FirstPerson.bobEnabled = settingInt("view_bobbing", 1) != 0;
+            renderprof::hitch::mark("play_input_phys");
             if (!g_ThirdPerson && g_CurrentGameState == GameState::PLAYING && !g_Paused && g_FirstPerson.bobEnabled)
                 view = g_FirstPerson.cameraBob() * view;
 
             // Third-person camera (F5): behind the player (or in front, looking back at them), pulled
             // in so it never goes through blocks
+            renderprof::hitch::mark("camera");
             if (g_ThirdPerson && g_CurrentGameState == GameState::PLAYING) {
                 const glm::vec3 eye = player.eyePosition();
                 const glm::vec3 front = glm::normalize(glm::vec3(
@@ -2713,7 +2725,9 @@ int main(int argc, char** argv) {
                     }
                     if (lastDim != world.dimension() && !g_DimensionSwitched) lastDim = world.dimension();
                 }
+                renderprof::hitch::mark("world_logic");
                 worldRenderer.update(world, player.position);   // pick up changed chunks, mesh, upload
+                renderprof::hitch::mark("chunk_upload");
                 // The blocks around the camera for tracing light (VoxelVolume.h), and spotlights
                 {
                     const glm::vec3 camWorld = glm::vec3(glm::inverse(view)[3]);
@@ -3192,7 +3206,10 @@ int main(int argc, char** argv) {
                     auto& reg = BlockRegistry::getInstance();
                     static std::vector<glm::ivec4> modelCells;
                     g_SeeModelCells.clear();
-                    worldRenderer.collectModelBlocks(glm::vec3(glm::inverse(view)[3]), 96.0f, modelCells);
+                    const auto modelT0 = renderprof::Clock::now();
+                    const glm::mat4 modelVP = proj * view;   // only what the camera can see: a model block costs a draw call
+                    worldRenderer.collectModelBlocks(glm::vec3(glm::inverse(view)[3]), 96.0f, modelCells, &modelVP);
+                    if (renderprof::enabled()) renderprof::c().modelCells = modelCells.size();
                     const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
                     for (const glm::ivec4& cell : modelCells) {
                         const BlockId id = world.getBlockAt(glm::ivec3(cell.x, cell.y, cell.z));
@@ -3210,6 +3227,7 @@ int main(int argc, char** argv) {
                         loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
                         if (see) { rhi::setDepthWrite(true); if (cullWas) rhi::setCull(true); if (!blendWas) rhi::setBlend(rhi::Blend::None); }
                     }
+                    if (renderprof::enabled()) renderprof::c().modelMs.add(renderprof::msSince(modelT0));
                 }
 
                 // Mobs with models: each posed with its own animation (the time since it started),
@@ -3479,6 +3497,8 @@ int main(int argc, char** argv) {
                         const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
                         const bool cullWas = rhi::cullEnabled();
                         rhi::setBlend(rhi::Blend::Alpha); rhi::setCull(false); rhi::setDepthWrite(false);
+                        const auto seeT0 = renderprof::Clock::now();
+                        if (renderprof::enabled()) renderprof::c().seeCells = g_SeeModelCells.size();
                         for (const glm::ivec4& cell : g_SeeModelCells) {
                             const BlockId id = world.getBlockAt(glm::ivec3(cell.x, cell.y, cell.z));
                             if (id == 0) continue;
@@ -3486,6 +3506,7 @@ int main(int argc, char** argv) {
                             if (prop.modelPath.empty()) continue;
                             loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
                         }
+                        if (renderprof::enabled()) renderprof::c().seeMs.add(renderprof::msSince(seeT0));
                         rhi::setDepthWrite(true); if (cullWas) rhi::setCull(true);
                         rhi::useProgram(shaderProgram);
                     }
@@ -3506,6 +3527,16 @@ int main(int argc, char** argv) {
                         shaftParams.sunHalo *= g_SunShineAmount;
                         g_SunShafts.apply(width, height, glm::inverse(proj * view), glm::vec3(glm::inverse(view)[3]), sunDir,
                                           sunCol, g_SunShaftStrength * up * (1.0f - 0.7f * glm::clamp(rain, 0.0f, 1.0f)), g_Voxels, shaftParams);
+                    }
+                    // Light wells (LightWells.h): coloured shafts falling from lenses a mod placed (sky.set_light_wells)
+                    if (g_LightWells.active(glfwGetTime())) {
+                        static renderprof::GpuTimer lwTimer;
+                        lwTimer.begin();
+                        g_LightWells.apply(width, height, glm::inverse(proj * view), glm::vec3(glm::inverse(view)[3]),
+                                           static_cast<float>(glfwGetTime()));
+                        const double lwMs = lwTimer.end();
+                        if (lwMs >= 0.0) renderprof::c().gpuLightWells.add(lwMs);
+                        renderprof::c().lightWellLevel = g_LightWells.quality();
                     }
                     // (fading out through the fog: bright distant fog and sky don't glow)
                     if (g_BloomOn && g_GpuCaps.bloom) {
@@ -3825,6 +3856,7 @@ int main(int argc, char** argv) {
                     }
                 }
 
+                renderprof::hitch::mark("scene_draw");
                 rhi::setDepthTest(false);
 
                 // HUD drawn by mods (hearts, hunger, air... see mods/survival): render_hud(W, H)
@@ -4267,8 +4299,11 @@ int main(int argc, char** argv) {
                 }
             }
 
+            renderprof::hitch::mark("draw_ui");
             rhi::presentFrame(window);
+            renderprof::hitch::mark("present");
             static double profileFrameStart = glfwGetTime();
+            renderprof::hitch::end((glfwGetTime() - profileFrameStart) * 1000.0);
             if (renderprof::enabled())   // BS_PROFILE=1 (RenderProfile.h): the frame's own work, before the frame limiter waits
                 renderprof::frameEnd((glfwGetTime() - profileFrameStart) * 1000.0);
             limitFrameRate(currentVideoSetting("vsync") != 0);   // Settings > Video > Max Framerate

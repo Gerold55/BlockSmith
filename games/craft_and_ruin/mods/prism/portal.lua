@@ -52,7 +52,15 @@ local function build_well(x, G, z, opts)
 end
 P.build_well = build_well
 
--- the rays between the pylon tops (y = G + 2) and the sunbeam over the pedestal; x, z is the pool's centre, G the ground level
+-- The light show of a lit pool. Two parts, both real blocks (so they are lit, saved and seen by everyone):
+--   the rays: four soft rays of light run between the crystals on the pylon tops (y = G + 2), round the pool;
+--   the sunbeam: a tall, soft column of light stands over the Focus Lens Pedestal and climbs into the sky, strongest at the pool and fading as it rises
+--   (four strengths: prism:beam, beam_1 .. beam_3; P.beam_height blocks in all). It only stands where the sky above is clear, and only in air.
+-- x, z is the pool's centre, G the ground level.
+P.beam_height = P.beam_height or 46
+local BEAM_TIERS = { { 8, "prism:beam" }, { 18, "prism:beam_1" }, { 30, "prism:beam_2" }, { 1000, "prism:beam_3" } }
+local function beam_at(h) for _, t in ipairs(BEAM_TIERS) do if h < t[1] then return t[2] end end end
+P.beam_block_at = beam_at
 function P.set_light_show(cx, G, cz, lit)
     local function put(x, y, z, name)
         local n = engine.get_block_name(x, y, z)
@@ -63,16 +71,23 @@ function P.set_light_show(cx, G, cz, lit)
         put(cx + i, G + 2, cz - 4, "prism:ray_x"); put(cx + i, G + 2, cz + 4, "prism:ray_x")
         put(cx - 4, G + 2, cz + i, "prism:ray_z"); put(cx + 4, G + 2, cz + i, "prism:ray_z")
     end
-    if not lit then   -- also clear what older versions drew (a tall beam, diagonal spokes)
-        for h = 3, 6 do put(cx, G + h, cz, "prism:beam") end
+    if not lit then   -- also clear what older versions drew (diagonal spokes) and the whole climb of the beam
         for i = 1, 3 do
             put(cx + i, G + 2, cz + i, "prism:ray_m4"); put(cx - i, G + 2, cz - i, "prism:ray_m4")
             put(cx + i, G + 2, cz - i, "prism:ray_m8"); put(cx - i, G + 2, cz + i, "prism:ray_m8")
         end
+        for h = 0, P.beam_height + 8 do
+            local n = engine.get_block_name(cx, G + h, cz)
+            if PRISM.is_beam(n) then engine.set_block(cx, G + h, cz, "air", { update = false }) end
+        end
+        return
     end
     -- the sunbeam comes down through the Focus Lens Pedestal in the middle: no pedestal, no beam
-    if not lit or engine.get_block_name(cx, G - 1, cz) == "prism:lens_socket" then
-        for h = 0, 2 do put(cx, G + h, cz, "prism:beam") end        -- a short shaft of light over the pedestal, level with the rays (not a tower)
+    if engine.get_block_name(cx, G - 1, cz) == "prism:lens_socket" then
+        for h = 0, P.beam_height - 1 do
+            if G + h > 254 then break end
+            put(cx, G + h, cz, beam_at(h))
+        end
     end
 end
 
@@ -80,8 +95,8 @@ end
 local prev_broken_beam = on_block_broken
 function on_block_broken(x, y, z, block, ...)
     if block == "prism:lens_socket" then
-        for h = 1, 7 do
-            if engine.get_block_name(x, y + h, z) == "prism:beam" then engine.set_block(x, y + h, z, "air", { update = false }) end
+        for h = 1, P.beam_height + 8 do
+            if PRISM.is_beam(engine.get_block_name(x, y + h, z)) then engine.set_block(x, y + h, z, "air", { update = false }) end
         end
     end
     if prev_broken_beam then return prev_broken_beam(x, y, z, block, ...) end
@@ -97,18 +112,27 @@ if portals and portals.register then
         on_fill = function(shape, lit) P.set_light_show(shape.x + 2, shape.y + 1, shape.z + 2, lit) end,
         -- "Must have unobstructed sky access or an aligned sun-shaft. Portal will not activate if blocked."
         can_light = function(shape, x, y, z)
+            if dimensions and dimensions.current and dimensions.current() == "prism:chasm" then return true end   -- the chasm's light comes from its ancient lenses, not a sky
             local cx, cz = shape.x + 2, shape.z + 2
             for yy = shape.y + 1, math.min(shape.y + 200, 255) do
                 local n = engine.get_block_name(cx, yy, cz)
-                if not (n == "air" or n == "prism:shaft" or n == "prism:beam" or n == "prism:gilded_glass" or n == "prism:solar_glass" or n == "prism:refracting" or n == "prism:pylon" or n == "prism:sun_magnifier"
-                        or (n and n:sub(1, 10) == "prism:ray_")) then
+                if not (PRISM.is_light(n) or n == "prism:gilded_glass" or n == "prism:solar_glass" or n == "prism:refracting" or n == "prism:pylon" or n == "prism:pylon_top" or n == "prism:sun_magnifier") then
                     return false, "The sun-well is blocked from the sky. Clear the way above it, or open a sun-shaft (a Sun Magnifier on the surface above the pool's middle burns one)."
                 end
             end
             return true
         end,
         delay = P.portal_delay, creative_delay = 0, cooldown = 3,
-        destination = "same", arrive = "find_or_build", search_radius = 24,
+        -- Into the chasm you arrive under the nearest SKYLIGHT (its pillar of rainbow light falls on a sunlit meadow: the sun-well stands in it, and its own sunbeam
+        -- climbs up to the opening). Back out you arrive where you stood.
+        destination = function(trip)
+            if trip.to == "prism:chasm" and P.nearest_aperture then
+                local ax, az = P.nearest_aperture(trip.x, trip.z)
+                if ax then return ax + 0.5, 100, az + 0.5 end
+            end
+            return trip.x, trip.y, trip.z
+        end,
+        arrive = "find_or_build", search_radius = 24,
         build = function(trip)
             local x, z = floor(trip.aim_x), floor(trip.aim_z)
             local G
@@ -204,7 +228,7 @@ if loading and loading.register_dimension then
         theme = { accent = { 1.0, 0.88, 0.55 }, bar_fill = { 0.25, 0.55, 0.52 }, bar_top = { 1.0, 0.85, 0.4 }, bar_empty = { 0.05, 0.1, 0.1 }, card = { 0.06, 0.1, 0.1 }, muted = { 0.75, 0.85, 0.8 } },
         icon = "prism:cluster", motes = { 1.0, 0.9, 0.6 }, tip_title = "WHERE LIGHT BECAME LIVING STONE",
         tips = {
-            "Sunlight falls through the round apertures in the ceiling. Where it reaches, things grow.",
+            "The Chasm is underground. The only thing that comes through the rock is light, falling through the skylights. Where it reaches, things grow.",
             "The Gilded Orchard's trees hang Lantern Pods: they glow without a torch.",
             "Sink-holes lead down to the Umbral Under-Roots, lit only by crystals.",
             "A Prism Focus Lens lights a sun-well. Light one here to come home.",

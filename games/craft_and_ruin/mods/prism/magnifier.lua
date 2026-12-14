@@ -12,7 +12,7 @@ local STOP = { ["prism:portal"] = true, ["prism:lens_socket"] = true, ["prism:ti
 local function sky_clear(get, x, y, z)
     for yy = y + 1, math.min(y + 200, 255) do
         local n = get(x, yy, z)
-        if not (n == "air" or n == "prism:shaft" or n == "prism:beam" or n == "prism:gilded_glass" or n == "prism:solar_glass") then return false end
+        if not ((n == "air" or n == "prism:shaft" or n == "prism:beam" or (PRISM and PRISM.is_light and PRISM.is_light(n))) or n == "prism:gilded_glass" or n == "prism:solar_glass") then return false end
     end
     return true
 end

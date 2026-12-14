@@ -142,3 +142,25 @@ rasteriser inside the draw call, so that figure is pixel work, not driver overhe
 ~300 draws a frame is modest for a desktop driver, so expect a small CPU saving, not a big fps change. The picture is unchanged:
 `tests/render/batch_equivalence.sh` (0.005 % of pixels differ, under the 0.048 % noise floor).
 Not batched: water/glass/tint passes. Windows build not tried.
+
+## Hitch tracer: which part of the frame was slow
+
+`BS_HITCH=1` (also on with `BS_PROFILE=1`) prints one line for every frame slower than 30 ms (`BS_HITCH_MS=20` changes the limit):
+
+```
+[Hitch] t=123.4s frame 44.6 ms: events 0.1 | client_mods 0.2 | lua_update 41.2 | world_logic 0.4 | chunk_upload 0.1 | scene_draw 1.1 | draw_ui 0.3 | present 1.8
+```
+
+Each name is the time since the one before it. `lua_update` = the mods' `on_update` (and Lua garbage collection that falls in it),
+`chunk_upload` = meshing pickup and uploads, `scene_draw` = the world's draw calls, `draw_ui` = HUD and screens, `present` = waiting on
+the swap chain / vsync / GPU. `t` is seconds since start: hitches exactly N seconds apart mean a timer (a mod, autosave, GC).
+It needs no `[Profile]` output, so it works with the console redirected or the log written to a file.
+
+Inside the playing frame the tracer splits `world_logic` further: `entities_abm` (entities, ABMs/LBMs, block updates, background
+dimensions), `net_misc`, `loading`, `world_update` (chunk queue, load and unload), `play_pre` (autosave, chunk updates),
+`play_input_phys` (input, physics, block interaction), `camera`, then `world_logic` for what is left (dimension switching and the
+rest of the logic up to meshing pickup). A phase that shows 40+ ms every few frames while you stand still is the one to look at.
+
+### Frame hitches that move between phases (worker thread priority)
+
+If a `[Hitch]` line shows a near-constant ~30-45 ms that lands in a *different* phase each time (sometimes `world_logic`, sometimes `lua_update`, sometimes `entities_abm`) while you stand still, the main thread is not doing work - it is being descheduled by the OS because chunk-generation and meshing threads fill every logical core (common on 4-core/8-thread laptops). The engine therefore runs those workers at below-normal priority (`source/WorkerPriority.h`). `BS_WORKER_PRIORITY=0` turns that off so you can compare two logs.

@@ -202,6 +202,10 @@ void WorldRenderer::rebuildMeshes(const World& world, const glm::vec3& playerPos
 }
 
 void WorldRenderer::uploadMeshes() {
+    // Uploads are paced with a debt: one upload that ran long (a driver stall) is paid back by skipping uploads on the next frames, so
+    // a hitch is one frame and not several in a row, and the average stays at the budget. At least one upload per frame still goes
+    // through when there is no debt, so loading never starves.
+    if (m_uploadDebtMs > 0.0) { m_uploadDebtMs = std::max(0.0, m_uploadDebtMs - m_uploadBudgetMs); if (m_uploadDebtMs > 0.0) return; }
     const auto start = Clock::now();
     for (auto it = m_needsUpload.begin(); it != m_needsUpload.end();) {
         if (elapsedMs(start) >= m_uploadBudgetMs) break;
@@ -209,8 +213,9 @@ void WorldRenderer::uploadMeshes() {
         if (mIt != m_meshes.end() && mIt->second->meshReadyForUpload) {
             const auto t0 = Clock::now();
             mIt->second->uploadMesh();
+            const double ms = elapsedMs(t0);
+            if (ms > m_uploadBudgetMs * 3.0) m_uploadDebtMs += std::min(ms, 60.0);
             if (renderprof::enabled()) {
-                const double ms = renderprof::msSince(t0);
                 renderprof::c().uploadMs.add(ms); renderprof::c().meshThisFrame += ms;
             }
             // Start the fade-in the first time this chunk's mesh reaches the GPU.
@@ -435,19 +440,38 @@ float WorldRenderer::areaReadyProgress(const World& world, const glm::vec3& pos,
     return total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 1.0f;
 }
 
-void WorldRenderer::collectModelBlocks(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const {
+void WorldRenderer::collectModelBlocks(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out, const glm::mat4* viewProj, float margin) const {
     out.clear();
     const float r2 = radius * radius;
+    // the six frustum planes (Gribb / Hartmann), normalised so a plane's value is a distance in blocks
+    glm::vec4 pl[6];
+    if (viewProj) {
+        const glm::mat4& m = *viewProj;
+        auto row = [&](int i) { return glm::vec4(m[0][i], m[1][i], m[2][i], m[3][i]); };
+        pl[0] = row(3) + row(0); pl[1] = row(3) - row(0); pl[2] = row(3) + row(1);
+        pl[3] = row(3) - row(1); pl[4] = row(3) + row(2); pl[5] = row(3) - row(2);
+        for (auto& p : pl) { const float l = glm::length(glm::vec3(p)); if (l > 0.0f) p /= l; }
+    }
+    auto visible = [&](const glm::vec3& c, float rad) {
+        for (const auto& p : pl) if (p.x * c.x + p.y * c.y + p.z * c.z + p.w < -rad) return false;
+        return true;
+    };
     for (const auto& entry : m_meshes) {
         const ChunkMesh* mesh = entry.second.get();
         if (mesh->modelBlocks.empty()) continue;
         const glm::vec3 o = originOf(entry.first);
         const glm::vec3 nearest = glm::clamp(pos, o, o + glm::vec3(CHUNK_WIDTH, CHUNK_HEIGHT, CHUNK_WIDTH));
         if (glm::dot(nearest - pos, nearest - pos) > r2) continue;
+        if (viewProj) {   // (the whole chunk is out of view: none of its models are seen)
+            const glm::vec3 half(CHUNK_WIDTH * 0.5f, CHUNK_HEIGHT * 0.5f, CHUNK_WIDTH * 0.5f);
+            if (!visible(o + half, glm::length(half) + margin)) continue;
+        }
         for (const glm::ivec4& m : mesh->modelBlocks) {
             const glm::ivec3 c(static_cast<int>(o.x) + m.x, m.y, static_cast<int>(o.z) + m.z);
             const glm::vec3 d = glm::vec3(c) + glm::vec3(0.5f) - pos;
-            if (glm::dot(d, d) <= r2) out.push_back(glm::ivec4(c, m.w));
+            if (glm::dot(d, d) > r2) continue;
+            if (viewProj && glm::dot(d, d) > margin * margin && !visible(glm::vec3(c) + glm::vec3(0.5f), margin)) continue;
+            out.push_back(glm::ivec4(c, m.w));
         }
     }
 }

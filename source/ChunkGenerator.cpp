@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "ChunkGenerator.h"
 #include "World.h"
+#include "WorkerPriority.h"
 #include <algorithm>
 #include <iostream>
 
@@ -137,6 +138,7 @@ size_t ChunkGenerator::queuedCount() const {
 }
 
 void ChunkGenerator::workerLoop(int index) {
+    workerpriority::lower();   // below the render thread, see WorkerPriority.h
     // This thread's own Lua with the world generator
     std::unique_ptr<sol::state> lua;
     try {

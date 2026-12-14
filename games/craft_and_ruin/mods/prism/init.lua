@@ -10,7 +10,7 @@ local function load(file)
     local ok, err = pcall(dofile, g_CurrentModPath .. "/" .. file)
     if not ok then print("[Prism] " .. file .. " failed: " .. tostring(err)) end
 end
-for _, f in ipairs({ "blocks.lua", "beams.lua", "dimension.lua", "portal.lua", "magnifier.lua", "dungeons.lua", "vault.lua" }) do load(f) end
+for _, f in ipairs({ "blocks.lua", "beams.lua", "dimension.lua", "lightwells.lua", "portal.lua", "magnifier.lua", "dungeons.lua", "vault.lua" }) do load(f) end
 -- more dungeons as data: every file named in dungeons/index.json (see docs/guides/prism.md, "Adding dungeons (JSON)")
 if PRISM.dungeons then PRISM.dungeons.load_index("dungeons/index.json") end
 print("[Prism] Ready")

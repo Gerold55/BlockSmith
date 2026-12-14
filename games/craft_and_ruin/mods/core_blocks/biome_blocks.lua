@@ -506,7 +506,7 @@ engine.register_block("volcanic_ash", 0.4, 0.4, 0.4, "volcanic_ash.png", nil, {
 -- Ruin brings its own, so the volcanoes always have their lava. It glows by itself (the name).
 if (engine.get_block_id("lava") or 0) == 0 then
     -- Lava Source
-    engine.register_block("lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
+    engine.register_block("lava", 1.0, 1.0, 1.0, "lava_source.png", nil, {
         description = "Lava",
         groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,
@@ -516,7 +516,7 @@ if (engine.get_block_id("lava") or 0) == 0 then
     })
 
     -- Flowing Lava (only appears by flowing)
-    engine.register_block("flowing_lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
+    engine.register_block("flowing_lava", 1.0, 1.0, 1.0, "lava_flowing.png.png", nil, {
         description = "Flowing Lava",
         groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,
