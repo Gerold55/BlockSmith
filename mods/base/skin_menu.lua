@@ -1,0 +1,163 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
+-- The skin screen: title screen > "Skins", and Game Menu (Esc) > "Skins...". A list of the skins in the skins folder on the left, a preview of the one you point at on the
+-- right (the player model in 3D, turning; drag with the mouse to turn it yourself; the flat front view when the game has no 3D preview),
+-- buttons to wear it or go back to the game's own skin.
+-- Add skins by dropping a .png on the window (or /skin import <path>): see skins.lua and docs/guides/skins.md.
+if not (ui and ui.draw_rect and engine.list_skins) then return end
+local open, sel, scroll = false, nil, 0
+local yaw, last_mx, spin_t = 20, nil, 0
+local names, last_scan = {}, -100
+-- On the title screen only the menus are loaded, so the game's player model isn't there yet: load it from the active game's player mod.
+local tried_model = false
+local function ensure_model()
+    if g_PlayerModel or tried_model then return end
+    tried_model = true
+    local game = menu and menu.get_active_game and menu.get_active_game() or "craft_and_ruin"
+    local root = "games/" .. game .. "/mods/player/"
+    for _, up in ipairs({ "", "../", "../../" }) do
+        for _, f in ipairs({ "player_model.json", "player.geo.json", "player.json" }) do
+            local ok, m = pcall(engine.load_model, up .. root .. "models/" .. f, up .. root .. "textures/player.png")
+            if ok and m and (not m.is_loaded or m:is_loaded()) then g_PlayerModel = m; return end
+        end
+    end
+end
+local function rescan(force)
+    local now = ui.get_time and ui.get_time() or 0
+    if force or now - last_scan > 1 then names = engine.list_skins(); last_scan = now end
+end
+local function rect(x, y, w, h, r, g, b, a) if w > 0 and h > 0 then ui.draw_rect(x, y, w, h, r, g, b, a or 1) end end
+local function inside(mx, my, x, y, w, h) return mx >= x and mx < x + w and my >= y and my < y + h end
+local function text(str, x, y, s, r, g, b) ui.draw_text(str, x, y + (ui.text_height and ui.text_height(s) or 0), s, r or 1, g or 1, b or 1, 1) end   -- (y = the top of the text)
+
+-- one part of the skin picture, drawn at (x, y) w x h: the rectangle (sx, sy, sw, sh) in 64 x 64 skin pixels
+local function part(path, iw, ih, x, y, w, h, sx, sy, sw, sh)
+    local k = iw / 64
+    ui.draw_image(path, x, y, w, h, sx * k / iw, sy * k / ih, (sx + sw) * k / iw, (sy + sh) * k / ih)
+end
+local function figure(path, x, y, u)       -- the front of a player, u screen pixels per skin pixel, 16 wide, 32 tall
+    local iw, ih = 64, 64
+    if ui.get_image_size then local w, h = ui.get_image_size(path); if w and w > 0 then iw, ih = w, h end end
+    part(path, iw, ih, x + 4 * u, y,        8 * u, 8 * u,  8, 8, 8, 8)                -- head
+    part(path, iw, ih, x + 4 * u, y + 8 * u, 8 * u, 12 * u, 20, 20, 8, 12)            -- body
+    part(path, iw, ih, x,         y + 8 * u, 4 * u, 12 * u, 44, 20, 4, 12)            -- right arm (on the left of the picture)
+    part(path, iw, ih, x + 12 * u, y + 8 * u, 4 * u, 12 * u, 36, 52, 4, 12)           -- left arm (the 1.8 layout; plain skins repeat the right)
+    part(path, iw, ih, x + 4 * u, y + 20 * u, 4 * u, 12 * u, 4, 20, 4, 12)            -- legs
+    part(path, iw, ih, x + 8 * u, y + 20 * u, 4 * u, 12 * u, 20, 52, 4, 12)
+    part(path, iw, ih, x + 4 * u, y,        8 * u, 8 * u,  40, 8, 8, 8)               -- hat layer over the head
+end
+
+local function layout(W, H)
+    local S = math.max(1, math.min(4, math.floor(math.min(W / 480, H / 360) * 2) / 2))
+    local pw, ph = 330 * S, 232 * S
+    local x, y = math.floor((W - pw) / 2), math.floor((H - ph) / 2)
+    local L = { S = S, x = x, y = y, w = pw, h = ph, rowh = 18 * S, list = { x = x + 8 * S, y = y + 28 * S, w = 140 * S, h = 150 * S } }
+    L.rows = math.floor(L.list.h / L.rowh)
+    L.prev = { x = x + 156 * S, y = y + 28 * S, w = 166 * S, h = 150 * S }
+    local by, bw, bh = y + ph - 30 * S, 100 * S, 20 * S
+    L.buttons = {
+        { id = "use",   label = "Wear this skin", x = x + 8 * S,  y = by, w = bw, h = bh },
+        { id = "reset", label = "Game's skin",    x = x + 114 * S, y = by, w = bw, h = bh },
+        { id = "back",  label = "Back",           x = x + 220 * S, y = by, w = 102 * S, h = bh },
+    }
+    return L
+end
+
+local function skin_path(name) return "skins/" .. name .. ".png" end
+
+local function render(W, H)
+    rescan(false)
+    local L = layout(W, H)
+    local mx, my = ui.get_mouse()
+    rect(0, 0, W, H, 0, 0, 0, 0.6)
+    rect(L.x, L.y, L.w, L.h, 0.1, 0.1, 0.12, 0.95)
+    text("Skins", L.x + 8 * L.S, L.y + 8 * L.S, 0.5 * L.S)
+    local cur = engine.get_skin()
+    local sc = ui.get_scroll and ui.get_scroll() or 0
+    if sc ~= 0 and inside(mx, my, L.list.x, L.list.y, L.list.w, L.list.h) then scroll = scroll - (sc > 0 and 1 or -1) end
+    scroll = math.max(0, math.min(math.max(0, #names - L.rows), scroll))
+    rect(L.list.x, L.list.y, L.list.w, L.list.h, 0, 0, 0, 0.45)
+    local hover
+    for i = 1, L.rows do
+        local n = names[scroll + i]
+        if not n then break end
+        local ry = L.list.y + (i - 1) * L.rowh
+        if inside(mx, my, L.list.x, ry, L.list.w, L.rowh) then hover = n end
+        if n == sel then rect(L.list.x, ry, L.list.w, L.rowh, 0.35, 0.4, 0.7, 0.8)
+        elseif n == hover then rect(L.list.x, ry, L.list.w, L.rowh, 1, 1, 1, 0.15) end
+        text((n == cur and "> " or "") .. n, L.list.x + 4 * L.S, ry + 4 * L.S, 0.45 * L.S, n == cur and 1 or 0.9, n == cur and 1 or 0.9, n == cur and 0.6 or 0.9)
+    end
+    if #names == 0 then
+        text("No skins yet.", L.list.x + 4 * L.S, L.list.y + 6 * L.S, 0.42 * L.S, 0.8, 0.8, 0.8)
+        text("Drop a .png on the", L.list.x + 4 * L.S, L.list.y + 22 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
+        text("window to add one.", L.list.x + 4 * L.S, L.list.y + 32 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
+    end
+    -- the preview: the one you point at, else the one picked in the list, else the one you wear
+    local show = hover or sel or (cur ~= "" and cur or nil)
+    rect(L.prev.x, L.prev.y, L.prev.w, L.prev.h, 0.2, 0.22, 0.28, 1)
+    if show then
+        local drag = ui.is_mouse_down and ui.is_mouse_down("left") and inside(mx, my, L.prev.x, L.prev.y, L.prev.w, L.prev.h)
+        local now = ui.get_time()
+        if drag and last_mx then yaw = yaw + (mx - last_mx) * 0.8 elseif not drag then yaw = yaw + (now - spin_t) * 35 end
+        last_mx = drag and mx or nil; spin_t = now
+        if not (ui.draw_player_preview and (ensure_model() or true) and ui.draw_player_preview(L.prev.x, L.prev.y, L.prev.w, L.prev.h, yaw, show)) then
+            local u = math.max(1, math.floor(L.prev.h / 36 / L.S)) * L.S
+            local fx = L.prev.x + math.floor((L.prev.w - 16 * u) / 2)
+            figure(skin_path(show), fx, L.prev.y + math.floor((L.prev.h - 32 * u) / 2), u)
+        end
+        text(show, L.prev.x + 4 * L.S, L.prev.y + 4 * L.S, 0.42 * L.S, 1, 1, 1)
+    else
+        text("The game's own skin", L.prev.x + 8 * L.S, L.prev.y + 70 * L.S, 0.42 * L.S, 0.8, 0.8, 0.8)
+    end
+    for _, b in ipairs(L.buttons) do
+        local off = (b.id == "use" and not sel)
+        local hv = inside(mx, my, b.x, b.y, b.w, b.h) and not off
+        if not (ui.draw_button and ui.draw_button(b.x, b.y, b.w, b.h, off and "disabled" or (hv and "hover" or "normal"))) then
+            rect(b.x, b.y, b.w, b.h, off and 0.27 or (hv and 0.5 or 0.44), off and 0.27 or (hv and 0.55 or 0.44), off and 0.27 or (hv and 0.78 or 0.44))
+        end
+        text(b.label, b.x + (b.w - ui.text_width(b.label, 0.42 * L.S)) / 2, b.y + (b.h - ui.text_height(0.42 * L.S)) / 2 - ui.text_height(0.42 * L.S) * 0.0, 0.42 * L.S, off and 0.6 or 1, off and 0.6 or 1, off and 0.6 or 1)
+    end
+    text("Drop a .png on the window to add a skin", L.x + 8 * L.S, L.y + 182 * L.S, 0.36 * L.S, 0.7, 0.7, 0.7)
+end
+
+local function click(mx, my, W, H)
+    local L = layout(W, H)
+    for i = 1, L.rows do
+        local n = names[scroll + i]
+        if n and inside(mx, my, L.list.x, L.list.y + (i - 1) * L.rowh, L.list.w, L.rowh) then sel = n; return true end
+    end
+    for _, b in ipairs(L.buttons) do
+        if inside(mx, my, b.x, b.y, b.w, b.h) then
+            if b.id == "use" and sel then engine.set_skin(sel)
+            elseif b.id == "reset" then engine.set_skin(nil); sel = nil
+            elseif b.id == "back" then open = false end
+            return true
+        end
+    end
+    return true
+end
+
+-- hook into the menus: wrap their functions once they exist (the title screen's and the game menu's), and add the buttons
+local function opener() open = true; sel = nil; scroll = 0; rescan(true) end
+local installed_pause, installed_title = false, false
+local function install()
+    if not installed_pause and render_pause_menu and handle_pause_click and pause_menu and pause_menu.add_button then
+        installed_pause = true
+        local r0, c0 = render_pause_menu, handle_pause_click
+        function render_pause_menu(W, H) if open then render(W, H) else r0(W, H) end end
+        function handle_pause_click(mx, my, W, H) if open then return click(mx, my, W, H) end return c0(mx, my, W, H) end
+        pause_menu.add_button({ label = "Skins...", action = opener })
+    end
+    if not installed_title and render_main_menu and handle_main_menu_click and main_menu and main_menu.add_button then
+        installed_title = true
+        local r0, c0 = render_main_menu, handle_main_menu_click
+        function render_main_menu(W, H) if open then render(W, H) else r0(W, H) end end
+        function handle_main_menu_click(mx, my, W, H) if open then return click(mx, my, W, H) end return c0(mx, my, W, H) end
+        main_menu.add_button({ id = "skins", label = "Skins", action = opener, before = "settings" })
+    end
+end
+install()
+events.on("update", function()
+    install()
+    if open and engine.is_paused and not engine.is_paused() and engine.is_in_game and engine.is_in_game() then open = false end
+end)

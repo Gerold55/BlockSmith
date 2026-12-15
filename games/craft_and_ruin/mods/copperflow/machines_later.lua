@@ -57,6 +57,19 @@ local env = {
                 if e.add_velocity and not e.is_player then pcall(e.add_velocity, e, dx * speed * 0.3, 0, dz * speed * 0.3) end
             end
         end
+        -- dropped items and blocks (entities "__item") ride the belt too: their sideways speed is set along it every pass
+        if entities and entities._in_radius and entities._pos and entities._set_vel and entities._vel then
+            local ok2, ids = pcall(entities._in_radius, x + 0.5, y + 0.6, z + 0.5, 0.9, "__item")
+            if ok2 and type(ids) == "table" then
+                for _, id in ipairs(ids) do
+                    local px2, py2, pz2 = entities._pos(id)
+                    if px2 and math.floor(px2) == x and math.floor(pz2) == z and py2 >= y and py2 <= y + 1.4 then
+                        local _, vy = entities._vel(id)
+                        entities._set_vel(id, dx * speed * 0.55, vy or 0, dz * speed * 0.55)
+                    end
+                end
+            end
+        end
         local px, py, pz                                    -- (engine.get_player_position gives x, y, z: three numbers, nil on a server)
         if engine.get_player_position then px, py, pz = engine.get_player_position() end
         if type(px) == "number" and engine.add_player_velocity and math.floor(px) == x and math.floor(pz) == z and py >= y + 0.9 and py <= y + 1.6 then

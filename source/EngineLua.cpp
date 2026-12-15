@@ -3,6 +3,7 @@
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
 #include "ItemCooldowns.h"
+#include "Skins.h"
 #include <chrono>
 #include "EngineCore.h"
 #include "LuaJson.h"
@@ -75,6 +76,81 @@ void registerEngineLua(EngineLuaCtx& c) {
             int tw = 0, th = 0;
             rhi::nativeTextureSize(tex, tw, th);
             return { sol::make_object(lua.lua_state(), key), static_cast<int>(tw), static_cast<int>(th) };
+        };
+        // ui.draw_player_preview(x, y, w, h, yaw [, skin])   The player model (g_PlayerModel) in 3D inside that rectangle, turned `yaw` degrees
+        //   about its own vertical axis (0 = facing the viewer), wearing the skin in skins/<skin>.png (nil = the skin you wear, "" = the model's own).
+        //   Works on the title screen and in menus. Returns false when the game has no player model. Turn it with the clock for a spinning preview:
+        //   ui.draw_player_preview(x, y, w, h, ui.get_time() * 40)
+        uiTable["draw_player_preview"] = [&lua, window](float x, float y, float w, float h, float yaw, sol::optional<std::string> skin) -> bool {
+            sol::object mo = lua["g_PlayerModel"];
+            if (!mo.is<std::shared_ptr<AnimatedModel>>() || !g_ModelShader || w < 4.0f || h < 4.0f) return false;
+            auto pm = mo.as<std::shared_ptr<AnimatedModel>>();
+            if (!pm || !pm->loaded) return false;
+            int fbW = 0, fbH = 0;
+            glfwGetFramebufferSize(window, &fbW, &fbH);
+            if (fbW <= 0 || fbH <= 0) return false;
+            // the skin picture (cached by name; the pick is one the player made, so it is the file now in skins/)
+            static std::map<std::string, std::pair<std::string, GLuint>> s_cache;    // name -> (file stamp, texture)
+            GLuint tex = 0;
+            std::string name = skin ? *skin : skins::current();
+            if (!name.empty() && skins::nameOk(name)) {
+                const std::string file = std::string(skins::folder()) + "/" + name + ".png";
+                std::error_code ec;
+                const auto stamp = std::to_string(std::filesystem::file_size(file, ec)) + ":" + std::to_string(
+                    std::filesystem::last_write_time(file, ec).time_since_epoch().count());
+                auto it = s_cache.find(name);
+                if (it == s_cache.end() || it->second.first != stamp) {
+                    if (it != s_cache.end() && it->second.second) rhi::deleteNativeTexture(it->second.second);
+                    GLuint t = 0;
+                    std::ifstream in(file, std::ios::binary);
+                    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    if (net::validSkinPng(bytes)) {
+                        int sw = 0, sh = 0, n = 0;
+                        stbi_set_flip_vertically_on_load(false);
+                        unsigned char* px = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &sw, &sh, &n, 4);
+                        if (px) { t = rhi::uploadNativeTextureRGBA8(0, sw, sh, px); stbi_image_free(px); }
+                    }
+                    s_cache[name] = { stamp, t };
+                    it = s_cache.find(name);
+                }
+                tex = it->second.second;
+            }
+            uidraw::flush();                                    // (what was drawn so far goes first)
+            const int rx = std::max(0, static_cast<int>(x)), rw = std::min(fbW - rx, static_cast<int>(w));
+            const int ry = std::max(0, fbH - static_cast<int>(y + h)), rh = std::min(fbH - ry, static_cast<int>(h));
+            if (rw <= 0 || rh <= 0) return true;
+            const unsigned int prog = rhi::currentProgram();
+            rhi::setViewportRect(rx, ry, rw, rh);
+            rhi::setScissor(true);
+            rhi::setScissorRect(rx, ry, rw, rh);
+            rhi::setDepthTest(true);
+            rhi::clearDepth();
+            rhi::setCull(false);
+            const glm::mat4 proj = glm::perspective(glm::radians(28.0f), static_cast<float>(rw) / static_cast<float>(rh), 0.5f, 30.0f);
+            const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.05f, 5.5f), glm::vec3(0.0f, 1.05f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            rhi::useProgram(g_ModelShader);
+            rhi::ProgramView(g_ModelShader).setMat4("view", glm::value_ptr(view));
+            rhi::ProgramView(g_ModelShader).setMat4("projection", glm::value_ptr(proj));
+            rhi::ProgramView(g_ModelShader).setVec3("u_LocalLight", 1.0f, 1.0f, 1.0f);
+            rhi::ProgramView(g_ModelShader).setVec3("u_LightDir", 0.35f, 0.9f, 0.5f);
+            rhi::ProgramView(g_ModelShader).setFloat("u_UnderwaterAmount", 0.0f);
+            rhi::ProgramView(g_ModelShader).setFloat("u_WeatherLight", 1.0f);
+            const glm::vec4 noClip(0.0f, 0.0f, 0.0f, 1.0f);
+            rhi::ProgramView(g_ModelShader).setVec4v("u_ClipPlane", glm::value_ptr(noClip));
+            glm::mat4 world = glm::rotate(glm::mat4(1.0f), glm::radians(180.0f + yaw), glm::vec3(0.0f, 1.0f, 0.0f));   // (the model faces -Z: 0 faces the viewer)
+            pm->resetPose();
+            const unsigned int keepTex = pm->texture;
+            const unsigned int keepTex0 = pm->textures.empty() ? 0 : pm->textures[0].id;
+            if (tex) { pm->texture = tex; if (!pm->textures.empty()) pm->textures[0].id = tex; }
+            pm->draw(g_ModelShader, world);
+            pm->texture = keepTex;
+            if (!pm->textures.empty()) pm->textures[0].id = keepTex0;
+            rhi::setScissor(false);
+            rhi::setViewportRect(0, 0, fbW, fbH);
+            rhi::setDepthTest(false);
+            rhi::useProgram(prog);
+            resetUIRenderState();
+            return true;
         };
         // ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])
         // ui.draw_image(path, x, y, w, h, { u0, v0, u1, v1, tint = {r, g, b [, a]}, alpha,
@@ -2677,6 +2753,17 @@ void registerEngineLua(EngineLuaCtx& c) {
             for (char c : k) if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
             return true;
         };
+        // Skins (Skins.h): engine.list_skins() -> { names } of the PNGs in skins/;  engine.get_skin() -> the picked name ("" = the game's own);
+        // engine.set_skin(name or nil) -> true, or false when there is no such skin;  engine.import_skin(path) -> name, or nil and why
+        // (copies a PNG from anywhere into skins/; it does not pick it). Picking sends it to the server and shows it on your model.
+        engineTable["list_skins"] = [&lua]() { sol::table t = lua.create_table(); int i = 1; for (const auto& n : skins::list()) t[i++] = n; return t; };
+        engineTable["get_skin"] = []() { return skins::current(); };
+        engineTable["set_skin"] = [](sol::optional<std::string> name) { return skins::select(name ? *name : std::string()); };
+        engineTable["import_skin"] = [](const std::string& path) -> std::tuple<sol::optional<std::string>, std::string> {
+            std::string err; const std::string n = skins::import(path, err);
+            if (n.empty()) return { sol::nullopt, err };
+            return { n, std::string() };
+        };
         engineTable["get_ui_setting"] = [uiKeyOk](const std::string& key) -> sol::optional<std::string> {
             if (!uiKeyOk(key)) return sol::nullopt;
             const auto it = g_Settings.find("ui_" + key);
@@ -2693,6 +2780,41 @@ void registerEngineLua(EngineLuaCtx& c) {
             saveSettings();
             return true;
         };
+
+        // engine.set_ghost(key, region) / engine.move_ghost(key, x, y, z [, alpha [, r, g, b]]) / engine.clear_ghost(key) / engine.clear_ghosts()
+        // engine.show_ghost(key, on) hides or shows it without losing it. engine.has_ghost(key): a see-through copy of a region (Ghost.h), in this game only: placing a build, seen moving and turning
+        // before anything is changed. Turn it by giving a turned region (region:rotate(90)). Up to 64 ghosts.
+        engineTable["set_ghost"] = [](const std::string& key, const Region& region) {
+            if (key.empty() || key.size() > 64) throw sol::error("engine.set_ghost: a key (1 to 64 characters)");
+            if (g_Ghosts.find(key) == g_Ghosts.end() && g_Ghosts.size() >= 64) throw sol::error("engine.set_ghost: at most 64 ghosts at once");
+            GhostVisual& g = g_Ghosts[key];
+            const bool wasShown = g.shown;
+            const glm::vec3 c = g.corner;
+            const float a = g.alpha;
+            const glm::vec3 t = g.tint;
+            g = GhostVisual{};
+            g.region = region;
+            g.shown = wasShown; g.corner = c; g.alpha = a; g.tint = t;
+        };
+        engineTable["move_ghost"] = [](const std::string& key, float x, float y, float z, sol::optional<float> alpha,
+                                        sol::optional<float> r, sol::optional<float> gr, sol::optional<float> b) {
+            auto it = g_Ghosts.find(key);
+            if (it == g_Ghosts.end()) return false;
+            it->second.corner = glm::vec3(x, y, z);
+            it->second.shown = true;
+            if (alpha) it->second.alpha = glm::clamp(*alpha, 0.02f, 1.0f);
+            if (r && gr && b) it->second.tint = glm::clamp(glm::vec3(*r, *gr, *b), 0.0f, 1.0f);
+            return true;
+        };
+        engineTable["show_ghost"] = [](const std::string& key, bool on) {
+            auto it = g_Ghosts.find(key);
+            if (it == g_Ghosts.end()) return false;
+            it->second.shown = on;
+            return true;
+        };
+        engineTable["clear_ghost"] = [](const std::string& key) { g_Ghosts.erase(key); };
+        engineTable["clear_ghosts"] = []() { g_Ghosts.clear(); };
+        engineTable["has_ghost"] = [](const std::string& key) { return g_Ghosts.find(key) != g_Ghosts.end(); };
 
         // engine.set_outline(key, p1, p2 [, color]): an outline box drawn round the blocks from p1 to
         // p2 (positions { x, y, z }, corners included, in any order) in this game - a selection, a

@@ -468,5 +468,7 @@ dofile(g_CurrentModPath .. "/glass.lua")
 dofile(g_CurrentModPath .. "/panes.lua")
 -- Slabs, stairs and signs
 dofile(g_CurrentModPath .. "/building_blocks.lua")
+-- Ruin bricks (weathered, mossy, ember-veined ...) with slabs and stairs
+dofile(g_CurrentModPath .. "/ruin_blocks.lua")
 -- Random ticks: grass spreading and dying. World-generator Lua states have no random-tick API.
 if engine.register_random_tick then dofile(g_CurrentModPath .. "/abm.lua") end

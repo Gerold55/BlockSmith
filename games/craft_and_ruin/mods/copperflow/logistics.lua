@@ -33,7 +33,10 @@ return function(C, env)
     local OPP = { north = "south", south = "north", east = "west", west = "east", up = "down", down = "up" }
     local function powered(ctx, x, y, z) return ctx.input(x, y, z) > 0 end
     local function swap(x, y, z, name, meta)
-        if env.swap then env.swap(x, y, z, name, meta) else W.set(x, y, z, name, meta or W.meta(x, y, z)) end
+        -- (the facing is the block's meta and a swap to another name resets it: always carry it over, or a machine that switches on or
+        -- off turns to face north and fires/pours the wrong way)
+        if meta == nil then meta = W.meta(x, y, z) end
+        if env.swap then env.swap(x, y, z, name, meta) else W.set(x, y, z, name, meta) end
     end
     local function handler(x, y, z, side) return cap and cap.get({ x = x, y = y, z = z }, "item", side) or nil end
 

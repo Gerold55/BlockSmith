@@ -244,6 +244,7 @@ struct MovingVisual {
     std::vector<Piece> pieces;
 };
 inline std::map<uint32_t, MovingVisual> g_MovingVisuals;
+#include "Ghost.h"        // see-through previews of regions (engine.set_ghost)
 inline bool g_FilmicOn = true;          // filmic exposure for Lighting Low/High (Settings; the player's choice)
 inline SceneCopy g_SceneCopy;           // the frame before water is drawn: water reflections (High)
 inline float g_BloomStrength = 0.6f, g_BloomThreshold = 0.75f;   // (a game can tune them: sky.set_bloom)
@@ -5006,6 +5007,7 @@ uniform vec3  u_FogColor;
 uniform vec3  u_UnderwaterTint;
 uniform float u_UnderwaterAmount;
 uniform float u_WeatherLight;
+uniform vec4  u_Ghost;            // a ghost (Ghost.h): rgb = the colour it leans toward, a = how solid it is (0 = not a ghost)
 uniform int   u_TintPass;         // 1 = stained glass as a colour filter (multiply blending; WorldRenderer::drawTint)
 
 // Block light (Light.h). Chunks carry light per corner; anything else drawn with this shader
@@ -5585,6 +5587,11 @@ void main() {
     }
     vec3 finalRgb = mix(fogC, shadedColor, fogFactor);
     if (u_Glint == 1) finalRgb += glintAdd(TexCoord) * finalColor.a;
+    if (u_Ghost.a > 0.0) {
+        // a see-through preview: leans toward its colour, and shows through
+        FragColorOut = vec4(mix(finalRgb, u_Ghost.rgb, 0.3), finalColor.a * u_Ghost.a);
+        return;
+    }
     FragColorOut = vec4(finalRgb, finalColor.a);
 }
 )";
@@ -6058,6 +6065,7 @@ inline void resetForReload() {
     structure::clearMoveCallbacks();     // (the old mods' on_done callbacks)
     g_Outlines.clear();
     g_MovingVisuals.clear();
+    g_Ghosts.clear();
     g_EntityVisuals.clear();
 
     // Settings mods change, back to the engine's own

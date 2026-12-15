@@ -1,5 +1,3 @@
--- SPDX-License-Identifier: LGPL-2.1-or-later
--- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- init.lua: entry point for the base mod.
 -- The engine runs this file instead of loading the other scripts directly.
 -- Load order is set here.
@@ -56,6 +54,9 @@ biomes = require("biomes")                  -- what biomes exist and what they a
 particles_ext = require("particles_ext")    -- named particle types + particles from the server: particles.register / emit (lualib/particles_ext.lua)
 sounds = require("sounds")                  -- named sound events for the players who should hear them: sounds.register / play (lualib/sounds.lua)
 ambient_fx = require("ambient_fx")          -- blocks that smoke, flicker, pop for every player: ambient_fx.register (lualib/ambient_fx.lua)
+capabilities = require("capabilities")    -- items / energy / fluids any mod can offer and use, changeable on the fly: capabilities.provide / get (lualib/capabilities.lua)
+world_fluids = require("world_fluids")        -- the water/lava in the world as the fluid capability: world_fluids.at / scoop / pour (lualib/world_fluids.lua)
+accessories = require("accessories")        -- hats, visible backpacks, capes on the player model, seen by everyone: accessories.register / wear / bind (lualib/accessories.lua)
 items = require("items")                    -- items as data: food, armour, tooltips in one table, in the registry (lualib/items.lua)
 players = require("players")                  -- player objects: players.get(name), e.who in events (lualib/players.lua)
 setblock = require("setblock")                  -- engine.set_block(x, y, z, name, { update = false }): a silent edit (lualib/setblock.lua)
@@ -67,6 +68,10 @@ projectiles = require("projectiles")      -- arrows, fireballs: projectiles.regi
 breeding = require("breeding")            -- feed two animals, a baby appears (lualib/breeding.lua)
 riding = require("riding")                -- sit on a mob and steer it, also joined players (lualib/riding.lua)
 nav = require("navigation")               -- flying and swimming helpers: nav.fly_to, nav.swim_to, nav.wander_air/water (lualib/navigation.lua)
+attributes = require("attributes")      -- numbers many mods change together: speed, max_health, reach; modifiers per source (lualib/attributes.lua)
+protection = require("protection")      -- who may change what, where: claimed areas, flags, rules (lualib/protection.lua)
+schematics = require("schematics")      -- copy part of the world as data, turn it, put it down elsewhere: schematics.capture / place (lualib/schematics.lua)
+worldedit = require("worldedit")          -- build tools: //set //copy //paste //undo and a Lua API (lualib/worldedit.lua)
 
 -- ---- Screens and systems (mods/base/): order matters, see the guide at the top. ----
 loadScript("lang.lua")          -- language support (translations)
@@ -79,6 +84,7 @@ loadScript("fog.lua")           -- fog settings
 loadScript("clouds.lua")        -- cloud looks (clouds.register_look)
 loadScript("player_params.lua")  -- player movement numbers (engine.set_player_params)
 loadScript("sunshafts.lua")   -- sun shaft look (sky.set_sun_shafts{...})
+loadScript("lightwells.lua")   -- light-well look (sky.set_light_wells{...}; volumetric shafts from ceiling lenses)
 loadScript("bloom.lua")       -- bloom look (sky.set_bloom{...})
 loadScript("chat.lua")          -- chat commands
 loadScript("hud.lua")           -- HUD pieces servers and mods show: timers, scoreboards, titles...
@@ -92,6 +98,7 @@ loadScript("advancements.lua")  -- advancements (achievements)
 loadScript("mods_menu.lua")     -- mods menu
 loadScript("texture_packs.lua") -- texture pack picker
 loadScript("language_menu.lua")  -- language picker
+loadScript("skin_menu.lua")      -- skin screen: title screen "Skins" and Game Menu "Skins..." (3D preview)
 loadScript("settings_menu.lua") -- settings (controls, video)
 loadScript("world_select.lua")  -- world selection
 loadScript("multiplayer.lua")     -- the server list, direct connect, joining

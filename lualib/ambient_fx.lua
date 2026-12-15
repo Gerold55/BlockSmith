@@ -24,7 +24,8 @@
 --   ambient_fx.list() / ambient_fx.get(id) / ambient_fx.override(id, { ... }) / ambient_fx.disable(id)     -- a registry
 --   ambient_fx.settings = { range = 15, interval = 1.0, max_per_player = 40 }
 --
--- Emitter fields: type (required), offset (default the block's middle), rate (per second, default the type's), and any other
+-- Emitter fields: type (required), offset (default the block's middle; or a function(x, y, z, name, meta) -> { ox, oy, oz }: for a block
+-- whose flame sits somewhere else when it is turned, like a wall torch), rate (per second, default the type's), and any other
 -- particles.add_emitter option (amount, color, near ...). Options you give win over the particle type.
 -- A player in another dimension is handled in that dimension. The player of this game (singleplayer / host) gets the same
 -- effects unless skip_local = true.
@@ -110,6 +111,10 @@ local function start(name, st, hit, eff)
     local ids = {}
     for _, em in ipairs(eff.def.emitters) do
         local off = em.offset or { 0.5, 0.5, 0.5 }
+        if type(off) == "function" then
+            local good, res = pcall(off, hit.x, hit.y, hit.z, hit.name, engine.get_metadata and engine.get_metadata(hit.x, hit.y, hit.z) or 0)
+            off = (good and type(res) == "table" and res) or { 0.5, 0.5, 0.5 }
+        end
         local o = {}
         for k, v in pairs(em) do if k ~= "type" and k ~= "offset" then o[k] = v end end
         o.pos = { hit.x + off[1], hit.y + off[2], hit.z + off[3] }

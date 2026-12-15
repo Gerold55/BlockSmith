@@ -105,11 +105,15 @@ end
 local function push_physics(player)
     if not (engine and engine.set_player_physics) then return end
     local s, j, g = effects.value(player, "speed"), effects.value(player, "jump"), effects.value(player, "gravity")
+    local at = rawget(_G, "attributes")            -- attributes.lua: armour, enchantments... also push speed / jump / gravity
+    if at and at.get then s, j, g = s * at.get(player, "speed"), j * at.get(player, "jump"), g * at.get(player, "gravity") end
     local key = string.format("%.3f,%.3f,%.3f", s, j, g)
     if last_physics[player] == key then return end
     last_physics[player] = key
     engine.set_player_physics(player, { speed = s, jump = j, gravity = g })
 end
+
+effects._push_physics = push_physics   -- attributes.lua asks for a fresh push when speed / jump / gravity change
 
 -- ---- saving ----------------------------------------------------------------------------------------------
 local function storage_key(player) return "effects:" .. player end

@@ -10,6 +10,7 @@
 #include "PerfGovernor.h"
 #include "BlockCallbacks.h"
 #include "Fullscreen.h"
+#include "Skins.h"
 #include "ItemCooldowns.h"
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
@@ -133,6 +134,20 @@ int main(int argc, char** argv) {
 
         glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
         glfwSetScrollCallback(window, scroll_callback);
+        // Dropping a PNG on the window adds it to skins/ and wears it (Skins.h); the player mod's on_skin_imported(name, err) says so in chat
+        glfwSetDropCallback(window, [](GLFWwindow*, int count, const char** paths) {
+            for (int i = 0; i < count; ++i) {
+                const std::string p = paths[i];
+                std::string ext = std::filesystem::path(p).extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (ext != ".png") continue;
+                std::string err;
+                const std::string name = skins::import(p, err);
+                if (!name.empty()) skins::select(name);
+                g_PendingSkinNotice = { name, err };
+                g_HasSkinNotice = true;
+            }
+        });
         glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
         g_Hotbar = new Hotbar();
@@ -2971,6 +2986,9 @@ int main(int argc, char** argv) {
                     }
                 }
 
+                // Ghosts (engine.set_ghost): see-through previews of a build, drawn in this game only
+                drawGhosts(rhi::ProgramView(shaderProgram), world);
+
                 // Entities this frame (ours or the server's), and dropped items: a small spinning,
                 // bobbing copy of the block, or a flat picture for items and plants. Mobs whose
                 // model isn't known here (a server-only mod) are a plain box the size of their hitbox.
@@ -3077,6 +3095,36 @@ int main(int argc, char** argv) {
                 {   // Tell the server (and so everyone) what you look like: once each time you join or start hosting
                     static uint16_t s_skinSentTo = 0xFFFF;
                     static bool s_skinHosting = false;
+                    static int s_skinRev = 0;
+                    if (g_HasSkinNotice) {                                  // a skin dropped on the window: tell the mods
+                        g_HasSkinNotice = false;
+                        sol::protected_function cb = lua["on_skin_imported"];
+                        if (cb.valid()) { auto r = cb(g_PendingSkinNotice.first, g_PendingSkinNotice.second); if (!r.valid()) { sol::error e = r; std::cerr << "[Lua] on_skin_imported: " << e.what() << std::endl; } }
+                    }
+                    if (s_skinRev != skins::revision()) { s_skinRev = skins::revision(); s_skinSentTo = 0xFFFF; s_skinHosting = false; }   // (a new pick: send it again)
+                    {   // your own model wears it too (third person, first-person arm)
+                        static int s_modelRev = -1;
+                        static GLuint s_customTex = 0, s_origTex = 0, s_orig0 = 0;
+                        static AnimatedModel* s_modelFor = nullptr;
+                        sol::object mo = lua["g_PlayerModel"];
+                        if (mo.is<std::shared_ptr<AnimatedModel>>()) {
+                            auto pm = mo.as<std::shared_ptr<AnimatedModel>>();
+                            if (pm && pm->loaded && (s_modelRev != skins::revision() || s_modelFor != pm.get())) {
+                                if (s_modelFor != pm.get()) { s_modelFor = pm.get(); s_origTex = pm->texture; s_orig0 = pm->textures.empty() ? 0 : pm->textures[0].id; s_customTex = 0; }
+                                s_modelRev = skins::revision();
+                                if (s_customTex) { rhi::deleteNativeTexture(s_customTex); s_customTex = 0; }
+                                const std::string png = localSkinPng(lua);
+                                int w = 0, h = 0, n = 0;
+                                stbi_set_flip_vertically_on_load(false);
+                                unsigned char* px = png.empty() ? nullptr
+                                    : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()), static_cast<int>(png.size()), &w, &h, &n, 4);
+                                if (px && w >= 8 && h >= 8 && w <= 256 && h <= 256) s_customTex = rhi::uploadNativeTextureRGBA8(0, w, h, px);
+                                if (px) stbi_image_free(px);
+                                pm->texture = s_customTex ? s_customTex : s_origTex;
+                                if (!pm->textures.empty()) pm->textures[0].id = s_customTex ? s_customTex : s_orig0;
+                            }
+                        }
+                    }
                     if (g_Client.state() == GameClient::State::Joined) {
                         if (s_skinSentTo != g_Client.playerId()) {
                             s_skinSentTo = g_Client.playerId();

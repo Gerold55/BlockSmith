@@ -76,9 +76,18 @@ if particles and particles.register and ambient_fx then
                                      size = 0.15, size_end = 0.08, color = { 0.3, 0.3, 0.3 }, collide = false, amount = 1,
                                      spread = { 0.5, 0, 0.5 } })
     local function once(id, def) if not ambient_fx.has(id) then ambient_fx.register(id, def) end end
+    -- (a wall torch leans out: its tip is 0.14 of a block away from the wall, and the wall is on the side it faces away from)
+    local WALL = { [0] = { 0, 1 }, [1] = { -1, 0 }, [2] = { 0, -1 }, [3] = { 1, 0 } }
+    local function torch_offset(y)
+        return function(x, _, z, name, meta)
+            if name ~= "torch_wall" then return { 0.5, y, 0.5 } end
+            local w = WALL[(meta or 0) % 4]
+            return { 0.5 + w[1] * 0.14, y + 0.05, 0.5 + w[2] * 0.14 }
+        end
+    end
     once("core_blocks:torches", { match = "torch", emitters = {
-        { type = "core_blocks:torch_flame", offset = { 0.5, 0.72, 0.5 }, rate = 3 },
-        { type = "core_blocks:torch_smoke", offset = { 0.5, 0.8, 0.5 }, rate = 3 } } })
+        { type = "core_blocks:torch_flame", offset = torch_offset(0.72), rate = 3 },
+        { type = "core_blocks:torch_smoke", offset = torch_offset(0.8), rate = 3 } } })
     once("core_blocks:lava", { nodenames = { "lava", "flowing_lava" }, needs_air_above = true, emitters = {
         { type = "core_blocks:lava_pop",   offset = { 0.5, 1, 0.5 }, rate = 0.5 },
         { type = "core_blocks:lava_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 0.3 } } })

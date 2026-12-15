@@ -25,11 +25,15 @@ local env = {
     end,
     pickup = function(x, y, z, fn)                   -- dropped items lying in this cell: the first stack the machine takes
         if not (entities and entities._in_radius and entities._item and entities._remove) then return false end
-        local ok, ids = pcall(entities._in_radius, x + 0.5, y + 0.4, z + 0.5, 0.9, "__item")
+        -- (a funnel catches what lies on it and what falls or lands just over it: its whole opening, a block and a half up)
+        local ok, ids = pcall(entities._in_radius, x + 0.5, y + 0.7, z + 0.5, 1.3, "__item")
         if not (ok and type(ids) == "table") then return false end
         for _, id in ipairs(ids) do
-            local ok2, name, count = pcall(entities._item, id)
-            if ok2 and name and fn(name, count or 1) then pcall(entities._remove, id); return true end
+            local px, py, pz = entities._pos(id)
+            if px and math.abs(px - (x + 0.5)) <= 0.75 and math.abs(pz - (z + 0.5)) <= 0.75 and py >= y - 0.1 and py <= y + 1.5 then
+                local ok2, name, count = pcall(entities._item, id)
+                if ok2 and name and fn(name, count or 1) then pcall(entities._remove, id); return true end
+            end
         end
         return false
     end,
