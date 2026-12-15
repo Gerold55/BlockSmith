@@ -177,7 +177,7 @@ end
 -- Ruins ones where old stonework is. Every few seconds each player gets one try at a spot 24-44 blocks away.
 local FOREST = { forest = 1, birch_forest = 1, dark_forest = 1, flower_forest = 1, jungle = 1, swamp = 1, taiga = 1, mangrove_swamp = 1 }
 local FLOWERY = { forest = 0.06, birch_forest = 0.06, flower_forest = 0.3 }
-local BARREN = { desert = 1, badlands = 1, savanna = 1, eroded_badlands = 1, wooded_badlands = 1, basalt_hills = 1 }
+local BARREN = { desert = 1, badlands = 1, savanna = 1, eroded_badlands = 1, wooded_badlands = 1, basalt_hills = 1, sulfur_flats = 1 }
 local RUIN_BLOCKS = { stonebricks = true }
 local NATURAL_CAP = 3
 local clock_t = 0

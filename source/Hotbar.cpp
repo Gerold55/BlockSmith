@@ -7,6 +7,7 @@
 #include "Hotbar.h"
 #include "ItemGlint.h"
 #include "ModelItem.h"
+#include "ItemCooldowns.h"
 #include "Block.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -567,6 +568,27 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
     const float width = static_cast<float>(vp[2]);
     const float height = static_cast<float>(vp[3]);
     const glm::mat4 orthoProj = glm::ortho(0.0f, width, height, 0.0f, -100.0f, 100.0f);
+
+    // Item cooldowns: a grey sweep over a slot, from the top down to nothing (drawn after the icons, so it lies on them)
+    struct CooldownSweep {
+        Hotbar& hb; float W, H;
+        ~CooldownSweep() {
+            if (!itemcd::table().size()) return;
+            const BarLayout bar = computeBar(hb, W, H);
+            std::vector<Vtx> v;
+            for (int i = -1; i < hb.slotCount; ++i) {
+                const BlockId id = i < 0 ? hb.getOffhandBlockId() : hb.slots[i].blockId;
+                if (id == 0) continue;
+                const float f = itemcd::fraction(BlockRegistry::getInstance().getBlock(id).name);
+                if (f <= 0.0f) continue;
+                const glm::vec2 o = slotOrigin(bar, i);
+                addRect(v, o.x, o.y + bar.box * (1.0f - f), o.x + bar.box, o.y + bar.box, glm::vec4(0.9f, 0.9f, 0.9f, 0.45f));
+            }
+            if (v.empty()) return;
+            rhi::setDepthTest(false); rhi::setCull(false); rhi::setBlend(rhi::Blend::Alpha);
+            drawUi(v, 0, false, W, H);
+        }
+    } cooldownSweep{ *this, width, height };
 
     // Model blocks: their model, turned like the cubes (after the flat icons below, so it's called at the end)
     struct ModelIcons {

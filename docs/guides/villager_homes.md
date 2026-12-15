@@ -111,3 +111,10 @@ creatures.homes.register("mymod:hut", {             -- or build one with code
 * Edits take effect when the world loads; villages already built keep their houses.
 * A mistake (a letter missing from the palette, an unknown phase) is printed to the log as `[Homes] ...` and that part is skipped.
 * Verified in the Linux client only; Windows is untested.
+
+## Slabs, stairs and scaffolding (changed Dec 2026)
+
+- **Materials `slab`, `slab2`, `stair`, `stair2`, `cobble_slab`, `cobble_stair`** are real slab and stairs blocks now (the old `stair` pointed at a block that does not exist, so stairs became planks). A slab goes in a palette with its half: `"S": { "block": "$slab", "half": "top" }` (`bottom` is the default); stairs take `"facing"` and turn with the house.
+- **Scaffolding never overwrites the house.** A scaffolding block is only placed on air, and when the scaffolding comes down only blocks that still ARE scaffolding are removed (top first), so a roof edge or porch that ended up on the same spot stays.
+- **Builders climb.** For work above the walls the builder walks to the corner pole, climbs to the plates (see scaffolding.md, entities that climb), works from there, and climbs down before the clean-up.
+

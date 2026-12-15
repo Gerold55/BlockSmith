@@ -47,3 +47,20 @@ The Mods screen shows it behind the **What changed?** button of each mod, and sh
 
 Limits: "What changed?" only lists what the registry knows (mods that only use older calls show "nothing"); it fills in once a
 game has loaded its mods, so on the title screen it shows what the base mods registered at start-up.
+
+## Item cooldowns (hotbar)
+
+An item that was just used can be put on cooldown: it cannot be used or placed until it is ready, and its hotbar slot shows a grey sweep running down. The cooldown belongs to the item name, so every stack of it cools together (like Minecraft's ender pearls).
+
+```lua
+hotbar.set_cooldown("magic:wand", 3.0)      -- seconds; 0 ends it
+local left, total = hotbar.get_cooldown("magic:wand")   -- 0, 0 when ready
+hotbar.clear_cooldown("magic:wand")         -- one item; clear_cooldown() with no argument clears all
+-- or let the engine do it: starts after a use that returned true
+engine.register_item_use("magic:wand", function(pointed) fire() return true end, { cooldown = 3 })
+```
+The engine blocks right-click use and placing while cooling. Attacks with the item are not blocked by the engine: check `hotbar.get_cooldown(name)` in your own damage code. (Engine side: `source/ItemCooldowns.h`.)
+
+## Full screen
+
+F11 toggles full screen on any screen (title, game, menus) and back to the old window size and position (`source/Fullscreen.h`).

@@ -323,3 +323,37 @@ end
 if creative and creative.register_tab then
     creative.register_tab({ name = "Scaffolding", icon = "scaffolding", items = { "scaffolding" } })
 end
+
+-- ---- entities that climb -----------------------------------------------------------------------------------------------------------
+-- Any entity (a villager builder, a mod's creature) can climb scaffolding, ladders and everything registered with climbing.register:
+--   entity.climb = { to = y }         the height its feet should reach; set it to nil when done
+-- While `climb` is set and the entity is inside a climbable cell it rises (or sinks) at K.entity_speed blocks a second and holds on
+-- (no falling); at the top it rests on the scaffolding plate as the player does. Runs where the world is decided (single player, host).
+K.entity_speed = K.entity_speed or 3.0
+if events and events.on then
+    local acc = 0
+    events.on("update", function(e)
+        acc = acc + (e.dt or 0)
+        if acc < 0.05 then return end
+        if not (entities and entities.get_all) then return end
+        acc = 0
+        if engine.is_authority and not engine.is_authority() then return end
+        for _, en in ipairs(entities.get_all() or {}) do
+            local c = en.climb
+            if c then
+                local x, y, z = en:get_pos()
+                local vx, vy, vz = en:get_velocity()
+                vx, vy, vz = vx or 0, vy or 0, vz or 0
+                local inside = cell_has(x, y + 0.1, z) or cell_has(x, y + 0.9, z)
+                if K.debug then print("[Climb]", en.id, y, inside, c.to, vy) end
+                if inside and c.to then
+                    if c.to > y + 0.2 then en:set_velocity(vx, K.entity_speed, vz)
+                    elseif c.to < y - 0.2 then en:set_velocity(vx, -K.entity_speed, vz)
+                    else en:set_velocity(vx, 0, vz) end
+                elseif cell_has(x, y - 0.25, z) and vy < 0 then
+                    en:set_velocity(vx, 0, vz)                 -- standing on a scaffolding plate: the plate has no collision, so hold the entity up
+                end
+            end
+        end
+    end)
+end

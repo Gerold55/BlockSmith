@@ -266,3 +266,33 @@ for st in ("off", "on"):
         border(d, COPPER_D, 2); d.ellipse([3, 3, 12, 12], fill=(20, 20, 26, 255), outline=COPPER_L); d.polygon([(8, 14), (5, 7), (11, 7)], fill=c + (255,))
     tex("quarry_" + st, quarry)
 tex("drawbridge_side", lambda im, d: (border(d, COPPER_D, 1), d.line([2, 4, 13, 4], fill=COPPER_L), d.line([2, 11, 13, 11], fill=COPPER_L)))
+
+# ---- logistics: funnel (hopper), dropper, dispenser ---------------------------------------------------------------------------------
+def funnel_top(im, d):
+    d.rectangle([0, 0, 15, 15], fill=COPPER + (255,)); border(d, COPPER_D, 1)
+    d.rectangle([3, 3, 12, 12], fill=(24, 24, 30, 255), outline=COPPER_L); d.rectangle([5, 5, 10, 10], fill=(12, 12, 16, 255))
+tex("funnel_top", funnel_top)
+def funnel_side(im, d):
+    d.rectangle([0, 0, 15, 15], fill=COPPER + (255,)); border(d, COPPER_D, 1); d.line([1, 4, 14, 4], fill=COPPER_L); d.line([1, 11, 14, 11], fill=COPPER_D)
+    for p in ((2, 2), (13, 2), (2, 13), (13, 13)): d.point(p, fill=COPPER_L + (255,))
+tex("funnel_side", funnel_side)
+tex("funnel_spout", lambda im, d: (d.rectangle([0, 0, 15, 15], fill=COPPER_D + (255,)), border(d, SLATE_D, 1), d.line([3, 8, 12, 8], fill=COPPER_L + (255,))))
+def machine_side(im, d):
+    d.rectangle([0, 0, 15, 15], fill=SLATE + (255,)); border(d, SLATE_L, 1); border(d, SLATE_D, 1)
+    for p in ((3, 3), (12, 3), (3, 12), (12, 12)): d.rectangle([p[0], p[1], p[0], p[1]], fill=COPPER + (255,))
+tex("machine_side", machine_side)
+def dropper_front(on):
+    def f(im, d):
+        d.rectangle([0, 0, 15, 15], fill=SLATE + (255,)); border(d, COPPER_D, 2)
+        d.rectangle([5, 5, 10, 10], fill=(12, 12, 16, 255), outline=COPPER_L)
+        d.rectangle([7, 7, 8, 8], fill=(GLOW if on else SLATE_L) + (255,))
+    return f
+def dispenser_front(on):
+    def f(im, d):
+        d.rectangle([0, 0, 15, 15], fill=SLATE + (255,)); border(d, COPPER_D, 2)
+        d.polygon([(3, 3), (12, 3), (8, 7)], fill=COPPER_L + (255,)); d.polygon([(3, 12), (12, 12), (8, 8)], fill=COPPER_L + (255,))
+        d.ellipse([6, 6, 9, 9], fill=(GLOW if on else (12, 12, 16)) + (255,), outline=COPPER_D)
+    return f
+for st in ("off", "on"):
+    tex("dropper_front_" + st, dropper_front(st == "on"))
+    tex("dispenser_front_" + st, dispenser_front(st == "on"))

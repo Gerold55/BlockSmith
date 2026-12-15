@@ -51,6 +51,9 @@ if survival and survival.register_craft then
     -- No creepers in this game, so powder is made: charcoal-like coal, ground bone (the saltpetre) and sand
     survival.register_craft({ id = "furnishings:gunpowder", type = "shapeless", output = "gunpowder", count = 2,
                               recipe = { "coal", "bone_meal", "sand" } })
+    -- ... or the real thing, from the saltpeter and sulfur flats around the volcanoes (core_blocks)
+    survival.register_craft({ id = "furnishings:gunpowder_brimstone", type = "shapeless", output = "gunpowder", count = 3,
+                              recipe = { "coal", "saltpeter", "sulfur" } })
     survival.register_craft({ id = "furnishings:saddle", output = "saddle",
                               recipe = { { "leather", "leather", "leather" }, { "string", "ore_iron", "string" } } })
     survival.register_craft({ id = "furnishings:armor_stand", output = "armor_stand",

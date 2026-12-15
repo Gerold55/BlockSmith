@@ -79,6 +79,20 @@ inline void pushDoubleSided(std::vector<Vertex>& buf, const Vertex (&q)[4]) {
     buf.push_back(q[0]); buf.push_back(q[3]); buf.push_back(q[2]);
 }
 
+// A two-sided card made of TWO quads, each wound one way only (back-face culling shows one of them): the front as given, and
+// a back quad on the same plane whose picture is turned round (left and right swapped), so the picture reads the right way
+// round from behind instead of mirrored. Used for the crossed panels of plants (4 faces per plant, 2 visible at a time).
+inline void pushCardBothSides(std::vector<Vertex>& buf, const Vertex (&q)[4]) {
+    pushQuad(buf, q);
+    Vertex b[4] = { q[0], q[1], q[2], q[3] };
+    b[0].texCoordX = q[1].texCoordX; b[0].texCoordY = q[1].texCoordY;
+    b[1].texCoordX = q[0].texCoordX; b[1].texCoordY = q[0].texCoordY;
+    b[2].texCoordX = q[3].texCoordX; b[2].texCoordY = q[3].texCoordY;
+    b[3].texCoordX = q[2].texCoordX; b[3].texCoordY = q[2].texCoordY;
+    buf.push_back(b[0]); buf.push_back(b[2]); buf.push_back(b[1]);     // (reversed winding: the other side)
+    buf.push_back(b[0]); buf.push_back(b[3]); buf.push_back(b[2]);
+}
+
 // Corner positions for a cube face. Corners go in the same order as the UVs
 // (0,1), (1,1), (1,0), (0,0).
 void faceCorners(int f, float x, float y, float z, float topY, float out[4][3]) {
@@ -832,8 +846,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
         applyBiomeTint(p2, 4, prop.biomeTint);
         lightCell(p1, 4, x, y, z);
         lightCell(p2, 4, x, y, z);
-        pushDoubleSided(cpuOpaqueVertices, p1);
-        pushDoubleSided(cpuOpaqueVertices, p2);
+        pushCardBothSides(cpuOpaqueVertices, p1);
+        pushCardBothSides(cpuOpaqueVertices, p2);
     };
 
     // Doors: a thin panel along one side (DoorShape.h), every face drawn. The upper half uses
@@ -1155,7 +1169,23 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
         }
         if (!prop.tankShell) return;
         const bool blended = !isCutout(prop);
-        emitBox(x, y, z, mn, mx, prop, false, true, blended ? cpuTransparentVertices : cpuOpaqueVertices,
+        // Where the shell touches the edge of its cell and the block next door is see-through too (glass, another tank, the
+        // liquid in a smeltery), both draw a face on the very same plane and they flicker: pull this side in by a hair.
+        glm::vec3 smn = mn, smx = mx;
+        constexpr float kEps = 0.003f;
+        auto seeThrough = [&](int dx, int dy, int dz) {
+            const BlockId nid = data.getBlock(x + dx, y + dy, z + dz);
+            if (nid == 0) return false;
+            const BlockProperty& np = registry.getBlock(nid);
+            return !isOpaqueSolid(np);
+        };
+        if (smx.x >= 1.0f && seeThrough(1, 0, 0)) smx.x -= kEps;
+        if (smn.x <= 0.0f && seeThrough(-1, 0, 0)) smn.x += kEps;
+        if (smx.y >= 1.0f && seeThrough(0, 1, 0)) smx.y -= kEps;
+        if (smn.y <= 0.0f && seeThrough(0, -1, 0)) smn.y += kEps;
+        if (smx.z >= 1.0f && seeThrough(0, 0, 1)) smx.z -= kEps;
+        if (smn.z <= 0.0f && seeThrough(0, 0, -1)) smn.z += kEps;
+        emitBox(x, y, z, smn, smx, prop, false, true, blended ? cpuTransparentVertices : cpuOpaqueVertices,
                 blended && prop.tintView, false, false);
     };
 

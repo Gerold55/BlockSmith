@@ -490,6 +490,24 @@ engine.register_block("magma_block", 1.0, 1.0, 1.0, "magma.png", nil, {
     light_color = { 1.0, 0.45, 0.15 }
 })
 
+
+-- --- The saltpeter and sulfur flats (the ring of bare ground around the basalt hills; terrain_gen/default_biomes.lua) ---
+-- Two crusts cover the ground, two ores are buried under it. The items sulfur and saltpeter are what the ores and crusts give;
+-- together with coal they make gunpowder (see furnishings).
+engine.register_block("sulfur", 1, 1, 1, "sulfur.png", nil, { description = "Sulfur", inventory_image = "sulfur.png" })
+engine.register_block("saltpeter", 1, 1, 1, "saltpeter.png", nil, { description = "Saltpeter", inventory_image = "saltpeter.png" })
+
+local function brimstone_block(name, texture, desc, drop, hardness, tool)
+    engine.register_block(name, 1.0, 1.0, 1.0, texture, nil, {
+        description = desc, hardness = hardness, tool = tool, needs_tool = (tool == "pickaxe"), harvest_level = 0,
+        groups = { stone = 1, brimstone = 1 }, transparent = false, walkable = true, behavior = "solid", drops = drop,
+    })
+end
+brimstone_block("sulfur_crust",     "sulfur_crust.png",     "Sulfur Crust",     "sulfur",    0.8, "shovel")
+brimstone_block("saltpeter_crust",  "saltpeter_crust.png",  "Saltpeter Crust",  "saltpeter", 0.8, "shovel")
+brimstone_block("sulfur_ore",       "sulfur_ore.png",       "Sulfur Ore",       "sulfur",    2.5, "pickaxe")
+brimstone_block("saltpeter_ore",    "saltpeter_ore.png",    "Saltpeter Ore",    "saltpeter", 2.5, "pickaxe")
+
 -- Volcanic Ash (falls like sand)
 engine.register_block("volcanic_ash", 0.4, 0.4, 0.4, "volcanic_ash.png", nil, {
     description = "Volcanic Ash",
@@ -506,7 +524,7 @@ engine.register_block("volcanic_ash", 0.4, 0.4, 0.4, "volcanic_ash.png", nil, {
 -- Ruin brings its own, so the volcanoes always have their lava. It glows by itself (the name).
 if (engine.get_block_id("lava") or 0) == 0 then
     -- Lava Source
-    engine.register_block("lava", 1.0, 1.0, 1.0, "lava_source.png", nil, {
+    engine.register_block("lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
         description = "Lava",
         groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,
@@ -516,7 +534,7 @@ if (engine.get_block_id("lava") or 0) == 0 then
     })
 
     -- Flowing Lava (only appears by flowing)
-    engine.register_block("flowing_lava", 1.0, 1.0, 1.0, "lava_flowing.png.png", nil, {
+    engine.register_block("flowing_lava", 1.0, 1.0, 1.0, "cr_lava.png", nil, {
         description = "Flowing Lava",
         groups = { hot = 1, lava = 1, liquid = 1 },
         transparent = false,

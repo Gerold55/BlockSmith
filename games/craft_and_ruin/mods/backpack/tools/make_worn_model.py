@@ -4,7 +4,8 @@
 #
 # Every part is a box: from = corner (pixels), size = whole pixels, mat = what it is made of. Coordinates are relative to the middle of the
 # player's back at shoulder height (the "back" anchor of lualib/accessories.lua): +x is the player's left, +y up, +z AWAY from the back.
-# The torso is 8 wide and 6 deep, so its front surface is at z = -4 and its back surface at z = 0.
+# The torso is 8 wide and 4 deep and the anchor sits 1 px behind its back (see accessories.lua), so the chest is at about z = -6 and the back at z = 0:
+# the shoulder straps lie flat on the chest (z -6.6..-5.6), nothing crosses the body.
 # The painting packs a region for each box on the sheet, shades the six faces, adds leather grain, stitches and buckles.
 import json, os, random
 from PIL import Image, ImageDraw
@@ -33,10 +34,10 @@ def small():
         dict(n="buckle", f=(-1.5, -1.5, 5.6), s=(3, 2, 1), m="metal", infl=0.0),
         dict(n="side_l", f=(4, -5, 0.5), s=(1, 5, 3), m="trim", infl=0.1),               # side pockets (a bottle fits)
         dict(n="side_r", f=(-5, -5, 0.5), s=(1, 5, 3), m="trim", infl=0.1),
-        dict(n="shoulder_l", f=(1.2, 0.5, -6), s=(2, 5, 1), m="strap", infl=0.0),      # the shoulder straps, over the chest
-        dict(n="shoulder_r", f=(-3.2, 0.5, -6), s=(2, 5, 1), m="strap", infl=0.0),
-        dict(n="chest_strap", f=(-1.2, 2.5, -6.3), s=(2, 1, 1), m="strap", infl=0.0),
-        dict(n="chest_buckle", f=(-0.5, 2.2, -6.6), s=(1, 2, 1), m="metal", infl=0.0),
+        dict(n="shoulder_l", f=(1.2, 0, -6.6), s=(2, 6, 1), m="strap", infl=0.0),      # the shoulder straps, over the chest
+        dict(n="shoulder_r", f=(-3.2, 0, -6.6), s=(2, 6, 1), m="strap", infl=0.0),
+        dict(n="chest_strap", f=(-3.2, 3, -6.9), s=(6, 1, 1), m="strap", infl=0.0),
+        dict(n="chest_buckle", f=(-0.5, 2.5, -7.2), s=(1, 2, 1), m="metal", infl=0.0),
     ]
 
 def large():
@@ -57,10 +58,10 @@ def large():
         dict(n="roll", f=(-5, -10, 0.5), s=(10, 3, 4), m="roll", infl=0.1),               # a bedroll strapped under the pack
         dict(n="roll_band_l", f=(-3, -10, 0.5), s=(1, 3, 4), m="strap", infl=0.3),
         dict(n="roll_band_r", f=(2, -10, 0.5), s=(1, 3, 4), m="strap", infl=0.3),
-        dict(n="shoulder_l", f=(1.2, 0.5, -6), s=(2, 5, 1), m="strap"),
-        dict(n="shoulder_r", f=(-3.2, 0.5, -6), s=(2, 5, 1), m="strap"),
-        dict(n="chest_strap", f=(-1.2, 2.5, -6.3), s=(2, 1, 1), m="strap"),
-        dict(n="chest_buckle", f=(-0.5, 2.2, -6.6), s=(1, 2, 1), m="metal"),
+        dict(n="shoulder_l", f=(1.2, 0, -6.6), s=(2, 6, 1), m="strap"),
+        dict(n="shoulder_r", f=(-3.2, 0, -6.6), s=(2, 6, 1), m="strap"),
+        dict(n="chest_strap", f=(-3.2, 3, -6.9), s=(6, 1, 1), m="strap"),
+        dict(n="chest_buckle", f=(-0.5, 2.5, -7.2), s=(1, 2, 1), m="metal"),
     ]
     return parts
 

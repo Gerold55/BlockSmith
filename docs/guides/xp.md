@@ -1,5 +1,8 @@
 # XP (survival.xp)
 
+> **XP is switched off for now** (the game does not use it): nothing is earned and the bar and level are not drawn. Turn it back on with
+> `survival.xp_enabled = true` before `survival/xp.lua` loads, or `survival.xp.enabled = true` at any time. The API below is unchanged.
+
 Craft & Ruin's survival mod has Minecraft-style experience: points fill a bar, levels follow Minecraft's curve
 (2L+7 up to level 15, 5L-38 up to 30, 9L-158 above).
 

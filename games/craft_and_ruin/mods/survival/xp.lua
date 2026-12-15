@@ -19,6 +19,9 @@
 survival = survival or {}
 local X = survival.xp or {}
 survival.xp = X
+-- XP is switched OFF for now (the game does not use it): nothing is earned and the bar is not drawn. Turn it back on with
+-- survival.xp_enabled = true  (before this file loads) or  survival.xp.enabled = true  (any time). Points, levels and the API are unchanged.
+X.enabled = survival.xp_enabled == true
 
 local points = 0
 local gain_cbs, level_cbs = {}, {}
@@ -112,6 +115,7 @@ local function survival_player(player)
 end
 
 function X.give(player, n, reason)
+    if not X.enabled then return false end
     n = math.floor(tonumber(n) or 0)
     if n <= 0 then return false end
     if player == nil or player == "" or player == "*" then player = local_name() end
@@ -182,6 +186,7 @@ end
 -- ---------------------------------------------------------------------------
 -- x, y, w: the hotbar's left, top and width; size: the icon size. Returns how far the other rows should rise (0 when nothing is drawn).
 function X.draw(x, y, w, size)
+    if not X.enabled then return 0 end
     if not ui or not ui.draw_rect then return 0 end
     local barH = math.max(3, math.floor(size * 0.22))
     local by = y - barH - math.floor(size * 0.1)
@@ -193,6 +198,7 @@ function X.draw(x, y, w, size)
 end
 -- the number: centred above the bar, in the row of the hearts
 function X.draw_level(cx, y, size)
+    if not X.enabled then return end
     local l = X.level()
     if l <= 0 or not ui or not ui.draw_text then return end
     local text, scale = tostring(l), math.max(0.4, size / 24)

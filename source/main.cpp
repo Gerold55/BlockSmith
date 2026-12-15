@@ -9,6 +9,8 @@
 #include "RenderProfile.h"
 #include "PerfGovernor.h"
 #include "BlockCallbacks.h"
+#include "Fullscreen.h"
+#include "ItemCooldowns.h"
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 int main(int argc, char** argv) {
@@ -217,6 +219,7 @@ int main(int argc, char** argv) {
             EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
             if (!c) return;
             if (action == GLFW_PRESS) gamepad::noteKeyboard();   // key pressed: keyboard mode (Gamepad.h)
+            if (action == GLFW_PRESS && key == GLFW_KEY_F11) { fullscreen::toggle(win); return; }   // F11: full screen on every screen (Fullscreen.h)
             modapi::onKey(key, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
                           glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_key(key, action, mods) for mods
             // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
@@ -1824,7 +1827,7 @@ int main(int argc, char** argv) {
                         if (rightRepeatTimer < 0.0f) rightRepeatTimer = g_PlaceRepeatSeconds;
                     }
                 }
-                const bool rightUse = rightClick || rightRepeat;
+                const bool rightUse = (rightClick || rightRepeat) && !itemcd::active(activeItemName);   // (an item on cooldown cannot be used or placed: ItemCooldowns.h)
                 if (leftClick && !clickUsed) g_FirstPerson.swing();   // every left click swings, even at nothing (like Minecraft)
                 const bool sneaking = isActionDown(window, "sneak");
                 if (leftClick || rightClick) {
@@ -2252,6 +2255,7 @@ int main(int argc, char** argv) {
                             itemUsed = res.get_type() == sol::type::boolean && res.get<bool>();
                         }
                         if (itemUsed) g_FirstPerson.swing();
+                        if (itemUsed) { const auto cost = itemcd::useCost().find(activeItemName); if (cost != itemcd::useCost().end()) itemcd::start(activeItemName, cost->second); }
                     }
                 }
 

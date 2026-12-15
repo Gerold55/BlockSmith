@@ -460,7 +460,33 @@ events.on("chat_command", function(e)
         put(0, 0, -3, "copperflow:tripline_off"); put(8, 0, -3, "copperflow:tripline_off"); put(0, 0, -4, "copperflow:warning_off")   -- row 0: walk between the hooks
         put(10, 0, -3, "copperflow:signalplate_off"); put(11, 0, -3, "copperflow:beacon_off")                                   -- step on the plate: the beacon blinks
         put(13, 0, -3, "copperflow:echo_off"); put(14, 0, -3, "copperflow:lamp_off")                                           -- break a block nearby: the lamp blinks
-        e.reply("Copperflow demo east of you: switch+dusts+lamp, a wireless lamp (channel 1), and an automatic door in the wall at the back. Walk up to the door.")
+        -- ---- stage 2 (behind the first rows, z -8 to -14): item pipes, funnels, droppers, belt, drawbridge, elevator, quarry ----------------
+        engine.without_updates(function()
+            for x = -1, 16 do for z = -14, -6 do put(x, -1, z, "stone"); for y = 0, 5 do put(x, y, z, "air") end end end
+            for x = 11, 15 do for z = -14, -10 do for y = -5, -2 do put(x, y, z, "stone") end end end            -- the quarry's rock
+        end)
+        local function stock(dx, dy, dz, items)
+            local h = capabilities and capabilities.get and capabilities.get({ x = x0 + dx, y = y0 + dy, z = z0 + dz }, "item")
+            if h then for _, it in ipairs(items) do h.insert({ name = it[1], count = it[2] }) end end
+        end
+        -- pipes: chest -> intake -> pipes -> sorter (filter iron) -> chest ahead, the rest to the side chests
+        put(0, 0, -8, "chest"); put(1, 0, -8, "copperflow:intake_open"); put(2, 0, -8, "copperflow:pipe"); put(3, 0, -8, "copperflow:pipe")
+        put(4, 0, -8, "copperflow:sorter", 1); put(5, 0, -8, "chest"); put(4, 0, -9, "chest"); put(4, 0, -7, "chest")
+        if copperflow.machines_env and copperflow.machines_env.set_data then copperflow.machines_env.set_data(x0 + 4, y0, z0 - 8, "iron_ingot") end
+        stock(0, 0, -8, { { "iron_ingot", 16 }, { "cobble", 24 } })
+        -- a funnel line: chest above, funnel, chest below
+        put(8, 2, -8, "chest"); put(8, 1, -8, "copperflow:funnel_open"); put(8, 0, -8, "chest"); stock(8, 2, -8, { { "cobble", 24 } })
+        -- a dropper into a chest and a dispenser that places planks, both fired by a charged block on top
+        put(10, 0, -8, "copperflow:dropper_off", 1); put(11, 0, -8, "chest"); put(10, 1, -8, "copperflow:charged"); stock(10, 0, -8, { { "apple", 5 } })
+        put(13, 0, -8, "copperflow:dispenser_off", 1); put(13, 1, -8, "copperflow:charged"); stock(13, 0, -8, { { "planks_oak", 3 } })
+        -- conveyor belt (east) with a switch-free stretch: stand on it
+        for x = 0, 6 do put(x, 0, -11, "copperflow:belt", 1) end
+        -- drawbridge (east, length 4) and an elevator, each powered by a charged block
+        put(0, 0, -13, "copperflow:drawbridge_4_off", 1); put(0, 1, -13, "copperflow:charged")
+        put(8, 0, -13, "copperflow:elevator_4_off"); put(8, 1, -13, "copperflow:lift"); put(9, 0, -13, "copperflow:charged")
+        -- a quarry digging the rock below into the chest beside it
+        put(13, 0, -12, "copperflow:quarry_2_off"); put(14, 0, -12, "chest"); put(13, 1, -12, "copperflow:charged")
+        e.reply("Copperflow demo east of you: switch+dusts+lamp, a wireless lamp (channel 1), and an automatic door in the wall at the back. Walk up to the door. Behind it: item pipes with a sorter (iron goes ahead), a funnel line, a dropper and a dispenser, a conveyor belt, a drawbridge, an elevator and a quarry. The machines are powered by charged blocks: swap one for a switch to control it.")
     end
 end, { name = "copperflow_commands" })
 
@@ -471,9 +497,10 @@ local X = { C = C, W = W, modPath = modPath, box = box, all = all, tops = tops, 
 local function later(file) local f = assert(loadfile(modPath .. "/" .. file)); return f(X) end
 later("wireless_later.lua")
 later("machines_later.lua")
+later("logistics_later.lua")
 copperflow.hand_name = X.hand_name
 for _, n in ipairs({ "tower", "crystal", "netcore", "nexus_1_off", "dimbeacon_1_off", "rift_1_off", "pipe", "intake_open", "sorter", "belt", "drawbridge_4_off",
-                     "lift", "elevator_4_off", "quarry_2_off", "bridge" }) do GIVE[#GIVE + 1] = n end
+                     "lift", "elevator_4_off", "quarry_2_off", "bridge", "funnel_open", "dropper_off", "dispenser_off" }) do GIVE[#GIVE + 1] = n end
 for ch = 2, 16 do GIVE[#GIVE + 1] = "hand_controller_" .. ch end
 
 -- ---- its own creative tab ---------------------------------------------------------------------------------------------------------

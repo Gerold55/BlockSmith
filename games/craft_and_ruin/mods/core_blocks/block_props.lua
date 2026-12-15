@@ -52,6 +52,8 @@ end
 local EXACT = {
     stone = F.stone, stonebricks = F.stone, andesite = F.stone, basalt = F.stone,
     cobble = F.cobble,
+    sulfur_ore = ore(0, { hardness = 2.5, groups = { stone = 1, ore = 1, brimstone = 1 } }), saltpeter_ore = ore(0, { hardness = 2.5, groups = { stone = 1, ore = 1, brimstone = 1 } }),
+    sulfur_crust = { hardness = 0.8, tool = "shovel", groups = { brimstone = 1 } }, saltpeter_crust = { hardness = 0.8, tool = "shovel", groups = { brimstone = 1 } },
     ore_coal = ore(0), ore_copper = ore(1), ore_iron = ore(1), ore_gold = ore(2), ore_diamond = ore(2), ore_emerald = ore(2),
 
     dirt = F.dirt, coarse_dirt = F.dirt, grass = F.grass, snowy_grass = F.grass,

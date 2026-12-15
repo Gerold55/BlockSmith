@@ -149,19 +149,72 @@ local function structure_at(x, y, z)
     return S.check_structure(get_name, x, y, z, fx, fz)
 end
 
-local function load_state(x, y, z, volume)
-    return S.decode(containers.at(x, y, z):get("state", ""), volume)
+-- Block data is small (a value holds 256 bytes, a list 64 slots, at most 24 values and 6 lists), and a big smeltery has over a hundred slots.
+-- So the state text is packed (a run of empty slots is "~N") and kept in pieces state1, state2 ...; the items are mirrored in lists
+-- items, items2 ... of 64 slots each (so breaking the controller drops them all). A smeltery has room for 384 stacks at most.
+local PIECE, MAX_PIECES, LIST_SLOTS, MAX_LISTS = 200, 20, 64, 6
+local function pack(text)
+    local slots, rest = text:match("^([^|]*)(|.*)$")
+    if not slots then return text end
+    local out, run = {}, 0
+    local function flush() if run == 1 then out[#out + 1] = "-" elseif run > 1 then out[#out + 1] = "~" .. run end run = 0 end
+    for piece in slots:gmatch("[^;]+") do
+        if piece == "-" then run = run + 1 else flush(); out[#out + 1] = piece end
+    end
+    flush()
+    return table.concat(out, ";") .. rest
 end
+local function unpack_state(text)
+    local slots, rest = text:match("^([^|]*)(|.*)$")
+    if not slots then return text end
+    local out = {}
+    for piece in slots:gmatch("[^;]+") do
+        local n = piece:match("^~(%d+)$")
+        if n then for _ = 1, tonumber(n) do out[#out + 1] = "-" end else out[#out + 1] = piece end
+    end
+    return table.concat(out, ";") .. rest
+end
+local function read_text(h)
+    local parts = {}
+    for i = 1, MAX_PIECES do
+        local v = h:get("state" .. i, nil)
+        if v == nil then break end
+        parts[#parts + 1] = v
+    end
+    if #parts == 0 then return h:get("state", "") end       -- (a smeltery saved by an older version)
+    return unpack_state(table.concat(parts))
+end
+local function load_state(x, y, z, volume)
+    return S.decode(read_text(containers.at(x, y, z)), volume)
+end
+local function list_name(i) return i == 1 and "items" or ("items" .. i) end
 local function save_state(x, y, z, sm)
     local h = containers.at(x, y, z)
-    h:set("state", S.encode(sm))
-    -- the items are also kept in a list, so breaking the controller drops them (containers.lua does that)
-    local n = #sm.slots
-    if h:size("items") ~= n then h:resize("items", n) end
-    for i, s in ipairs(sm.slots) do
-        local cur, cnt = h:stack("items", i)
-        if (s.item or nil) ~= cur or (s.count or 0) ~= (cnt or 0) then
-            if s.item then h:set_stack("items", i, s.item, s.count) else h:set_stack("items", i) end
+    local text = pack(S.encode(sm))
+    local n = 0
+    for i = 1, MAX_PIECES do
+        local piece = text:sub((i - 1) * PIECE + 1, i * PIECE)
+        if piece == "" then
+            if h:get("state" .. i, nil) ~= nil then h:set("state" .. i, nil) else break end
+        else
+            n = i
+            if h:get("state" .. i, nil) ~= piece then h:set("state" .. i, piece) end
+        end
+    end
+    if #text > MAX_PIECES * PIECE then print("[Forgecraft] smeltery state too big to save: " .. #text .. " bytes") end
+    if h:get("state", nil) ~= nil then h:set("state", nil) end
+    -- the items are also kept in lists, so breaking the controller drops them (containers.lua does that)
+    local slots = math.min(#sm.slots, LIST_SLOTS * MAX_LISTS)
+    for li = 1, MAX_LISTS do
+        local want = math.max(0, math.min(LIST_SLOTS, slots - (li - 1) * LIST_SLOTS))
+        local name = list_name(li)
+        if want > 0 and h:size(name) ~= want then h:resize(name, want) end
+        for j = 1, want do
+            local s = sm.slots[(li - 1) * LIST_SLOTS + j]
+            local cur, cnt = h:stack(name, j)
+            if (s.item or nil) ~= cur or (s.count or 0) ~= (cnt or 0) then
+                if s.item then h:set_stack(name, j, s.item, s.count) else h:set_stack(name, j) end
+            end
         end
     end
 end
@@ -249,7 +302,7 @@ local function collapse(x, y, z, why)
     do local e = formed[key(x, y, z)]; clear_liquid(key(x, y, z), e and e.res) end
     formed[key(x, y, z)] = nil
     local h = containers.at(x, y, z)
-    for _, s in ipairs(h:contents("items")) do
+    for _, s in ipairs(h:contents()) do
         if engine.drop_item then engine.drop_item(s.item, s.count, x + 0.5, y + 0.6, z + 0.5) end
     end
     h:clear()
@@ -262,7 +315,6 @@ local function form(x, y, z, res)
     local sm = S.new(res.volume)
     containers.swap(x, y, z, CONTROLLER_ON)
     h = containers.at(x, y, z)
-    if h:size("items") == 0 then h:resize("items", res.volume) end
     save_state(x, y, z, sm)
     formed[key(x, y, z)] = { res = res, checked = containers.now() }
 end
@@ -290,6 +342,23 @@ local function tick(x, y, z, dt)
     local sm = load_state(x, y, z, res.volume)
     if #sm.slots ~= res.volume then
         for _, lost in ipairs(S.resize(sm, res.volume)) do if engine.drop_item then engine.drop_item(lost.item, lost.count, x + 0.5, y + 1, z + 0.5) end end
+    end
+    -- Tinkers' Construct: things dropped (thrown) into the open top fall in and are melted
+    if res.box and entities and entities._in_radius and entities._item and entities._pos then
+        local b = res.box
+        local cxm, czm = (b[1] + b[4] + 1) / 2, (b[3] + b[6] + 1) / 2
+        local rad = math.max(b[4] - b[1] + 1, b[6] - b[3] + 1) / 2 + 1.5 + (b[5] - b[2] + 2)
+        for _, id in ipairs(entities._in_radius(cxm, (b[2] + b[5] + 2) / 2, czm, rad, "__item")) do
+            local ix, iy, iz = entities._pos(id)
+            local nm, cnt = entities._item(id)
+            if ix and nm and S.melting[nm] and ix >= b[1] and ix <= b[4] + 1 and iz >= b[3] and iz <= b[6] + 1 and iy >= b[2] and iy <= b[5] + 2 then
+                local left = S.insert(sm, nm, cnt or 1)
+                if left < (cnt or 1) then
+                    entities._remove(id)
+                    if left > 0 and engine.drop_item then engine.drop_item(nm, left, ix, iy + 1.2, iz) end
+                end
+            end
+        end
     end
     local temp = fuel_status(res)
     local heating = S.heating(sm)
@@ -511,10 +580,20 @@ local function make_screen()
             if not S.melting[name] then say(nil, "That does not melt."); return end
             local fresh = load_state(x, y, z, res.volume)
             local put = click.button == "right" and 1 or count
+            local function have(sm) local n = 0 for _, sl in ipairs(sm.slots) do if sl.item == name then n = n + (sl.count or 0) end end return n end
+            local before = have(fresh)
             local left = S.insert(fresh, name, put)
             if left < put then
                 save_state(x, y, z, fresh)
-                set_fn(name, count - (put - left), meta)
+                -- only take the items from you once the smeltery really holds them (a stack must never just vanish)
+                local after = have(load_state(x, y, z, res.volume))
+                if after - before >= (put - left) then
+                    set_fn(name, count - (put - left), meta)
+                else
+                    say(nil, "The smeltery did not take that (try again).")
+                end
+            else
+                say(nil, "The smeltery has no free slot for that.")
             end
         end
         if inv and inv.size then
@@ -643,6 +722,35 @@ function S.pour_into(x, y, z, fluid, amount, stream)
     return take
 end
 
+-- The cast shows flat on the table top (like Tinkers' Construct): a small entity with the cast's picture, kept in step with the cast list.
+local DISPLAY = "forgecraft:cast_display"
+local function sync_cast_display(x, y, z)
+    if not (entities and entities.in_radius and entities.spawn) then return end
+    for _, e in ipairs(entities.in_radius(x + 0.5, y + 1.02, z + 0.5, 0.4, DISPLAY)) do e:remove() end
+    if cast_kind(get_name(x, y, z)) ~= "table" then return end
+    local cast = containers.at(x, y, z):stack("cast", 1)
+    if cast then
+        local e = entities.spawn(DISPLAY, x + 0.5, y + 1.02, z + 0.5)
+        if e then e.data = { cast = cast }; e:set_model("cast_plate.geo.json", (cast:gsub("^forgecraft:cast_", "cast_")) .. ".png") end
+    end
+end
+S.sync_cast_display = sync_cast_display
+if entities and entities.register then
+    entities.register(DISPLAY, {
+        hitbox = { 0.05, 0.05 }, health = 100, gravity = false, collides = false, solid = false, knockback = false,
+        model = "cast_plate.geo.json", texture = "cast_ingot.png",
+        on_spawn = function(self, saved)
+            local c = self.data and self.data.cast
+            if c then self:set_model("cast_plate.geo.json", (c:gsub("^forgecraft:cast_", "cast_")) .. ".png") end
+        end,
+        on_step = function(self, dt)
+            self:set_velocity(0, 0, 0)
+            local x, y, z = self:get_pos()                   -- the table was broken: the plate goes with it
+            if x and cast_kind(get_name(math.floor(x), math.floor(y - 1.02 + 0.5), math.floor(z))) ~= "table" then self:remove() end
+        end,
+    })
+end
+
 local function on_cast_block(x, y, z, name, player)
     local kind = cast_kind(name)
     local h = containers.at(x, y, z)
@@ -660,10 +768,14 @@ local function on_cast_block(x, y, z, name, player)
         say(player, string.format("Filling: %d / %d mB", h:number("amount", 0), def and def.amount or 0)); return true
     end
     if kind == "table" then
+        if h:size("cast") == 0 then h:resize("cast", 1) end      -- (a table that was not placed the usual way has no slot yet)
         if not cast and held and S.casts[held] and not S.casts[held].no_cast then
-            h:set_stack("cast", 1, held, 1); take_held(hslot, held, count, 1); return true
+            if h:set_stack("cast", 1, held, 1) then
+                take_held(hslot, held, count, 1); sync_cast_display(x, y, z)
+            else say(player, "The cast did not fit on the table.") end
+            return true
         elseif cast then
-            h:set_stack("cast", 1); engine.give_item(cast, 1); return true
+            h:set_stack("cast", 1); engine.give_item(cast, 1); sync_cast_display(x, y, z); return true
         end
         say(player, "Put a cast on the table first (an Ingot Cast).")
         return true

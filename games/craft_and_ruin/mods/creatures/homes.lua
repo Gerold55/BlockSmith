@@ -38,18 +38,19 @@ local function have(name) return engine.get_block_id and engine.get_block_id(nam
 local BASE = { plank = "planks_oak", plank2 = "planks_spruce", log = "log_oak", log2 = "log_spruce", cobble = "cobble", brick = "stonebricks",
                glass = "glass_pane", bars = "iron_bars", floor = "planks_oak", roof = "planks_spruce", thatch = "wool_yellow",
                fence = "fence_oak", rift_wall = "rift:riftstone_bricks", rift_trim = "rift:riftstone", rift_roof = "rift:timber_planks",
-               rift_crystal = "rift:cluster", stair = "stairs_wood", door = "door_oak", stool = "workbench", hearth = "blacksmith:furnace", pot = "furnishings:pot_flower_tulip_red" }
-local FALLBACK = { glass_pane = "glass", iron_bars = "fence_oak", wool_yellow = "planks_birch", ["rift:riftstone_bricks"] = "stonebricks",
+               rift_crystal = "rift:cluster", stair = "stairs_oak", stair2 = "stairs_spruce", slab = "slab_oak", slab2 = "slab_spruce", cobble_slab = "slab_stone", cobble_stair = "stairs_stone", door = "door_oak", stool = "workbench", hearth = "blacksmith:furnace", pot = "furnishings:pot_flower_tulip_red" }
+local FALLBACK = { stairs_oak = "planks_oak", stairs_spruce = "planks_spruce", slab_oak = "planks_oak", slab_spruce = "planks_spruce",
+                   slab_stone = "cobble", stairs_stone = "cobble", glass_pane = "glass", iron_bars = "fence_oak", wool_yellow = "planks_birch", ["rift:riftstone_bricks"] = "stonebricks",
                    ["rift:riftstone"] = "cobble", ["rift:timber_planks"] = "planks_dark_oak", ["rift:cluster"] = "glass",
                    ["blacksmith:furnace"] = "cobble", ["furnishings:pot_flower_tulip_red"] = "air", fence_oak = "planks_oak", workbench = "planks_oak" }
 local SWAPS = {
     desert = { plank = "terracotta_yellow", plank2 = "terracotta_orange", log = "terracotta_orange", log2 = "terracotta_orange",
                floor = "terracotta_yellow", roof = "terracotta_orange", cobble = "sand", brick = "terracotta_yellow" },
     badlands = { plank = "terracotta_orange", plank2 = "terracotta_yellow", log = "terracotta_yellow", log2 = "terracotta_yellow", roof = "terracotta_yellow" },
-    taiga = { plank = "planks_spruce", plank2 = "planks_dark_oak", log = "log_spruce", log2 = "log_spruce", floor = "planks_spruce", roof = "planks_dark_oak" },
-    snowy_plains = { plank = "planks_spruce", plank2 = "planks_dark_oak", log = "log_spruce", log2 = "log_spruce", floor = "planks_spruce", roof = "planks_dark_oak" },
+    taiga = { stair = "stairs_spruce", slab = "slab_spruce", plank = "planks_spruce", plank2 = "planks_dark_oak", log = "log_spruce", log2 = "log_spruce", floor = "planks_spruce", roof = "planks_dark_oak" },
+    snowy_plains = { stair = "stairs_spruce", slab = "slab_spruce", plank = "planks_spruce", plank2 = "planks_dark_oak", log = "log_spruce", log2 = "log_spruce", floor = "planks_spruce", roof = "planks_dark_oak" },
     savanna = { plank = "planks_acacia", plank2 = "planks_acacia", log = "log_acacia", log2 = "log_acacia", floor = "planks_acacia", roof = "planks_acacia" },
-    jungle = { plank = "planks_jungle", plank2 = "planks_jungle", log = "log_jungle", log2 = "log_jungle", floor = "planks_jungle", roof = "planks_jungle" },
+    jungle = { stair = "stairs_jungle", slab = "slab_jungle", plank = "planks_jungle", plank2 = "planks_jungle", log = "log_jungle", log2 = "log_jungle", floor = "planks_jungle", roof = "planks_jungle" },
 }
 local function make_pal(biome)
     local sw = SWAPS[biome or ""] or {}
@@ -105,7 +106,8 @@ local function new_builder()
     end
     function B.bed(x, y, z, facing) B.beds[#B.beds + 1] = { x, y, z, facing } end
     function B.finish()
-        for _, s in ipairs(B.scaff) do B.set("clean", s[1], s[2], s[3], "air") end
+        -- (the spec says "only if it still is scaffolding": a block of the house built at the same spot afterwards must stay)
+        for i = #B.scaff, 1, -1 do local s = B.scaff[i]; B.set("clean", s[1], s[2], s[3], "air", { kind = "unscaffold" }) end   -- top first
         local out = {}
         for _, p in ipairs(PHASES) do for _, e in ipairs(B.ph[p]) do out[#out + 1] = e end end
         return out
@@ -140,8 +142,11 @@ end
 
 --- creatures.homes.place(x, y, z, name, spec): put one block of a design into the world (a stair with its facing, a door with both halves)
 function H.place(x, y, z, name, spec)
-    if not spec then engine.set_block(x, y, z, name); return end
-    if spec.kind == "state" then
+    if spec and spec.kind == "unscaffold" then       -- (taking scaffolding down never removes a block of the house)
+        if engine.get_block_name(x, y, z) == "scaffolding" then engine.set_block(x, y, z, "air") end
+        return
+    end
+    if not spec then engine.set_block(x, y, z, name); return end    if spec.kind == "state" then
         if engine.place_block then engine.place_block(x, y, z, name, spec.state) else engine.set_block(x, y, z, name) end
     elseif spec.kind == "door" then
         engine.set_block(x, y, z, "air"); engine.set_block(x, y + 1, z, "air")

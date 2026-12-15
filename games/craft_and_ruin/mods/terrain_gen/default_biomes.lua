@@ -36,6 +36,7 @@ local DECOR = {
     badlands        = { trees = 0, cover = 0.010, flowers = 0 },
     mountains       = { trees = 0.004, cover = 0.10, flowers = 0.06 },
     basalt_hills    = { trees = 0.006, cover = 0.12, flowers = 0.02 },
+    sulfur_flats    = { trees = 0, cover = 0, flowers = 0 },
     beach           = { trees = 0, cover = 0, flowers = 0 },
     ocean           = { trees = 0, cover = 0, flowers = 0 },
     deep_ocean      = { trees = 0, cover = 0, flowers = 0 },
@@ -67,7 +68,7 @@ local GRASS = {
     snowy_grove = { 128, 180, 126 }, meadow = { 131, 191, 99 }, windswept_hills = { 138, 182, 124 },
     savanna = { 191, 183, 85 }, desert = { 191, 183, 85 }, badlands = { 144, 129, 77 },
     jungle = { 89, 201, 60 }, swamp = { 106, 112, 57 }, mountains = { 138, 182, 124 },
-    basalt_hills = { 120, 126, 86 },
+    basalt_hills = { 120, 126, 86 }, sulfur_flats = { 160, 150, 80 },
     beach = { 145, 189, 89 }, ocean = { 142, 185, 113 }, river = { 142, 185, 113 },
     deep_ocean = { 142, 185, 113 }, cold_ocean = { 134, 183, 117 }, warm_ocean = { 150, 189, 95 },
     frozen_ocean = { 128, 180, 126 }, frozen_river = { 128, 180, 126 },
@@ -126,15 +127,31 @@ local SURFACE = {
             top, under, depth = b.basalt, b.basalt, 9
             if patch > 0.66 then top = b.stone
             elseif patch < 0.30 then top = b.andesite end
-            if col.vd > 0.55 and noise2d(wx, wz, 2, 0.5, 0.11, 47.0) > 0.6 then top = b.grass end
+            if col.vd > 0.85 and noise2d(wx, wz, 2, 0.5, 0.11, 47.0) > 0.72 then top = b.grass end
         else
             -- around it: grassland strewn with basalt, ash and gravel
-            top, under, depth = b.grass, b.dirt, 3
-            if patch > 0.66 then top = b.basalt elseif patch < 0.26 then top = b.coarse
-            elseif patch < 0.31 then top = b.gravel end
+            -- around the cone: the foot of the old volcano is bare basalt, ash and gravel; grass only creeps in at the very edge
+            top, under, depth = b.basalt, b.basalt, 4
+            if patch > 0.70 then top = b.stone
+            elseif patch < 0.20 then top = b.ash
+            elseif patch < 0.34 then top = b.gravel
+            elseif patch < 0.44 then top = b.coarse
+            elseif col.vd > 1.35 and patch > 0.50 then top, under, depth = b.grass, b.dirt, 3 end
         end
         if col.lava_to then top = b.magma end            -- the bed of the lava, glowing
         return top, under, depth
+    end,
+    -- the saltpeter and sulfur flats: a bare crust of yellow sulfur and white saltpeter in patches, coarse dirt and gravel between
+    sulfur_flats = function(b, col, wx, wz)
+        local n = patch_of(wx, wz, 0.07, 62.0)
+        local top
+        if n > 0.44 then top = b.saltpeter_crust                 -- mostly the white crust
+        elseif n < 0.20 then top = b.sulfur_crust
+        elseif n < 0.30 then top = b.gravel
+        elseif n < 0.38 then top = b.basalt
+        else top = b.coarse end
+        if col.lava_to then top = b.magma end
+        return top, b.gravel, 3
     end,
     taiga = function(b, col, wx, wz)
         return (col.t_eff < 0.27) and b.snowy_grass or nil
@@ -183,6 +200,40 @@ local HOOKS = {
             return true
         end,
     },
+    sulfur_flats = {
+        -- veins of sulfur and saltpeter ore in the ground under the crust (the crusts themselves are mined too)
+        on_ground = function(s)
+            local b, wx, wz, y = s.b, s.wx, s.wz, s.y
+            if s.water then return end
+            -- hot springs: a pool of (acid green) water ringed with bright yellow sulfur, like the ones on the white terraces
+            local pool = noise2d(wx, wz, 2, 0.5, 0.04, 66.0)
+            if not s.col.lava_to and b.water ~= 0 then
+                if pool > 0.64 then
+                    s.chunk:set_block(s.lx, y, s.lz, b.water); s.chunk:set_block(s.lx, y - 1, s.lz, b.water)
+                    return
+                elseif pool > 0.58 then
+                    s.chunk:set_block(s.lx, y, s.lz, b.sulfur_crust)
+                end
+            end
+            local kind = noise2d(wx, wz, 1, 0.5, 0.045, 63.0) > 0.5          -- which ore this part of the flats has more of
+            for ly = math.max(2, y - 9), y - 1 do
+                local r = rand(wx, wz, 64.0 + ly * 0.173)
+                if r < 0.05 then
+                    local sulfur = (rand(wx, wz, 65.0 + ly * 0.29) < (kind and 0.3 or 0.7))
+                    s.chunk:set_block(s.lx, ly, s.lz, sulfur and b.sulfur_ore or b.saltpeter_ore)
+                end
+            end
+        end,
+        plants = function(s, r)
+            if s.col.lava_to then return true end
+            local b = s.b
+            if r < 0.0025 and b.log_oak ~= 0 and s.top ~= b.water then                       -- a dead, bare trunk
+                for h = 1, 3 + floor(rand(s.wx, s.wz, 67.1) * 4) do s.chunk:set_block(s.lx, s.y + h, s.lz, b.log_oak) end
+            elseif r < 0.02 and b.dead_bush ~= 0 then s.chunk:set_block(s.lx, s.y + 1, s.lz, b.dead_bush) end
+            return true
+        end,
+        can_grow_tree = function(t, ok) return false end,
+    },
     basalt_hills = {
         -- ground right next to lava has crusted into obsidian here and there
         on_lava_edge = function(s)
@@ -193,7 +244,11 @@ local HOOKS = {
         end,
         plants = function(s, r)
             if s.top == s.b.grass then return false end          -- (grassy ground grows plants like anywhere)
-            if r < 0.01 and not s.col.lava_to and s.b.dead_bush ~= 0 then s.chunk:set_block(s.lx, s.y + 1, s.lz, s.b.dead_bush) end
+            if not s.col.lava_to then
+                if r < 0.0015 and s.b.log_oak ~= 0 and s.col.vd > 1.0 then
+                    for h = 1, 3 + floor(rand(s.wx, s.wz, 67.3) * 3) do s.chunk:set_block(s.lx, s.y + h, s.lz, s.b.log_oak) end
+                elseif r < 0.02 and s.b.dead_bush ~= 0 then s.chunk:set_block(s.lx, s.y + 1, s.lz, s.b.dead_bush) end
+            end
             return true
         end,
         -- no trees on the cone itself
@@ -219,6 +274,13 @@ reg("warm_ocean",   960,  function(c) return c.y < T.SEA and c.temp > 0.62 end)
 reg("cold_ocean",   950,  function(c) return c.y < T.SEA and c.temp < 0.38 end)
 reg("ocean",        940,  function(c) return c.y < T.SEA end)
 reg("basalt_hills", 930,  function(c) return c.vd < 1.6 end)
+-- the saltpeter and sulfur flats: always around a volcano, in a ring just outside the basalt hills (1.6 radii), out to between
+-- about 2.15 and 2.55 radii (a volcano has clear ground to about 2.5 radii, so the ring never meets the sea or a mesa)
+reg("sulfur_flats", 925,  function(c, x, z)
+    local d = T.volcano_far(x, z, 2.6)
+    if not d or d < 1.6 or c.mountain > 0.3 or c.bad > 0.3 then return false end   -- (never over a mountain or a mesa that happens to be near)
+    return d < 2.15 + 0.4 * noise2d(x, z, 2, 0.5, 0.012, 61.0)
+end)
 reg("beach",        920,  function(c) return c.c < -0.04 and c.y <= T.SEA + 1 and c.mountain < 0.2 and c.bad < 0.4 end)
 reg("mountains",    910,  function(c) return c.mountain > 0.55 and c.y > 92 end)
 reg("badlands",     900,  function(c) return c.bad > 0.4 end)
@@ -276,4 +338,4 @@ T.register_patch("dirt",     { block = "dirt",     count = 7, radius = 3.4, y = 
 T.register_patch("gravel",   { block = "gravel",   count = 6, radius = 3.4, y = { 2, 90 } })
 T.register_patch("andesite", { block = "andesite", count = 9, radius = 4.2, y = { 2, 110 } })
 
-print("[Mapgen] Craft & Ruin biomes: plains, forests, taiga, snow, hills, mountains, savanna, desert, badlands, jungle, swamp, basalt hills, oceans and rivers")
+print("[Mapgen] Craft & Ruin biomes: plains, forests, taiga, snow, hills, mountains, savanna, desert, badlands, jungle, swamp, basalt hills, saltpeter and sulfur flats, oceans and rivers")

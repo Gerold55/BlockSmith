@@ -27,7 +27,7 @@ local COL = {
     flower_forest = { .95, .5, .8 }, taiga = { .2, .5, .4 }, snowy_plains = { .92, .96, 1 }, snowy_taiga = { .7, .85, .9 },
     windswept_hills = { .6, .65, .6 }, meadow = { .6, .9, .6 }, snowy_grove = { .8, .9, 1 }, mountains = { .72, .72, .78 },
     savanna = { .85, .75, .3 }, desert = { .95, .85, .5 }, badlands = { .85, .45, .2 }, jungle = { .1, .8, .25 }, swamp = { .35, .45, .25 },
-    basalt_hills = { .35, .35, .4 }, beach = { .95, .9, .65 }, river = { .3, .55, 1 }, frozen_river = { .6, .8, .95 },
+    basalt_hills = { .35, .35, .4 }, sulfur_flats = { .85, .8, .3 }, beach = { .95, .9, .65 }, river = { .3, .55, 1 }, frozen_river = { .6, .8, .95 },
     ocean = { .15, .35, .85 }, deep_ocean = { .08, .18, .55 }, cold_ocean = { .2, .45, .8 }, warm_ocean = { .1, .75, .8 }, frozen_ocean = { .65, .8, 1 },
 }
 function biomefinder.color(name)

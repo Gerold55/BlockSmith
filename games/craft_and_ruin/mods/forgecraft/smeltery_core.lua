@@ -34,7 +34,7 @@ function S.add_fluid(def)
     if engine and engine.register_block and engine.register_model then
         for q = 1, 4 do
             engine.register_model("forgecraft_liquid_" .. def.name .. "_" .. q, { textures = { l = "molten_" .. def.name }, elements = { {
-                from = { 0, 0, 0 }, to = { 16, q * 4, 16 },
+                from = { 0.12, 0.06, 0.12 }, to = { 15.88, q * 4 - 0.06, 15.88 },   -- (a hair inside the cell: faces on the same plane as the glass or the floor would flicker)
                 faces = { north = { texture = "#l" }, east = { texture = "#l" }, south = { texture = "#l" }, west = { texture = "#l" }, up = { texture = "#l" }, down = { texture = "#l" } } } } })
             engine.register_block("forgecraft:liquid_" .. def.name .. "_" .. q, { texture = "molten_" .. def.name .. ".png", description = "Molten " .. def.name,
                 model = "forgecraft_liquid_" .. def.name .. "_" .. q, transparent = true, walkable = false, selectable = false, hardness = -1, behavior = "solid",

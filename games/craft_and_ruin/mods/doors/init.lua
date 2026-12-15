@@ -157,6 +157,119 @@ end)
 -- (Breaking one half removes the other: the engine does that, see register above.)
 
 -- ---------------------------------------------------------------------------
+-- Trapdoors
+-- ---------------------------------------------------------------------------
+--   doors.register_trapdoor("trapdoor_oak", { texture = "cw_trapdoor_wood.png", inventory_image = "x.png", hardness = 3, tool = "axe",
+--                                             sound_open = "default_wood_dig", sound_close = "default_wood_dig" })
+--   doors.is_trapdoor(name)   doors.trapdoor_open(x, y, z) -> bool   doors.set_trapdoor(x, y, z, open)
+-- A trapdoor is four blocks that share one item: `name` (closed, low), `name_top` (closed, high), `name_open` and `name_open_top`
+-- (standing up against the side it is hinged on). The block's metadata is its facing (the hinge is on the side away from the player who
+-- placed it). Placing on the underside of a block, or on the upper half of a wall, puts it in the upper half of the cell. Right-click opens
+-- and closes it; sneaking with a block in hand places against it instead, like doors. Broken, every state gives the one item.
+local registered_trapdoors = {}
+local traps = {}              -- any of the four names -> { base = name, open = bool, top = bool }
+function doors.is_trapdoor(name) return traps[name] ~= nil end
+
+local function trap_model(id, texture, from, to)
+    local f = {}
+    for _, side in ipairs({ "north", "east", "south", "west", "up", "down" }) do f[side] = { texture = "#0" } end
+    engine.register_model(id, { textures = { ["0"] = texture }, elements = { { from = from, to = to, faces = f } } })
+end
+
+function doors.register_trapdoor(name, def)
+    def = def or {}
+    local tex = def.texture or "cw_trapdoor_wood.png"
+    local mdl = name:gsub("[^%w_]", "_")
+    -- drawn for meta 0 with the panel on the south side (+Z): a player looking north gets meta 2, which turns it to the far side
+    trap_model(mdl .. "_low", tex, { 0, 0, 0 }, { 16, 3, 16 })
+    trap_model(mdl .. "_high", tex, { 0, 13, 0 }, { 16, 16, 16 })
+    trap_model(mdl .. "_up", tex, { 0, 0, 13 }, { 16, 16, 16 })
+    local variants = {
+        { name, mdl .. "_low", false, false }, { name .. "_top", mdl .. "_high", false, true },
+        { name .. "_open", mdl .. "_up", true, false }, { name .. "_open_top", mdl .. "_up", true, true },
+    }
+    for _, v in ipairs(variants) do
+        local vname, vmodel, open, top = v[1], v[2], v[3], v[4]
+        traps[vname] = { base = name, open = open, top = top }
+        engine.register_block(vname, 1, 1, 1, tex, nil, {
+            model = vmodel, rotation = "facing", collision_box = true, transparent = true, walkable = true,
+            description = def.description or "Trapdoor", inventory_image = def.inventory_image or tex, placeable = true,
+            hardness = def.hardness or 3, tool = def.tool or "axe",
+            drops = name, pick = name, in_creative = vname == name and def.in_creative ~= false,
+            on_rightclick = function(pos, node, who, item)
+                local held = item and item.name
+                if held and held ~= "" and held ~= "air" and traps[held] == nil and who and engine.player_input then
+                    local ok, i = pcall(engine.player_input, who)
+                    if ok and i and i.sneak then return false end        -- sneaking with a block: place it against the trapdoor
+                end
+                doors.set_trapdoor(pos.x, pos.y, pos.z, not traps[engine.get_block_name(pos.x, pos.y, pos.z)].open)
+                return true
+            end,
+            on_place = vname == name and function(itemstack, who, pointed)
+                return doors._place_trapdoor(name, pointed)
+            end or nil,
+        })
+    end
+    registered_trapdoors[name] = def
+end
+
+local function trap_variant(base, open, top)
+    return base .. (open and "_open" or "") .. (top and "_top" or "")
+end
+
+function doors.trapdoor_open(x, y, z)
+    local t = traps[engine.get_block_name(x, y, z)]
+    return t ~= nil and t.open
+end
+
+function doors.set_trapdoor(x, y, z, open)
+    local cur = engine.get_block_name(x, y, z)
+    local t = traps[cur]
+    if not t then return false end
+    if t.open == open then return true end
+    local meta = engine.get_metadata(x, y, z)
+    engine.set_block_meta(x, y, z, trap_variant(t.base, open, t.top), meta)
+    play(registered_trapdoors[t.base] or {}, open and "open" or "close", x, y, z)
+    return true
+end
+
+-- Is the upper half of the cell meant? Looking at the underside of a block, or at the upper half of a wall.
+local function wants_top(under, above)
+    if above.y < under.y then return true end
+    if above.y > under.y then return false end
+    local st = engine.get_player_state and engine.get_player_state()
+    if not st then return false end
+    local nx, nz = above.x - under.x, above.z - under.z              -- which wall face was clicked
+    local yaw, pitch = math.rad(st.yaw or 0), math.rad(st.pitch or 0)
+    local dx, dy, dz = math.cos(yaw) * math.cos(pitch), math.sin(pitch), math.sin(yaw) * math.cos(pitch)
+    local ex, ey, ez = st.x, st.y + 1.62, st.z
+    local t
+    if nx ~= 0 and dx ~= 0 then t = ((nx > 0 and under.x + 1 or under.x) - ex) / dx
+    elseif nz ~= 0 and dz ~= 0 then t = ((nz > 0 and under.z + 1 or under.z) - ez) / dz end
+    if not t or t <= 0 then return false end
+    local hit_y = ey + t * dy
+    return (hit_y - under.y) >= 0.5
+end
+
+function doors._place_trapdoor(base, pointed)
+    if not (pointed and pointed.above and pointed.under) then return false end
+    local a, u = pointed.above, pointed.under
+    if not free(a.x, a.y, a.z) then return false end
+    local top = wants_top(u, a)
+    local meta = (player_facing() + 2) % 4
+    local vname = trap_variant(base, false, top)
+    engine.set_block(a.x, a.y, a.z, vname)
+    engine.set_block_meta(a.x, a.y, a.z, vname, meta)
+    play(registered_trapdoors[base] or {}, "close", a.x, a.y, a.z)
+    if not (engine.is_creative and engine.is_creative()) then
+        local slot = hotbar.get_active_slot()
+        local item, count = hotbar.get_slot(slot)
+        if item == base then hotbar.set_slot(slot, count > 1 and base or "", count - 1) end
+    end
+    return true
+end
+
+-- ---------------------------------------------------------------------------
 -- Craft & Ruin's doors
 -- ---------------------------------------------------------------------------
 doors.register("door_oak", {
@@ -164,6 +277,14 @@ doors.register("door_oak", {
     bottom = "cw_oak_door_bottom.png",
     inventory_image = "doors_item_wood.png",
 })
+
+for _, t in ipairs({ { "trapdoor_oak", "cw_trapdoor_wood.png", "doors_item_trapdoor_oak.png", "planks_oak", "Oak Trapdoor" },
+                     { "trapdoor_birch", "cw_trapdoor_birch.png", "doors_item_trapdoor_birch.png", "planks_birch", "Birch Trapdoor" },
+                     { "trapdoor_spruce", "cw_trapdoor_spruce.png", "doors_item_trapdoor_spruce.png", "planks_spruce", "Spruce Trapdoor" },
+                     { "trapdoor_iron", "cw_trapdoor_iron.png", "doors_item_trapdoor_iron.png", "iron_ingot", "Iron Trapdoor" } }) do
+    doors.register_trapdoor(t[1], { texture = t[2], inventory_image = t[3], description = t[5], hardness = t[1] == "trapdoor_iron" and 5 or 3,
+                                    tool = t[1] == "trapdoor_iron" and "pickaxe" or "axe" })
+end
 
 -- 6 oak planks at a workbench -> 3 doors. Added on the first update, once every mod has
 -- loaded (the survival mod, which does crafting, loads after this one).
@@ -178,6 +299,17 @@ events.on("update", function(e)
                                   recipe = { { "planks_oak", "planks_oak" },
                                              { "planks_oak", "planks_oak" },
                                              { "planks_oak", "planks_oak" } } })
+    end
+    -- trapdoors: 6 planks in two rows of three -> 2 (like Minecraft); iron: 4 ingots, 2 by 2 -> 1
+    if survival and survival.register_craft then
+        for _, t in ipairs({ { "trapdoor_oak", "planks_oak" }, { "trapdoor_birch", "planks_birch" }, { "trapdoor_spruce", "planks_spruce" } }) do
+            if engine.get_block_id(t[2]) ~= 0 then
+                survival.register_craft({ id = "doors:" .. t[1], output = t[1], count = 2, recipe = { { t[2], t[2], t[2] }, { t[2], t[2], t[2] } } })
+            end
+        end
+        if engine.get_block_id("iron_ingot") ~= 0 then
+            survival.register_craft({ id = "doors:trapdoor_iron", output = "trapdoor_iron", count = 1, recipe = { { "iron_ingot", "iron_ingot" }, { "iron_ingot", "iron_ingot" } } })
+        end
     end
 end)
 

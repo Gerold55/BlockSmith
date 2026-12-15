@@ -5123,6 +5123,12 @@ float layerFluid(float l) {
 
 void main() {
     vec4 finalColor = vec4(TintColor, 1.0);
+    // Distance LOD for far land (tall mountains seen from far off): 0 up close, 1 well into the
+    // distance. It drives the averaged texture detail, the aerial haze and the soft colour
+    // variation further down. (Reaches full a bit before the fog does.)
+    float lodEndD = u_FogEnabled == 1 ? max(u_FogEnd, 64.0) : 220.0;
+    float farLod = (u_IsGUI == 0 && u_Unlit == 0 && u_Detached == 0)
+                 ? smoothstep(lodEndD * 0.30, lodEndD * 0.85, length(WorldPos - u_CameraPos)) : 0.0;
     // The surface's true direction (before anything can skip a pixel: screen-space slopes need
     // every pixel of the 2x2 block). Water uses it below to flow the right way.
     vec3 surfN = cross(dFdx(WorldPos), dFdy(WorldPos));
@@ -5183,6 +5189,15 @@ void main() {
             } else {
                 baseTex.a = 1.0;
             }
+        }
+        if (farLod > 0.0 && baseTex.a > 0.95 && OverlayLayer > -1.5 && layerFluid(BaseLayer) < 0.5) {
+            // far off a block's texture is far smaller than a pixel: the average of a few taps
+            // instead of one that shimmers (there are no mip levels on the block array)
+            vec4 avg = 0.25 * (texture(textureArray, vec3(vec2(0.25, 0.25), baseL))
+                             + texture(textureArray, vec3(vec2(0.75, 0.25), baseL))
+                             + texture(textureArray, vec3(vec2(0.25, 0.75), baseL))
+                             + texture(textureArray, vec3(vec2(0.75, 0.75), baseL)));
+            if (avg.a > 0.95) baseTex.rgb = mix(baseTex.rgb, avg.rgb, farLod * 0.85);
         }
         if (baseTex.a < 0.05) discard;
 
@@ -5556,6 +5571,18 @@ void main() {
     // Clouds, rain and storms grey the sky over (sky.set_sky_tint): the fog the same, so distant
     // land fades into the same dark grey instead of bright blue under a storm
     if (u_WeatherTint.a > 0.0) fogC = mix(fogC, u_WeatherTint.rgb, u_WeatherTint.a);
+    if (farLod > 0.0 && u_Unlit == 0) {
+        // Far land: pull the colour toward a calmer, hazier version of itself (distant mountains
+        // read as blue-grey and soft, not as big flat blocks of orange), and break up wide flat
+        // patches with a slow variation in the world, so a mountainside isn't one colour
+        float lumF = dot(shadedColor, vec3(0.299, 0.587, 0.114));
+        shadedColor = mix(shadedColor, mix(vec3(lumF), shadedColor, 0.55), farLod);
+        vec2 mp = WorldPos.xz * 0.045 + WorldPos.y * 0.03;
+        float macro = sin(mp.x * 1.7 + sin(mp.y * 1.3) * 1.5) * 0.5 + sin(mp.y * 2.1 - mp.x * 0.9) * 0.5;
+        shadedColor *= 1.0 + macro * 0.07 * farLod;
+        // (a little earlier haze on top of the fog: aerial perspective)
+        fogFactor *= 1.0 - 0.30 * farLod * farLod;
+    }
     vec3 finalRgb = mix(fogC, shadedColor, fogFactor);
     if (u_Glint == 1) finalRgb += glintAdd(TexCoord) * finalColor.a;
     FragColorOut = vec4(finalRgb, finalColor.a);

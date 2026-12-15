@@ -130,3 +130,9 @@ side, which makes a low open channel. It runs from the seared drain to the middl
 pours, the molten metal runs along the channel and falls from the open end onto the cast below. It turns when placed
 (`rotation = "facing"`): stand facing the smeltery wall, place it against the drain, and the open end points back toward you.
 Put the casting table or basin under the faucet block. Faucets placed before this change point north; break and place them again.
+
+## Dropping items in (like Tinkers' Construct)
+Items thrown (dropped) into the open top of a working smeltery fall in and are melted like items you put in through the screen. Only things that melt are taken; the rest stays on the floor of the smeltery. Checked in a real run: a dropped iron ingot was absorbed and started heating.
+
+## How a smeltery is saved (limits)
+Block data holds 256 bytes per value, 64 slots per list, 24 values and 6 lists. A smeltery's state is therefore packed (runs of empty slots as `~N`), split into `state1`, `state2` ... and its items are mirrored in lists `items`, `items2` ... A smeltery has room for 384 stacks at most; bigger ones keep working but the extra slots are not saved.

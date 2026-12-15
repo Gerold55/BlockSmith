@@ -17,7 +17,7 @@ local floor, sqrt, abs = math.floor, math.sqrt, math.abs
 
 local NAMES = { "plains", "forest", "birch_forest", "dark_forest", "flower_forest", "taiga", "snowy_plains", "snowy_taiga",
     "windswept_hills", "meadow", "snowy_grove", "mountains", "savanna", "desert", "badlands", "jungle", "swamp",
-    "basalt_hills", "beach", "river", "frozen_river", "ocean", "deep_ocean", "cold_ocean", "warm_ocean", "frozen_ocean" }
+    "basalt_hills", "sulfur_flats", "beach", "river", "frozen_river", "ocean", "deep_ocean", "cold_ocean", "warm_ocean", "frozen_ocean" }
 local known = {}
 for _, n in ipairs(NAMES) do known[n] = true end
 function biomefinder.register_name(n) if not known[n] then known[n] = true; NAMES[#NAMES + 1] = n end end   -- for biomes other mods add

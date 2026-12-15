@@ -69,3 +69,20 @@ Your own: `magic.register_potion("luck", { duration = 300, ingredients = { "diam
 * Night vision, blindness and nausea change only the screen of the player whose game runs them (single player and hosting). On a dedicated server the damage, digging and mob rules work; screen effects need the client part.
 * Windows and dedicated-server runs were not tested. Tested on Linux in single player: the commands, the damage/attack/dig numbers, night vision (screenshots before and after), levitation (rose 5.7 blocks in 5 s), the corner icons and the inventory panel (screenshots). Not seen in a run: drinking a potion at the crafting screen, glowing's light, nausea and blindness on screen, and the effects on a joined player. Night vision uses the existing `sky.set_min_light` and `sky.set_brightness`, so it needs no shader change (the Vulkan renderer was not run here).
 * Absorption has no golden hearts yet, and `luck` only provides a number (`effects.value(player, "luck")`).
+
+## HUD effects: animations for hearts and hunger (new)
+
+The hearts and hunger bar run on a small effect registry (`survival.hud`), the same way Minecraft shakes, waves and recolours them:
+
+```lua
+survival.hud.register_effect("mymod:burning", {
+    rows = { "heart" },                                  -- "heart", "hunger", "armor" or "*"
+    active = function(S, row) return S.hp < 6 end,       -- asked once per row each frame
+    offset = function(i, row, t) return 0, -math.abs(math.sin(t * 8 + i)) * row.size * 0.2 end,   -- dx, dy of icon i
+    tint = { 1, 0.5, 0.2 },                              -- or function(i, row, t) -> { r, g, b, a }
+    icons = { full = "my_heart.png", half = "my_half.png" },   -- other pictures
+    overlay = "spark.png", overlay_alpha = 0.6, order = 100 })
+survival.hud.unregister_effect(id)   survival.hud.set_enabled(id, false)   survival.hud.list()
+```
+Built in: `survival:low_health_shake`, `survival:hunger_shake`, `survival:regeneration_wave` (one heart after the other hops up), `survival:poisoned_hearts`, `survival:withered_hearts`, `survival:sick_hunger` (green-yellow, dark and sickly pictures, `survival/tools/make_hud_variants.py`), `survival:hurt_blink`. Turn one off with `set_enabled`, or replace it by registering the same id.
+

@@ -82,6 +82,27 @@ if particles and particles.register and ambient_fx then
     once("core_blocks:lava", { nodenames = { "lava", "flowing_lava" }, needs_air_above = true, emitters = {
         { type = "core_blocks:lava_pop",   offset = { 0.5, 1, 0.5 }, rate = 0.5 },
         { type = "core_blocks:lava_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 0.3 } } })
+    -- Volcano smoke and hot-spring steam (biome effects live in core_blocks). Smoke: a slow, wide, rising grey column from crater lava and from
+    -- magma blocks; steam: soft white wisps over hot-spring pools (water next to a sulfur crust rim).
+    reg("core_blocks:volcano_smoke", { texture = smoke, velocity = { 0, 1.5, 0 }, velocity_spread = { 0.35, 0.4, 0.35 }, spread = { 1.2, 0, 1.2 },
+                                       gravity = -0.15, drag = 0.25, life = 5, size = 0.5, size_end = 1.7, color = { 0.24, 0.24, 0.25 },
+                                       collide = false, amount = 1 })
+    reg("core_blocks:steam", { texture = smoke, velocity = { 0, 0.6, 0 }, velocity_spread = { 0.12, 0.15, 0.12 }, spread = { 0.4, 0, 0.4 },
+                               gravity = -0.1, drag = 0.4, life = 2.8, size = 0.3, size_end = 1.0, color = { 0.94, 0.96, 0.96 },
+                               collide = false, amount = 1 })
+    once("core_blocks:volcano_crater", { nodenames = { "lava", "flowing_lava" }, needs_air_above = true,
+        when = function(x, y, z) return terrain and terrain.volcano_far and (terrain.volcano_far(x, z, 1.0) or 9) < 1.0 end,
+        emitters = { { type = "core_blocks:volcano_smoke", offset = { 0.5, 1.1, 0.5 }, rate = 0.35 } } })
+    once("core_blocks:magma_wisps", { nodenames = { "magma_block" }, needs_air_above = true, emitters = {
+        { type = "core_blocks:lava_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 0.4 } } })
+    once("core_blocks:hot_springs", { nodenames = { "water" }, needs_air_above = true,
+        when = function(x, y, z)
+            for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+                if engine.get_block_name(x + d[1], y, z + d[2]) == "sulfur_crust" then return true end
+            end
+            return false
+        end,
+        emitters = { { type = "core_blocks:steam", offset = { 0.5, 1.05, 0.5 }, rate = 1.2 } } })
     for _, word in ipairs({ "furnace_lit", "furnace_active", "controller_lit" }) do
         once("core_blocks:lit_" .. word, { match = word, needs_air_above = true, emitters = {
             { type = "core_blocks:torch_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 1 } } })

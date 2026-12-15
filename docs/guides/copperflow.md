@@ -6,7 +6,7 @@ technology. It does the jobs redstone does (wire, switches, lamps, delays, logic
 controller, sensors that hear and see, a latch you step on, a wire you string across a gap.
 
 It lives in `games/craft_and_ruin/mods/copperflow`, written only with the public modding API. `/copperflow` gives you a stack of every
-part; `/copperflow_demo` builds a working machine next to you. The block lineup follows the design sheet
+part; `/copperflow_demo` builds a working machine next to you (wire and lamps, a wireless lamp, an automatic door, and behind them item pipes with a sorter, a funnel line, a dropper, a dispenser, a belt, a drawbridge, an elevator and a quarry; the machines are powered by charged blocks, swap one for a switch to control it). The block lineup follows the design sheet
 *"CopperFlow System - Full Block Lineup for Craft & Ruin"*; this guide says which parts exist now (**Stage 1**) and which come later.
 
 ## How the wire looks and moves
@@ -94,6 +94,21 @@ All of these use the public part API and the `capabilities` library (items), so 
 | **Drawbridge Controller** | Powered, it lays Bridge blocks in front of it, one every 2 ticks, up to its length (4/8/12/16, right-click) or the first thing in the way; unpowered it takes them back, farthest first. |
 | **Elevator Controller** + **Lift Platform** | Put a Lift Platform in the cell above the controller. Powered, the platform rises up to the height (4/8/16/32, right-click), one block every 3 ticks, carrying the players on it; it stops under anything in the way; unpowered it comes back down. |
 | **Quarry Drill Controller** | Powered, it mines the square below it (radius 2/4/6, right-click), top layer first, one block every 10 ticks, and puts what the block drops (by its loot table) into containers beside it. It waits when they are full and never mines bedrock, anything in `copperflow.immovable`, fluids or blocks that hold items. |
+
+### Logistics: Funnel, Dropper, Dispenser
+Copperflow's own take on the hopper, dropper and dispenser (`logistics.lua`, `logistics_later.lua`). All three are containers with 9 slots (right-click to open),
+so a Pipe Intake, another funnel or any `capabilities` item handler can feed or empty them.
+
+| Part | What it does |
+|---|---|
+| **Funnel** | Moves ONE item every 4 ticks (`logistics.funnel_period`): first from itself into the container its spout points at, then from the container above it (or a dropped item lying above it) into itself. A signal shuts it. Spout down by default; sneak + right-click with an empty hand turns it to the side (north/east/south/west) and back. Chain funnels for item lines. Recipe: 5 copper ore + a chest (V shape). |
+| **Dropper** | One random item once per rising signal: into the container in front of it, or thrown out into the world when the front is free. Facing like the sorter (up/down too). Recipe: 8 cobblestone + a Pipe. |
+| **Dispenser** | Like the dropper, but an item with a behaviour does that instead (a block is placed in the front cell). Add behaviours with `copperflow.logistics.behave["mymod:item"] = function(info) ... return true end`. Recipe: shapeless Dropper + Actuator. |
+
+* Blocks are named `copperflow:funnel_open/_shut/_side_open/_side_shut`, `dropper_off/_on`, `dispenser_off/_on`; the contents survive the state change (`containers.swap`).
+* `logistics.lua` is plain rules with an environment table (`W, cap, swap, pickup, eject, can_place, sneaking, say, random`), so it can be unit tested (`tests/logistics_test.lua`, 35 checks).
+* `engine.is_placeable(name)` (new) tells a dispenser whether an item is a block it can put down.
+* Checked in a real dedicated-server run (`tests/probes/copperflow_logistics`): funnel chain moved 30/30 items down, side funnel moved 10 iron north, dropper put one apple into a chest and kept the other 4, dispenser placed planks, dropper threw an item out, funnel picked up a dropped item. **Not checked:** the screens for a joined client (they say "can't be opened from a joined game yet"), how the textures look in game, a real GPU.
 
 ## Adding your own part (the part API)
 

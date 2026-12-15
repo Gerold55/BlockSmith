@@ -15,12 +15,13 @@ inline int floorDivV(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / 
 // How much light each block stops, worked out once per registry change
 std::vector<uint8_t> g_opacity;   // indexed by block id
 size_t g_opacityBlocks = 0;
+int g_opacityRevision = 0;
 
 void buildOpacity() {
     auto& reg = BlockRegistry::getInstance();
     const auto& all = reg.getAllBlocks();
-    if (g_opacityBlocks == all.size()) return;
-    g_opacityBlocks = all.size();
+    if (g_opacityBlocks == all.size() && g_opacityRevision == g_blockShapeRevision) return;
+    g_opacityBlocks = all.size(); g_opacityRevision = g_blockShapeRevision;
     g_opacity.assign(std::max<size_t>(256, all.size()), 0);
     for (const BlockProperty& p : all) {
         if (p.id == 0) continue;
@@ -36,6 +37,15 @@ void buildOpacity() {
         else if (p.pattern == "door") o = 0;                           // (a thin panel: let light past)
         else if (shape::isLayers(p)) o = 40;                           // (snow layers: the light gets nearly all the way through)
         else if (shape::isPartial(p)) o = 200;                         // slabs, stairs: mostly solid (201 waterlogged: fillColumn)
+        else if (!p.modelPath.empty() && p.hasSelectionBox && !p.isTransparent) {
+            // a model that fills only part of its cell (a wire, a pipe, a lamp on a stalk): its shadow is as big as what it fills, not
+            // a full block's. The box is the model's measured (or the mod's selection_box) size.
+            const glm::vec3 d = glm::max(p.selMax - p.selMin, glm::vec3(0.0f));
+            const float vol = std::min(1.0f, d.x * d.y * d.z);
+            o = static_cast<uint8_t>(std::clamp(vol * 380.0f, 0.0f, 255.0f));
+            if (o == VoxelVolume::kWater || o == VoxelVolume::kFoliage) ++o;          // (those values mean water and leaves)
+            if (o == VoxelVolume::kWaterlogged) --o;
+        }
         else if (p.isCutout) o = VoxelVolume::kFoliage;                          // leaves: holes the light gets through
         else if (p.isTransparent) {
             // glass: clear lets nearly everything through; coloured glass less

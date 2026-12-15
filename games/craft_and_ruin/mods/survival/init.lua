@@ -541,23 +541,113 @@ end
 -- ---------------------------------------------------------------------------
 -- HUD: hearts left, hunger right, air above hunger - just above the hotbar
 -- ---------------------------------------------------------------------------
--- One row of icons. `kind` = "heart", "hunger" or "armor" (pictures from settings.icons)
+-- ---- HUD effects: the animations of the hearts and the hunger bar (Minecraft's shaking, regeneration wave, poison colour...) --------------------
+-- A mod adds its own the same way the built-in ones are made:
+--   survival.hud.register_effect("mymod:burning", {
+--       rows = { "heart" },                              -- "heart", "hunger", "armor", "air" or "*" (all rows)
+--       active = function(S, row) return S.hp < 6 end,   -- row = { kind, value, max, count, size }: asked once per row each frame
+--       offset = function(i, row, t) return 0, -math.abs(math.sin(t * 8 + i)) * row.size * 0.2 end,   -- optional: dx, dy for icon i (1..count) at time t
+--       tint = { 1, 0.5, 0.2 },                          -- optional: colour multiplier (r, g, b [, a]), or function(i, row, t) -> table
+--       overlay = "spark.png",                           -- optional: a picture drawn over each icon (with overlay_alpha = 0..1)
+--       icons = { full = "a.png", half = "b.png" },      -- optional: other pictures for the icons (the last effect that sets them wins)
+--       order = 100,                                     -- optional: later orders draw/tint last (the last tint wins; offsets add up)
+--   })
+--   survival.hud.unregister_effect(id)   survival.hud.list() -> { { id, rows, order }, ... }   survival.hud.set_enabled(id, false)
+survival.hud = survival.hud or {}
+local hud_effects, hud_sorted = {}, nil
+local function effect_on(id) local ok, r = pcall(function() return effects and effects.has and effects.has(nil, id) end); return ok and r end
+function survival.hud.register_effect(id, def)
+    assert(type(def) == "table", "survival.hud.register_effect(id, { rows, active, offset, tint })")
+    def.id, def.order, def.enabled = id, def.order or 100, true
+    hud_effects[id] = def; hud_sorted = nil
+end
+function survival.hud.unregister_effect(id) hud_effects[id] = nil; hud_sorted = nil end
+function survival.hud.set_enabled(id, on) if hud_effects[id] then hud_effects[id].enabled = on and true or false end end
+function survival.hud.list()
+    local out = {}
+    for id, d in pairs(hud_effects) do out[#out + 1] = { id = id, rows = d.rows or "*", order = d.order, enabled = d.enabled } end
+    table.sort(out, function(p, q) return p.order < q.order end)
+    return out
+end
+local function rows_match(d, kind)
+    local r = d.rows or "*"
+    if r == "*" or r == kind then return true end
+    if type(r) == "table" then for _, k in ipairs(r) do if k == kind or k == "*" then return true end end end
+    return false
+end
+local function active_effects(row)
+    if not hud_sorted then
+        hud_sorted = {}
+        for _, d in pairs(hud_effects) do hud_sorted[#hud_sorted + 1] = d end
+        table.sort(hud_sorted, function(p, q) if p.order ~= q.order then return p.order < q.order end return p.id < q.id end)
+    end
+    local out
+    for _, d in ipairs(hud_sorted) do
+        if d.enabled and rows_match(d, row.kind) then
+            local ok, on = pcall(d.active or function() return true end, S, row)
+            if ok and on then out = out or {}; out[#out + 1] = d end
+        end
+    end
+    return out
+end
+-- the ones every game gets
+survival.hud.register_effect("survival:low_health_shake", { rows = { "heart" }, order = 10, active = function(S) return S.hp <= 4 end,
+    offset = function(i, row) return 0, (math.random() - 0.5) * row.size * 0.25 end })
+survival.hud.register_effect("survival:hunger_shake", { rows = { "hunger" }, order = 10, active = function(S) return S.saturation <= 0 and S.food <= 6 end,
+    offset = function(i, row) if math.random() < 0.3 then return 0, (math.random() - 0.5) * row.size * 0.25 end return 0, 0 end })
+survival.hud.register_effect("survival:regeneration_wave", { rows = { "heart" }, order = 20, active = function() return effect_on("regeneration") end,
+    offset = function(i, row, t)
+        local at = math.floor(t * 10) % (row.count + 5) + 1       -- one heart after the other hops up, and the wave runs past the end
+        return 0, (i == at) and -row.size * 0.3 or 0
+    end })
+survival.hud.register_effect("survival:poisoned_hearts", { rows = { "heart" }, order = 30, active = function() return effect_on("poison") end,
+    icons = { full = "heart_poison_full.png", half = "heart_poison_half.png" } })
+survival.hud.register_effect("survival:withered_hearts", { rows = { "heart" }, order = 31, active = function() return effect_on("wither") end,
+    icons = { full = "heart_wither_full.png", half = "heart_wither_half.png" } })
+survival.hud.register_effect("survival:sick_hunger", { rows = { "hunger" }, order = 30, active = function() return effect_on("hunger") end,
+    icons = { full = "hunger_sick_full.png", half = "hunger_sick_half.png" } })
+survival.hud.register_effect("survival:hurt_blink", { rows = { "heart" }, order = 40, active = function() return timers.flash > 0 end,
+    tint = function(i, row, t) local k = 0.6 + 0.4 * math.abs(math.sin(t * 20)); return { 1, k, k, 1 } end })
+
+-- One row of icons. `kind` = "heart", "hunger" or "armor" (pictures from settings.icons); the animations come from the HUD effects above
 local function draw_row(kind, value, max, x, y, size, step, right_to_left, shake)
     local ic = settings.icons
     local full, half, empty = ic[kind .. "_full"], ic[kind .. "_half"], ic[kind .. "_empty"]
     local flip = ic[kind .. "_half_flip"]
     local count = math.ceil(max / 2)
+    local row = { kind = kind, value = value, max = max, count = count, size = size }
+    local fx = active_effects(row)
+    local t = ui.get_time and ui.get_time() or 0
     for i = 1, count do
         local px = right_to_left and (x - i * step) or (x + (i - 1) * step)
         local py = y
-        if shake then py = py + (math.random() - 0.5) * size * 0.25 end
+        if shake then py = py + (math.random() - 0.5) * size * 0.25 end          -- (the old way: still works for callers that pass `shake`)
+        local tint, swap
+        if fx then
+            for _, d in ipairs(fx) do
+                if d.icons then swap = d.icons end
+                if d.offset then local ok, dx, dy = pcall(d.offset, i, row, t); if ok then px = px + (dx or 0); py = py + (dy or 0) end end
+                if d.tint then
+                    local ok, c = pcall(function() if type(d.tint) == "function" then return d.tint(i, row, t) end return d.tint end)
+                    if ok and type(c) == "table" then tint = c end
+                end
+            end
+        end
+        local opts = tint and { tint = tint } or nil
+        local function img(path, flipped)
+            if not path then return end
+            local o = opts
+            if flipped then o = { u0 = 1, v0 = 0, u1 = 0, v1 = 1, tint = tint } end
+            if o then ui.draw_image(path, px, py, size, size, o) else ui.draw_image(path, px, py, size, size) end
+        end
         if empty then ui.draw_image(empty, px, py, size, size) end
         local left = value - (i - 1) * 2
-        if left >= 2 and full then
-            ui.draw_image(full, px, py, size, size)
-        elseif left >= 1 and half then
-            if flip then ui.draw_image(half, px, py, size, size, 1, 0, 0, 1)   -- mirrored
-            else ui.draw_image(half, px, py, size, size) end
+        if left >= 2 and full then img(swap and swap.full or full)
+        elseif left >= 1 and half then img(swap and swap.half or half, flip) end
+        if fx then
+            for _, d in ipairs(fx) do
+                if d.overlay then ui.draw_image(d.overlay, px, py, size, size, { alpha = d.overlay_alpha or 1 }) end
+            end
         end
     end
 end
@@ -581,9 +671,8 @@ draw_survival_hud = function(W, H)
     if survival.xp and not S.dead then survival.xp.draw_level(bx + bw / 2, y + size * 0.1, size) end
 
     if not S.dead then
-        draw_row("heart", math.ceil(S.hp), settings.max_hp, bx, y, size, step, false, S.hp <= 4)
-        draw_row("hunger", math.ceil(S.food), settings.max_food, bx + bw, y, size, step, true,
-                 S.saturation <= 0 and S.food <= 6 and math.random() < 0.3)
+        draw_row("heart", math.ceil(S.hp), settings.max_hp, bx, y, size, step, false, false)
+        draw_row("hunger", math.ceil(S.food), settings.max_food, bx + bw, y, size, step, true, false)
         if S.armor > 0 then   -- above the hearts, like Minecraft
             draw_row("armor", math.ceil(S.armor), settings.max_armor, bx, y - size * 1.1, size, step, false, false)
         end

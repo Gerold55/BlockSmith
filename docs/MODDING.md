@@ -3601,7 +3601,7 @@ engine.override_block("grass", { drops = "dirt" })           -- dug grass gives 
 **Game mode and blocks:**
 - <a id="fn-engine-is_creative"></a>`engine.is_creative()` says which mode is on (`engine.set_creative(bool)` changes it).
 - <a id="fn-engine-get_dig_progress"></a>`engine.get_dig_progress()` returns progress (0..1), x, y, z while a block is being dug in survival, or nil.
-- <a id="fn-engine-get_block_def"></a>`engine.get_block_def(name)` returns `{ name, hardness, tool, needs_tool, drops, pick, tool_type, tool_speed, solid, item, has_sounds }`.
+- <a id="fn-engine-get_block_def"></a>`engine.get_block_def(name)` returns `{ name, hardness, tool, needs_tool, drops, pick, tool_type, tool_speed, solid, item, placeable, has_sounds }`. `engine.is_placeable(name)` (also on a dedicated server) says whether the name is a block that can be put down (not a tool or other flat item).
 - <a id="fn-engine-list_blocks"></a>`engine.list_blocks()` returns the names of every registered block and item.
 
 **Saving and drawing:**

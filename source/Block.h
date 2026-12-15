@@ -9,6 +9,9 @@
 #include <string>
 #include <sol/sol.hpp>
 
+// counts models measured after registration (setAutoSelectionBox): the voxel opacity table is rebuilt when it changes
+inline int g_blockShapeRevision = 0;
+
 class BlockRegistry {
 public:
     static BlockRegistry& getInstance();

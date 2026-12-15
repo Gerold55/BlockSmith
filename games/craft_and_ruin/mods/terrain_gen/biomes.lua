@@ -24,6 +24,7 @@ b("badlands",        { temperature = { 0.6, 1 },    humidity = { -1, -0.3 },   c
 b("jungle",          { temperature = { 0.4, 1 },    humidity = { 0.5, 1 },     continentalness = { 0.1, 1 }, tags = { "hot", "wet", "forest" } })
 b("swamp",           { temperature = { 0.0, 0.8 },  humidity = { 0.6, 1 },     continentalness = { -0.1, 0.3 }, tags = { "wet" } })
 b("basalt_hills",    { temperature = { 0.2, 1 },    humidity = { -1, 0 },      continentalness = { 0.3, 1 }, tags = { "volcanic", "hot" } })
+b("sulfur_flats",   { temperature = { 0.2, 1 },    humidity = { -1, 0 },      continentalness = { 0.3, 1 }, tags = { "volcanic", "hot", "brimstone" } })
 b("beach",           { continentalness = { -0.1, 0.1 }, tags = { "shore" } })
 b("river",           { continentalness = { -0.2, 1 }, tags = { "water", "river" } })
 b("frozen_river",    { temperature = { -1, -0.4 }, tags = { "water", "river", "snowy" } })

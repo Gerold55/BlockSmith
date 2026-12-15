@@ -148,3 +148,37 @@ terrain.register_patch("clay_river", { block = "clay", shape = "river", width = 
 ```
 
 Shapes are deterministic per seed and cross chunk borders seamlessly. Covered by `tests/terrain_shapes_test.lua` (Lua level; not yet inspected visually in a client).
+
+## Where ores appear: biomes, depth, volcanoes (new)
+
+Every `register_ore` / `register_patch` can say WHERE it may appear. All fields are optional and combine; each is tested at the patch's centre.
+
+| field | meaning |
+|---|---|
+| `biomes = { "desert", "#volcanic", "*" }` | only in these biomes (a name, a `#tag` from `biomes.lua`, or `*`) |
+| `not_biomes = { "ocean", "#cold" }` | never in these |
+| `depth = { 6, 40 }` | blocks BELOW THE SURFACE (instead of absolute `y = { lo, hi }`): coal near the top, diamonds deep |
+| `volcano = true / false / { 0, 1.6 }` | near a volcano (within 2.2 radii), away from all volcanoes, or in a distance range (in radii) |
+| `chance = 0.5` | only this share of the patches |
+| `when = function(info)` | your own test; `info = { x, y, z, biome, surface, biome_tags }` |
+
+```lua
+-- sulfur only in volcanic biomes, 3 to 30 blocks under the surface, near a volcano
+terrain.register_ore("sulfur", { block = "sulfur_ore", count = 6, radius = 2, depth = { 3, 30 }, biomes = { "#volcanic" }, volcano = true })
+-- ruby only in cold mountains, deep, rare
+terrain.register_ore("ruby", { block = "ruby_ore", shape = "vein", count = 2, depth = { 40, 90 }, biomes = { "#cold", "#mountain_slope" }, chance = 0.4 })
+```
+`terrain.list_ores()` returns what is registered (`{ { id, def }, ... }`) for guides or a prospecting item. A patch whose centre fails the tests is skipped whole, so ore veins never cross a biome rule half way; the result is the same from every chunk that touches the patch.
+
+## Saltpeter and sulfur flats (`sulfur_flats`)
+A biome that always rings a volcano: it starts where the basalt hills end (1.6 volcano radii) and runs out to about 2.15-2.55 radii (a volcano has clear ground to about 2.5 radii, so it never meets sea or mesas).
+* `terrain.volcano_far(x, z [, max])` -> distance to the nearest volcano in its radii (nil if none within `max`, default 3). Use it to ring a volcano with your own biome.
+* Ground: patches of **Saltpeter Crust** and **Sulfur Crust**, coarse dirt and gravel between; **Sulfur Ore** and **Saltpeter Ore** veins in the 9 blocks under the surface. Both ores and crusts drop the items `sulfur` / `saltpeter`.
+* Blocks and items live in `core_blocks/biome_blocks.lua` (textures from `core_blocks/tools/make_brimstone_textures.py`); gunpowder can also be crafted from coal + saltpeter + sulfur (3 powder).
+* Biome id for mods and `/locatebiome`-style tools: `sulfur_flats` (tags `volcanic`, `hot`, `brimstone`). Checked in a real run on seed 1234: all four sides of the volcano at (-422, -175) have the ring.
+
+## Volcanoes (changed Dec 2026)
+Residual volcanoes are now real mountains: cone radius 34-47 blocks, 52-72 high with the top blown off, a small lava lake in the bowl of the crater and a short trickle of lava over a gap in the rim. The foot of the cone (basalt hills) is bare basalt, stone, ash, gravel and coarse dirt; grass only creeps in at the outer edge. The saltpeter and sulfur flats ring it, but never over a mountain or mesa. Checked on seed 1234 at (989, -325): rim 108, top 111, lava in the crater.
+
+### Look of the volcano and the flats (reference picture, Dec 2026)
+Jagged ridges on the cone (a ridge noise), three thin lava streams winding down the slopes from gaps in the rim, a small lava lake in the crater. In the flats: mostly white saltpeter crust with yellow sulfur patches, hot-spring pools (water ringed with yellow sulfur crust), bare dead trunks and dead bushes. Not done yet: smoke and steam particles, terraced steps in the crust, green-tinted acid water.

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include "ItemCooldowns.h"
 #include <chrono>
 #include "EngineCore.h"
 #include "LuaJson.h"
@@ -336,6 +337,11 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (slot.blockId == 0) return std::make_tuple(std::string(), 0, std::string());
             return std::make_tuple(BlockRegistry::getInstance().getBlock(slot.blockId).name, slot.count, slot.meta);
         };
+        // Item cooldowns (ItemCooldowns.h): hotbar.set_cooldown(item, seconds) starts one (0 ends it), hotbar.get_cooldown(item) -> left, total,
+        // hotbar.clear_cooldown(item). While it runs the item cannot be used or placed and its hotbar slot shows a grey sweep.
+        hotbarTable["set_cooldown"] = [](const std::string& item, double seconds) { itemcd::start(item, seconds); };
+        hotbarTable["get_cooldown"] = [](const std::string& item) { return std::make_tuple(itemcd::remaining(item), itemcd::total(item)); };
+        hotbarTable["clear_cooldown"] = [](sol::optional<std::string> item) { if (item) itemcd::clear(*item); else itemcd::clearAll(); };
         // hotbar.get_slot_meta(slot) -> text ("" when none),  hotbar.set_slot_meta(slot, text)
         hotbarTable["get_slot_meta"] = [](int slotIndex) -> std::string {
             if (!g_Hotbar) return std::string();
@@ -1786,6 +1792,14 @@ void registerEngineLua(EngineLuaCtx& c) {
             return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         };
         engineTable["get_block_id"] = &getBlockIdLua;
+        // engine.is_placeable(name) -> true for a block that can be put down in the world (false for tools and other flat items, and for unknown names)
+        engineTable["is_placeable"] = [](const std::string& name) {
+            auto& reg = BlockRegistry::getInstance();
+            const BlockId id = reg.getBlockId(name);
+            if (id == 0) return false;
+            const BlockProperty& b = reg.getBlock(id);
+            return b.inventoryImage.empty() || b.placeable;
+        };
         engineTable["set_fov"] = [](float fov) { g_FieldOfView = fov; };
         // engine.is_server() -> false here, true on BlockSmithServer (for mods that run on both)
         engineTable["is_server"] = []() { return false; };
@@ -2091,8 +2105,10 @@ void registerEngineLua(EngineLuaCtx& c) {
         //               fluid = {x,y,z,name,source} (water looked at first, or nil),
         //               player = {x,y,z} (feet) }
         //   Return true when the click was used (false lets the block be placed as normal).
-        engineTable["register_item_use"] = [](const std::string& item, sol::protected_function fn) {
+        //   Optional third argument { cooldown = seconds }: after a use that returned true the item is on cooldown (see hotbar.set_cooldown).
+        engineTable["register_item_use"] = [](const std::string& item, sol::protected_function fn, sol::optional<sol::table> opts) {
             g_ItemUseHandlers[item] = std::move(fn);
+            if (opts) { const double c = (*opts).get_or("cooldown", 0.0); if (c > 0) itemcd::useCost()[item] = c; else itemcd::useCost().erase(item); }
         };
         // engine.register_item_release(item, function(info) ... end)
         //   The other half of holding right-click with `item` in the hand (a bow, a fishing rod, a spyglass...).
@@ -2471,6 +2487,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             t["pattern"] = b.pattern;
             t["transparent"] = b.isTransparent;
             t["item"] = !b.inventoryImage.empty();
+            t["placeable"] = b.inventoryImage.empty() || b.placeable;
             t["has_sounds"] = !b.soundFootstep.name.empty() || !b.soundDig.name.empty() ||
                               !b.soundDug.name.empty() || !b.soundPlace.name.empty();
             t["description"] = blockDisplayName(b);

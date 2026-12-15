@@ -374,8 +374,20 @@ local function build_step(v, self, dt)
         local b = pr.blocks[pr.idx]
         local cur = C.block(b[1], b[2], b[3])
         looked = looked + 1
+        local spec = b[6]
         if cur == b[4] then
             pr.idx = pr.idx + 1
+        elseif spec and spec.kind == "unscaffold" then
+            -- taking the scaffolding down: only scaffolding goes. A block of the house that was built on the same spot meanwhile stays.
+            if cur ~= "scaffolding" then pr.idx = pr.idx + 1
+            else
+                if self.build_acc < 0.5 then break end
+                self.build_acc = self.build_acc - 0.5
+                engine.set_block(b[1], b[2], b[3], "air")
+                pr.idx = pr.idx + 1
+            end
+        elseif b[4] == "scaffolding" and cur ~= "air" then
+            pr.idx = pr.idx + 1                       -- scaffolding never replaces a block of the house (or anything else)
         else
             local cost = b[5] and 0.25 or 1                                       -- levelling the ground goes quicker
             if self.build_acc < cost then break end
@@ -451,19 +463,54 @@ end
 
 local JOBS = {}
 -- builder: walk to the building site and build
+-- Where a builder climbs the scaffolding: the corner pole (found from the project's own scaffolding blocks) and the height of the plates.
+local function scaffold_info(pr)
+    if pr.scaf == nil then
+        pr.scaf = false
+        local lo, hi, px, pz
+        for _, b in ipairs(pr.blocks) do
+            if b[4] == "scaffolding" then
+                if not lo or b[2] < lo then lo, px, pz = b[2], b[1], b[3] end
+                if not hi or b[2] > hi then hi = b[2] end
+            end
+        end
+        if lo and hi and hi > lo then pr.scaf = { x = px, z = pz, y0 = lo, top = hi } end
+    end
+    return pr.scaf or nil
+end
 JOBS.builder = function(self, v, dt)
     local pr = v.project
     if pr then
         local x, y, z = self:get_pos()
         local s = pr.site
+        local info = scaffold_info(pr)
+        local nb = pr.blocks[pr.idx]
+        -- high work (past the scaffolding is up): climb the corner pole, work from the plates, climb down for the last clean-up
+        if info and nb and C.block(info.x, info.y0, info.z) == "scaffolding" and C.block(info.x, info.top, info.z) == "scaffolding" then
+            local high = nb[2] > info.y0 + 3 and nb[4] ~= "scaffolding" and not (nb[6] and nb[6].kind == "unscaffold")
+            local pdx, pdz = x - (info.x + 0.5), z - (info.z + 0.5)
+            local at_pole = pdx * pdx + pdz * pdz < 0.7
+            if high then
+                if not self.climb then
+                    if not at_pole then self:go_to(info.x + 0.5, info.y0, info.z + 0.5, 2.2); self:set_animation("walk"); return true end
+                    self.climb = { to = info.top + 1 }
+                end
+            elseif self.climb then
+                self.climb.to = info.y0
+                if y <= info.y0 + 0.6 then self.climb = nil
+                elseif not at_pole and y > info.y0 + 1.5 then self:go_to(info.x + 0.5, y, info.z + 0.5, 1.6); self:set_animation("walk"); return true end
+                if self.climb and y > info.y0 + 1.2 then self:set_animation("walk"); return true end      -- (nothing is taken down until the builder is on the ground)
+            end
+        elseif self.climb then self.climb = nil end
+        local on_scaffold = self.climb and y > s[2] + 1.5
         local d = sqrt((x - s[1]) ^ 2 + (z - s[3]) ^ 2)
-        if d > 7 or abs(y - s[2]) > 5 then
+        if not on_scaffold and (d > 7 or abs(y - s[2]) > 5) then
             self:go_to(s[1] + 0.5, s[2], s[3] + 0.5, 2.2); self:set_animation("walk"); return true
         end
         if build_step(v, self, dt) then
             self:stop(); self:set_animation("work"); self:look_at(pr.centre[1], pr.centre[3]); return true
         end
-    end
+    elseif self.climb then self.climb = nil end
     return false
 end
 -- forager: fell the nearest tree near the village; replant; bring the wood home

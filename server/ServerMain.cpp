@@ -1336,6 +1336,14 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         };
     }
     engine["get_block_id"] = [](const std::string& name) { return BlockRegistry::getInstance().getBlockId(name); };
+    // engine.is_placeable(name): a block (not a tool or other flat item) that can be put down in the world. A machine (a dispenser) asks it.
+    engine["is_placeable"] = [](const std::string& name) {
+        auto& reg = BlockRegistry::getInstance();
+        const BlockId id = reg.getBlockId(name);
+        if (id == 0) return false;
+        const BlockProperty& b = reg.getBlock(id);
+        return b.inventoryImage.empty() || b.placeable;
+    };
     // engine.list_blocks() -> { "stone", "dirt", ... } every registered block (and item): the same list the game gives
     engine["list_blocks"] = [](sol::this_state ts) {
         sol::state_view lv(ts);

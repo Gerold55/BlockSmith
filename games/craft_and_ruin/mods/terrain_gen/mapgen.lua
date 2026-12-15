@@ -344,19 +344,19 @@ local function volcano_of(ci, cj)
         if ok then
             for k = 0, 7 do
                 local a = k * math.pi / 4
-                local n = base_column(floor(cx + math.cos(a) * 70), floor(cz + math.sin(a) * 70))
+                local n = base_column(floor(cx + math.cos(a) * 90), floor(cz + math.sin(a) * 90))
                 if n.bad > 0.1 or n.mountain > 0.15 or n.y < SEA then ok = false; break end
             end
         end
         if ok then
             local ang = hash_rand(ci, cj, 51.1) * math.pi * 2
-            local R = 24 + floor(hash_rand(ci, cj, 51.5) * 10)            -- the cone's radius at its foot
-            local H = 34 + floor(hash_rand(ci, cj, 51.9) * 12)            -- ...and how high it would have been
+            local R = 34 + floor(hash_rand(ci, cj, 51.5) * 14)            -- the cone's radius at its foot (a real mountain: 34 to 47 blocks)
+            local H = 52 + floor(hash_rand(ci, cj, 51.9) * 20)            -- ...and how high it would have been
             local rc = R * 0.32                                            -- the crater
             local cap = floor(H * (1 - rc / R) ^ 0.8)                      -- where the top was blown off
             v = { x = cx, z = cz, R = R, H = H, rc = rc, base = b.y, cap = cap,
                   dx = math.cos(ang), dz = math.sin(ang),                  -- which way the lava river runs
-                  lava = b.y + cap - 4 }                                   -- the crater's lava pool
+                  lava = b.y + cap - 7 }                                   -- the crater's lava pool: only a small lake in the middle of the bowl
         end
     end
     volcano_cache[key] = v
@@ -378,6 +378,26 @@ local function near_volcano(x, z)
         end
     end
     return best, bestd
+end
+
+-- terrain.volcano_far(x, z [, max]) -> how far the nearest volcano is, in its radii, or nil if none is within `max` (default 3).
+-- Unlike the column's `vd` (only set within 1.7 radii, where the volcano shapes the land) this reaches further out, so a biome can
+-- ring a volcano: the saltpeter and sulfur flats use it. Cheap: it only looks at the volcano cells next to this one.
+function terrain.volcano_far(x, z, max)
+    if terrain.volcanoes == false then return nil end
+    max = max or 3
+    local ci, cj = floor(x / CFG.volcano_cell), floor(z / CFG.volcano_cell)
+    local bestd
+    for i = ci - 1, ci + 1 do
+        for j = cj - 1, cj + 1 do
+            local v = volcano_of(i, j)
+            if v then
+                local d = sqrt((x - v.x) ^ 2 + (z - v.z) ^ 2) / v.R
+                if d < max and (not bestd or d < bestd) then bestd = d end
+            end
+        end
+    end
+    return bestd
 end
 
 -- find_volcano(x, z) -> the nearest volcano's centre x, z, the y of its rim and its radius, or
@@ -414,24 +434,37 @@ local function column_raw(x, z)
     local cap = v.cap + ((rough < 0.3) and floor(hash_rand(x, z, 52.7) * 5) or 0)
     local r = d * v.R
     if cone > cap then cone = cap end
+    if cone > 4 then                                               -- jagged, broken ridges (the peaks are never smooth)
+        local ridge = octave_noise2d(x, z, 3, 0.55, 0.09, 56.7)
+        cone = cone + (ridge - 0.5) * 9 * smoothstep(0.0, 0.5, 1 - d)
+    end
     h = h + cone
     if r < v.rc then                                               -- the crater: a bowl inside the rim
         h = v.base + v.cap - 9 * (1 - (r / v.rc) ^ 2) - 1
     end
-    -- the lava river: from the crater out through a gap in the rim, down the slope
+    -- the lava streams: three thin ones run from the crater out through gaps in the rim and down the slopes, winding a little
     local px, pz = x - v.x, z - v.z
-    local along = px * v.dx + pz * v.dz
-    local across = px * v.dz - pz * v.dx + sin(along * 0.13) * 2.5    -- (it winds a little)
-    local width = 2.2 + hash_rand(v.x, v.z, 53.1) * 1.2
     local lava_to, flow = nil, false
     if r < v.rc then
         if h < v.lava then lava_to = v.lava end                     -- the pool in the crater
-    elseif along > 0 and along < v.R * 1.3 and abs(across) < width then
-        local bed = floor(h) - 2
-        if r < v.rc + 3 then bed = min(bed, v.lava - 1) end       -- the gap in the rim
-        h = bed
-        lava_to = bed + 1
-        flow = true
+    else
+        local base_ang = (math.atan2 or math.atan)(v.dz, v.dx)
+        for k = 0, 2 do
+            local a = base_ang + k * 2.1 + (hash_rand(v.x, v.z, 54.1 + k) - 0.5) * 0.6
+            local dx, dz = math.cos(a), math.sin(a)
+            local along = px * dx + pz * dz
+            local across = px * dz - pz * dx + sin(along * 0.11 + k * 1.7) * 3.0
+            local width = 1.0 + hash_rand(v.x, v.z, 53.1 + k) * 0.7
+            local len = v.R * (0.75 + 0.45 * hash_rand(v.x, v.z, 55.3 + k))
+            if along > 0 and along < len and abs(across) < width then
+                local bed = floor(h) - 2
+                if r < v.rc + 3 then bed = min(bed, v.lava - 1) end       -- the gap in the rim
+                h = bed
+                lava_to = bed + 1
+                flow = true
+                break
+            end
+        end
     end
     col.height = h
     col.y = min(floor(h), 240)
@@ -607,6 +640,9 @@ local function ids()
         mushroom_red = id("mushroom_red"), mushroom_brown = id("mushroom_brown"),
         basalt = id("basalt", "stone"), obsidian = id("obsidian", "stone"), magma = id("magma_block", "stone"),
         ash = id("volcanic_ash", "gravel"), lava = id("lava", "magma_block"),
+        -- the saltpeter and sulfur flats around the volcanoes (mods/brimstone); stone / coarse dirt if that mod is missing
+        sulfur_crust = id("sulfur_crust", "coarse_dirt"), saltpeter_crust = id("saltpeter_crust", "coarse_dirt"),
+        sulfur_ore = id("sulfur_ore", "stone"), saltpeter_ore = id("saltpeter_ore", "stone"),
         -- the plants mod: tall plants (a bottom and a top block), ferns, kelp and seagrass
         tall_grass = id("tall_grass"), tall_grass_top = id("tall_grass_top"),
         large_fern = id("large_fern"), large_fern_top = id("large_fern_top"), fern = id("fern"),
@@ -834,6 +870,12 @@ function terrain.register_ore(id, def)
     terrain.register_patch("ore:" .. id, d)
 end
 function terrain.unregister_ore(id) terrain.unregister_patch("ore:" .. id) end
+-- terrain.list_ores() -> { { id = "iron", def = {...} }, ... }: what is registered (for a map, a guide, a prospecting item)
+function terrain.list_ores()
+    local out = {}
+    for _, p in ipairs(PATCHES) do if p.id:sub(1, 4) == "ore:" then out[#out + 1] = { id = p.id:sub(5), def = p.def } end end
+    return out
+end
 
 local function block_named(b, name)
     local v = b[name]
@@ -917,6 +959,42 @@ local function patch_rivers(chunk, x0, z0, id, into, d, kind)
     end
 end
 
+-- WHERE an ore / patch may appear (all optional, any combination; every one is tested at the patch's centre):
+--   biomes = { "desert", "#volcanic", "*" }   only in these biomes (a name or "#tag" of terrain/biomes.lua, see biomes.matches)
+--   not_biomes = { "ocean", "#cold" }         never in these
+--   depth = { 6, 40 }                         blocks BELOW THE SURFACE (instead of the absolute y = { lo, hi }): coal near the top, rare ore deep down
+--   volcano = true | false | { 0, 1.6 }       near a volcano (true = within 2.2 of its radii), away from every volcano, or within a distance range (in radii)
+--   chance = 0.5                              only this share of the patches (0..1)
+--   when = function(info) return true end     your own test; info = { x, y, z, biome, surface, biome_tags }
+-- Example:  terrain.register_ore("sulfur", { block = "sulfur_ore", count = 6, radius = 2, depth = { 3, 30 }, biomes = { "#volcanic" }, volcano = true })
+local function biome_match(id, want)
+    if biomes and biomes.matches then return biomes.matches(id, want) end
+    if type(want) == "string" then want = { want } end
+    for _, w in ipairs(want) do if w == "*" or w == id then return true end end
+    return false
+end
+local function patch_site(d, px, pz, py, chance_roll)    if d.chance and chance_roll >= d.chance then return nil end
+    local col, biome
+    if d.biomes or d.not_biomes or d.depth or d.when then
+        col = column(px, pz)
+        if d.biomes or d.not_biomes or d.when then biome = biome_of(col, px, pz) end
+    end
+    if d.biomes and not biome_match(biome, d.biomes) then return nil end
+    if d.not_biomes and biome_match(biome, d.not_biomes) then return nil end
+    if d.depth then
+        py = floor(col.y) - d.depth[1] - floor((chance_roll * 997) % 1 * (d.depth[2] - d.depth[1]) + 0.5)
+        if py < 1 then return nil end
+    end
+    if d.volcano ~= nil then
+        local far = terrain.volcano_far(px, pz, 3)
+        if d.volcano == true then if not far or far > 2.2 then return nil end
+        elseif d.volcano == false then if far then return nil end
+        elseif type(d.volcano) == "table" then if not far or far < d.volcano[1] or far > d.volcano[2] then return nil end end
+    end
+    if d.when and not d.when({ x = px, y = py, z = pz, biome = biome, surface = col and col.y, biome_tags = biome and biomes and biomes.tags and biomes.tags(biome) }) then return nil end
+    return py
+end
+
 local function stone_patches(chunk, chunk_x, chunk_z, b)
     local x0, z0 = chunk_x * 16, chunk_z * 16
     for kind, entry in ipairs(PATCHES) do        -- (rivers: once per chunk)
@@ -942,6 +1020,10 @@ local function stone_patches(chunk, chunk_x, chunk_z, b)
                         local pz = sz * 16 + floor(hash_rand(sx * 17 + kind, sz * 31 + k, 80.3 + salt) * 16)
                         local py = ylo + floor(hash_rand(sx * 13 + k, sz * 29 + kind, 80.7 + salt) * (yhi - ylo))
                         local r = radius * (0.6 + hash_rand(sx * 7 + k, sz * 11 + kind, 80.9 + salt) * 0.7)
+                        if d.biomes or d.not_biomes or d.depth or d.volcano ~= nil or d.chance or d.when then
+                            py = patch_site(d, px, pz, py, hash_rand(sx * 19 + k, sz * 23 + kind, 83.1 + salt))
+                        end
+                        if py then
                         local reach = floor(r) + 1
                         if shape == "vein" then reach = 14 + floor(d.radius or 1.2) + 2 end
                         if px + reach >= x0 and px - reach <= x0 + 15 and pz + reach >= z0 and pz - reach <= z0 + 15 then
@@ -956,6 +1038,7 @@ local function stone_patches(chunk, chunk_x, chunk_z, b)
                             elseif shape == "scatter" then patch_shape_scatter(put, d, px, py, pz, radius, salt, sx, sz, k)
                             elseif shape == "sheet" then patch_shape_sheet(put, d, px, py, pz, r)
                             else patch_shape_blob(put, px, py, pz, r) end
+                        end
                         end
                     end
                 end

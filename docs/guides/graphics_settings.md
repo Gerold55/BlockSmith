@@ -157,3 +157,6 @@ The fog closes in with the drawn distance, so there is no visible edge. The game
 A level that does not hold is retried less often (20 s, then 40 s ... up to 5 minutes). With a frame cap under 60 the cap is the target.
 Limits: it can only reduce *drawing*. A slow frame caused by the CPU (many mobs, heavy Lua, world generation) is not helped by it.
 Test of the logic alone: `g++ -std=c++17 -I source tests/perf_governor_test.cpp -o /tmp/pg && /tmp/pg`.
+
+## Far land shading (distance LOD)
+Land far from the camera is shaded calmer so tall mountains do not look like big flat blocks of colour: past about 30% of the fog distance the block texture is replaced by the average of four taps (the block array has no mip levels), colours move toward grey, a slow world-space variation breaks up flat patches, and an extra aerial haze (up to 30%) is added on top of the fog. It is in the voxel fragment shader (`farLod` in `source/EngineCore.h`) and in the Vulkan blobs. It cannot smooth the stair-stepped silhouette itself: that is geometry (a mesh LOD is still to do).

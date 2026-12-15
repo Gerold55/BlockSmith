@@ -34,8 +34,8 @@ A.anchors = {
     hat      = { bone = "head",            offset = { 0, 32, 0 } },
     head     = { bone = "head",            offset = { 0, 28, 0 } },
     face     = { bone = "head",            offset = { 0, 28, -4 } },
-    back     = { bone = "upper_body",      offset = { 0, 18, 2 } },
-    cape     = { bone = "upper_body",      offset = { 0, 24, 2 } },
+    back     = { bone = "upper_body",      offset = { 0, 18, 3 } },      -- (the torso is 4 deep and its coat reaches about z = 2.8)
+    cape     = { bone = "upper_body",      offset = { 0, 24, 3.1 }, rotation = { -4, 0, 0 } },   -- hangs from the top of the shoulders, a little away from the back
     chest    = { bone = "upper_body",      offset = { 0, 21, -2 } },
     waist    = { bone = "lower_body",      offset = { 0, 12, 0 } },
     shoulder_left  = { bone = "upper_arm_left",  offset = { 4, 24, 0 } },
@@ -70,7 +70,7 @@ function A.register(def)
     local d = {
         name = def.name, slot = def.slot or def.anchor or "hat", description = def.description or def.name,
         bone = def.bone or anchor.bone or "upper_body", offset = def.offset or anchor.offset or { 0, 0, 0 },
-        rotation = def.rotation, scale = def.scale, texture = def.texture, source = def,
+        rotation = def.rotation or anchor.rotation, scale = def.scale, texture = def.texture, source = def,
     }
     assert(def.model or (def.boxes and #def.boxes > 0), "accessories.register: give boxes = { { from, size, uv } } or a model")
     defs[d.name] = d

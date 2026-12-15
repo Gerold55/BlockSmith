@@ -57,8 +57,9 @@ local env = {
                 if e.add_velocity and not e.is_player then pcall(e.add_velocity, e, dx * speed * 0.3, 0, dz * speed * 0.3) end
             end
         end
-        local pl = engine.get_player_position and engine.get_player_position()
-        if pl and engine.add_player_velocity and math.floor(pl.x) == x and math.floor(pl.z) == z and pl.y >= y + 0.9 and pl.y <= y + 1.6 then
+        local px, py, pz                                    -- (engine.get_player_position gives x, y, z: three numbers, nil on a server)
+        if engine.get_player_position then px, py, pz = engine.get_player_position() end
+        if type(px) == "number" and engine.add_player_velocity and math.floor(px) == x and math.floor(pz) == z and py >= y + 0.9 and py <= y + 1.6 then
             pcall(engine.add_player_velocity, dx * speed * 0.3, 0, dz * speed * 0.3)
         end
     end,

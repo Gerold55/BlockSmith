@@ -14,7 +14,9 @@ function glass_panes.register(name, def)
     -- The two long faces of an arm are seen from opposite sides, so one gets its picture slice flipped (u0 > u1) to keep the frame at the edge.
     -- The glint of the glass picture is drawn on one long face only (west); the other (east) and the post use the same picture without it, or the two
     -- glints, 2px apart, read as a doubled, glitching shape.
-    local plain = def.plain_texture or "cw_glass_pane_plain.png"
+    local plain = def.plain_texture or "cw_glass_pane_side_plain.png"
+    -- (the old 3-row picture made thick opaque bars; the pane pictures now have a 1px frame and a faint translucent sheet)
+    if tex == "cw_glass.png" then tex = "cw_glass_pane_side.png" end
     local function pmodel(id, elements) engine.register_model(id, { textures = { ["0"] = tex, ["1"] = edge, ["2"] = plain, ["3"] = "cw_pane_none.png" }, elements = elements }) end
     local function clear(u0, u1, t) return { texture = t or "#2", uv = { u0, 0, u1, 16 } } end
     local rim = { texture = "#1" }

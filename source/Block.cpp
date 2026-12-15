@@ -65,6 +65,7 @@ void BlockRegistry::setAutoSelectionBox(BlockId id, const glm::vec3& mn, const g
     blocks[id].hasSelectionBox = true;
     blocks[id].selMin = mn;
     blocks[id].selMax = mx;
+    ++g_blockShapeRevision;   // (its shadow follows the size it was measured at: VoxelVolume.cpp rebuilds its table)
 }
 
 const BlockProperty& BlockRegistry::getBlock(BlockId id) const {

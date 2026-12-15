@@ -1,0 +1,111 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.banner_layer_straight_tabs_3",
+    "texture_width": 64,
+    "texture_height": 72,
+    "visible_bounds_width": 3,
+    "visible_bounds_height": 4,
+    "visible_bounds_offset": [
+     0,
+     1,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -9.5,
+        36,
+        -2.42
+       ],
+       "size": [
+        4,
+        4,
+        1
+       ],
+       "uv": [
+        16,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -4.5,
+        36,
+        -2.42
+       ],
+       "size": [
+        4,
+        4,
+        1
+       ],
+       "uv": [
+        11,
+        0
+       ]
+      },
+      {
+       "origin": [
+        0.5,
+        36,
+        -2.42
+       ],
+       "size": [
+        4,
+        4,
+        1
+       ],
+       "uv": [
+        6,
+        0
+       ]
+      },
+      {
+       "origin": [
+        5.5,
+        36,
+        -2.42
+       ],
+       "size": [
+        4,
+        4,
+        1
+       ],
+       "uv": [
+        1,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -10,
+        0,
+        -2.42
+       ],
+       "size": [
+        20,
+        36,
+        1
+       ],
+       "uv": [
+        0,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

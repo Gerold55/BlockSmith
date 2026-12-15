@@ -14,6 +14,7 @@ engine = {
 }
 entities = { _defs = { ["t:cow"] = {}, ["t:zombie"] = { damage = 3 }, ["t:boss"] = { xp = 50 }, ["t:range"] = { xp = { 10, 12 } } } }
 playerdata = { touch = function(id) touched[#touched + 1] = id end, register = function() end }
+survival = survival or {}; survival.xp_enabled = true   -- (XP is off by default now; the test needs it on)
 dofile("../xp.lua")
 local X = survival.xp
 local function eq(a, b, m) if a ~= b then error((m or "") .. " expected " .. tostring(b) .. " got " .. tostring(a), 2) end end

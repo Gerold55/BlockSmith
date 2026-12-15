@@ -26,3 +26,8 @@ Files: `mods/scaffolding/init.lua`, pictures made by `tools/make_assets.py`.
 ## Collapse order and the top plate
 
 When a scaffolding loses its support, the pieces it held come down **one by one from the bottom to the top**, `climbing.collapse_delay` seconds apart (default 0.12; set 0 for all at once). Each piece drops as an item. Climbing out over the top puts you on the plate automatically.
+
+## Entities that climb (new)
+
+Any entity can climb scaffolding, ladders and everything registered with `climbing.register`: set `entity.climb = { to = y }` (the height its feet should reach) and clear it with `entity.climb = nil`. While it is inside a climbable cell it rises or sinks at `climbing.entity_speed` (3 blocks/s) and holds on; at the top it rests on the scaffolding plate (plates have no collision, so the code holds the entity up). Runs where the world is decided (single player, hosting). Village builders use it: they climb the corner pole for high work and climb down before the scaffolding is taken away.
+
