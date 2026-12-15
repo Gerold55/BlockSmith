@@ -47,6 +47,7 @@ struct Counters {
     Stat submitMs;          // CPU time to submit the opaque chunk pass (binds, uniforms, draw calls)
     Stat gpuOpaqueFull, gpuOpaqueQuarter, gpuTransFull, gpuTransQuarter;
     Stat arenaMs;           // creating a new shared vertex arena (a block of graphics memory) - suspected cause of loading hitches
+    Stat gpuFrame;          // the card's time for the whole frame (first draw to the UI): over ~16 ms at 60 Hz = GPU-bound, the game sits at 30 fps
     Stat gpuLightWells;     // the light-well beam pass (LightWells.h)
     int lightWellLevel = 0; // its adaptive quality level, 0 (full) .. 3 (cheapest)
     uint64_t chunksMeshed = 0;
@@ -97,6 +98,8 @@ inline void report(double seconds) {
     if (k.cubeFaces)
         std::printf("[Profile]   left single because corners differ (smooth light / AO / biome tint): %llu; waving or water picture: %llu\n",
                     (unsigned long long)k.facesDiffer, (unsigned long long)k.facesWave);
+    if (k.gpuFrame.n)
+        std::printf("[Profile]   GPU whole frame: avg %.2f ms max %.2f ms (%llu samples) - compare with the frame time above\n", k.gpuFrame.avg(), k.gpuFrame.max, (unsigned long long)k.gpuFrame.n);
     if (k.gpuOpaqueFull.n)
         std::printf("[Profile]   GPU opaque chunks: full viewport avg %.3f ms (%llu samples)", k.gpuOpaqueFull.avg(), (unsigned long long)k.gpuOpaqueFull.n);
     if (k.gpuOpaqueQuarter.n)

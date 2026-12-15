@@ -58,6 +58,23 @@ The picture is a vertical strip of square frames, top first. Without `frames` th
 (0 = top) or `{ number, seconds }` to show it longer: frames are repeated to fill the time (rounded to whole `frame_time` steps), up to 64 steps in all. A frame number past the end of the strip wraps round.
 It animates everywhere the block is drawn: in the world, hotbar, inventory, the hand and dropped items.
 
+**Interpolated frames** (Minecraft's `interpolate`): add `interpolate = true` to `animation` and the picture fades from each frame into the next
+instead of jumping (`animation = { frame_time = 0.5, interpolate = true }`). The fade is done by the world shader on the base picture, so it
+costs one extra texture read for such blocks only. The hotbar/inventory pictures drawn without that shader still step from frame to frame.
+
+## Event sounds (server side)
+
+`event_sounds` (lualib/event_sounds.lua) plays a registered sound event when something happens, for every player who is near, singleplayer included:
+
+```lua
+event_sounds.bind("mymod:cow_hurt", { event = "entity_hurt", kind = "cow", sound = "mymod:moo", group = "hurt" })
+event_sounds.bind("mymod:chest_thunk", { event = "block_placed", block = "chest", sound = "mymod:thunk", gain = 0.5 })
+```
+
+Filters: `kind`, `block`, `when(e)`, `chance`, `cooldown`; `sound` may be a function. Bindings with the same `group` play only the first match.
+Craft & Ruin binds a hurt and a death sound for every creature (stand-in recordings: override `sounds:creature_hurt` / `sounds:creature_die`).
+Test: `tests/event_sounds_test.lua`.
+
 ## Effects that blocks make by themselves: `ambient_fx`
 
 A torch flickers, lava pops, a lit furnace smokes. `particles.register_ambient` does this in each player's own game, so a player who **joined a server** saw nothing (their game runs none of your Lua). `ambient_fx` does it where the rules run: it looks at the blocks around every player once a second and starts a particle emitter *for that player*; only the particle type's name and a position travel. The emitter is removed when the block goes, the player walks off, or they leave.

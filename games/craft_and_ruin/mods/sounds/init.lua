@@ -81,12 +81,31 @@ if sounds and sounds.register and not sounds.has("sounds:water_splash") then
                                              group = "effects", max_distance = 24, subtitle = "Splash" })
 end
 
+-- Creatures: a sound when one is hurt or dies, played by the world (server side) for everyone near, singleplayer included.
+-- These use the digging sounds as stand-ins; give the events your own recordings with
+--   sounds.override("sounds:creature_hurt", { files = { "my_hurt" } })      (or per kind: event_sounds.bind(...) with kind = "cow")
+if sounds and sounds.register then
+    local ok, ev = pcall(require, "event_sounds")
+    if ok and ev then
+        if not sounds.has("sounds:creature_hurt") then
+            sounds.register("sounds:creature_hurt", { file = "default_dig_snappy", gain = 0.7, pitch = { 1.2, 1.5 }, group = "effects",
+                                                      max_distance = 20, subtitle = "Creature hurt" })
+        end
+        if not sounds.has("sounds:creature_die") then
+            sounds.register("sounds:creature_die", { file = "default_dig_snappy", gain = 0.9, pitch = { 0.7, 0.9 }, group = "effects",
+                                                     max_distance = 24, subtitle = "Creature dies" })
+        end
+        ev.bind("sounds:hurt", { event = "entity_hurt", sound = "sounds:creature_hurt", cooldown = 0.15 })
+        ev.bind("sounds:die", { event = "entity_died", sound = "sounds:creature_die" })
+    end
+end
+
 local was_in_fluid, applied = true, false
 local others = {}           -- name -> { y, wet }  (players of other games, seen from the one that runs the rules)
 
 local function splash_for_others(dt)
     if not (engine.is_authority and engine.is_authority()) or not (sounds and sounds.play) or not engine.get_online_players then return end
-    local me = (not (engine.is_server and engine.is_server())) and engine.get_player_name and engine.get_player_name() or nil
+    local me = nil      -- the player of this game is handled here too (one path for singleplayer and multiplayer)
     local seen = {}
     for _, p in ipairs(engine.get_online_players()) do
         if p.name ~= me and p.x and (not p.dimension or p.dimension == "overworld") then
@@ -110,6 +129,7 @@ events.on("update", function(e)
     if engine.is_server and engine.is_server() then splash_for_others(dt); return end
     if not applied then applied = true; apply() end
     splash_for_others(dt)
+    if sounds and sounds.play and engine.get_online_players then return end    -- splash_for_others already did it
     local p = engine.get_player_state and engine.get_player_state()
     if not p then return end
     local in_fluid = p.feet_fluid == "water"

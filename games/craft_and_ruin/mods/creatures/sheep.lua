@@ -62,14 +62,17 @@ if entities and entities.register then
                 if self.graze > 0 then                            -- head down, eating
                     self.graze = self.graze - dt
                     self:set_animation("graze")
+                    -- the grass under it is eaten when the meal is over (creatures.eat_grass.sheep = false turns that off)
+                    if self.graze <= 0 and creatures.eat_grass and creatures.eat_grass.sheep then creatures.eat_ground(self) end
                     return
                 end
+                if creatures.give_way(self, dt, 1) then self:set_animation("idle"); return end
                 self.timer = self.timer - dt
                 if self.timer <= 0 and self:path_state() ~= "following" then
                     self.timer = math.random(3, 8)
-                    if math.random() < 0.3 then
+                    if math.random() < 0.3 and creatures.on_grass(self) then   -- only where there is grass to eat
                         self:stop()
-                        self.graze = 3
+                        self.graze = creatures.GRAZE_TIME or 4
                     elseif math.random() < 0.6 then
                         self:wander(10, 1)
                     end

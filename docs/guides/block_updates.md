@@ -40,6 +40,7 @@ the metadata changed (a door opened, a lever flipped). A bud/observer block uses
 | `engine.cancel_tick(x,y,z)` / `engine.scheduled_tick(x,y,z)` | cancel / how many ticks are left (or nil) |
 | `engine.update_neighbors(x,y,z)` | tell the six neighbours as if this block had been replaced (you changed something the engine cannot see) |
 | `engine.notify_state_change(x,y,z)` | tell them as if its state changed (after you changed its block data) |
+| block option `update_diagonals = true` | this block also hears about changes in the 8 cells one step up/down on its four sides (`info.diagonal = true`, `info.side = "diagonal"`): for wires that climb steps |
 | `engine.without_updates(function() ... end)` | edits inside tell nobody. This is the "no update" flag: use it for big edits and when you already know the answer |
 | `engine.tick_control{ rate=, frozen=, step= }` | the clock: speed (20 is normal), freeze, advance by hand |
 | `engine.tick_info()` | `{ rate, frozen, tick, scheduled, queued, last_updates, throttled, limits }` |

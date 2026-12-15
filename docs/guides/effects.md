@@ -63,7 +63,7 @@ numbers: use an effect instead.
 ### Saving and showing
 
 Effects are saved with the world (`engine.set_storage("effects:<name>")`) when they change and when the player leaves, and come back
-when they join. If the `hud` library is there, a small "Effects" list shows level and time left; `effects.show_hud = false` turns it off.
+when they join. If the `hud` library is there, a small "Effects" list shows level and time left; `effects.show_hud = false` turns it off (Craft & Ruin does, and draws Minecraft-style icons and an inventory panel instead: see `magic.md`).
 
 ### Health effects
 

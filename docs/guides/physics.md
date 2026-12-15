@@ -71,6 +71,40 @@ local crate = physics.body.create{ pos = {x, y, z}, size = 1, mass = 8, collide 
 - They are pushed apart through the blocks, so a crate pushed into a wall stops at the wall and the other body takes up the rest of the gap. A body dropped onto a sleeping one lands on it and wakes it.
 - Bodies in different dimensions never meet; bodies without `collide` are ghosts to the others. At most 200 bodies can collide. Boxes are axis-aligned (they do not tumble), so use `rotation` for looks only.
 
+## Friction between bodies
+
+Bodies that collide rub against each other. `grip` (0 ice ... 1 rubber, default 0.5) says how rough a body's surface is; two touching bodies use
+the square root of their two values. It is Coulomb friction: the force that can stop the sliding is limited by how hard the surfaces press together
+(a hit, or the weight of the body on top), so a light slide over a heavy crate is slowed, a fast one is not stopped dead, and a stack of crates stays a stack.
+A sleeping or frozen body is a wall that keeps its own grip. (`friction` is a different number: how fast a body slows on the *ground*.)
+
+```lua
+local crate = { size = 0.9, mass = 4, collide = true, grip = 0.8 }
+local ice   = { size = 0.9, mass = 4, collide = true, grip = 0.02 }   -- slides over anything
+```
+
+## Tumbling boxes
+
+`tumble = 1` makes the rotation react to what happens to the body instead of only following `spin`/`align`/`rolling`:
+* landing or hitting a wall scrapes it and knocks it off its middle, so it topples and spins;
+* rubbing against another body (friction above) turns both;
+* on the ground it comes to rest lying flat: pitch and roll settle to the nearest quarter turn (half turn for a box that is not a cube), then it sleeps.
+
+`tumble` scales how lively it is (0.5 heavy and stiff, 2 wild). Spin is capped at 1080 degrees a second per axis.
+`physics.add_world_spin(body, wx, wy, wz)` adds an angular velocity about the world axes in radians a second (an explosion, a kick);
+`body:add_spin(p, y, r)` and `body:get_spin()` work in degrees a second like `spin`.
+
+**Honest limit:** the collision shape stays an upright box of `w x h`. The turning is physically driven, but the world and other bodies still
+see the upright box, so it looks right for cubes and crates and wrong for long things (use `align = "velocity"` for arrows, `rolling` for balls).
+Entities show the rotation through `pitch`/`roll`; make the model's turning point its middle.
+
+```lua
+physics.body.register("mymod:crate", { size = 1, mass = 4, collide = true, grip = 0.8, tumble = 1.2, bounce = 0.2, entity_type = "mymod:crate" })
+physics.body.spawn("mymod:crate", { pos = { x, y + 3, z }, velocity = { 2, 3, 0 } })
+```
+
+Example: `examples/physics_tumble`. Test: `tests/physics_tumble_test.lua`.
+
 ## Rotation
 
 Degrees; yaw 0 faces +x like entities (`yaw = atan(z, x)`).

@@ -7,6 +7,8 @@
 #include "Fluids.h"
 #include "ChunkData.h"
 #include "Types.h"
+#include "GraphicsOptions.h"
+#include "Light.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -113,8 +115,36 @@ void WorldRenderer::update(World& world, const glm::vec3& playerPos) {
         m_needsMesh.insert(c);
     }
 
+    retargetLod(world, playerPos);
     rebuildMeshes(world, playerPos);
     uploadMeshes();
+    g_ChunkBacklog = static_cast<int>(m_needsMesh.size() + m_inFlight.size() + m_needsUpload.size());
+}
+
+int WorldRenderer::lodFor(const ChunkCoord& c, const ChunkCoord& player, int renderDistance, int currentLod) const {
+    if (!g_DistantDetail) return 0;
+    const float start = static_cast<float>(g_PerfLodStart);   // 8 chunks, less when Auto Performance has to save frame time
+    const float d = std::sqrt(static_cast<float>(chunkDist2(c, player)));
+    const int farLod = m_outdoors ? 2 : 1;
+    if (currentLod > 0) return d > start - 0.5f ? farLod : 0;     // already far: stays far until it is just inside `start`
+    return d >= start + 0.5f ? farLod : 0;                     // near: goes far just beyond `start`
+}
+
+// When the player changes chunk (or the setting / view distance changes), chunks that crossed the line are meshed again
+void WorldRenderer::retargetLod(const World& world, const glm::vec3& playerPos) {
+    const ChunkCoord p{floorDiv(static_cast<int>(std::floor(playerPos.x)), CHUNK_WIDTH),
+                       floorDiv(static_cast<int>(std::floor(playerPos.z)), CHUNK_WIDTH)};
+    const int rd = world.renderDistance();
+    // Outdoors = sky light at the eye (with a gap, so the edge of a cave mouth doesn't flip it back and forth)
+    const int skyHere = light::sky(world.getLightAt(glm::ivec3(static_cast<int>(std::floor(playerPos.x)), static_cast<int>(std::floor(playerPos.y)),
+                                                                static_cast<int>(std::floor(playerPos.z)))));
+    const bool outdoors = m_outdoors ? skyHere > 3 : skyHere >= 8;
+    if (p == m_lodPlayer && rd == m_lodRD && g_DistantDetail == m_lodOn && outdoors == m_outdoors && g_PerfLodStart == m_lodStart) return;
+    m_lodPlayer = p; m_lodRD = rd; m_lodOn = g_DistantDetail; m_outdoors = outdoors; m_lodStart = g_PerfLodStart;
+    for (auto& entry : m_meshes) {
+        if (!entry.second || !entry.second->everUploaded) continue;      // (not built yet: it gets the right detail when it is)
+        if (lodFor(entry.first, p, rd, entry.second->lodLevel) != entry.second->lodLevel) m_needsMesh.insert(entry.first);
+    }
 }
 
 // Meshes on worker threads (MeshWorker.h): the main thread copies a chunk and its neighbours (cheap) and, a few
@@ -151,7 +181,9 @@ void WorldRenderer::rebuildMeshesAsync(const World& world, const glm::vec3& play
             mesh = std::make_unique<ChunkMesh>();
             mesh->batchSlot = chunkarena::enabled ? chunkarena::acquireSlot() : -1;
         }
-        m_worker->submit(c, MeshWorker::snapshot(*data));
+        const int lod = lodFor(c, p, world.renderDistance(), mesh->lodLevel);
+        mesh->lodLevel = lod;
+        m_worker->submit(c, MeshWorker::snapshot(*data), lod);
         m_inFlight.insert(c);
         if (elapsedMs(start) >= m_snapshotBudgetMs) break;
     }
@@ -189,7 +221,8 @@ void WorldRenderer::rebuildMeshes(const World& world, const glm::vec3& playerPos
             mesh->batchSlot = chunkarena::enabled ? chunkarena::acquireSlot() : -1;   // (-1: no slot left, drawn on its own)
         }
         const auto t0 = Clock::now();
-        mesh->generateMeshData(*data);
+        mesh->lodLevel = lodFor(c, p, world.renderDistance(), mesh->lodLevel);
+        mesh->generateMeshData(*data, false, mesh->lodLevel);
         if (renderprof::enabled()) {
             const double ms = renderprof::msSince(t0);
             auto& k = renderprof::c();
@@ -383,6 +416,10 @@ void WorldRenderer::collectVisible(const glm::mat4& viewProj, const glm::vec3& e
         if (!boxInFrustum(frustum, boxMin, boxMax)) continue;
 
         const glm::vec3 d = (boxMin + boxMax) * 0.5f - eye;
+        if (g_PerfDrawScale < 0.999f && m_lodRD > 0) {       // Auto Performance: only part of the view distance is drawn (the fog closes in with it)
+            const float reach = m_lodRD * static_cast<float>(CHUNK_WIDTH) * g_PerfDrawScale + 24.0f;
+            if (d.x * d.x + d.z * d.z > reach * reach) continue;
+        }
         list.push_back(Visible{mesh, boxMin, glm::dot(d, d), chunkFade(entry.first)});
     }
 }

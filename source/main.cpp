@@ -7,6 +7,7 @@
 #include "MultiblockLua.h"
 #include "EngineCore.h"
 #include "RenderProfile.h"
+#include "PerfGovernor.h"
 #include "BlockCallbacks.h"
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
@@ -403,7 +404,6 @@ int main(int argc, char** argv) {
                         return;
                     }
                     g_Paused = true;
-                    g_ThumbnailWanted = true;   // a picture of the world for the world list (thumbnail.png)
                     glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
                 }
             }
@@ -439,6 +439,7 @@ int main(int argc, char** argv) {
         rhi::ProgramView(modelShaderProgram).setFloat("u_WeatherLight", 1.0f);   // full light until weather says otherwise
         rhi::ProgramView(modelShaderProgram).setVec3("u_LocalLight", 1.0f, 1.0f, 1.0f);
         rhi::ProgramView(modelShaderProgram).setVec4("u_Tint", 0.0f, 0.0f, 0.0f, 0.0f);
+        rhi::ProgramView(modelShaderProgram).setVec4("u_OneSided", 0.0f, 0.0f, 0.0f, 0.0f);
 
         g_ModelShader = modelShaderProgram;
         installModelItemDrawing();
@@ -1119,11 +1120,47 @@ int main(int argc, char** argv) {
 
         // A reload asked for during the session: one more frame (the loading screen), then go
         int reloadFrames = 0;
-        while (!glfwWindowShouldClose(window)) {
+        while (!glfwWindowShouldClose(window) || g_ThumbQuit != 0) {
             if (g_Reload.pending && reloadFrames++ >= 1) break;
+            // A quit that waited for its thumbnail frame: now it goes ahead
+            if (g_ThumbQuit == 1 && ++g_ThumbQuitWaited > 4) g_ThumbQuit = 2;    // (no frame came: don't hang)
+            if (g_ThumbQuit == 2) {
+                g_ThumbQuit = 0; g_ThumbQuitWaited = 0;
+                if (g_ThumbQuitIsClose) { glfwSetWindowShouldClose(window, true); g_ThumbQuitIsClose = false; break; }
+                g_ThumbQuitDone = true;
+                sol::protected_function quit = lua["engine"]["quit_to_menu"];
+                if (quit.valid()) quit();
+                g_ThumbQuitDone = false;
+                continue;
+            }
+            // Closing the window while playing: draw one more frame for the thumbnail, then close
+            if (glfwWindowShouldClose(window) && g_ThumbQuit == 0 && g_CurrentGameState == GameState::PLAYING && !g_ThumbQuitIsClose) {
+                glfwSetWindowShouldClose(window, false);
+                g_ThumbQuit = 1; g_ThumbQuitIsClose = true; g_ThumbQuitWaited = 0;
+            }
             float currentFrameTime = static_cast<float>(glfwGetTime());
             float deltaTime = currentFrameTime - lastFrameTime;
             lastFrameTime = currentFrameTime;
+            // Auto Performance (PerfGovernor.h): too many long frames -> draw less far away; calm for a while -> draw more again
+            {
+                static PerfGovernor perf;
+                if (g_AutoPerf && g_CurrentGameState == GameState::PLAYING && !g_Paused && glfwGetWindowAttrib(window, GLFW_FOCUSED) &&
+                    glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {   // (a menu or the inventory open: its drawing is not the world's, so not counted)
+                    perf.setTargetFps(g_MaxFps > 0 && g_MaxFps < 60 ? g_MaxFps : 60);
+                    // (not while the world has just opened or chunks are still being built: those frames are slow because of the loading)
+                    const bool loading = glfwGetTime() - g_WorldOpenedAt < 25.0 || g_ChunkBacklog > 4;
+                    if (perf.frame(deltaTime * 1000.0, glfwGetTime(), loading)) {
+                        g_PerfLodStart = PerfGovernor::lodStartFor(perf.level);
+                        g_PerfDrawScale = PerfGovernor::drawScaleFor(perf.level);
+                        std::cout << "[Perf] Auto Performance level " << perf.level << ": distant detail past " << g_PerfLodStart
+                                  << " chunks, " << static_cast<int>(g_PerfDrawScale * 100.0f) << "% of the view distance drawn" << std::endl;
+                    }
+                } else if (g_AutoPerf) {
+                    perf.frame(0.0, glfwGetTime(), true);   // (menu open, paused, loading, window in the background: start counting afresh afterwards)
+                } else if (perf.level != 0) {
+                    perf.reset(); g_PerfLodStart = 8; g_PerfDrawScale = 1.0f;
+                }
+            }
             g_Aurora.update(deltaTime);
             // animated pictures: the clock the inventory screens follow, and the table the shader reads
             animationClock() = glfwGetTime();
@@ -1704,6 +1741,16 @@ int main(int argc, char** argv) {
 
             bool leftPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS || gamepad::mouseDown(0);
             bool rightPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || gamepad::mouseDown(1);
+            // A button still held from a click that closed a menu / the inventory / the pause screen is not a new attack or
+            // placement: when the cursor goes back to the game, a button that is already down is ignored until it is let go
+            // (before this, the held click carried on as "keep digging / hitting" and punched the first thing in front of you).
+            {
+                static bool prevCursorDisabled = false, ignoreLeft = false, ignoreRight = false;
+                if (isCursorDisabled && !prevCursorDisabled) { ignoreLeft = leftPress; ignoreRight = rightPress; }
+                prevCursorDisabled = isCursorDisabled;
+                if (ignoreLeft)  { if (leftPress)  leftPress = false;  else ignoreLeft = false; }
+                if (ignoreRight) { if (rightPress) rightPress = false; else ignoreRight = false; }
+            }
 
             // engine.register_item_release: a hold starts on the right-click press with such an item in the hand and
             // ends (handler called once) when the button is let go, or when something breaks it (cancelled = true)
@@ -2462,6 +2509,10 @@ int main(int argc, char** argv) {
             // Third-person camera (F5): behind the player (or in front, looking back at them), pulled
             // in so it never goes through blocks
             renderprof::hitch::mark("camera");
+            // (Vulkan only: OpenGL timer queries cannot nest with the per-pass ones)
+            static renderprof::GpuTimer frameGpuTimer;
+            const bool frameGpuOn = renderprof::enabled() && rhi::vulkan();
+            if (frameGpuOn) frameGpuTimer.begin();
             if (g_ThirdPerson && g_CurrentGameState == GameState::PLAYING) {
                 const glm::vec3 eye = player.eyePosition();
                 const glm::vec3 front = glm::normalize(glm::vec3(
@@ -2545,7 +2596,7 @@ int main(int argc, char** argv) {
 
             if (g_CurrentGameState == GameState::PLAYING) {
                 const glm::vec3 aboveFog   = normalSky ? fogColorForSun(g_Fog, sunDir.y) : dimType.fogColor;
-                const float loadedEdge     = g_WorldInstance->renderDistanceBlocks();
+                const float loadedEdge     = g_WorldInstance->renderDistanceBlocks() * g_PerfDrawScale;   // (Auto Performance may draw less)
                 FogSettings fogNow = g_Fog;   // (a relative range, fog.set_relative, is worked out from the live render distance)
                 if (fogNow.relEnd > 0.0f) { fogNow.end = loadedEdge * fogNow.relEnd; fogNow.start = loadedEdge * fogNow.relStart; }
                 const float aboveEnd       = glm::min(effectiveFogEnd(fogNow, g_LightingSystem->weatherRainIntensity), loadedEdge - 8.0f);
@@ -3117,6 +3168,7 @@ int main(int argc, char** argv) {
                         if (lk.tex) { remotePm->texture = lk.tex; if (!remotePm->textures.empty()) remotePm->textures[0].id = lk.tex; }
                         remotePm->draw(modelShader, mm);
                         equip::drawWorn(*remotePm, modelShader, mm, pv.equip);
+                        accessory::drawAll(*remotePm, modelShader, mm, pv.equip);
                         remotePm->texture = keepTex;
                         if (!remotePm->textures.empty()) remotePm->textures[0].id = keepTex0;
                     }
@@ -3169,7 +3221,7 @@ int main(int argc, char** argv) {
                             auto model = modelObj.as<std::shared_ptr<AnimatedModel>>();
                             if (!model) problem = "g_PlayerModel is empty";
                             else if (!model->loaded) problem = "g_PlayerModel did not load (see the [Model] lines above)";
-                            else { model->draw(modelShaderProgram, modelMatrix); equip::drawWorn(*model, modelShaderProgram, modelMatrix, equip::local().slots); }
+                            else { model->draw(modelShaderProgram, modelMatrix); equip::drawWorn(*model, modelShaderProgram, modelMatrix, equip::local().slots); accessory::drawAll(*model, modelShaderProgram, modelMatrix, equip::local().slots); }
                         } else {
                             problem = (modelObj.get_type() == sol::type::lua_nil)
                                 ? "g_PlayerModel is nil - no mod loaded a player model (the player mod's models/player_model.json missing?)"
@@ -3405,6 +3457,7 @@ int main(int argc, char** argv) {
                                     localLight.setVec3(lit.r, lit.g, lit.b);
                                     pm->draw(modelShaderProgram, modelMatrix);
                                     equip::drawWorn(*pm, modelShaderProgram, modelMatrix, equip::local().slots);
+                                    accessory::drawAll(*pm, modelShaderProgram, modelMatrix, equip::local().slots);
                                 }
                             }
                         } catch (const std::exception&) {}
@@ -3496,7 +3549,13 @@ int main(int argc, char** argv) {
                         auto& reg = BlockRegistry::getInstance();
                         const std::function<BlockId(int, int, int)> blockAt = [&](int x, int y, int z) { return world.getBlockAt(glm::ivec3(x, y, z)); };
                         const bool cullWas = rhi::cullEnabled();
+                        const rhi::CullState seeCull = rhi::saveCull();
                         rhi::setBlend(rhi::Blend::Alpha); rhi::setCull(false); rhi::setDepthWrite(false);
+                        // Like Minecraft (whose glass layer has culling off), both faces of a pane's thin slab are drawn: the near frame and, faintly
+                        // behind it, the far one. pane_one_sided = 1 in settings.txt drops the faces turned away instead (the old behaviour).
+                        static const bool paneOneSided = settingInt("pane_one_sided", 0) == 1;
+                        const glm::vec3 camPosSee(glm::inverse(view)[3]);
+                        rhi::ProgramView oneSided(modelShaderProgram);
                         const auto seeT0 = renderprof::Clock::now();
                         if (renderprof::enabled()) renderprof::c().seeCells = g_SeeModelCells.size();
                         for (const glm::ivec4& cell : g_SeeModelCells) {
@@ -3504,10 +3563,20 @@ int main(int argc, char** argv) {
                             if (id == 0) continue;
                             const BlockProperty& prop = reg.getBlock(id);
                             if (prop.modelPath.empty()) continue;
+                            // cull = true: one-sided faces (panes). A model's faces are wound the other way round from the chunk meshes', so the
+                            // winding is flipped for them; otherwise both sides show
+                            if (prop.cullModel && paneOneSided) {
+                                // Winding-independent: the shader drops faces whose normal points away from the camera (u_OneSided), so no
+                                // graphics card or path can show the wrong side. (Culling by winding came out inside out on some Vulkan cards.)
+                                rhi::setCull(false);
+                                oneSided.setVec4("u_OneSided", camPosSee.x, camPosSee.y, camPosSee.z, 1.0f);
+                            }
+                            else { rhi::setCull(false); oneSided.setVec4("u_OneSided", 0.0f, 0.0f, 0.0f, 0.0f); }
                             loadAndDrawBlockModel(prop, cell.x, cell.y, cell.z, static_cast<uint8_t>(cell.w), modelShaderProgram, localLight, "", prop.connects() ? &blockAt : nullptr);
                         }
+                        oneSided.setVec4("u_OneSided", 0.0f, 0.0f, 0.0f, 0.0f);
                         if (renderprof::enabled()) renderprof::c().seeMs.add(renderprof::msSince(seeT0));
-                        rhi::setDepthWrite(true); if (cullWas) rhi::setCull(true);
+                        rhi::setDepthWrite(true); rhi::restoreCull(seeCull); (void)cullWas;
                         rhi::useProgram(shaderProgram);
                     }
                     // Spotlight beams in the air (Spotlights.h), over everything
@@ -3744,17 +3813,11 @@ int main(int argc, char** argv) {
                 if (blend < 0.5f && weatherHere) g_Weather.drawBolts(view, proj, eyePos);
                 if (weatherHere) g_Weather.drawFlash();
 
-                // The world's thumbnail: this frame's picture, before the hand and HUD go on it
-                if (!g_ThumbnailChecked && glfwGetTime() - g_WorldOpenedAt > 6.0 && !g_ActiveWorldName.empty()) {
-                    g_ThumbnailChecked = true;
-                    std::error_code tec;
-                    if (!fs::exists(savesRoot() / g_ActiveWorldName / "thumbnail.png", tec)) g_ThumbnailWanted = true;
-                }
-                if (!g_Paused && glfwGetTime() - g_LastThumbnailAt > 300.0) g_ThumbnailWanted = true;
-                if (g_ThumbnailWanted) {
-                    g_ThumbnailWanted = false;
-                    g_LastThumbnailAt = glfwGetTime();
+                // The world's thumbnail: this frame's picture, before the hand and HUD go on it. Only taken when the
+                // player leaves (Quit to Title / closing the game): see g_ThumbQuit in EngineCore.h
+                if (g_ThumbQuit == 1) {
                     if (g_Client.state() != GameClient::State::Joined) saveWorldThumbnail(width, height);
+                    g_ThumbQuit = 2;
                 }
 
                 // ---------------- First-person hand (FirstPerson.h) ----------------
@@ -4300,6 +4363,7 @@ int main(int argc, char** argv) {
             }
 
             renderprof::hitch::mark("draw_ui");
+            if (frameGpuOn) { const double fg = frameGpuTimer.end(); if (fg >= 0.0) renderprof::c().gpuFrame.add(fg); }
             rhi::presentFrame(window);
             renderprof::hitch::mark("present");
             static double profileFrameStart = glfwGetTime();

@@ -13,6 +13,8 @@
 --             one double chest; the model grows into one wide chest with one latch. Each half keeps its own 27 slots, so
 --             breaking one half hands you its stuff and the other half simply becomes a single chest again. (Sneaking does not
 --             stop the join yet; place the second chest turned another way, or one block apart, to keep two single chests.)
+--   * SERVERS  the items live where the world does (the server, or the host's game); a joined player's right-click asks the server,
+--             which sends the slots, checks every move and tells everybody else at the chest (net.lua has the message list).
 --   * The items live in the block's data (lualib/containers.lua), saved with the chunk, so they work for loot tables
 --     (loot.fill), hoppers, mods: containers.at(x, y, z):add("main", "apple", 3) works on every chest here.
 --
@@ -26,7 +28,7 @@
 --   chests.slot_count(x, y, z) -> 27 or 54      chests.open(x, y, z) opens the screen      chests.names -> { wood = "chest_oak"... }
 --   chests.on_join / chests.on_split (fn(x, y, z))   called when two chests join / a double chest falls apart
 --
--- Docs: docs/guides/chests.md.  Tests: mods/chests/tests/chests_test.lua
+-- Docs: docs/guides/chests.md.  Tests: mods/chests/tests/chests_test.lua (and chests_net_test.lua for the server messages)
 
 chests = chests or {}
 local C = chests
@@ -205,8 +207,9 @@ end
 function C.open(x, y, z)
     local block = block_at(x, y, z)
     if not info[block] then return false end
-    if engine.is_authority and not engine.is_authority() then
-        if chat and chat.send then chat.send("Chests only open where the world runs (singleplayer or the host).", 1, 0.8, 0.4) end
+    if engine.is_authority and not engine.is_authority() then       -- joined to a server: it holds the chest, ask it (net.lua)
+        if C.open_remote and C.open_remote(x, y, z) then return true end
+        if chat and chat.send then chat.send("This chest can't be opened from here.", 1, 0.8, 0.4) end
         return true
     end
     local hs = halves(x, y, z)
@@ -214,7 +217,7 @@ function C.open(x, y, z)
     local inv = survival and survival.inventory
     if not (inv and inv.open_container) then return false end   -- no screen: containers.default_open lists them in chat
     local n = #hs * SINGLE_SLOTS
-    C.animate_lid(x, y, z, 2)
+    if C.viewer_add then C.viewer_add(x, y, z, "\0local") else C.animate_lid(x, y, z, 2) end
     local opened = inv.open_container({
         title = title_for(block, n), size = n,
         get = function(i)
@@ -229,12 +232,13 @@ function C.open(x, y, z)
             if not h then return end
             local slot = (i - 1) % SINGLE_SLOTS + 1
             if s and s.count > 0 then h:set_stack("main", slot, s.name, s.count, s.meta) else h:set_stack("main", slot) end
+            if C.broadcast_slot then C.broadcast_slot(x, y, z, i, "\0local") end     -- guests looking into the same chest
         end,
         on_close = function()
-            if info[block_at(x, y, z)] then C.animate_lid(x, y, z, 0) end
+            if C.viewer_remove then C.viewer_remove(x, y, z, "\0local") elseif info[block_at(x, y, z)] then C.animate_lid(x, y, z, 0) end
         end,
     })
-    if not opened then C.animate_lid(x, y, z, 0) end
+    if not opened then if C.viewer_remove then C.viewer_remove(x, y, z, "\0local") else C.animate_lid(x, y, z, 0) end end
     return opened
 end
 
@@ -305,6 +309,16 @@ for _, w in ipairs(WOODS) do
     end
 end
 
+-- Chests on a server (joined players talk to the server in messages)
+do
+    local path = rawget(_G, "g_CurrentModPath")
+    local ok, mk = pcall(dofile, (path or "..") .. "/net.lua")      -- ("..": the tests run from the tests folder)
+    if ok and type(mk) == "function" then
+        local ok2, err = pcall(mk, C, { halves = halves, title_for = title_for, info = info, block_at = block_at, SINGLE = SINGLE_SLOTS })
+        if not ok2 then print("[Chests] net.lua: " .. tostring(err)) end
+    else print("[Chests] net.lua: " .. tostring(mk)) end
+end
+
 -- The screen and the hooks (containers.install chains with the ones other mods made)
 local cont = containers_lib()
 if cont then
@@ -320,6 +334,7 @@ if cont then
     end
     local prev_broken = _G.on_block_broken
     _G.on_block_broken = function(x, y, z, block, meta, ...)
+        if info[block] and (not engine.is_authority or engine.is_authority()) and C.chest_gone then C.chest_gone(x, y, z) end
         if info[block] and info[block].kind ~= "single" and (not engine.is_authority or engine.is_authority()) then C.half_broken(x, y, z, block, meta) end
         if prev_broken then return prev_broken(x, y, z, block, meta, ...) end
     end

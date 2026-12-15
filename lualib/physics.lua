@@ -27,6 +27,21 @@
 --   on_collide(body, other, speed)   speed = how fast they were closing; either body may be the one that gets it
 --   Bounciness between two bodies is the average of their two `bounce` values.
 --
+-- Friction between bodies (on by default for bodies that collide):
+--   grip = 0.5          how rough the body's surface is (0 = ice, 1 = rubber). Two touching bodies use the square root of the two
+--                       values (Coulomb friction): a crate pushed along another crate, or a body sliding down one, is slowed, and
+--                       a stack of crates no longer slides apart. A sleeping or frozen body is a wall with full grip.
+--   (`friction` above is something else: how fast the body slows on the GROUND.)
+--
+-- Tumbling (rotation that reacts to what happens to the body; off by default):
+--   tumble = 1          0 = rotation only does what you set (spin, align, rolling); >0 = hits and rubbing turn the body: it lands on an
+--                       edge and topples, scrapes along a wall and spins, is knocked by another body off its middle, and comes to rest
+--                       lying flat (pitch and roll settle to the nearest quarter turn: half turns for a box that is not a cube).
+--                       The number scales how lively it is (0.5 = heavy, stiff; 2 = bouncy and wild).
+--                       The COLLISION shape stays an upright box (w x h): the turning is physically driven but what the world sees
+--                       is the box, so it suits cubes and crates best. Use align / rolling for arrows and balls.
+--   body:get_spin()  body:add_spin(pitch, yaw, roll)  and  physics.add_world_spin(body, wx, wy, wz)  (radians a second about world axes)
+--
 -- Rotation (degrees; yaw 0 faces +x, like entities). The numbers are kept on the body and pushed to its entity:
 --   yaw, pitch, roll = 0     spin = {pitch, yaw, roll} degrees per second      spin_drag = 1 (spin lost per second)
 --   align = "velocity"       the body points along where it is going (arrows, darts, bullets)
@@ -53,6 +68,7 @@ local body_mt = {}
 body_mt.__index = body_mt
 
 local MAX_BODIES = 500
+local MAX_SPIN = 1080               -- degrees a second, any axis
 local MAX_STEP = 0.05
 local SLEEP_SPEED = 0.08          -- slower than this for SLEEP_TIME on the ground: sleep
 local SLEEP_TIME = 0.5
@@ -136,6 +152,7 @@ function B.create(def)
         spin = vec(def.spin), spin_drag = num(def.spin_drag, 0, 100, 1),
         align = def.align == "velocity" and "velocity" or nil,
         rolling = def.rolling == true,
+        grip = num(def.grip, 0, 4, 0.5), tumble = num(def.tumble, 0, 10, 0),
         radius = num(def.radius, 0.01, 8, nil) or num(w, 0.05, 16, 0.5) / 2,
         type_name = type(def.type_name) == "string" and def.type_name or nil,
         saved = def.saved == true,
@@ -209,6 +226,12 @@ function body_mt:set_rotation(pitch, yaw, roll)
     self.rot_dirty = true
 end
 function body_mt:get_rotation() return self.pitch, self.yaw, self.roll end
+function body_mt:get_spin() return self.spin[1], self.spin[2], self.spin[3] end
+function body_mt:add_spin(pitch, yaw, roll)
+    local d = vec({ pitch, yaw, roll })
+    for i = 1, 3 do self.spin[i] = math.max(-MAX_SPIN, math.min(MAX_SPIN, self.spin[i] + d[i])) end
+    self.rot_dirty = true; self:wake()
+end
 function body_mt:set_spin(pitch, yaw, roll)
     self.spin = vec({ pitch, yaw, roll }); self:wake()
 end
@@ -217,6 +240,41 @@ function body_mt:is_asleep() return self.asleep end
 
 local AXES = { "x", "y", "z" }
 local DEG = 180 / math.pi
+
+-- Adds an angular velocity given about the WORLD axes (radians a second). The body's pitch turns about its sideways axis
+-- and roll about its forward axis (yaw 0 faces +x), so the world vector is rotated by the body's yaw first.
+local function add_world_spin(b, wx, wy, wz)
+    local yaw = b.yaw / DEG
+    local fx, fz = math.cos(yaw), math.sin(yaw)
+    local fwd = wx * fx + wz * fz                  -- about the forward axis -> roll
+    local side = -wx * fz + wz * fx                -- about the sideways axis -> pitch (turning forward is negative side)
+    local sp = b.spin
+    sp[1] = math.max(-MAX_SPIN, math.min(MAX_SPIN, sp[1] - side * DEG))
+    sp[2] = math.max(-MAX_SPIN, math.min(MAX_SPIN, sp[2] + wy * DEG))
+    sp[3] = math.max(-MAX_SPIN, math.min(MAX_SPIN, sp[3] + fwd * DEG))
+    b.rot_dirty = true
+    b:wake()
+end
+physics.add_world_spin = add_world_spin
+
+-- A tumbling body lying on the ground eases to the nearest flat position and stops turning.
+local function settle(b, dt)
+    local s = b.spin
+    local k = math.max(0, 1 - 5 * b.spin_drag * dt)
+    s[1], s[3] = s[1] * k, s[3] * k
+    if math.abs(s[1]) > 90 or math.abs(s[3]) > 90 then return end       -- still going over: let it
+    local quarter = math.abs(b.w - b.h) < 0.05 and 90 or 180
+    local done = true
+    for _, key in ipairs({ "pitch", "roll" }) do
+        local a = b[key] % 360
+        local target = math.floor(a / quarter + 0.5) * quarter
+        local d = target - a
+        if math.abs(d) < 0.25 then a = target % 360 else a = a + d * math.min(1, 8 * dt); done = false end
+        b[key] = a
+    end
+    if done then s[1], s[3] = 0, 0 end
+    b.rot_dirty = true
+end
 
 -- Turns the body: aligned with its flight, rolling along the ground, or just spinning.
 local function update_rotation(b, dt)
@@ -238,6 +296,9 @@ local function update_rotation(b, dt)
         end
     end
     local s = b.spin
+    if b.tumble > 0 and b.on_ground and (math.abs(b.velocity[1]) < 3 and math.abs(b.velocity[3]) < 3) then
+        settle(b, dt)
+    end
     if s[1] ~= 0 or s[2] ~= 0 or s[3] ~= 0 then
         local k = math.max(0, 1 - b.spin_drag * dt)
         for i = 1, 3 do
@@ -305,8 +366,19 @@ local function step_body(b, dt)
         if hits[i] then
             local into = math.abs(pre[i])
             if i == 2 and pre[2] < 0 then landed = into > 0.5 and not b.on_ground end
-            if b.bounce > 0 and into > 1.0 then v[i] = -pre[i] * b.bounce else v[i] = 0 end
+            if b.bounce > 0 and into > 1.0 and not (i == 2 and b.on_ground and into < 3) then v[i] = -pre[i] * b.bounce else v[i] = 0 end
             if b.on_hit and into > 0.01 then pcall(b.on_hit, b, AXES[i], into) end
+            if b.tumble > 0 and into > 0.5 and not (i == 2 and b.on_ground) then   -- (resting on the floor is not an impact)
+                -- what a real box does: rubbing along the surface rolls it, and the impact knocks it off its middle
+                local n = { 0, 0, 0 }
+                n[i] = pre[i] > 0 and -1 or 1
+                local t = { pre[1], pre[2], pre[3] }
+                t[i] = 0
+                local k = b.tumble * (0.3 + 0.4 * math.min(1, b.grip)) / b.radius
+                add_world_spin(b, (n[2] * t[3] - n[3] * t[2]) * k, (n[3] * t[1] - n[1] * t[3]) * k, (n[1] * t[2] - n[2] * t[1]) * k)
+                local wob = b.tumble * math.min(into, 20) * 0.2 / b.radius
+                add_world_spin(b, (math.random() - 0.5) * wob, 0, (math.random() - 0.5) * wob)
+            end
         end
     end
     local was_ground = b.on_ground
@@ -377,6 +449,7 @@ local function nudge(b, dx, dy, dz)
     return (nx - ox) * dx + (ny - oy) * dy + (nz - oz) * dz      -- how far it really went (along the push)
 end
 
+local STEP_DT = MAX_STEP           -- the step being simulated (set by physics.step)
 local function collide_pair(a, b)
     local nx, ny, nz, pen = overlap_pair(a, b)
     if not nx then return end
@@ -399,6 +472,37 @@ local function collide_pair(a, b)
         if vn > 0.3 then
             if a.on_collide then pcall(a.on_collide, a, b, vn) end
             if b.on_collide then pcall(b.on_collide, b, a, vn) end
+        end
+    end
+    -- friction between the two surfaces (Coulomb): how hard they press together limits how much sliding it can stop
+    local mu = math.sqrt(a.grip * b.grip)
+    if mu > 0 then
+        local rx, ry, rz = av[1] - bv[1], av[2] - bv[2], av[3] - bv[3]
+        local rn = rx * nx + ry * ny + rz * nz
+        local tx, ty, tz = rx - rn * nx, ry - rn * ny, rz - rn * nz
+        local tl = math.sqrt(tx * tx + ty * ty + tz * tz)
+        if tl > 1e-3 then
+            local jn = 0
+            if vn > 0 then jn = (1 + ((a.bounce + b.bounce) / 2)) * vn / sum end
+            if ny ~= 0 then
+                -- one rests on the other: its weight presses the surfaces together even when nothing hits
+                local upper = ny > 0 and b or a
+                jn = math.max(jn, upper.mass * math.abs(upper.gravity) * STEP_DT)
+            end
+            local jt = math.min(mu * jn, tl / sum)
+            tx, ty, tz = tx / tl, ty / tl, tz / tl
+            av[1], av[2], av[3] = av[1] - jt * ia * tx, av[2] - jt * ia * ty, av[3] - jt * ia * tz
+            bv[1], bv[2], bv[3] = bv[1] + jt * ib * tx, bv[2] + jt * ib * ty, bv[3] + jt * ib * tz
+            -- rubbing turns tumbling bodies: torque = (contact point) x (friction), moment of inertia ~ 0.4 m r^2
+            local cx, cy, cz = ny * tz - nz * ty, nz * tx - nx * tz, nx * ty - ny * tx       -- n x t
+            if a.tumble > 0 and ia > 0 then
+                local f = -jt * ia * a.tumble / (0.4 * a.radius)
+                add_world_spin(a, cx * f, cy * f, cz * f)
+            end
+            if b.tumble > 0 and ib > 0 then
+                local f = -jt * ib * b.tumble / (0.4 * b.radius)
+                add_world_spin(b, cx * f, cy * f, cz * f)
+            end
         end
     end
     -- push them apart by the share of the overlap each one gives way
@@ -532,6 +636,7 @@ function physics.step(dt)
     dt = math.min(num(dt, 0, 10, 0), MAX_STEP)
     if dt <= 0 then return end
     clock = clock + dt
+    STEP_DT = dt
     local keep = {}
     for _, id in ipairs(order) do
         local b = bodies[id]

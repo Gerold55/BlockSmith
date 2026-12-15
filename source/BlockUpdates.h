@@ -43,6 +43,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <climits>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -66,6 +67,7 @@ struct PerWorld {
     std::deque<Change> queue;
     std::map<Key, Scheduled> scheduled;
     std::map<Key, Waiting> waiting;          // changes next to chunks that were not loaded yet
+    std::map<Key, Scheduled> legacy;         // ticks from an old scheduled_ticks.txt (worlds saved before ticks went into the chunks): moved into their chunk when it loads
     int64_t tick = 0;
     uint64_t seq = 0;
     double carry = 0.0;
@@ -108,28 +110,35 @@ inline PerWorld& worldState(World& w) {
     return *slot;
 }
 
-// ---- saving: scheduled_ticks.txt in the world's folder, one line per tick: x y z remaining priority block ----
+// ---- saving ----
+// Scheduled ticks are saved INSIDE their chunk (the chunk file has a "TICK" section: World.cpp), so they survive a restart, wait while the
+// chunk is not loaded (their time stands still, like Minecraft's) and are copied with the chunk file. The old file scheduled_ticks.txt
+// (one line per tick: x y z remaining priority block) is only read: its ticks move into their chunk as it loads, then the file is removed.
+inline constexpr int kChunkW = CHUNK_WIDTH;
+inline int chunkOf(int v) { return v >= 0 ? v / kChunkW : -((-v + kChunkW - 1) / kChunkW); }
+
 inline void save(World& w, PerWorld& pw) {
     namespace fs = std::filesystem;
+    (void)w;
     if (pw.dir.empty()) return;
     std::error_code ec;
     const fs::path file = fs::path(pw.dir) / "scheduled_ticks.txt";
-    if (pw.scheduled.empty()) { fs::remove(file, ec); pw.dirty = false; return; }
+    if (pw.legacy.empty()) { fs::remove(file, ec); pw.dirty = false; return; }
     const fs::path tmp = fs::path(pw.dir) / "scheduled_ticks.txt.tmp";
     {
         std::ofstream f(tmp);
         if (!f) return;
-        for (const auto& [k, t] : pw.scheduled)
-            f << std::get<0>(k) << ' ' << std::get<1>(k) << ' ' << std::get<2>(k) << ' ' << std::max<int64_t>(0, t.due - pw.tick)
-              << ' ' << t.priority << ' ' << BlockRegistry::getInstance().getBlock(t.block).name << '\n';
+        for (const auto& [k, t] : pw.legacy)
+            f << std::get<0>(k) << ' ' << std::get<1>(k) << ' ' << std::get<2>(k) << ' ' << std::max<int64_t>(0, t.due) << ' '
+              << t.priority << ' ' << BlockRegistry::getInstance().getBlock(t.block).name << '\n';
     }
     fs::rename(tmp, file, ec);
     if (ec) { fs::remove(file, ec); fs::rename(tmp, file, ec); }
     pw.dirty = false;
-    (void)w;
 }
 inline void load(PerWorld& pw) {
     pw.scheduled.clear();
+    pw.legacy.clear();
     std::ifstream f(std::filesystem::path(pw.dir) / "scheduled_ticks.txt");
     std::string line;
     BlockRegistry& reg = BlockRegistry::getInstance();
@@ -139,9 +148,73 @@ inline void load(PerWorld& pw) {
         if (!(ss >> x >> y >> z >> left >> prio >> name)) continue;
         const BlockId id = reg.getBlockId(name);
         if (id == 0) continue;
-        pw.scheduled[{ x, y, z }] = Scheduled{ pw.tick + left, prio, ++pw.seq, id };
+        pw.legacy[{ x, y, z }] = Scheduled{ left, prio, ++pw.seq, id };      // (due = the ticks that were left)
     }
 }
+// the hooks World calls (set in update() for each world)
+inline void installChunkHooks(World& world, PerWorld* p) {
+    BlockRegistry& reg = BlockRegistry::getInstance();
+    world.onChunkSave = [p, &reg](int cx, int cz, const ChunkData& chunk) {
+        chunk.pendingTicks.clear();
+        for (auto it = p->scheduled.lower_bound({ cx * kChunkW, INT_MIN, INT_MIN }); it != p->scheduled.end(); ++it) {
+            const int x = std::get<0>(it->first);
+            if (x >= (cx + 1) * kChunkW) break;
+            const int z = std::get<2>(it->first);
+            if (z < cz * kChunkW || z >= (cz + 1) * kChunkW) continue;
+            ChunkData::PendingTick t;
+            t.x = x - cx * kChunkW; t.y = std::get<1>(it->first); t.z = z - cz * kChunkW;
+            t.remaining = static_cast<uint32_t>(std::max<int64_t>(0, it->second.due - p->tick));
+            t.priority = it->second.priority;
+            t.block = reg.getBlock(it->second.block).name;
+            chunk.pendingTicks.push_back(std::move(t));
+        }
+    };
+    auto takeLoaded = [p, &reg, &world](int cx, int cz, ChunkData& chunk) {
+        bool moved = false;
+        for (const auto& t : chunk.pendingTicks) {
+            const BlockId id = reg.getBlockId(t.block);
+            if (id == 0) continue;
+            const Key k{ cx * kChunkW + t.x, t.y, cz * kChunkW + t.z };
+            if (p->scheduled.count(k)) continue;
+            p->scheduled[k] = Scheduled{ p->tick + static_cast<int64_t>(t.remaining), t.priority, ++p->seq, id };
+        }
+        chunk.pendingTicks.clear();
+        // ticks of an old scheduled_ticks.txt that lie in this chunk move into it
+        for (auto it = p->legacy.begin(); it != p->legacy.end();) {
+            const int x = std::get<0>(it->first), z = std::get<2>(it->first);
+            if (chunkOf(x) == cx && chunkOf(z) == cz) {
+                if (!p->scheduled.count(it->first)) p->scheduled[it->first] = Scheduled{ p->tick + it->second.due, it->second.priority, ++p->seq, it->second.block };
+                it = p->legacy.erase(it);
+                moved = true;
+            } else ++it;
+        }
+        if (moved) { p->dirty = true; world.markChunkForSave({ cx * kChunkW, 0, cz * kChunkW }); }
+    };
+    world.onChunkLoaded = takeLoaded;
+    // chunks that were read before this world was first looked at (the ones around the start) already hold their ticks
+    for (auto& kv : world.chunks) if (kv.second) takeLoaded(kv.first.first, kv.first.second, *kv.second);
+    world.onChunkUnloading = [p, &world](int cx, int cz) {
+        for (auto it = p->scheduled.lower_bound({ cx * kChunkW, INT_MIN, INT_MIN }); it != p->scheduled.end(); ++it) {
+            const int x = std::get<0>(it->first);
+            if (x >= (cx + 1) * kChunkW) break;
+            const int z = std::get<2>(it->first);
+            if (z >= cz * kChunkW && z < (cz + 1) * kChunkW) { world.markChunkForSave({ cx * kChunkW, 0, cz * kChunkW }); break; }
+        }
+    };
+    world.onBeforeSaveAll = [p, &world]() {
+        for (const auto& kv : p->scheduled) world.markChunkForSave({ std::get<0>(kv.first), std::get<1>(kv.first), std::get<2>(kv.first) });
+    };
+    world.onChunkUnload = [p](int cx, int cz) {
+        for (auto it = p->scheduled.lower_bound({ cx * kChunkW, INT_MIN, INT_MIN }); it != p->scheduled.end();) {
+            const int x = std::get<0>(it->first);
+            if (x >= (cx + 1) * kChunkW) break;
+            const int z = std::get<2>(it->first);
+            if (z >= cz * kChunkW && z < (cz + 1) * kChunkW) it = p->scheduled.erase(it); else ++it;
+        }
+    };
+}
+inline void clearChunkHooks(World& w) { w.onChunkSave = nullptr; w.onChunkLoaded = nullptr; w.onChunkUnloading = nullptr; w.onBeforeSaveAll = nullptr; w.onChunkUnload = nullptr; }
+
 inline void saveAll() {
     for (auto& [w, pw] : state().worlds) if (pw->dirty) save(*w, *pw);
 }
@@ -222,7 +295,9 @@ inline void deliver(World& world, PerWorld& pw, const glm::ivec3& np, const Chan
     sol::state_view lv(*s.lua);
     sol::table info = lv.create_table();
     info["from"] = blockcb::posTable(lv, c.pos);
-    info["side"] = sideName(-dx, -dy, -dz);       // where the change is, seen from the notified block
+    const bool diagonal = (dx != 0) + (dy != 0) + (dz != 0) > 1;
+    info["side"] = diagonal ? "diagonal" : sideName(-dx, -dy, -dz);       // where the change is, seen from the notified block
+    if (diagonal) info["diagonal"] = true;
     info["old"] = oldName; info["new"] = newName;
     info["old_meta"] = static_cast<int>(c.oldMeta); info["meta"] = static_cast<int>(c.newMeta);
     const sol::object posObj = sol::make_object(lv, blockcb::posTable(lv, np));
@@ -252,6 +327,7 @@ inline void runTick(World& world, PerWorld& pw) {
         if (!world.isLoaded(pos)) { pw.scheduled[k].due = pw.tick + 20; continue; }     // wait for the chunk
         pw.scheduled.erase(k);
         pw.dirty = true;
+        world.markChunkForSave(pos);                                                      // (the chunk file no longer holds this tick)
         const BlockId id = world.getBlockAt(pos);
         if (id != t.block) continue;                                                      // the block was replaced meanwhile
         ++used;
@@ -278,6 +354,15 @@ inline void runTick(World& world, PerWorld& pw) {
         for (const auto& o : off) {
             const glm::ivec3 np = c.pos + glm::ivec3(o[0], o[1], o[2]);
             if (!world.isLoaded(np)) { defer(pw, np, c, o[0], o[1], o[2]); continue; }
+            deliver(world, pw, np, c, o[0], o[1], o[2], used, told, warned, oldName, newName);
+        }
+        // blocks with update_diagonals (a climbing wire) also hear about the 8 cells one step up / down on their sides
+        static const int dg[8][3] = { { -1, 1, 0 }, { 1, 1, 0 }, { 0, 1, -1 }, { 0, 1, 1 }, { -1, -1, 0 }, { 1, -1, 0 }, { 0, -1, -1 }, { 0, -1, 1 } };
+        for (const auto& o : dg) {
+            const glm::ivec3 np = c.pos + glm::ivec3(o[0], o[1], o[2]);
+            if (!world.isLoaded(np)) continue;
+            const BlockId nid = world.getBlockAt(np);
+            if (nid == 0 || !reg.getBlock(nid).updateDiagonals) continue;
             deliver(world, pw, np, c, o[0], o[1], o[2], used, told, warned, oldName, newName);
         }
     }
@@ -317,6 +402,7 @@ inline void update(float dt, World& world) {
         pw.tick = 0; pw.carry = 0; pw.queue.clear(); pw.waiting.clear();
         if (!pw.dir.empty()) load(pw);
         PerWorld* p = &pw;
+        installChunkHooks(world, p);
         world.onBlockChanged = [p](const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta, BlockId newId, uint8_t newMeta) {
             if (suppress() > 0) return;
             State& st = state();
@@ -346,7 +432,7 @@ inline void update(float dt, World& world) {
 
 inline void install(sol::table engine, std::function<World*()> worldNow, sol::state& lua) {
     State& s = state();
-    for (auto& [w, pw] : s.worlds) { if (pw->dirty) save(*w, *pw); w->onBlockChanged = nullptr; }
+    for (auto& [w, pw] : s.worlds) { if (pw->dirty) save(*w, *pw); w->onBlockChanged = nullptr; clearChunkHooks(*w); }
     s.worlds.clear();
     s.hasCb.clear();
     s.lua = &lua;
@@ -360,6 +446,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow, sol::st
         if (pw.scheduled.count({ x, y, z })) return false;
         pw.scheduled[{ x, y, z }] = Scheduled{ pw.tick + std::max<int64_t>(1, static_cast<int64_t>(delay)), priority.value_or(0), ++pw.seq, id };
         pw.dirty = true;
+        w->markChunkForSave({ x, y, z });
         return true;
     };
     engine["cancel_tick"] = [worldNow](int x, int y, int z) -> bool {
@@ -367,7 +454,7 @@ inline void install(sol::table engine, std::function<World*()> worldNow, sol::st
         if (!w) return false;
         PerWorld& pw = worldState(*w);
         const bool had = pw.scheduled.erase({ x, y, z }) > 0;
-        if (had) pw.dirty = true;
+        if (had) { pw.dirty = true; w->markChunkForSave({ x, y, z }); }
         return had;
     };
     engine["scheduled_tick"] = [worldNow](int x, int y, int z, sol::this_state ts) -> sol::object {

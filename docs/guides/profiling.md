@@ -164,3 +164,7 @@ rest of the logic up to meshing pickup). A phase that shows 40+ ms every few fra
 ### Frame hitches that move between phases (worker thread priority)
 
 If a `[Hitch]` line shows a near-constant ~30-45 ms that lands in a *different* phase each time (sometimes `world_logic`, sometimes `lua_update`, sometimes `entities_abm`) while you stand still, the main thread is not doing work - it is being descheduled by the OS because chunk-generation and meshing threads fill every logical core (common on 4-core/8-thread laptops). The engine therefore runs those workers at below-normal priority (`source/WorkerPriority.h`). `BS_WORKER_PRIORITY=0` turns that off so you can compare two logs.
+
+## GPU whole frame (Vulkan)
+
+With `BS_PROFILE=1` on Vulkan the report has a line `GPU whole frame: avg X ms`: the graphics card's time from the first draw to the end of the UI. If X is above 16.7 ms on a 60 Hz screen, the game is **GPU-bound**: with vsync on, the frame waits for the next refresh and the game sits at 30 fps, and the `present` phase of the `[Hitch]` lines (20 ms or more) is only that wait. Lower render distance, Shaders, Ambient Occlusion or Bloom then, not thread settings. (Checked to print on a software Vulkan driver only; the numbers there mean nothing.)

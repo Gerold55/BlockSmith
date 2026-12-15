@@ -8,8 +8,12 @@ local function check(c, m) if c then passes = passes + 1 else fails = fails + 1;
 local OPAQUE = { stone = true, planks = true, ["copperflow:lamp_off"] = true, ["copperflow:lamp_on"] = true, chest = true }
 local function new_world(opts)
     local w = { blocks = {}, queue = {}, due = {}, tick = 0, data = {}, players = {}, standing = {} }
-    local function key(x, y, z) return x .. "," .. y .. "," .. z end
+    w.cur = "overworld"
+    local function key(x, y, z) return (w.cur == "overworld" and "" or w.cur .. "|") .. x .. "," .. y .. "," .. z end
     local W = {}
+    function W.dim() return w.cur end
+    
+    
     function W.name(x, y, z) local b = w.blocks[key(x, y, z)]; return b and b[1] or "air" end
     function W.meta(x, y, z) local b = w.blocks[key(x, y, z)]; return b and b[2] or 0 end
     function W.opaque(x, y, z) return OPAQUE[W.name(x, y, z)] or false end
@@ -33,12 +37,19 @@ local function new_world(opts)
     end
     function W.play_note(x, y, z, n) w.notes = (w.notes or 0) + 1; w.last_note = n end
     function W.schedule(x, y, z, t)
-        for _, d in ipairs(w.due) do if d[1] == x and d[2] == y and d[3] == z then return end end
-        w.due[#w.due + 1] = { x, y, z, w.tick + math.max(1, t) }
+        for _, d in ipairs(w.due) do if d[1] == x and d[2] == y and d[3] == z and d[5] == w.cur then return end end
+        w.due[#w.due + 1] = { x, y, z, w.tick + math.max(1, t), w.cur }
     end
     function W.set(x, y, z, name, meta)
         w.blocks[key(x, y, z)] = name ~= "air" and { name, meta or 0 } or nil
-        for _, d in ipairs(C.DIR) do w.queue[#w.queue + 1] = { x + d[1], y + d[2], z + d[3], { x = x, y = y, z = z } } end
+        for _, d in ipairs(C.DIR) do w.queue[#w.queue + 1] = { x + d[1], y + d[2], z + d[3], { x = x, y = y, z = z }, w.cur } end
+        -- like the engine for blocks with update_diagonals (all wire): the 8 cells one step up / down on the four sides
+        for _, d in ipairs({ { -1, 1, 0 }, { 1, 1, 0 }, { 0, 1, -1 }, { 0, 1, 1 }, { -1, -1, 0 }, { 1, -1, 0 }, { 0, -1, -1 }, { 0, -1, 1 } }) do
+            local n = W.name(x + d[1], y + d[2], z + d[3])
+            if n:match("^copperflow:dust_") or n:match("^copperflow:conduit_") then
+                w.queue[#w.queue + 1] = { x + d[1], y + d[2], z + d[3], { x = x, y = y, z = z, diagonal = true }, w.cur }
+            end
+        end
     end
     function W.update_around(x, y, z)
         for _, d in ipairs(C.DIR) do
@@ -46,12 +57,13 @@ local function new_world(opts)
             if W.opaque(nx, ny, nz) then
                 for _, e in ipairs(C.DIR) do
                     local tx, ty, tz = nx + e[1], ny + e[2], nz + e[3]
-                    if not (tx == x and ty == y and tz == z) then w.queue[#w.queue + 1] = { tx, ty, tz, { x = nx, y = ny, z = nz } } end
+                    if not (tx == x and ty == y and tz == z) then w.queue[#w.queue + 1] = { tx, ty, tz, { x = nx, y = ny, z = nz }, w.cur } end
                 end
             end
         end
     end
-    function w.put(x, y, z, name, meta) W.set(x, y, z, name, meta); w.queue[#w.queue + 1] = { x, y, z, nil } end
+    function w.put(x, y, z, name, meta) W.set(x, y, z, name, meta); w.queue[#w.queue + 1] = { x, y, z, nil, w.cur } end
+    function w.in_dim(dim, fn) local was = w.cur; w.cur = dim; local ok, r = pcall(fn); w.cur = was; if not ok then error(r) end return r end   -- (test helper only: the rules never do this)
     function w.get(x, y, z) return W.name(x, y, z) end
     function w.meta(x, y, z) return W.meta(x, y, z) end
     function w.step(n)
@@ -60,10 +72,11 @@ local function new_world(opts)
             local keep, run = {}, {}
             for _, d in ipairs(w.due) do if d[4] <= w.tick then run[#run + 1] = d else keep[#keep + 1] = d end end
             w.due = keep
-            for _, d in ipairs(run) do w.core.on_tick(d[1], d[2], d[3]) end
+            for _, d in ipairs(run) do w.cur = d[5] or "overworld"; w.core.on_tick(d[1], d[2], d[3]) end
             local guard = 0
             while #w.queue > 0 and guard < 20000 do
                 local q = table.remove(w.queue, 1); guard = guard + 1
+                w.cur = q[5] or "overworld"
                 w.core.on_change(q[1], q[2], q[3], q[4] and { from = q[4] } or nil)
             end
         end
@@ -536,6 +549,137 @@ do
     local live = false
     for x = 1, 45 do local n = w.get(x, 1, 0); if (n:match("dust_") or n:match("conduit_")) and not n:match("_0$") then live = true end end
     check(not live and w.get(9, 1, 0) == "copperflow:booster_off", "booster: everything switches off with the source")
+end
+
+-- 12. wire climbs a step up and comes down again (the engine tells a wire about pieces one step up / down: update_diagonals)
+do
+    local w = new_world()
+    w.put(0, 1, 0, "copperflow:switch_on")
+    for x = 1, 4 do w.put(x, 1, 0, "copperflow:dust_0") end
+    w.put(5, 1, 0, "stone")                                   -- the step
+    for x = 5, 8 do w.put(x, 2, 0, "copperflow:dust_0") end   -- wire on top of it
+    w.step(40)
+    check(level(w, 4, 1, 0) == 12, "stairs: lower wire is 12")
+    check(level(w, 5, 2, 0) == 11, "stairs: climbs the step (11), got " .. tostring(level(w, 5, 2, 0)))
+    check(level(w, 8, 2, 0) == 8, "stairs: and carries on at the top (8)")
+    w.put(5, 2, 0, "air"); w.step(40)
+    check(level(w, 6, 2, 0) == 0, "stairs: breaking the piece on the step darkens the top wire, got " .. tostring(level(w, 6, 2, 0)))
+    w.put(5, 2, 0, "copperflow:dust_0"); w.step(40)
+    check(level(w, 8, 2, 0) == 8, "stairs: putting it back relights the top wire")
+    w.put(4, 2, 0, "stone"); w.step(40)       -- a solid block above the lower piece blocks the climb
+    check(level(w, 5, 2, 0) == 0, "stairs: a solid block above the lower piece stops it, got " .. tostring(level(w, 5, 2, 0)))
+end
+-- and down: the source is at the top
+do
+    local w = new_world()
+    w.put(0, 2, 0, "copperflow:switch_on")
+    for x = 1, 4 do w.put(x, 2, 0, "copperflow:dust_0") end
+    w.put(5, 1, 0, "stone")
+    w.put(5, 2, 0, "copperflow:dust_0")
+    w.put(6, 2, 0, "air")
+    w.put(6, 1, 0, "copperflow:dust_0"); w.put(7, 1, 0, "copperflow:dust_0")
+    w.step(40)
+    check(level(w, 5, 2, 0) == 11, "stairs down: top run reaches the edge")
+    check(level(w, 6, 1, 0) == 10 and level(w, 7, 1, 0) == 9, "stairs down: steps down to the lower wire, got " .. tostring(level(w, 6, 1, 0)))
+end
+
+-- 13. wireless extensions: Relay Tower, Resonance Crystal, Ancient Network Core, World Signal Nexus, Dimensional Beacon + Rift Receiver
+do
+    local function setup(range)
+        local w = new_world({ range = range or 20 })
+        w.put(0, 1, 0, "copperflow:switch_off"); w.put(1, 1, 0, "copperflow:transmitter_3_off")
+        return w
+    end
+    local function on(w, x, y, z) return w.get(x, y, z):match("_on$") ~= nil end
+    -- range: a receiver 30 blocks away does not hear a transmitter with range 20 ...
+    local w = setup(); w.put(31, 1, 0, "copperflow:receiver_3_off"); w.step(3)
+    w.core.on_use(0, 1, 0); w.step(5)
+    check(on(w, 1, 1, 0), "wireless: transmitter on")
+    check(not on(w, 31, 1, 0), "wireless: out of range stays off")
+    -- ... but a tower in the middle carries it
+    w.put(16, 1, 0, "copperflow:tower"); w.step(6)
+    check(on(w, 31, 1, 0), "tower: a receiver 30 away hears it through a tower in the middle, got " .. w.get(31, 1, 0))
+    -- two towers chain, a third far one does not
+    w.put(46, 1, 0, "copperflow:tower"); w.put(60, 1, 0, "copperflow:receiver_3_off"); w.step(6)
+    check(not on(w, 60, 1, 0), "tower: 16 away from a tower that is itself not fed by a second hop... (46 is 30 from the tower at 16: no)")
+    w.put(36, 1, 0, "copperflow:tower"); w.step(6)
+    check(on(w, 60, 1, 0), "tower: chain 16 -> 36 -> 46 reaches the receiver at 60")
+    w.put(36, 1, 0, "air"); w.core.network_changed(); w.step(6)
+    check(not on(w, 60, 1, 0), "tower: breaking the middle tower cuts the chain again")
+    check(on(w, 31, 1, 0), "tower: the near receiver still hears")
+    -- a tower does not carry another channel
+    w.put(31, 1, 2, "copperflow:receiver_4_off"); w.step(6)
+    check(not on(w, 31, 1, 2), "tower: other channel stays off")
+    -- crystal: doubles the reach of the transmitter it touches
+    local c = setup(); c.put(35, 1, 0, "copperflow:receiver_3_off"); c.step(3); c.core.on_use(0, 1, 0); c.step(5)
+    check(not on(c, 35, 1, 0), "crystal: 34 blocks is out of range 20")
+    c.put(1, 2, 0, "copperflow:crystal"); c.step(3)
+    check(on(c, 35, 1, 0), "crystal: touching the transmitter doubles the range to 40")
+    -- network core: towers within its radius are one network
+    local n = setup(); n.put(15, 1, 0, "copperflow:tower"); n.put(70, 1, 0, "copperflow:tower"); n.put(75, 1, 0, "copperflow:receiver_3_off"); n.step(3)
+    n.core.on_use(0, 1, 0); n.step(6)
+    check(not on(n, 75, 1, 0), "network core: without it the far tower is not reached")
+    n.put(40, 1, 0, "copperflow:netcore"); n.step(6)
+    check(on(n, 75, 1, 0), "network core: both towers are within 64 of it, so they are one network")
+    n.put(40, 1, 0, "air"); n.core.network_changed(); n.step(6)
+    check(not on(n, 75, 1, 0), "network core: gone, the link is gone")
+    -- nexus: no range at all, same dimension only
+    local x = new_world({ range = 20 })
+    x.put(0, 1, 0, "copperflow:switch_off"); x.put(1, 1, 0, "copperflow:nexus_7_off"); x.put(900, 1, 5, "copperflow:receiver_7_off"); x.put(900, 1, 9, "copperflow:receiver_8_off")
+    x.step(3); x.core.on_use(0, 1, 0); x.step(6)
+    check(on(x, 1, 1, 0), "nexus: on while powered")
+    check(on(x, 900, 1, 5), "nexus: a receiver 900 blocks away on its channel hears it")
+    check(not on(x, 900, 1, 9), "nexus: other channels do not")
+    x.core.on_use(0, 1, 0); x.step(6)
+    check(not on(x, 900, 1, 5), "nexus: off again with the power")
+    -- dimensional beacon + rift receiver
+    local r = new_world({ range = 20 })
+    r.in_dim("nether", function() r.put(0, 1, 0, "copperflow:switch_off"); r.put(1, 1, 0, "copperflow:dimbeacon_5_off"); r.put(3, 1, 3, "copperflow:receiver_5_off") end)
+    r.put(400, 1, 400, "copperflow:rift_5_off"); r.put(401, 1, 400, "copperflow:receiver_5_off"); r.put(402, 1, 400, "copperflow:rift_6_off")
+    r.step(5)
+    r.in_dim("nether", function() r.core.on_use(0, 1, 0) end); r.step(30)
+    check(r.in_dim("nether", function() return on(r, 1, 1, 0) end), "rift: the beacon is on in the nether")
+    check(r.in_dim("nether", function() return on(r, 3, 1, 3) end), "rift: an ordinary receiver beside it in the nether hears it too")
+    check(on(r, 400, 1, 400), "rift: the Rift Receiver in the overworld hears the beacon in the nether, got " .. r.get(400, 1, 400))
+    check(not on(r, 401, 1, 400), "rift: an ordinary receiver in the overworld does not")
+    check(not on(r, 402, 1, 400), "rift: another channel does not")
+    r.in_dim("nether", function() r.core.on_use(0, 1, 0) end); r.step(30)
+    check(not on(r, 400, 1, 400), "rift: off when the beacon goes off (within a second)")
+    r.in_dim("nether", function() r.core.on_use(0, 1, 0) end); r.step(30)
+    check(on(r, 400, 1, 400), "rift: on again")
+    r.in_dim("nether", function() r.core.on_use(1, 1, 0) end); r.step(30)      -- retune the beacon to channel 6
+    check(not on(r, 400, 1, 400) and on(r, 402, 1, 400), "rift: retuning the beacon moves the signal to the new channel")
+    -- a transmitter (not a beacon) never reaches a rift
+    local q = new_world({ range = 20 }); q.put(0, 1, 0, "copperflow:switch_off"); q.put(1, 1, 0, "copperflow:transmitter_5_off"); q.put(400, 1, 400, "copperflow:rift_5_off")
+    q.step(4); q.core.on_use(0, 1, 0); q.step(6)
+    check(not on(q, 400, 1, 400), "rift: an ordinary transmitter does not cross")
+end
+
+-- 14. the part API: a part from ANOTHER mod (its own prefix), a T flip-flop: every rising edge of its input flips its output
+do
+    C.register_kind("toggler", {
+        prefix = "demo:",
+        match = function(rest) if rest == "toggler_off" then return 0, false elseif rest == "toggler_on" then return 0, true end end,
+        joins = true,
+        out = function(ctx, x, y, z, d, v, on) if on then return 15, true end return 0, false end,
+        on_change = function(ctx, x, y, z, info, v, on)
+            local powered = ctx.input(x, y, z) > 0
+            local was = ctx.latched and ctx.latched[x .. "," .. y .. "," .. z]
+            ctx.latched = ctx.latched or {}
+            ctx.latched[x .. "," .. y .. "," .. z] = powered
+            if powered and not was then ctx.put(x, y, z, on and "demo:toggler_off" or "demo:toggler_on", ctx.W.meta(x, y, z)) end
+        end,
+    })
+    check(C.kind("demo:toggler_on") == "toggler" and select(3, C.kind("demo:toggler_on")) == true, "api: a foreign prefix is recognised")
+    check(C.kind("demo:other") == nil, "api: and only its own names")
+    local w = new_world()
+    w.put(0, 1, 0, "copperflow:switch_off"); w.put(1, 1, 0, "demo:toggler_off"); w.put(2, 1, 0, "copperflow:lamp_off")
+    w.step(3)
+    w.core.on_use(0, 1, 0); w.step(10)
+    check(w.get(1, 1, 0) == "demo:toggler_on", "api: first rising edge turns it on")
+    check(w.get(2, 1, 0) == "copperflow:lamp_on", "api: its out() powers the lamp beside it")
+    w.core.on_use(0, 1, 0); w.step(10); w.core.on_use(0, 1, 0); w.step(10)
+    check(w.get(1, 1, 0) == "demo:toggler_off", "api: the second rising edge turns it off again")
 end
 print(string.format("copperflow_test: %d passed, %d failed", passes, fails))
 os.exit(fails == 0 and 0 or 1)

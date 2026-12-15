@@ -359,16 +359,45 @@ function on_block_placed(x, y, z, block, player, ...)
 end
 local previous_click = on_right_click_block
 function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
-    if not repeat_click and held and held ~= "" then advancements.trigger("*", "item_used", { item = held, block = block }) end
+    if not repeat_click and held and held ~= "" then fire("item_used", { item = held, block = block }) end
     if previous_click then return previous_click(x, y, z, block, held, sneaking, repeat_click, ...) end
     return false
+end
+
+-- Client-side triggers (hotbar, position, item use, the clock) are read from the local player. In singleplayer or a
+-- hosted game they fire here; in a joined game they are sent to the server as "advancements:report" and the server
+-- fires them for that player (after checking them), because only the server keeps the progress.
+local joined_game = function() return engine.is_authority and not engine.is_authority() end
+local function pack(t) local o = {} for k, v in pairs(t) do o[#o + 1] = k .. "=" .. tostring(v):gsub("[;=%%\n]", function(c) return string.format("%%%02X", c:byte()) end) end table.sort(o) return table.concat(o, ";") end
+local function unpack_kv(text)
+    local t = {}
+    for k, v in tostring(text):gmatch("([^;=]+)=([^;]*)") do
+        v = v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+        t[k] = tonumber(v) or v
+    end
+    return t
+end
+local function fire(trigger, data)
+    if authority() then advancements.trigger("*", trigger, data)
+    elseif engine.send_to_server and engine.is_in_game and engine.is_in_game() then
+        engine.send_to_server("advancements:report", trigger .. "|" .. pack(data or {}))
+    end
 end
 
 local clock, last_loc, last_tick, slots = 0, 0, 0, {}
 local previous_update = on_update
 function on_update(dt, ...)
     clock = clock + dt
-    if authority() and engine.is_in_game and engine.is_in_game() then
+    if engine.is_server and engine.is_server() then
+        -- a server has no player of its own: the tick runs for each player online
+        if clock - last_tick >= 1 and engine.get_online_players then
+            last_tick = clock
+            for _, p in ipairs(engine.get_online_players() or {}) do
+                local n = type(p) == "table" and p.name or p
+                if type(n) == "string" then advancements.trigger(n, "tick", { seconds = math.floor(clock) }) end
+            end
+        end
+    elseif engine.is_in_game and engine.is_in_game() then
         -- the hotbar: something new in a slot
         if hotbar and hotbar.get_slot and hotbar.get_slot_count and clock - last_loc > 0.25 then
             for i = 1, hotbar.get_slot_count() do
@@ -376,7 +405,7 @@ function on_update(dt, ...)
                 local sig = name and name ~= "" and (name .. ":" .. tostring(count)) or ""
                 if sig ~= slots[i] then
                     slots[i] = sig
-                    if sig ~= "" then advancements.trigger("*", "inventory_changed", { item = name, count = count }) end
+                    if sig ~= "" then fire("inventory_changed", { item = name, count = count }) end
                 end
             end
         end
@@ -388,13 +417,13 @@ function on_update(dt, ...)
                     local data = { x = math.floor(px), y = math.floor(py), z = math.floor(pz),
                                    dimension = engine.get_player_dimension and engine.get_player_dimension(local_name()) or "overworld" }
                     if type(get_biome) == "function" then data.biome = get_biome(data.x, data.z) end
-                    advancements.trigger("*", "location", data)
+                    fire("location", data)
                 end
             end
         end
         if clock - last_tick >= 1 then
             last_tick = clock
-            advancements.trigger("*", "tick", { seconds = math.floor(clock) })
+            if authority() then advancements.trigger("*", "tick", { seconds = math.floor(clock) }) end
         end
     end
     if previous_update then return previous_update(dt, ...) end
@@ -402,13 +431,41 @@ end
 
 -- A joined game receives its advancements from the server
 local remote = {}                  -- what the server last sent: id -> state
+-- server side: a pull ("hello") and the client's reports
+local report_seen, REPORTS = {}, { inventory_changed = true, location = true, item_used = true }
 local previous_msg = on_mod_message
 function on_mod_message(name, channel, data, ...)
-    if channel == "advancements" then
-        remote = decode(data)
+    if channel == "advancements:hello" then send_state(name); return end
+    if channel == "advancements:report" and engine.is_server and engine.is_server() then
+        local trig, rest = tostring(data):match("^([%w_]+)|(.*)$")
+        local now = os.clock()
+        if trig and REPORTS[trig] and (report_seen[name] or 0) < now + 5 then
+            report_seen[name] = math.max(report_seen[name] or now, now) + 0.02   -- ~50 a second at most
+            local d = unpack_kv(rest)
+            if trig == "location" then
+                local info = engine.get_player_info and engine.get_player_info(name)
+                if type(info) == "table" and type(info.x) == "number" and type(d.x) == "number" and type(d.z) == "number"
+                   and (math.abs(info.x - d.x) > 16 or math.abs(info.z - d.z) > 16) then return end
+            end
+            advancements.trigger(name, trig, d)
+        end
         return
     end
     if previous_msg then return previous_msg(name, channel, data, ...) end
+end
+-- client side: the state the server sent
+local previous_srv = on_server_message
+function on_server_message(channel, data, ...)
+    if channel == "advancements" then remote = decode(data); return end
+    if previous_srv then return previous_srv(channel, data, ...) end
+end
+local asked = false
+local previous_join_upd = on_update
+function on_update(dt, ...)
+    if not asked and joined_game() and engine.get_connection_status and (engine.get_connection_status() or {}).state == "joined" and engine.send_to_server then
+        asked = true; engine.send_to_server("advancements:hello", "1")
+    elseif asked and not (joined_game() and engine.is_in_game and engine.is_in_game()) then asked = false end
+    if previous_join_upd then return previous_join_upd(dt, ...) end
 end
 local previous_join = on_player_join
 function on_player_join(name, info, ...)

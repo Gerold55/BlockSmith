@@ -42,7 +42,13 @@ public:
 
     // Builds vertex lists on the CPU (needs the chunk's neighbours linked for border faces).
     // onWorker: called from a MeshWorker thread (MeshWorker.h) - touches no OpenGL and no shared mutable state.
-    void generateMeshData(const ChunkData& data, bool onWorker = false);
+    // lod 0 = full detail. lod 1 = "distant detail" (Settings > Video > Distant Detail), for chunks far from the player:
+    // flat lighting and no corner shading (so far more faces merge into big quads), one biome colour per face, and no
+    // small plants. lod 2 (used while the player is outdoors) also leaves out solid faces that only face dark, roofed-over air
+    // (caves, insides of buildings), which is most of a far chunk's vertices. The blocks' shapes are the same, so a far
+    // chunk lines up with its nearer neighbours.
+    void generateMeshData(const ChunkData& data, bool onWorker = false, int lod = 0);
+    int lodLevel = 0;                  // the detail this mesh was last asked to be built with (WorldRenderer)
     // Takes the vertex lists another mesh built (on a worker) and marks this one ready for uploadMesh()
     void takeMeshData(ChunkMesh& from);
     // Sends the last built vertex lists to the GPU. Needs the GL context.

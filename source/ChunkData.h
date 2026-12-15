@@ -127,6 +127,11 @@ public:
     void clearData(int x, int y, int z) { if (inside(x, y, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockData>& allData() const { return datas; }
 
+    // Scheduled block ticks that wait in this chunk (BlockUpdates.h). Only filled while the chunk is being written (World::saveChunkToDisk
+    // asks BlockUpdates) and just after it was read (BlockUpdates takes them); the live ticks are kept by BlockUpdates itself.
+    struct PendingTick { int x = 0, y = 0, z = 0; uint32_t remaining = 0; int priority = 0; std::string block; };
+    mutable std::vector<PendingTick> pendingTicks;
+
     // Neighbour slots: 0 = +X, 1 = -X, 4 = +Z, 5 = -Z (2/3 unused). Managed by World.
     ChunkData* neighbors[6];
     // This chunk's coordinates (set by World when it's added)

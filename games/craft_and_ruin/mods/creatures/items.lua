@@ -22,10 +22,13 @@ local FOODS = {
     { "raw_crab", "Raw Crab Claw", "creatures_raw_crab.png", 2, 1.0 },
     { "cooked_crab", "Cooked Crab Claw", "creatures_raw_crab.png", 6, 8 },
     { "golden_apple", "Golden Apple", "creatures_golden_apple.png", 4, 9.6 },
+    { "raw_chicken", "Raw Chicken", "creatures_raw_chicken.png", 2, 1.2 },
+    { "cooked_chicken", "Cooked Chicken", "creatures_cooked_chicken.png", 6, 7.2 },
 }
 for _, f in ipairs(FOODS) do item(f[1], f[3], f[2]) end
 item("leather", "creatures_leather.png", "Leather")
 item("feather", "creatures_feather.png", "Feather")
+item("egg", "creatures_egg.png", "Egg")   -- laid by chickens (chicken.lua)
 item("ink_sac", "creatures_ink_sac.png", "Ink Sac")
 item("thorn_shard", "creatures_thorn_shard.png", "Thorn")
 item("vine_fiber", "creatures_vine_fiber.png", "Vine Fiber")
@@ -45,7 +48,7 @@ end
 -- Cooking: a raw food and a stick (a little fire on a stick), or the same with coal
 if survival and survival.register_craft then
     for raw, cooked in pairs({ raw_porkchop = "cooked_porkchop", raw_beef = "cooked_beef", raw_mutton = "cooked_mutton",
-                               raw_fish = "cooked_fish", raw_salmon = "cooked_fish", raw_crab = "cooked_crab" }) do
+                               raw_fish = "cooked_fish", raw_salmon = "cooked_fish", raw_crab = "cooked_crab", raw_chicken = "cooked_chicken" }) do
         survival.register_craft({ id = "creatures:" .. cooked .. "_from_" .. raw, type = "shapeless", output = cooked,
                                   recipe = { raw, "stick" } })
     end
@@ -59,6 +62,7 @@ end
 C.EGGS = {
     { "pig", "creatures:pig", "Pig" }, { "cow", "creatures:cow", "Cow" }, { "golden_cow", "creatures:golden_cow", "Golden Apple Cow" },
     { "sheep", "sheep:white", "Sheep" }, { "horse", "creatures:horse_chestnut", "Horse" }, { "polar_bear", "creatures:polar_bear", "Polar Bear" },
+    { "chicken", "creatures:chicken", "Chicken" }, { "wolf", "creatures:wolf", "Wolf" },
     { "bee", "creatures:bee", "Bee" }, { "bat", "creatures:bat", "Bat" }, { "butterfly", "creatures:butterfly_monarch", "Butterfly" },
     { "firefly", "creatures:firefly", "Firefly" }, { "parrot", "creatures:parrot_scarlet", "Parrot" }, { "frog", "creatures:frog_temperate", "Frog" },
     { "crab", "creatures:crab", "Crab" }, { "fish", "creatures:fish_cod", "Cod" }, { "squid", "creatures:squid", "Squid" },
@@ -84,7 +88,7 @@ end
 
 if creative and creative.register_tab then
     local list = { "shears", "golden_apple", "raw_porkchop", "cooked_porkchop", "raw_beef", "cooked_beef", "raw_mutton", "cooked_mutton",
-                   "raw_fish", "raw_salmon", "cooked_fish", "raw_crab", "cooked_crab", "leather", "feather", "ink_sac", "thorn_shard", "vine_fiber", "leaf_cluster", "ancient_sap", "ray_barb", "thorn_arrow" }
+                   "raw_fish", "raw_salmon", "cooked_fish", "raw_crab", "cooked_crab", "raw_chicken", "cooked_chicken", "egg", "leather", "feather", "ink_sac", "thorn_shard", "vine_fiber", "leaf_cluster", "ancient_sap", "ray_barb", "thorn_arrow" }
     for _, n in ipairs(egg_items) do list[#list + 1] = n end
     creative.register_tab({ name = "Creatures", icon = "egg_pig", items = list })
 end

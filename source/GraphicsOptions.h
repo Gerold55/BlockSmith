@@ -26,6 +26,11 @@
 
 inline bool  g_FastLeaves   = false;
 inline bool  g_ConnectedGlass = false;   // Settings > Video "Connected Glass": blocks with connected_texture lose their frame between neighbours
+inline bool  g_AutoPerf = true;          // Settings > Video "Auto Performance": PerfGovernor.h lowers distant detail / draw distance when frames run long
+inline int   g_ChunkBacklog = 0;         // (set by WorldRenderer) chunks waiting to be meshed or uploaded: the governor does not count frames while it is large
+inline int   g_PerfLodStart = 8;         // (set by the governor) chunks farther than this use Distant Detail
+inline float g_PerfDrawScale = 1.0f;     // (set by the governor) fraction of the view distance drawn
+inline bool  g_DistantDetail = true;     // Settings > Video "Distant Detail": far chunks are meshed with fewer vertices (see WorldRenderer::lodFor)
 inline float g_ParticleKeep = 1.0f;
 inline int   g_CloudsMode   = 2;
 inline int   g_MaxFps       = 0;

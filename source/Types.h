@@ -70,6 +70,7 @@ struct BlockProperty {
     bool isLeaves = false;   // waves like leaves (BlockDefs.cpp): "Fast leaves" hides the faces between them
     bool isWalkable = true;
     bool isSelectable = true;
+    bool cullModel = false;    // cull = true (with blend): its faces are one-sided like a glass block's, so the far side and the back of a rim are never seen through it
     bool blendModel = false;   // a model block with see-through texels (glass pane, light ray): drawn blended, last, far to near, without depth writes
     bool hasSelectionBox = false;   // selection_box (SelectionBox.h): aim at, and outline, only this part of the cell
     float collisionHeight = 1.0f;   // collision_height = 1.5: with collision_box, the block is that tall to walk into (a fence)
@@ -162,6 +163,15 @@ struct BlockProperty {
     std::string connectModel;                // one arm, written pointing north (-z); turned for east / south / west / up / down
     std::string connectModels[6];            // an arm of its own per side: north east south west up down ("" = connect_model)
     std::string centerModels[16];            // the centre model for each combination of joined sides (bit 1 north, 2 east, 4 south, 8 west); "" = model
+    // connect_steps: the block also joins a neighbour one step UP or DOWN on a side (a wire that climbs a stair, like redstone).
+    // Up: the neighbour at (side, y+1) joins and the cell above this block is not a full solid block. Down: the neighbour at (side, y-1)
+    // joins and the cell beside this block (same height) is not a full solid block. connect_step_model is drawn too for an UP step
+    // (the climbing piece on the neighbour's wall, written pointing north, 16 pixels tall); the arm itself is the ordinary arm.
+    bool connectSteps = false;
+    std::string connectStepModel;
+    // update_diagonals: this block also hears about changes in the 8 cells one step up/down on its four sides (where a wire that
+    // climbs a step meets its partner). It gets on_state_change / on_neighbor_change with info.diagonal = true and info.side = "diagonal".
+    bool updateDiagonals = false;
     bool connects() const { return !connectsTo.empty(); }
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;

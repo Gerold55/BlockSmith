@@ -11,7 +11,7 @@ end)
 That is the whole idea. `events` is part of the base mod, so it is there in every game. It is plain Lua (`lualib/events.lua`);
 you do not need a survival mod, and nothing here needs C++.
 
-Test: `tests/events_test.lua`. Example: `examples/events_basics/`.
+Tests: `tests/events_player_test.lua` (the player events and `entity_spawned.reason`). Example: `examples/events_basics/`.
 
 ## The five things you need
 
@@ -72,7 +72,10 @@ Same priority: the one added first runs first.
 | `creative_opened` | notify | | `on_creative_opened` | the creative inventory screen opened |
 | `creative_closed` | notify | | `on_creative_closed` | the creative inventory screen closed |
 | `game_mode` | notify | `mode`, `is_operator` | `on_game_mode` | the server set your game mode (nil = you left the server) |
-| `entity_spawned` | notify | `id`, `kind`, `x`, `y`, `z` | `on_entity_spawned` | a mob/entity was spawned by `entities.spawn` (not dropped items, not ones loaded from a save) |
+| `entity_spawned` | notify | `id`, `kind`, `x`, `y`, `z`, `reason` | `on_entity_spawned` | a mob/entity appeared (not dropped items). `reason` is `"spawn"` (`entities.spawn`), `"natural"` (the world spawned it) or `"loaded"` (it came back from a save, after its `on_spawn`) |
+| `player_hpchange` | notify | `player`, `change`, `hp`, `reason` | `on_player_hpchange` | the player's health changed (survival): `change` < 0 damage, > 0 healing, `hp` the new health, `reason` text such as `"drowned"` or `"heal"` |
+| `player_died` | notify | `player`, `reason`, `x`, `y`, `z` | `on_player_died` | the player died (after the drops fell) |
+| `player_respawned` | notify | `player`, `x`, `y`, `z` | `on_player_respawned` | the player came back |
 | `entity_hurt` | notify | `id`, `kind`, `amount`, `attacker` | `on_entity_hurt` | an entity took damage (a punch or `entity:damage`); `attacker` is a player name or `""`; it may die right after |
 | `entity_died` | notify | `id`, `kind`, `killer`, `x`, `y`, `z` | `on_entity_died` | an entity died and its drops fell (it is already gone) |
 | `block_changed` | notify | `x`, `y`, `z`, `old`, `new`, `old_meta`, `new_meta` | `on_block_changed` | ANY block changed (player, mod or world). Comes from the block update queue, so it runs a tick later and in order; edits made with `{ update = false }` or inside `engine.without_updates` do not appear |
@@ -191,14 +194,22 @@ API is not there: `players.get` returns nil.
 
 ## Luanti names
 
-`core.register_on_craft` now works (it listens to `item_crafted`). The other Luanti event names (`on_dieplayer`, `on_respawnplayer`,
-`on_punchnode`, `on_punchplayer`, `on_hpchange`, `on_item_eat`) still do nothing: the engine has no such moments to hook yet.
+`core.register_on_craft` (listens to `item_crafted`), `core.register_on_dieplayer(fn(player, reason))`, `core.register_on_respawnplayer(fn(player))` and
+`core.register_on_player_hpchange(fn(player, hp_change, reason))` now work. `reason` is a table `{ type = "fall" | "drown" | "node_damage" | "set_hp", text = ... }`.
+They are notifications: `register_on_player_hpchange(fn, true)` cannot change the damage (a warning is logged), and a true result from an
+`on_respawnplayer` does not stop the normal respawn. `on_punchnode`, `on_punchplayer` and `on_item_eat` still do nothing.
+
+**Where the player events run:** the player's health lives in the survival mod of the game the player plays, so `player_hpchange`, `player_died` and
+`player_respawned` come in singleplayer, for a host, and in a joined player's OWN game. A dedicated server does not see them (it asks the player's game to
+`kill` / `damage` with `server_action`). If you want a server to know, send a mod message from the listener (`engine.send_to_server`).
+
+**Your own crafting screen:** `item_crafted` is emitted by Craft & Ruin's survival screens. If you build another crafting UI, emit it yourself:
+`events.emit("item_crafted", { player = name, item = "mymod:thing", count = 1, recipe = "mymod:thing_recipe" })`.
 
 ## Not yet
 
-`die` / `respawn` / `hpchange` of players, events for blocks' own callbacks one block at a time (`on_construct`: see the block
-callbacks; neighbours: see block updates), `entity_spawned` for mobs loaded from a save, and a client-joined run of the new events
-(they were checked in a singleplayer client; a joined client gets `block_changed` / `entity_*` only where the world runs).
+A client-joined run of the new events (they were run in a singleplayer client; a joined client gets `block_changed` / `entity_*` only where the world
+runs), events for blocks' own callbacks one block at a time (`on_construct`: see the block callbacks; neighbours: see block updates), punch and eat events.
 
 
 ## Hooks that do not exist (and so have no event)

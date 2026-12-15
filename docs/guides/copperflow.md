@@ -18,8 +18,9 @@ all four sides; wire climbs a one-block step unless a solid block sits above the
 (a switch touching stone powers the stone, and anything touching the stone feels it; wire does not hop wire-to-wire through a block).
 One redstone tick = 2 game ticks (20 a second); Copperflow keeps that clock so Java designs keep their timing.
 
-*Known limit:* the arm is drawn only towards a neighbour at the same height. Where wire climbs a step the logic works but the arm toward the
-upper or lower piece is not drawn yet (the engine's join check looks at the six touching cells only).
+**Steps.** Wire climbs and descends a one-block step and the arms follow it: the engine joins a neighbour one block up or down
+(block options `connect_steps` and `update_diagonals`, see the modder guide) and draws a climbing piece up the wall of the step. A solid
+block above the lower piece stops the climb (as in redstone), and breaking or placing a piece on a step updates the wire next to it.
 
 ## The lineup
 
@@ -68,16 +69,53 @@ Actuators will not move chests (blocks holding items or text), extended actuator
 |---|---|---|
 | **Signal Transmitter** | yes | On while powered. 16 channels (right-click), colour shows the channel. |
 | **Signal Receiver** | yes | Gives power 15 to its neighbours while any transmitter of its channel in range is on. |
-| **Hand Controller** | yes | Right-click holds a whole channel on, right-click again lets go. `/copperflow_channel <1-16>` picks the channel (one channel for the world for now: the item callback cannot tell who clicked and an item cannot carry its own number yet). |
-| Relay Tower | later | Extends the wireless range. |
-| Rift Receiver | later | Receives across dimensions. |
+| **Hand Controller** | yes | Right-click holds its channel on, right-click again lets go. **There is one item per channel** (`copperflow:hand_controller` is channel 1, `hand_controller_2` ... `_16`), so every remote keeps its own channel. **Craft a remote on its own to turn its dial to the next channel** (16 goes to 1). `/copperflow_channel <n>` gives you the remote for channel n. When you are joined to a server the click is sent to the server (`copperflow:hand`). A player who leaves lets go of what they held. |
+| **Relay Tower** | yes | Extends the wireless range. A tower is fed by any transmitter of the channel within range, or by a fed tower within range, and every receiver within range of a fed tower hears the channel. Chain towers to cross any distance. Needs no power and no channel of its own: it carries whatever is sent. |
+| **Resonance Crystal** | yes | Touching a Transmitter, Beacon, Nexus or Tower it doubles that part's range (`crystal_boost`). |
+| **Ancient Network Core** | yes | Every Relay Tower within 64 blocks of it (`netcore_radius`) is one network: a signal reaching one tower reaches them all, whatever the distance between them. |
+| **World Signal Nexus** | yes | A transmitter with no range: every receiver and lantern of its channel in its dimension hears it, however far (the chunk of the receiver still has to be loaded). 16 channels, right-click. |
+| **Dimensional Beacon** | yes | A transmitter that also sends through the rift to Rift Receivers in every dimension. For ordinary receivers beside it, it works like a Transmitter. |
+| **Rift Receiver** | yes | On while any Dimensional Beacon of its channel, in ANY dimension, is on. It checks once a second, so it lags up to one second behind. Ordinary transmitters never cross a dimension. |
+
+Wireless lists are kept per dimension (the same x,y,z in the Nether and the overworld are different blocks). A beacon in a dimension nobody
+is in is frozen with that dimension, and after a restart Rift Receivers only hear it once its dimension has been loaded again.
 
 Range is 128 blocks by default (setting `copperflow_range`, 0 = unlimited); the transmitter's chunk must be loaded.
 
-### Machines and endgame (not built yet)
-Conveyor Belt, Item Pipe, Item Sorter, Elevator Controller, Drawbridge Controller, Quarry Drill Controller; Resonance Crystal, Ancient
-Network Core, Dimensional Beacon, World Signal Nexus. These are whole systems (moving items, structures, dimensions) and come in later
-stages; see the roadmap.
+### Machines
+All of these use the public part API and the `capabilities` library (items), so they double as examples (`machines.lua`).
+
+| Part | What it does |
+|---|---|
+| **Item Pipe** | Joins containers into one network. Carries nothing by itself. |
+| **Pipe Intake** | Takes items out of the container it touches and puts them into **every other** container on the pipe network, 8 items per pass, 4 passes a second (`machines.pipe_rate`). A signal shuts it (like a hopper). A container touching an open intake only gives; every other container on the network only takes. |
+| **Item Sorter** | Items put into it go forward when they match its filter and left, then right, when they do not. Right-click with an item sets the filter (kept with the world); right-click with an empty hand clears it (then everything goes forward). To a pipe it is a container: intake - pipe - sorter - chests. Facing = how you placed it. |
+| **Conveyor Belt** | Pushes what stands on it along its facing (mobs always; a player in singleplayer or as host). A signal stops it. |
+| **Drawbridge Controller** | Powered, it lays Bridge blocks in front of it, one every 2 ticks, up to its length (4/8/12/16, right-click) or the first thing in the way; unpowered it takes them back, farthest first. |
+| **Elevator Controller** + **Lift Platform** | Put a Lift Platform in the cell above the controller. Powered, the platform rises up to the height (4/8/16/32, right-click), one block every 3 ticks, carrying the players on it; it stops under anything in the way; unpowered it comes back down. |
+| **Quarry Drill Controller** | Powered, it mines the square below it (radius 2/4/6, right-click), top layer first, one block every 10 ticks, and puts what the block drops (by its loot table) into containers beside it. It waits when they are full and never mines bedrock, anything in `copperflow.immovable`, fluids or blocks that hold items. |
+
+## Adding your own part (the part API)
+
+```lua
+copperflow.register_kind("toggler", {
+    prefix = "mymod:",                 -- your blocks' prefix; leave out for "copperflow:" parts
+    match  = function(rest) ... return number, on end,      -- is this block name mine? (rest = name without the prefix)
+    joins  = true,                                          -- wire reaches out to it
+    out       = function(ctx, x, y, z, d, number, on) return power, direct end,
+    on_change = function(ctx, x, y, z, info, number, on) end,   -- a neighbour changed; info == nil: just placed
+    on_tick   = function(ctx, x, y, z, number, on) end,         -- ctx.W.schedule(x, y, z, ticks) came due
+    on_use    = function(ctx, x, y, z, number, on, held, who) return true end,   -- right-click
+})
+```
+
+`ctx` is the core: `ctx.W` (the world adapter), `ctx.input(x,y,z)` (power received, 0-15), `ctx.put(x,y,z,name,meta)` (change a block and
+tell everyone), `ctx.set_name`, `ctx.kind_at`, `ctx.at`. A block's state is part of its name, so a part has names such as `mymod:toggler_off`
+and `_on`; `match` turns a name into `number, on`. Register your blocks with `on_neighbor_change`, `on_state_change` and `on_construct`
+callbacks that call `copperflow.core.on_change(pos.x, pos.y, pos.z, info)`, and `on_scheduled_tick` calling `copperflow.core.on_tick(...)`
+if you schedule. The working example is `examples/copperflow_part` (a T flip-flop); `machines.lua` is a bigger one (six parts).
+Wire options for your own blocks: `joins = "copperflow_wire"`; wire that should climb steps to your part: nothing to do, steps are on for all wire.
+Tests: `tests/copperflow_test.lua` section 14 registers a part from another mod on the fake world; copy that to test yours.
 
 ## Recipes
 
@@ -148,7 +186,7 @@ copperflow/
   mod.conf          title, depends
   core.lua          THE RULES. No engine calls. C.new(W, opts) returns core.on_change / on_tick / on_use ...
   init.lua          models, blocks, the adapter W, recipes, ore, load hook, commands
-  tests/copperflow_test.lua   97 checks on a fake world; run:  cd tests && lua copperflow_test.lua
+  tests/copperflow_test.lua   151 checks on a fake world; tests/machines_test.lua 37 (real capabilities library); run:  cd tests && lua copperflow_test.lua
   tools/make_textures.py      draws all 194 textures (PIL); python3 make_textures.py
   textures/
 ```
@@ -170,19 +208,26 @@ copperflow/
 
 ## What was checked, and what was not
 
-* `tests/copperflow_test.lua`: **97 checks pass** on a fake world (every part above: wire fall-off, conduit range and dust/conduit conversion,
+* `tests/copperflow_test.lua`: **151 checks pass** on a fake world (every part above: wire fall-off, conduit range and dust/conduit conversion,
   lamp and relay delays, torch, wireless channels/range/retuning, analyzer compare+subtract, router split+rotate, echo, both plates,
   tripline, actuators incl. heavy limit 36 and rotary, flashers, hand controller, the automatic door).
 * A **real dedicated server** run (`tests/probes/copperflow`, a pretend player stands in for a real one): the demo built in a real world gave
   dust 15..10, a conduit run reaching a lamp 29 blocks away, wireless channel 1 on and 2 off, the door shut / open / shut, tripline hooks both
   on with the warning lamp flashing, the signal plate latching the beacon, a heavy actuator pushing 20 blocks, the rotary actuator turning
   an analyzer from facing 1 to 2, the hand controller lighting channel 9, an echo sensor hearing a block change, and no errors at load.
+* **Later stages (this round):** wire steps, towers, crystal, network core, nexus, beacon, rift, per-channel hand controllers and the machines
+  are covered by `copperflow_test.lua` (sections 12-14) and `machines_test.lua` (items moving through pipes and a sorter with the real capabilities library,
+  drawbridge, elevator, quarry). A **real dedicated server** run (`tests/probes/copperflow_later`) showed: wire up a step 15,12 / 11,8 and back to 0; a
+  nexus lighting a receiver 29 blocks away and not another channel; a held hand-controller channel lighting its receiver and releasing; pipes with a sorter
+  (iron forward, the rest to the side chest, nothing lost); a drawbridge laying 4 blocks and taking them back; the elevator reaching +4 and coming down; the
+  quarry filling its chest from the loot table. **Not exercised in a real run:** towers, crystal, network core and the Rift Receiver (unit tests only: the
+  probe world had one dimension), the belt and riders (no player), the quarry and pipes with a joined client, how the new blocks and step arms LOOK.
 * **Not checked:** how anything looks on screen (the arms of the new redstone-style wire, the textures), clicking parts with the mouse, the
   pressure/signal plate with a real player, the echo sensor with a real player breaking a block (the engine event is hooked, the probe
   called `vibration()` directly), copper ore in newly generated chunks, survival crafting of the recipes, the hand controller as an item
   in a real hand, a joined client, Windows/OpenBSD.
-* **Known limits:** wire arms are not drawn up or down a step; the pressure plates, signal plate and tripline ignore mobs; the analyzer does not
-  read chests; one hand-controller channel per world; the echo sensor hears blocks only; a gripping actuator pulls one block.
+* **Known limits:** the pressure plates, signal plate and tripline ignore mobs; the analyzer does not
+  read chests; the echo sensor hears blocks only; a gripping actuator pulls one block.
 
 ## Note blocks
 

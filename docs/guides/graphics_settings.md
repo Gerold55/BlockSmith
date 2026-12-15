@@ -53,6 +53,8 @@ only for settings the player hasn't set. Everything stays changeable afterwards.
 
 ```
 leaves = 0            # 0 = Fast, 1 = Fancy (default 1)
+auto_performance = 1  # 1 = the game lowers distant detail / draw distance by itself when it can't hold 60 fps (default 1)
+distant_detail = 1    # 1 = chunks far from you use fewer vertices: flat lighting, one biome colour per face, no tiny plants (default 1)
 connected_glass = 0     # 1 = glass blocks join up, no frame between them (default 0; see glass.md)
 particles = 0         # 0 = All, 1 = Decreased, 2 = Minimal (default 0)
 clouds = 2            # 0 = Off, 1 = Fast, 2 = Fancy (default 2)
@@ -124,3 +126,34 @@ On High the sun gets a slight shine: a small bright core right around it and a w
 
 - **Players:** Settings > Video, with **Advanced** switched on: **Sun Shine**, 0-200 % (100 = as the game set it, 0 = no shine). It is `sun_shine` in `settings.txt`. Only the player's own click changes it, like Bloom Amount.
 - **Game makers / modders:** `sky.set_sun_shafts{ sun_shine = 0.07, sun_halo = 0.012 }` (each 0..1) set the core and the halo; the player's slider multiplies both. Defaults are in `mods/base/sunshafts.lua`.
+
+
+## Distant Detail (Settings > Video)
+
+Chunks farther than 8 chunks (less when Auto Performance has to save time) are meshed with *lod 1* (`ChunkMesh::generateMeshData(..., lod)`):
+no smooth light and no corner shading (so far more neighbouring faces merge into one big quad), one biome colour per face, and no
+grass tufts or flowers. Blocks keep their shape, so a far chunk lines up with the near ones. A chunk switches half a chunk beyond
+the line (and back half a chunk inside it), so walking along the line does not re-mesh it again and again. Off = every chunk in full detail.
+Not changed by it: water, glass, models, mobs. Profile (`BS_PROFILE=1`) shows the effect in "vertices drawn" and "GPU opaque chunks".
+
+
+## Auto Performance (Settings > Video)
+
+Aim: about 60 fps on any computer, with OpenGL or Vulkan. `source/PerfGovernor.h` times every frame while you play (not paused,
+window in focus; frames over 250 ms such as loading are ignored). If over 20% of the frames of a 1.5 s stretch take longer than
+19.7 ms (or the average is under 22 fps) it steps down one level; after a quiet stretch it tries one level up again. It only moves two
+numbers, never your settings:
+
+| level | Distant Detail starts | view distance drawn |
+|---|---|---|
+| 0 | 8 chunks | 100% |
+| 1 | 6 | 100% |
+| 2 | 4 | 100% |
+| 3 | 4 | 85% |
+| 4 | 3 | 70% |
+| 5 | 3 | 55% |
+
+The fog closes in with the drawn distance, so there is no visible edge. The game prints `[Perf] Auto Performance level N` when it changes.
+A level that does not hold is retried less often (20 s, then 40 s ... up to 5 minutes). With a frame cap under 60 the cap is the target.
+Limits: it can only reduce *drawing*. A slow frame caused by the CPU (many mobs, heavy Lua, world generation) is not helped by it.
+Test of the logic alone: `g++ -std=c++17 -I source tests/perf_governor_test.cpp -o /tmp/pg && /tmp/pg`.

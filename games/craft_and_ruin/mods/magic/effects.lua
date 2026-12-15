@@ -34,7 +34,8 @@ add("saturation",     { title = "Saturation",     color = { 1.0, 0.8, 0.4 }, tic
     on_tick = function(c) if survival and survival.feed and c.player == me() then survival.feed(1, 1) end end })
 add("blindness",      { title = "Blindness",      color = { 0.1, 0.1, 0.1 }, harmful = true })
 add("nausea",         { title = "Nausea",         color = { 0.4, 0.6, 0.2 }, harmful = true })
-add("levitation",     { title = "Levitation",     color = { 0.8, 0.9, 1.0 }, modifiers = { gravity = -1.35 }, harmful = true })
+-- gravity off (the library's modifier), and the update hook below lifts you 1.6 blocks a second per level (single player / hosting)
+add("levitation",     { title = "Levitation",     color = { 0.8, 0.9, 1.0 }, modifiers = { gravity = -1.0 }, harmful = true })
 add("mining_fatigue", { title = "Mining Fatigue", color = { 0.5, 0.5, 0.35 }, harmful = true, modifiers = { dig_speed = -0.25 } })
 add("wither",         { title = "Wither",         color = { 0.2, 0.2, 0.2 }, harmful = true, tick_every = 1.5,
     on_tick = function(c) effects.damage_fn(c.player, c.level, "withered away") end })
@@ -111,15 +112,36 @@ if entities and entities.nearest_player and not magic._near_wrapped then
 end
 
 -- 5. What you see: night vision (full brightness), blindness (dark screen), nausea (wobbling view). Only the local player's screen.
-local NORMAL_BRIGHTNESS, seeing, t_nausea = 0.35, false, 0
+local NORMAL_BRIGHTNESS, NORMAL_MIN_LIGHT, seeing, t_nausea = 0.35, 0.02, false, 0
 if events and events.on then
     events.on("update", function(e)
         if engine.is_server and engine.is_server() then return end
         local who = me()
         if not who then return end
+        -- Night vision: bright AND a high floor for the light, so a night or a cave is no longer black (Minecraft blinks the last 10 s)
         local nv = effects.has(who, "magic:night_vision")
-        if nv and not seeing then seeing = true; if sky and sky.set_brightness then sky.set_brightness(1.0) end
-        elseif not nv and seeing then seeing = false; if sky and sky.set_brightness then sky.set_brightness(NORMAL_BRIGHTNESS) end end
+        if nv then
+            local left = effects.remaining(who, "magic:night_vision")
+            -- the floor is high at night and in caves, lower in the daytime (it only needs to lift the dark)
+            local day = (sky and sky.get_time) and math.max(0, math.sin(((sky.get_time() or 0.5) - 0.25) * 2 * math.pi)) or 0
+            local full = 1.0 - 0.65 * day
+            local floor = full
+            if left < 10 then floor = 0.02 + (full - 0.02) * (0.5 + 0.5 * math.sin(left * 3.1)) * (left / 10) end
+            if sky and sky.set_brightness then sky.set_brightness(1.0) end
+            if sky and sky.set_min_light then sky.set_min_light(floor) end
+            seeing = true
+        elseif seeing then
+            seeing = false
+            if sky and sky.set_brightness then sky.set_brightness(NORMAL_BRIGHTNESS) end
+            if sky and sky.set_min_light then sky.set_min_light(NORMAL_MIN_LIGHT) end
+        end
+        -- Levitation: rise (not for a joined player: the engine only lets a mod push the player in single player / hosting)
+        local lev = effects.has(who, "magic:levitation")
+        if lev and engine.get_player_state and engine.add_player_velocity then
+            local st = engine.get_player_state()
+            local want = 1.6 * lev
+            if st and st.vy and st.vy < want then pcall(engine.add_player_velocity, 0, math.min(want - st.vy, 12 * (e.dt or 0.016) * 4), 0) end
+        end
         if effects.has(who, "magic:nausea") then
             t_nausea = t_nausea + (e.dt or 0.016)
             if engine.set_fov then engine.set_fov(70 + math.sin(t_nausea * 1.7) * 9 + math.sin(t_nausea * 0.6) * 5) end

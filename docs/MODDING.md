@@ -9312,7 +9312,11 @@ engine.register_block("fence", 0.4, 1.0, 0.4, "planks.png", nil, {
 * `connects_to` is a list. Each entry is **a block name**, **`"solid"`** (any plain full opaque block), or **a label** that other blocks
   carry in `joins`. A block always joins its own kind.
 * `connect_model` takes the same forms as `model`. When one arm model will not do (a wire that looks different going up),
-  give each side its own: `connect_models = { north = "...", east = "...", south = "...", west = "...", up = "...", down = "..." }`;
+  **Steps:** `connect_steps = true` also joins a neighbour one block UP or DOWN on a side (a wire that climbs a stair): up when the neighbour at (side, y+1)
+  joins and the cell above the block is not a full solid block, down when the neighbour at (side, y-1) joins and the cell beside it is not. The plain arm is drawn
+  as usual and `connect_step_model` (written pointing north, 16 pixels tall) is added for an up-step. `update_diagonals = true` makes the engine also tell the block
+  (`on_state_change` / `on_neighbor_change`, `info.diagonal = true`, `info.side = "diagonal"`) about changes in those 8 cells, which is how a wire notices a piece on a step.
+    give each side its own: `connect_models = { north = "...", east = "...", south = "...", west = "...", up = "...", down = "..." }`;
   a side left out uses `connect_model`.
 * The arms are only *drawn*. What you aim at and bump into is still the one `selection_box` (and `collision_box`): make it the post,
   or a box as wide as the arms reach.

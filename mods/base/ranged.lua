@@ -36,6 +36,16 @@
 -- singleplayer - checks it (rate, ranges, that the item exists), takes the player's real eye and look from
 -- engine.get_player_info, and makes the shot. No Lua ever travels. Ammo must be in the hotbar.
 --
+-- Weapons beyond the bow (all share ammunition, wear and enchantments, so a gun mod works next to the bow):
+--   ranged.register_crossbow(item, { ammo, draw_time, speed, damage })       hold to load, click to fire
+--   ranged.register_gun(item, { ammo, cooldown, auto, speed, damage, spread, pellets, recoil, magazine, reload_time, durability })
+--   ranged.register_throwable(item, { projectile, ..., durability })       a trident: wears, keeps enchantments, comes back when picked up
+--   ranged.register_enchant(name, { max_level, modify, on_shoot, on_hit, keeps_ammo, draw_time })    Power, Flame, Punch, Infinity...
+--   ranged.add_ammo_source(id, { find, take, count })                        ammunition kept anywhere (inventory, offhand, backpack, a quiver)
+--   ranged.reload([slot])                                                    start a gun's reload (a mod may bind a key to it)
+-- Durability and enchantments use the tools API (tools.wear, enchantments.*): give `durability` to a weapon and it is a tool.
+-- See docs/guides/ranged.md.
+--
 -- Settings: ranged.settings.act_rate (acts per second a player may make), eye_height, pickup_radius, max_speed, hit_radius.
 
 ranged = ranged or {}
@@ -44,7 +54,7 @@ local R = ranged
 R.settings = R.settings or {
     act_rate = 6,            -- a player's acts a second the world accepts
     eye_height = 1.62,
-    max_speed = 90,          -- no shot is faster
+    max_speed = 160,         -- no shot is faster (a gun's bullet may be fast: the flight is checked along its path)
     max_damage = 40,
     pickup_radius = 1.4,     -- a stuck arrow is picked up this close to a player
     pickup_delay = 0.6,      -- seconds after it sticks
@@ -137,18 +147,40 @@ end
 
 local function impact(b, def, kind, target, x, y, z)
     local d = b.data
+    local tid = kind == "entity" and target.id or target
+    if d.hit_ids and d.hit_ids[tid] then return false end            -- (a piercing shot does not hit the same one twice)
     local info = { pos = { x = x, y = y, z = z }, owner = d.owner, damage = d.damage, speed = d.speed }
     if kind == "entity" then
         if def.on_hit_entity and def.on_hit_entity(b, target, info) == false then return false end
-        if (d.damage or 0) > 0 then target:damage(d.damage, d.owner) end
     else
         if def.on_hit_player and def.on_hit_player(b, target, info) == false then return false end
-        if (d.damage or 0) > 0 and entities.damage_player then
-            entities.damage_player(target, d.damage, def.reason or "projectile")
+    end
+    -- enchantments on the weapon that made this shot (Flame, Punch...): they may change the damage
+    local ctx = { kind = kind, target = target, owner = d.owner, damage = d.damage or 0, body = b, pos = info.pos, weapon = d.weapon }
+    if type(d.ench) == "table" then
+        local names = {}
+        for name in pairs(d.ench) do names[#names + 1] = name end
+        table.sort(names)
+        for _, name in ipairs(names) do
+            local e = R.enchants[name]
+            if e and e.on_hit then ctx.level = d.ench[name]; pcall(e.on_hit, ctx) end
+        end
+    end
+    if kind == "entity" then
+        if ctx.damage > 0 then target:damage(ctx.damage, d.owner) end
+    else
+        if ctx.damage > 0 and entities.damage_player then
+            entities.damage_player(target, ctx.damage, def.reason or "projectile")
         end
     end
     play(def.hit_sound, info.pos, 1, 0.9 + random() * 0.2)
     puff(def.hit_particle, info.pos, 3)
+    if (d.pierce or 0) > 0 then
+        d.pierce = d.pierce - 1
+        d.hit_ids = d.hit_ids or {}
+        d.hit_ids[tid] = true
+        return false                                                   -- flies on through
+    end
     physics.body.remove(b)
     if def.on_remove then pcall(def.on_remove, b, "hit") end
     return true
@@ -280,8 +312,179 @@ function R.shoot_from_player(name, player, opts)
 end
 
 -- ===========================================================================
--- Items: throwables, ammo, bows
+-- Items: throwables, ammo, bows, crossbows, guns
 -- ===========================================================================
+R.guns, R.crossbows, R.enchants, R.ammo_sources = {}, {}, {}, {}
+
+-- ---- tools: durability and enchantments come from the tools API (wear and enchantments live in the stack's data) ----
+local function ensure_tool(item, kind, def)
+    if not (tools and tools.register and tools.register_type and tools.is_tool) then return end
+    if tools.is_tool(item) then return end
+    pcall(tools.register_type, kind, { damage = 1 })
+    -- image = false: the item itself is registered by its mod, the tool only adds wear and enchantments
+    local ok, err = pcall(tools.register, { name = item, type = kind, durability = def.durability or 0, damage = 1,
+                                            repair = def.repair, image = false })
+    if not ok then print("[ranged] could not make " .. item .. " a tool: " .. tostring(err)) end
+end
+
+-- ---- enchantments ----------------------------------------------------------------------------------------------
+-- ranged.register_enchant("power", {
+--     title = "Power", max_level = 5, types = { "bow", "crossbow" },        -- (the enchantments library entry, made for you)
+--     modify = function(ctx, level) ctx.damage = ctx.damage * (1 + 0.25 * (level + 1)) end,    -- before the shot leaves
+--     on_shoot = function(ctx, level, shot) end,                            -- once for every projectile that was made
+--     on_hit = function(ctx) end,       -- a projectile hit: ctx = { level, kind = "entity"|"player", target, owner, damage (change it), body, pos }
+--     keeps_ammo = function(level, ammo_item) return true end,              -- shooting does not use the ammo up (Infinity)
+--     draw_time = function(level) return 1 - 0.2 * level end,               -- multiplies how long a bow or crossbow takes to draw
+--     reload_time = function(level) return 0.8 end,                         -- multiplies a gun's reload
+-- })
+-- modify's ctx: player, weapon, kind ("bow"|"crossbow"|"gun"|"throw"), ammo, power, speed, damage, spread, pellets, projectile, pierce.
+function R.register_enchant(name, def)
+    if type(name) ~= "string" or not name:match("^[%w_%.]+$") or type(def) ~= "table" then
+        error("ranged.register_enchant(name, def): a name of letters, digits, _ and .", 2)
+    end
+    def = copy(def)
+    def.max_level = def.max_level or 1
+    R.enchants[name] = def
+    if enchantments and enchantments.register and enchantments.exists and not enchantments.exists(name) then
+        enchantments.register(name, { title = def.title or name, max_level = def.max_level,
+                                      types = def.types or { "bow", "crossbow", "gun" }, exclusive = def.exclusive })
+    end
+end
+
+-- the player's game: which ranged enchantments the weapon in this slot has, as { name = level } and as text for the world
+local function slot_enchants(slot)
+    local out = {}
+    if slot and enchantments and enchantments.of then
+        local ok, all = pcall(enchantments.of, slot)
+        if ok and type(all) == "table" then
+            for name, level in pairs(all) do if R.enchants[name] then out[name] = level end end
+        end
+    end
+    return out
+end
+local function ench_text(t)
+    local names = {}
+    for name in pairs(t) do names[#names + 1] = name end
+    table.sort(names)
+    if #names == 0 then return "-" end
+    local parts = {}
+    for _, n in ipairs(names) do parts[#parts + 1] = n .. "=" .. floor(t[n]) end
+    return table.concat(parts, ",")
+end
+-- the world: the same text back, checked (a name that exists, a level that is allowed)
+local function parse_ench(text)
+    local out = {}
+    if type(text) ~= "string" or text == "-" then return out end
+    for name, level in text:gmatch("([%w_%.]+)=(%d+)") do
+        local e = R.enchants[name]
+        if e then out[name] = clamp(tonumber(level) or 1, 1, e.max_level or 1) end
+    end
+    return out
+end
+local function ench_factor(ench, field)
+    local f = 1
+    for name, level in pairs(ench) do
+        local fn = R.enchants[name][field]
+        if type(fn) == "function" then local ok, v = pcall(fn, level); if ok and type(v) == "number" then f = f * v end end
+    end
+    return max(0.1, f)
+end
+
+-- ---- ammo: from anywhere the player keeps it ---------------------------------------------------------------------
+-- ranged.add_ammo_source("mymod:quiver", {
+--     priority = 40,                                            -- lower is looked at first (offhand 10, hotbar 50, inventory 60, backpack 70)
+--     find = function(wanted) return item_name, token end,      -- wanted = { "arrow", ... }; the first stack you have of one of them, or nil
+--     take = function(token) return true end,                   -- use one up (the token is what find gave)
+--     count = function(wanted) return n end,                    -- (optional) how many in all, for the status text
+-- })
+-- This runs in the player's game, where the player's inventory is. Craft & Ruin adds the survival inventory, the offhand and the worn
+-- backpack; the hotbar is built in. A gun mod's magazines, a quiver mod's quiver: one more source and every weapon uses it.
+function R.add_ammo_source(id, def)
+    if type(id) ~= "string" or type(def) ~= "table" or type(def.find) ~= "function" or type(def.take) ~= "function" then
+        error("ranged.add_ammo_source(id, { find = function(wanted), take = function(token) })", 2)
+    end
+    for i, s in ipairs(R.ammo_sources) do if s.id == id then table.remove(R.ammo_sources, i) break end end
+    local s = copy(def); s.id = id; s.priority = def.priority or 50
+    R.ammo_sources[#R.ammo_sources + 1] = s
+    table.sort(R.ammo_sources, function(a, b) if a.priority ~= b.priority then return a.priority < b.priority end return a.id < b.id end)
+end
+function R.remove_ammo_source(id)
+    for i, s in ipairs(R.ammo_sources) do if s.id == id then table.remove(R.ammo_sources, i) return true end end
+    return false
+end
+local function listed(list, name) for _, a in ipairs(list) do if a == name then return true end end return false end
+-- -> item, take (call take() to use one up), source id.  nil if the player has none.
+function R.find_ammo(wanted)
+    for _, s in ipairs(R.ammo_sources) do
+        local ok, item, token = pcall(s.find, wanted)
+        if ok and item and item ~= "" and listed(wanted, item) then
+            return item, function() local ok2, res = pcall(s.take, token); return ok2 and res ~= false end, s.id
+        end
+    end
+end
+function R.count_ammo(wanted)
+    local n = 0
+    for _, s in ipairs(R.ammo_sources) do
+        if s.count then local ok, c = pcall(s.count, wanted); if ok and type(c) == "number" then n = n + c end end
+    end
+    return n
+end
+
+local function creative() return engine.is_creative and engine.is_creative() end
+local function consume_slot(slot, item)
+    if creative() or not (hotbar and hotbar.get_slot and hotbar.set_slot) then return end
+    local name, count = hotbar.get_slot(slot)
+    if name ~= item then return end
+    if (count or 1) > 1 then hotbar.set_slot(slot, item, count - 1) else hotbar.set_slot(slot, "", 0) end
+end
+
+R.add_ammo_source("ranged:hotbar", {
+    priority = 50,
+    find = function(wanted)
+        if not (hotbar and hotbar.get_slot) then return nil end
+        for i = 1, (hotbar.get_size and hotbar.get_size() or 9) do
+            local name, count = hotbar.get_slot(i)
+            if name and name ~= "" and (count or 0) > 0 and listed(wanted, name) then return name, { slot = i, item = name } end
+        end
+    end,
+    take = function(t) consume_slot(t.slot, t.item) return true end,
+    count = function(wanted)
+        local n = 0
+        if hotbar and hotbar.get_slot then
+            for i = 1, (hotbar.get_size and hotbar.get_size() or 9) do
+                local name, count = hotbar.get_slot(i)
+                if name and listed(wanted, name) then n = n + (count or 0) end
+            end
+        end
+        return n
+    end,
+})
+
+-- what to shoot: real ammo, or in creative mode anything (a free one of the first kind)
+local function acquire(wanted)
+    local item, take = R.find_ammo(wanted)
+    if creative() then return item or wanted[1], function() return true end end
+    return item, take
+end
+
+-- ---- the stack in the hand: wear, and a little state a weapon keeps (loaded crossbow, gun magazine) ----------
+local memory = {}                   -- when the tools API is missing: item name -> key -> value
+local function state_get(slot, item, key)
+    if tools and tools.get_data then local ok, v = pcall(tools.get_data, slot, key); if ok then return v end end
+    return memory[item .. "|" .. key]
+end
+local function state_set(slot, item, key, value)
+    if tools and tools.set_data then local ok = pcall(tools.set_data, slot, key, value); if ok then return end end
+    memory[item .. "|" .. key] = value ~= nil and tostring(value) or nil
+end
+-- uses up some of the weapon's life; true if it broke (and is gone from the hand)
+local function wear_weapon(slot, def, amount)
+    if creative() or not def.durability or def.durability <= 0 or not (tools and tools.wear) then return false end
+    local ok, broke = pcall(tools.wear, slot, amount or def.wear_per_shot or 1)
+    return ok and broke == true
+end
+
+-- ---- registering ------------------------------------------------------------------------------------------------
 function R.register_throwable(item, def)
     def = copy(def)
     if not def.projectile then error("ranged.register_throwable needs a projectile", 2) end
@@ -289,6 +492,7 @@ function R.register_throwable(item, def)
     def.cooldown = def.cooldown or 0.3
     def.consume = def.consume ~= false
     R.throwables[item] = def
+    if def.durability then ensure_tool(item, "thrown", def) end
     if engine.register_item_use then
         engine.register_item_use(item, function(pointed) return R._client_throw(item, pointed) end)
     end
@@ -310,31 +514,62 @@ function R.register_bow(item, def)
     def.damage = def.damage or 6
     def.spread = def.spread or 3
     R.bows[item] = def
+    ensure_tool(item, "bow", def)
     if engine.register_item_release then
         engine.register_item_release(item, function(info) return R._client_release(item, info) end)
     end
 end
 
--- ---- the player's game ------------------------------------------------------------------------
-local function creative() return engine.is_creative and engine.is_creative() end
-
-local function consume_slot(slot, item)
-    if creative() or not (hotbar and hotbar.get_slot and hotbar.set_slot) then return end
-    local name, count = hotbar.get_slot(slot)
-    if name ~= item then return end
-    if (count or 1) > 1 then hotbar.set_slot(slot, item, count - 1) else hotbar.set_slot(slot, "", 0) end
-end
-
-local function find_ammo(list)
-    if not (hotbar and hotbar.get_slot) then return nil end
-    for i = 1, (hotbar.get_size and hotbar.get_size() or 9) do
-        local name, count = hotbar.get_slot(i)
-        if name and name ~= "" and (count or 0) > 0 then
-            for _, a in ipairs(list) do if a == name then return i, name end end
-        end
+-- A crossbow: hold to load it (draw_time), it stays loaded (kept in the item's data, so it survives a slot change and a save),
+-- and the next click fires it. Fields as a bow, plus pellets (multishot-style extra bolts come from enchantments).
+function R.register_crossbow(item, def)
+    def = copy(def)
+    def.ammo = def.ammo or { "arrow" }
+    def.draw_time = def.draw_time or 1.25
+    def.speed = def.speed or 75
+    def.damage = def.damage or 9
+    def.spread = def.spread or 1
+    R.crossbows[item] = def
+    ensure_tool(item, "crossbow", def)
+    if engine.register_item_release then
+        engine.register_item_release(item, function(info) return R._client_load(item, info) end)
+    end
+    if engine.register_item_use then
+        engine.register_item_use(item, function(pointed) return R._client_crossbow_fire(item, pointed) end)
     end
 end
 
+-- A gun: a click shoots (hold to keep shooting with auto = true). The ammo is whatever register_ammo made (a bullet), taken from
+-- any ammo source, or loaded into a magazine first.
+--   ranged.register_gun("mymod:rifle", {
+--       ammo = { "mymod:bullet" }, cooldown = 0.25, auto = false,     -- seconds between shots
+--       speed = 110, damage = 5, spread = 1.2, pellets = 1,           -- a shotgun: pellets = 8, spread = 6
+--       recoil = 1.2,                                                 -- degrees the view kicks up
+--       magazine = 8, reload_time = 1.6,                              -- optional: shots before it must be reloaded (empty = reloads by itself)
+--       durability = 600, wear_per_shot = 1, repair = "iron_ingot",   -- optional: wears out like a tool, and can be enchanted
+--       sound = "mymod:bang", sound_empty = "mymod:click", sound_reload = "mymod:reload",
+--       on_shoot = function(player, shot, ctx) end,
+--   })
+function R.register_gun(item, def)
+    def = copy(def)
+    def.ammo = def.ammo or { "bullet" }
+    def.cooldown = def.cooldown or 0.25
+    def.speed = def.speed or 110
+    def.damage = def.damage or 5
+    def.spread = def.spread or 1.5
+    def.pellets = def.pellets or 1
+    def.reload_time = def.reload_time or 1.5
+    R.guns[item] = def
+    ensure_tool(item, "gun", def)
+    if engine.register_item_use then
+        engine.register_item_use(item, function(pointed) return R._client_gun(item, pointed) end)
+    end
+end
+
+-- every weapon: which kind and its definition
+local function weapon_def(item) return R.bows[item] or R.crossbows[item] or R.guns[item] or R.throwables[item] end
+
+-- ---- the player's game ------------------------------------------------------------------------------------------
 local function look_dir()
     local yaw, pitch = 0, 0
     if engine.get_player_look then yaw, pitch = engine.get_player_look() end
@@ -359,28 +594,148 @@ function R._client_throw(item, pointed)
     local now = clock
     if last_throw[item] and now - last_throw[item] < def.cooldown then return true end
     last_throw[item] = now
-    send_act("throw " .. item)
+    local slot = pointed and pointed.slot
+    local ench = slot and slot_enchants(slot) or {}
+    local wear = 0
+    if def.durability and slot then
+        -- a trident that is thrown keeps its wear and enchantments: they travel with it and come back when it is picked up
+        if wear_weapon(slot, def, 1) then return true end
+        wear = (tools and tools.get_wear and tools.get_wear(slot)) or 0
+    end
+    send_act("throw " .. item .. " " .. ench_text(ench) .. " " .. floor(wear))
     if def.consume and pointed then consume_slot(pointed.slot, item) end
     return true
 end
 
-function R.draw_fraction(bow_item)
-    local def = R.bows[bow_item]
+function R.draw_fraction(weapon_item)
+    local def = R.bows[weapon_item] or R.crossbows[weapon_item]
+    if not def then return 0 end
     local held = engine.get_item_hold and engine.get_item_hold() or 0
-    return def and clamp(held / def.draw_time, 0, 1) or 0
+    local factor = 1
+    if hotbar and hotbar.get_active_slot then factor = ench_factor(slot_enchants(hotbar.get_active_slot()), "draw_time") end
+    return clamp(held / (def.draw_time * factor), 0, 1)
 end
 
 function R._client_release(item, info)
     local def = R.bows[item]
     if not def or info.cancelled then return end
-    local power = clamp(info.held / def.draw_time, 0, 1)
+    local ench = slot_enchants(info.slot)
+    local power = clamp(info.held / (def.draw_time * ench_factor(ench, "draw_time")), 0, 1)
     if power < def.min_power then return end
-    local slot, ammo = find_ammo(def.ammo)
-    if not slot then
-        if creative() then ammo = def.ammo[1] else return end
+    local ammo, take = acquire(def.ammo)
+    if not ammo then R._no_ammo(def); return end
+    send_act(string.format("bow %s %s %.3f %s", item, ammo, power, ench_text(ench)))
+    local keeps = false
+    for name, level in pairs(ench) do
+        local fn = R.enchants[name].keeps_ammo
+        if type(fn) == "function" then local ok, v = pcall(fn, level, ammo); if ok and v then keeps = true end end
     end
-    send_act(string.format("bow %s %s %.3f", item, ammo, power))
-    if slot then consume_slot(slot, ammo) end
+    if not keeps then take() end
+    if info.slot then wear_weapon(info.slot, def) end
+end
+
+function R._no_ammo(def)
+    if def and def.sound_empty then play(def.sound_empty, nil, 0.6, 1) end
+    if hud and hud.show_here then
+        pcall(hud.show_here, "ranged:noammo", { type = "actionbar", text = def and def.no_ammo_text or "Out of ammunition", duration = 1.0, position = "bottom" })
+    end
+end
+
+local function keeps_ammo(ench, ammo)
+    for name, level in pairs(ench) do
+        local fn = R.enchants[name].keeps_ammo
+        if type(fn) == "function" then local ok, v = pcall(fn, level, ammo); if ok and v then return true end end
+    end
+    return false
+end
+
+-- crossbow: let go after a long enough hold = loaded
+function R._client_load(item, info)
+    local def = R.crossbows[item]
+    if not def or info.cancelled or not info.slot then return end
+    if state_get(info.slot, item, "loaded") then return end
+    local ench = slot_enchants(info.slot)
+    if info.held < def.draw_time * ench_factor(ench, "draw_time") then return end
+    local ammo, take = acquire(def.ammo)
+    if not ammo then R._no_ammo(def); return end
+    state_set(info.slot, item, "loaded", ammo)
+    if not keeps_ammo(ench, ammo) then take() else state_set(info.slot, item, "kept", 1) end
+    if def.sound_load then play(def.sound_load, nil, 0.8, 1) end
+end
+-- crossbow: a click fires a loaded one
+function R._client_crossbow_fire(item, pointed)
+    local def = R.crossbows[item]
+    if not def or not pointed or not pointed.slot or pointed.repeat_click then return true end
+    local slot = pointed.slot
+    local ammo = state_get(slot, item, "loaded")
+    if not ammo or ammo == "" then return true end
+    local ench = slot_enchants(slot)
+    state_set(slot, item, "loaded", nil); state_set(slot, item, "kept", nil)
+    send_act(string.format("xbow %s %s %s", item, ammo, ench_text(ench)))
+    wear_weapon(slot, def)
+    return true
+end
+
+-- gun: shooting, the magazine, reloading
+local gun_last, reloading = {}, nil
+local function mag_of(slot, item) return tonumber(state_get(slot, item, "mag")) or 0 end
+
+function R.reload(slot)
+    slot = slot or (hotbar and hotbar.get_active_slot and hotbar.get_active_slot())
+    if not slot then return false end
+    local item = hotbar.get_slot(slot)
+    local def = R.guns[item]
+    if not def or not def.magazine or reloading then return false end
+    if mag_of(slot, item) >= def.magazine then return false end
+    if not creative() and not R.find_ammo(def.ammo) then R._no_ammo(def); return false end
+    local ench = slot_enchants(slot)
+    reloading = { slot = slot, item = item, done = clock + def.reload_time * ench_factor(ench, "reload_time") }
+    if def.sound_reload then play(def.sound_reload, nil, 0.8, 1) end
+    return true
+end
+local function finish_reload()
+    local r = reloading
+    reloading = nil
+    local def = R.guns[r.item]
+    local have = mag_of(r.slot, r.item)
+    local kind = state_get(r.slot, r.item, "mag_ammo")
+    while have < def.magazine do
+        local ammo, take = acquire(def.ammo)
+        if not ammo or (kind and kind ~= ammo) then break end
+        kind = ammo
+        take()
+        have = have + 1
+    end
+    state_set(r.slot, r.item, "mag", have)
+    if kind then state_set(r.slot, r.item, "mag_ammo", kind) end
+end
+
+function R._client_gun(item, pointed)
+    local def = R.guns[item]
+    if not def or not pointed or not pointed.slot then return true end
+    if pointed.repeat_click and not def.auto then return true end
+    if reloading or clock - (gun_last[item] or -9) < def.cooldown then return true end
+    local slot = pointed.slot
+    local ench = slot_enchants(slot)
+    local ammo, take
+    if def.magazine then
+        if mag_of(slot, item) <= 0 then R.reload(slot); return true end
+        ammo = state_get(slot, item, "mag_ammo") or def.ammo[1]
+    else
+        ammo, take = acquire(def.ammo)
+        if not ammo then gun_last[item] = clock; R._no_ammo(def); return true end
+    end
+    gun_last[item] = clock
+    send_act(string.format("gun %s %s %s", item, ammo, ench_text(ench)))
+    if def.magazine then state_set(slot, item, "mag", mag_of(slot, item) - 1)
+    elseif not keeps_ammo(ench, ammo) then take() end
+    wear_weapon(slot, def)
+    if (def.recoil or 0) > 0 and engine.get_player_look and engine.set_player_look then
+        local yaw, pitch = engine.get_player_look()
+        pcall(engine.set_player_look, yaw, clamp(pitch + def.recoil, -89, 89))
+    end
+    if def.magazine and mag_of(slot, item) <= 0 and def.auto_reload ~= false then R.reload(slot) end
+    return true
 end
 
 -- ---- the world: what players' games ask for ------------------------------------------------------
@@ -402,36 +757,92 @@ end
 local bobbers = {}            -- player -> body
 local do_rod
 
--- text: "throw item" | "bow bow ammo power" | "rod item" | "rodcancel"; dir = the look the player's game saw
-function R._act(player, text, dir)
-    local kind, a, b, c = text:match("^(%a+) ?(%S*) ?(%S*) ?(%S*)")
+-- One trigger pull / release / throw: works out the numbers (enchantments change them) and makes the projectiles.
+-- kind: "bow" | "crossbow" | "gun" | "throw".  Returns the first projectile.
+local function fire(player, kind, item, wdef, ammo_item, ammo_def, power, ench, dir, extra)
+    local base_speed, base_damage, base_spread
     if kind == "throw" then
-        local def = R.throwables[a]
-        if def and allowed(player, a, def.cooldown * 0.8) then
-            R.shoot_from_player(def.projectile, player, { speed = def.speed, damage = def.damage, spread = def.spread, dir = dir })
-            play(def.sound, nil, 1, 0.9 + random() * 0.2)
-        end
+        base_speed, base_damage, base_spread = wdef.speed, wdef.damage, wdef.spread or 0
     elseif kind == "bow" then
-        local bow, ammo, power = R.bows[a], R.ammo[b], tonumber(c)
-        if bow and ammo and power then
-            local listed = false
-            for _, n in ipairs(bow.ammo) do if n == b then listed = true end end
-            power = clamp(power, 0, 1)
-            if listed and power >= bow.min_power and allowed(player, a, bow.draw_time * 0.35 * power) then
-                local speed = bow.speed * (0.25 + 0.75 * power) * (ammo.speed or 1)
-                local crit = power >= 0.97
-                local damage = bow.damage * (0.3 + 0.7 * power) * ammo.damage * (crit and 1.3 or 1)
-                local shot = R.shoot_from_player(ammo.projectile, player,
-                    { speed = speed, damage = damage, spread = bow.spread * (1 - power) + 0.3, dir = dir })
-                if shot then
-                    if bow.on_shoot then pcall(bow.on_shoot, player, shot, power) end
-                    play(bow.sound, { shot.pos[1], shot.pos[2], shot.pos[3] }, 0.5 + 0.5 * power, 0.9 + power * 0.3)
-                end
+        base_speed = wdef.speed * (0.25 + 0.75 * power) * (ammo_def.speed or 1)
+        base_damage = wdef.damage * (0.3 + 0.7 * power) * ammo_def.damage * (power >= 0.97 and 1.3 or 1)
+        base_spread = wdef.spread * (1 - power) + 0.3
+    else
+        base_speed = wdef.speed * (ammo_def.speed or 1)
+        base_damage = wdef.damage * ammo_def.damage
+        base_spread = wdef.spread
+    end
+    local ctx = { player = player, weapon = item, kind = kind, ammo = ammo_item, power = power, ench = ench,
+                  speed = base_speed, damage = base_damage, spread = base_spread, pellets = wdef.pellets or 1,
+                  projectile = ammo_def and ammo_def.projectile or wdef.projectile, pierce = 0 }
+    local names = {}
+    for name in pairs(ench) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local e = R.enchants[name]
+        if e.modify then pcall(e.modify, ctx, ench[name]) end
+    end
+    local first
+    local n = clamp(floor(ctx.pellets), 1, 24)
+    for i = 1, n do
+        local shot = R.shoot_from_player(ctx.projectile, player,
+            { speed = ctx.speed, damage = ctx.damage, spread = ctx.spread + (n > 1 and i > 1 and 2 or 0), dir = dir })
+        if shot then
+            shot.data.ench = ench
+            shot.data.weapon = item
+            shot.data.pierce = ctx.pierce
+            if extra and extra.meta then shot.data.pickup_meta = extra.meta end
+            for _, name in ipairs(names) do
+                local e = R.enchants[name]
+                if e.on_shoot then pcall(e.on_shoot, ctx, ench[name], shot) end
             end
+            if wdef.on_shoot then pcall(wdef.on_shoot, player, shot, ctx) end
+            first = first or shot
+        end
+    end
+    if first then
+        play(wdef.sound, { first.pos[1], first.pos[2], first.pos[3] },
+             kind == "bow" and (0.5 + 0.5 * power) or 1, kind == "bow" and (0.9 + power * 0.3) or (0.95 + random() * 0.1))
+    end
+    return first
+end
+
+-- text: "throw item ench wear" | "bow item ammo power ench" | "xbow item ammo ench" | "gun item ammo ench" | "rod item" | "rodcancel"
+-- dir = the look the player's game saw (used only when the world has none for that player)
+function R._act(player, text, dir)
+    local t = {}
+    for w in text:gmatch("%S+") do t[#t + 1] = w end
+    local kind = t[1]
+    if kind == "throw" then
+        local def = R.throwables[t[2]]
+        if def and allowed(player, t[2], def.cooldown * 0.8) then
+            local ench = parse_ench(t[3])
+            local meta
+            if def.durability then
+                local parts = { "wear=" .. clamp(floor(tonumber(t[4]) or 0), 0, 100000) }
+                for name, level in pairs(ench) do parts[#parts + 1] = name .. "=" .. level end
+                meta = table.concat(parts, ",")
+            end
+            local shot = fire(player, "throw", t[2], def, nil, nil, 1, ench, dir, { meta = meta })
+        end
+    elseif kind == "bow" or kind == "xbow" or kind == "gun" then
+        local wdef = (kind == "bow" and R.bows or kind == "xbow" and R.crossbows or R.guns)[t[2]]
+        local ammo_item = t[3]
+        local ammo = ammo_item and R.ammo[ammo_item]
+        if not (wdef and ammo and listed(wdef.ammo, ammo_item)) then return end
+        local ench = parse_ench(kind == "bow" and t[5] or t[4])
+        local power = 1
+        if kind == "bow" then
+            power = clamp(tonumber(t[4]) or 0, 0, 1)
+            if power < wdef.min_power then return end
+        end
+        local cd = kind == "bow" and wdef.draw_time * 0.35 * power or kind == "gun" and wdef.cooldown * 0.8 or 0.2
+        if allowed(player, t[2], cd) then
+            fire(player, kind == "bow" and "bow" or kind == "xbow" and "crossbow" or "gun", t[2], wdef, ammo_item, ammo, power, ench, dir)
         end
     elseif kind == "rod" then
-        local rod = R.rods[a]
-        if rod and allowed(player, a, 0.35) then do_rod(player, a, rod, dir) end
+        local rod = R.rods[t[2]]
+        if rod and allowed(player, t[2], 0.35) then do_rod(player, t[2], rod, dir) end
     elseif kind == "rodcancel" then
         local bob = bobbers[player]
         if bob then physics.body.remove(bob); bobbers[player] = nil end
@@ -639,8 +1050,11 @@ local rod_out = nil           -- the rod item whose line is out (this player's g
 handle_msg = function(text)
     local kind, rest = text:match("^(%a+) ?(.*)$")
     if kind == "give" then
-        local item, count = rest:match("^(%S+) (%d+)$")
-        if item and not creative() and engine.give_item then engine.give_item(item, tonumber(count)) end
+        local item, count, meta = rest:match("^(%S+) (%d+) ?(%S*)$")
+        if item and not creative() and engine.give_item then
+            -- (a stack's data travels in its name: "trident|wear=12,flame=1", see the tools API)
+            engine.give_item((meta and meta ~= "") and (item .. "|" .. meta) or item, tonumber(count))
+        end
     elseif kind == "rod" then
         if rest:sub(1, 3) == "out" then
             local active = hotbar and hotbar.get_active_slot and select(1, hotbar.get_slot(hotbar.get_active_slot()))
@@ -672,7 +1086,7 @@ local function pickups(dt)
         if def and def.pickup and clock - (b.data.stuck_at or 0) >= S.pickup_delay then
             for _, p in ipairs(players) do
                 if (p.x - b.pos[1]) ^ 2 + (p.y + 0.9 - b.pos[2]) ^ 2 + (p.z - b.pos[3]) ^ 2 <= S.pickup_radius ^ 2 then
-                    tell(p.name, "give " .. def.pickup .. " 1")
+                    tell(p.name, "give " .. def.pickup .. " 1" .. ((b.data.pickup_meta and b.data.pickup_meta ~= "") and (" " .. b.data.pickup_meta) or ""))
                     play(def.pickup_sound, { b.pos[1], b.pos[2], b.pos[3] }, 0.6, 1.2)
                     physics.body.remove(b)
                     if def.on_remove then pcall(def.on_remove, b, "picked-up") end
@@ -700,17 +1114,48 @@ if hud and hud.register_type then
 end
 
 local drawing = false
+local status_shown, status_t = false, 0
+
+-- A line of text for the weapon in hand: ammunition, the magazine, reloading, a loaded crossbow
+local function status_text(slot, item)
+    local def = R.guns[item] or R.crossbows[item] or R.bows[item]
+    if not def then return nil end
+    if R.guns[item] then
+        if reloading then return "Reloading..." end
+        if def.magazine then
+            return string.format("%d / %d   (%d spare)", mag_of(slot, item), def.magazine, R.count_ammo(def.ammo))
+        end
+        return "Ammo: " .. R.count_ammo(def.ammo)
+    elseif R.crossbows[item] then
+        local loaded = state_get(slot, item, "loaded")
+        if loaded and loaded ~= "" then return "Loaded" end
+        return "Ammo: " .. R.count_ammo(def.ammo)
+    end
+    return "Ammo: " .. R.count_ammo(def.ammo)
+end
+
 local previous_update = on_update
 function on_update(dt, ...)
     clock = clock + dt
     if authority() then pickups(dt) end
     -- the player's game: a bar while a bow is drawn, the line in when the rod is put away
-    if hotbar and hotbar.get_active_slot and hud and hud.show_here then
-        local active = hotbar.get_slot(hotbar.get_active_slot())
+    if hotbar and hotbar.get_active_slot then
+        local slot = hotbar.get_active_slot()
+        local active = hotbar.get_slot(slot)
         local hold = engine.get_item_hold and engine.get_item_hold() or 0
-        if R.bows[active] and hold > 0.05 then
+        local drawn = R.bows[active] or R.crossbows[active]
+        -- a reload finishes (or is dropped when the gun is put away)
+        if reloading then
+            local cur = hotbar.get_slot(reloading.slot)
+            if cur ~= reloading.item or slot ~= reloading.slot then reloading = nil
+            elseif clock >= reloading.done then finish_reload() end
+        end
+        if not (hud and hud.show_here) then
+            drawn = nil; hold = 0; status_t = 1e9
+        end
+        if drawn and hold > 0.05 and not (R.crossbows[active] and (state_get(slot, active, "loaded") or "") ~= "") then
             local f = R.draw_fraction(active)
-            if f >= R.bows[active].min_power then
+            if f >= (drawn.min_power or 0.05) then
                 if not drawing then
                     hud.show_here("ranged:draw", { type = "ranged_draw", progress = f, position = "center", order = 5 })
                     drawing = true
@@ -720,6 +1165,16 @@ function on_update(dt, ...)
             end
         elseif drawing then
             hud.hide_here("ranged:draw"); drawing = false
+        end
+        -- the ammunition line
+        status_t = status_t - dt
+        if status_t <= 0 then
+            status_t = 0.2
+            local text = (R.status_text ~= false) and status_text(slot, active) or nil
+            if text then
+                if status_shown then hud.update_here("ranged:status", { text = text })
+                else hud.show_here("ranged:status", { type = "text", text = text, position = "bottom_right", order = 6 }); status_shown = true end
+            elseif status_shown then hud.hide_here("ranged:status"); status_shown = false end
         end
         if rod_out and active ~= rod_out then
             rod_out = nil

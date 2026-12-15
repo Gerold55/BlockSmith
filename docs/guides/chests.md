@@ -19,7 +19,17 @@ splitting never loses or shuffles anything.
 Not yet: opening a chest while sneaking-and-holding-a-block to place something against it, an animated lid, chest sounds of their own,
 hoppers/pipes, trapped chests, locking. Sneaking does not stop two chests joining (turn the second one, or leave a gap).
 
-On a **joined multiplayer game** the data lives where the world runs, so chests only open for the host (and in singleplayer). The chat says so.
+## On a server
+
+A chest's slots live in the block's data, which only the world's owner has: singleplayer, the host's game, or the dedicated server (which
+now has `engine.get_block_data` / `set_block_data` too). A player who joined **can open chests like anyone else**: the right-click asks the
+server in a mod message, the server sends the slots, and every move you make is sent back and checked there. Several players can have the
+same chest open: they see each other's moves, and the lid stays open until the last one leaves. If two of you grab the same stack, the
+second move is refused and that player's screen shows what is really in the chest. Breaking a chest closes everybody's screen.
+The server checks the block is a chest, you are within 8 blocks and have it open, the slot exists, the slot held what you say it held,
+the item exists and the stack is at most 64. (What a player's game then does with its own inventory is its own business: inventories live
+in the player's game and are kept by the server only as saved copies ([playerdata.md](playerdata.md)), so a modified client can still invent items for itself.)
+The message list is at the top of `mods/chests/net.lua`. Chest contents dropped when a chest is broken on a dedicated server use `entities.drop_item`.
 
 ## The look
 
@@ -63,10 +73,10 @@ shelves, backpacks (the survival "backpack" slot) can reuse it. There is no pict
 
 ## Tests
 
-`python3 luarun.py mods/chests/tests/chests_test.lua` (or `lua5.4 chests_test.lua` from the tests folder) checks, on a small fake
+`python3 luarun.py mods/chests/tests/chests_test.lua` (or `lua5.4 chests_test.lua` from the tests folder; `chests_net_test.lua` plays the server and two joined players in one Lua state: opening, moves, a second player's view, a stale move, reach, bad items, the lid, a broken chest, the host and a guest at one chest) checks, on a small fake
 world: the nine woods and their recipes, joining in every facing, the choice of left and right, no join for other woods / facings /
 gaps, breaking a half, repairing a half whose partner vanished, the 54-slot mapping of the screen and a modder's own wood.
-The screen drawing itself was checked in the client (software GL) only by looking.
+The screen drawing itself was checked in the client (software GL) only by looking. A dedicated server and a joined client (software GL, localhost) were run for real: the client opened a chest the server held and saw its contents, and slot changes it sent changed the server's chest. Not run: two real clients at once, the lid on the real server, mouse moves in a joined game.
 
 ## The lid
 

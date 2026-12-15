@@ -85,8 +85,8 @@ public:
         return s;
     }
 
-    void submit(const World::ChunkCoord& coord, std::unique_ptr<Snapshot> snap) {
-        { std::lock_guard<std::mutex> l(m_mutex); m_jobs.push_back(Job{coord, std::move(snap)}); ++m_pending; }
+    void submit(const World::ChunkCoord& coord, std::unique_ptr<Snapshot> snap, int lod = 0) {
+        { std::lock_guard<std::mutex> l(m_mutex); m_jobs.push_back(Job{coord, std::move(snap), lod}); ++m_pending; }
         m_wake.notify_one();
     }
     // Finished meshes (main thread collects them and uploads)
@@ -111,7 +111,7 @@ public:
     int threadCount() const { return static_cast<int>(m_threads.size()); }
 
 private:
-    struct Job { World::ChunkCoord coord; std::unique_ptr<Snapshot> snap; };
+    struct Job { World::ChunkCoord coord; std::unique_ptr<Snapshot> snap; int lod = 0; };
 
     void loop() {
         for (;;) {
@@ -125,7 +125,7 @@ private:
                 ++m_running;
             }
             auto mesh = std::make_unique<ChunkMesh>();
-            mesh->generateMeshData(*job.snap->cell[4], true);
+            mesh->generateMeshData(*job.snap->cell[4], true, job.lod);
             job.snap.reset();
             {
                 std::lock_guard<std::mutex> l(m_mutex);

@@ -42,6 +42,11 @@ struct Worn {
 inline Worn& local() { static Worn w; return w; }
 
 inline bool validSlot(const std::string& s) {
+    if (s.compare(0, 4, "acc.") == 0) {                                   // an accessory slot (Accessories.h): acc.<letters, digits, _ or ->
+        if (s.size() < 5 || s.size() > 28) return false;
+        for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
+        return true;
+    }
     return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
 }
 inline bool validTexture(const std::string& t) {

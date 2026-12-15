@@ -3,6 +3,7 @@
 local C = creatures
 if not (entities and entities.register) then return end
 local random = math.random
+C.GRAZE_TIME = 4.0   -- seconds: the length of every "graze" animation (models/*.animation.json)
 
 -- Grazers: wander, stop to eat, run when hit.
 local function grazer(p)
@@ -21,16 +22,19 @@ local function grazer(p)
                 self:set_animation(p.has_run and "run" or "walk", p.has_run and 1 or 1.8)
                 return
             end
-            if self.graze > 0 then
+            if self.graze > 0 then                                   -- head down on the grass (the animation is C.GRAZE_TIME long)
                 self.graze = self.graze - dt
                 self:set_animation("graze")
+                if self.graze <= 0 and p.eats_grass then C.eat_ground(self) end
                 return
             end
+            if C.give_way(self, dt, p.speed or 1) then self:set_animation("idle"); return end
             self.timer = self.timer - dt
             if self.timer <= 0 and self:path_state() ~= "following" then
                 self.timer = random(3, 8)
                 local r = random()
-                if r < (p.graze_chance or 0.3) then self:stop(); self.graze = 3
+                -- it only lowers its head where there is grass to eat
+                if r < (p.graze_chance or 0.3) and C.on_grass(self) then self:stop(); self.graze = C.GRAZE_TIME
                 elseif r < 0.75 then self:wander(10, p.speed or 1) end
             end
             self:set_animation(self:path_state() == "following" and "walk" or "idle")
@@ -139,6 +143,7 @@ entities.register("creatures:polar_bear", {
                 return
             end
         end
+        if C.give_way(self, dt, 1) then self:set_animation("idle"); return end
         self.timer = self.timer - dt
         if self.timer <= 0 and self:path_state() ~= "following" then
             self.timer = random(4, 10)
@@ -161,4 +166,4 @@ if entities.register_spawn then
     end
     entities.register_spawn({ name = "creatures:polar_bear", on = { "snow_block", "snowy_grass", "snow", "ice" }, min_light = 6, sky = true, chance = 0.05, group = { 1, 2 }, max_nearby = 3 })
 end
-creatures.zoo_land = { "creatures:pig", "creatures:cow", "creatures:cow_brown", "creatures:golden_cow", "creatures:horse_chestnut", "creatures:horse_white", "creatures:polar_bear" }
+creatures.zoo_land = { "creatures:pig", "creatures:cow", "creatures:cow_brown", "creatures:golden_cow", "creatures:horse_chestnut", "creatures:horse_white", "creatures:polar_bear", "creatures:chicken", "creatures:wolf" }

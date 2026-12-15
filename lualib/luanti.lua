@@ -271,6 +271,24 @@ end
 function core.register_on_craft(fn)
     events.on("item_crafted", function(e) fn({ name = e.item, count = e.count }, player(e.player) or core.make_player(e.player or ""), {}, nil) end)
 end
+-- player health (events player_hpchange / player_died / player_respawned: they run where the survival screens run)
+local function hp_reason(text)
+    text = tostring(text or "")
+    local t = "set_hp"
+    if text:find("fell") then t = "fall" elseif text:find("drown") then t = "drown"
+    elseif text:find("lava") or text:find("fire") or text:find("burn") then t = "node_damage" end
+    return { type = t, text = text }
+end
+function core.register_on_dieplayer(fn)
+    events.on("player_died", function(e) fn(player(e.player) or core.make_player(e.player or ""), hp_reason(e.reason)) end)
+end
+function core.register_on_respawnplayer(fn)       -- (a true result would mean "I placed them": here the engine always respawns them as well)
+    events.on("player_respawned", function(e) fn(player(e.player) or core.make_player(e.player or "")) end)
+end
+function core.register_on_player_hpchange(fn, modifier)
+    if modifier then core.log("warning", "luanti compat: register_on_player_hpchange(fn, true) cannot change the damage here; it is called as a notification") end
+    events.on("player_hpchange", function(e) fn(player(e.player) or core.make_player(e.player or ""), e.change, hp_reason(e.reason)) end)
+end
 function core.register_on_shutdown(fn) events.on("server_stop", function() fn() end) end
 
 function core.register_chatcommand(name, def)
@@ -444,13 +462,13 @@ function core.supported() local out = {}; for k in pairs(core) do out[#out + 1] 
 -- so an old mod keeps loading. The audit (docs/guides/luanti_compat.md) lists them.
 local warned = {}
 local function noop(name) return function() if not warned[name] then warned[name] = true; core.log("warning", "luanti compat: core." .. name .. " is not supported (ignored)") end end end
-for _, n in ipairs({ "register_on_dieplayer", "register_on_respawnplayer", "register_on_punchnode",
+for _, n in ipairs({ "register_on_punchnode",
         "register_on_punchplayer", "register_on_player_receive_fields", "register_on_generated", "register_decoration",
         "register_ore", "register_biome", "register_privilege", "register_on_newplayer", "register_on_item_eat",
         "register_on_cheat", "set_timeofday", "register_playerevent", "create_detached_inventory", "show_formspec",
         "register_on_mods_loaded", "register_biome", "set_node_light", "sound_play", "add_particle", "add_particlespawner",
         "register_on_protection_violation", "register_on_priv_grant", "register_on_authplayer", "register_authentication_handler",
-        "register_allow_player_inventory_action", "register_on_player_inventory_action", "register_on_player_hpchange",
+        "register_allow_player_inventory_action", "register_on_player_inventory_action",
         "register_on_modchannel_message", "register_node_on_dig", "override_chatcommand", "unregister_chatcommand" }) do
     core[n] = core[n] or noop(n)
 end

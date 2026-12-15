@@ -213,7 +213,8 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     std::string modelPath, itemModelPath;
     std::vector<std::string> modelByMeta;
     std::vector<std::string> connectsTo;
-    std::string joinsLabel, connectModel, connectModels_[6], centerModels_[16];
+    std::string joinsLabel, connectModel, connectModels_[6], centerModels_[16], connectStepModel;
+    bool connectSteps = false, updateDiagonals = false;
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
         {   // item_model: the same forms as model
@@ -252,6 +253,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             return "";
         };
         connectModel = modelForm(props["connect_model"]);
+        connectSteps = props.get_or("connect_steps", false);
+        updateDiagonals = props.get_or("update_diagonals", false);
+        connectStepModel = modelForm(props["connect_step_model"]);
         sol::object cms = props["connect_models"];
         if (cms.is<sol::table>()) {
             static const char* kSide[6] = { "north", "east", "south", "west", "up", "down" };
@@ -314,10 +318,17 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             }
         }
     }
+    // animation = { interpolate = true }: fade from one frame into the next (Minecraft's "interpolate")
+    bool animBlend = false;
+    if (propsTable && animFrameTime != 0.0f) {
+        sol::object a = (*propsTable)["animation"];
+        if (a.is<sol::table>()) animBlend = a.as<sol::table>().get_or("interpolate", false);
+    }
     const auto loadTextureToLayer = [&](const std::string& file) {
         if (animFrameTime == 0.0f || file.empty()) return loadPicture(file);
         std::string marked = file + "\x1f" "anim=" + std::to_string(animFrameTime);
         if (!animOrder.empty()) marked += "\x1f" "order=" + animOrder;
+        if (animBlend) marked += "\x1f" "blend";
         return loadPicture(marked);
     };
     if (r > 1.0f || g > 1.0f || b > 1.0f) {
@@ -354,6 +365,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     block.modelPath = modelPath;
     block.modelByMeta = modelByMeta;
     block.connectsTo = connectsTo; block.joins = joinsLabel; block.connectModel = connectModel;
+    block.updateDiagonals = updateDiagonals; block.connectSteps = connectSteps; block.connectStepModel = connectStepModel;
     for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
     for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
     block.itemModelPath = itemModelPath;
@@ -366,6 +378,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.isTransparent = props.get_or("transparent", hasModel);
         block.isCutout      = props.get_or("cutout", false);
         block.blendModel    = props.get_or("blend", false);
+        block.cullModel     = props.get_or("cull", false);
         block.isWalkable    = props.get_or("walkable", (name != "air" && name != "water" && name != "flowing_water" && name != "short_grass" && name != "flower_red"));
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
         {

@@ -92,3 +92,77 @@ end
 
 -- Item pickups for drops: entities' `drops` lists use names that must exist, so only list items this mod made
 function C.drop(item, n, x, y, z) if entities.drop_item then entities.drop_item(item, n, x, y, z) end end
+
+-- ---------------------------------------------------------------------------
+-- Living together: mobs give way to each other and walk round, instead of shoving
+-- ---------------------------------------------------------------------------
+-- (The engine also pushes overlapping bodies apart - entity.solid - but that is the last resort. These helpers make a
+-- walking mob see a body in its way early and either wait a moment or step round it, like Minecraft's path finding does.)
+
+-- Is something at (ox, oz) in the way of a mob at (x, z) walking along the unit vector (dx, dz)?
+-- Returns how far ahead it is and how far to the left (+) or right (-) of the path, or nil when it is behind us.
+function C.in_the_way(x, z, dx, dz, ox, oz, reach, half_width)
+    local rx, rz = ox - x, oz - z
+    local ahead = rx * dx + rz * dz
+    local side = rx * (-dz) + rz * dx
+    if ahead > 0.05 and ahead < (reach or 2.0) and math.abs(side) < (half_width or 1.1) then return ahead, side end
+    return nil
+end
+
+-- Call it every step of a mob that walks about. Returns true while the mob is waiting for another to pass (the caller
+-- should do nothing else that step except an idle animation).
+--   self.yield_t   seconds left to wait        speed   the mob's walking speed (for the detour)
+function C.give_way(self, dt, speed)
+    if (self.yield_t or 0) > 0 then
+        self.yield_t = self.yield_t - dt
+        if self.yield_t <= 0 then self.timer = 0 end           -- done waiting: choose a new errand
+        return true
+    end
+    self.look_t = (self.look_t or random() * 0.3) - dt
+    if self.look_t > 0 then return false end
+    self.look_t = 0.2 + random() * 0.1                          -- look around 4-5 times a second, not every step
+    if self:path_state() ~= "following" then return false end
+    local vx, _, vz = self:get_velocity()
+    local sp = sqrt(vx * vx + vz * vz)
+    if sp < 0.1 then return false end
+    local x, y, z = self:get_pos()
+    local dx, dz = vx / sp, vz / sp
+    for _, o in ipairs(entities.in_radius(x, y, z, 2.4)) do
+        local d = entities._defs and entities._defs[o.name]
+        if o.id ~= self.id and not (d and d.gravity == false) then   -- (fish and birds are in other layers)
+            local ox, oy, oz = o:get_pos()
+            if ox and math.abs(oy - y) < 1.3 then
+                local ahead, side = C.in_the_way(x, z, dx, dz, ox, oz, 2.0, 1.1)
+                if ahead then
+                    local ovx, _, ovz = o:get_velocity()
+                    local moving = sqrt(ovx * ovx + ovz * ovz) > 0.15
+                    if moving and self.id > o.id then           -- both walking: the one with the bigger id waits, the other goes first
+                        self:stop(); self.yield_t = 0.5 + random() * 0.9
+                        return true
+                    end
+                    -- the other one stands still (or goes first): walk round it, to the side away from it
+                    local ax, az = dz, -dx                       -- right of the path
+                    if side < 0 then ax, az = -dz, dx end
+                    self:go_to(x + dx * 2.6 + ax * 2.2, y, z + dz * 2.6 + az * 2.2, speed or 1)
+                    self.look_t = 0.6
+                    return false
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Is the mob standing on grass (so it can eat)?
+function C.on_grass(self)
+    local x, y, z = self:get_pos()
+    return C.block(x, y - 0.5, z) == "grass"
+end
+
+-- A grazer finished its meal: the grass it stood on is eaten (sheep only; creatures.eat_grass.<kind> = true to add more)
+creatures.eat_grass = creatures.eat_grass or { sheep = true }
+function C.eat_ground(self)
+    local x, y, z = self:get_pos()
+    local fx, fy, fz = floor(x), floor(y - 0.5), floor(z)
+    if C.block(fx, fy, fz) == "grass" and engine.set_block then engine.set_block(fx, fy, fz, "dirt") end
+end

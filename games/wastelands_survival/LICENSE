@@ -1,0 +1,16 @@
+Craft & Ruin
+Copyright (c) 2026 Gerold55. ALL RIGHTS RESERVED.
+
+This folder (games/craft_and_ruin/) - every script, block, item, creature, texture, model, sound, piece of music, menu,
+panorama, text, map-generation setting and design in it - is proprietary. No license is granted.
+
+You may NOT, without the author's prior written permission:
+  * copy, redistribute, publish or host it, in whole or in part, modified or not;
+  * sell it or include it in anything you sell;
+  * make derivative works from it (including mods that include its files, or "total conversions" built from its assets);
+  * use its name, logo or assets in another game or product.
+
+The BlockSmith engine that runs it is a separate work under the LGPL (see ../../LICENSE and ../../COPYING.LESSER). Writing your
+own game or mod for the engine does not need anything from this folder.
+
+Third-party material used here keeps its own license; where that license requires it, the notice is in THIRD_PARTY.md.

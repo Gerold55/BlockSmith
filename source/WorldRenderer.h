@@ -73,6 +73,15 @@ private:
         float fade;
     };
 
+    // Distant Detail (Settings > Video): 1 (2 outdoors) for a chunk far enough from the player to be meshed with fewer vertices, else 0.
+    // Chunks switch at g_PerfLodStart chunks away (8; PerfGovernor.h lowers it when frames run long) with a one chunk gap, so one
+    // standing on the line is not re-meshed back and forth.
+    int lodFor(const ChunkCoord& c, const ChunkCoord& player, int renderDistance, int currentLod) const;
+    void retargetLod(const World& world, const glm::vec3& playerPos);
+    ChunkCoord m_lodPlayer{1 << 30, 1 << 30};      // the chunk the player was in at the last retarget
+    int m_lodRD = -1; bool m_lodOn = true;         // ... and the settings it used
+    int m_lodStart = 8;
+    bool m_outdoors = true;                        // the player has sky overhead (far chunks then also drop their cave faces: lod 2)
     void rebuildMeshes(const World& world, const glm::vec3& playerPos);
     void rebuildMeshesAsync(const World& world, const glm::vec3& playerPos);
     void uploadMeshes();

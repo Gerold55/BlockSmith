@@ -274,7 +274,7 @@ public:
             if (!id) return sol::make_object(L, sol::lua_nil);
             self->activate(id, data);
             if (!mgr->get(id)) return sol::make_object(L, sol::lua_nil);   // on_spawn removed it
-            self->fireHook("on_entity_spawned", id, name, x, y, z);
+            self->fireHook("on_entity_spawned", id, name, x, y, z, std::string("spawn"));
             return sol::make_object(L, id);
         };
         E["_remove"] = [mgr](uint32_t id) { mgr->remove(id); };
@@ -626,6 +626,7 @@ private:
                                            m_host.spawningEnabled ? m_host.spawningEnabled() : true,
                                            m_host.skyVisible)) {
             activate(id, sol::lua_nil);
+            announceSpawn(id, "natural");
         }
         forgetRemoved();
     }
@@ -756,7 +757,13 @@ public:
             if (!e) continue;
             sol::state_view L(*m_lua);
             activate(id, e->saved.empty() ? sol::object(sol::lua_nil) : sol::make_object(L, e->saved));
+            announceSpawn(id, "loaded");
         }
+    }
+    // event entity_spawned for a mob the world made on its own ("natural") or brought back from a save ("loaded"); entities.spawn says "spawn"
+    void announceSpawn(uint32_t id, const char* reason) {
+        const Entity* e = m_host.manager->get(id);
+        if (e) fireHook("on_entity_spawned", id, e->type, e->pos.x, e->pos.y, e->pos.z, std::string(reason));
     }
 
     // Saving: on_save(self) -> text kept with the world

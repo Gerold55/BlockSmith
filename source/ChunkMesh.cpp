@@ -507,7 +507,9 @@ ChunkMesh::~ChunkMesh() {
     chunkarena::releaseSlot(batchSlot);
 }
 
-void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
+void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) {
+    const bool smoothOn = smoothLighting && lod == 0;
+    const bool aoOn = ambientOcclusion && lod == 0;
     cpuOpaqueVertices.clear();
     cpuTransparentVertices.clear();
     cpuLiquidVertices.clear();
@@ -530,10 +532,13 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
         const uint16_t l = data.getLight(x, y, z);
         const light::BlockLight& own = light::blockLight(data.getLocalBlock(x, y, z));
         for (int i = 0; i < count; ++i) {
+            // A block that gives off light is lit by itself, in white: its picture shows as drawn (lava is not tinted orange twice;
+            // the colour of its light still goes out to the neighbours through the light map)
+            const float glow = std::max(own.emit[0], std::max(own.emit[1], own.emit[2])) / 15.0f;
             setLight(verts[i], light::sky(l) / 15.0f,
-                     std::max(light::red(l), (int)own.emit[0]) / 15.0f,
-                     std::max(light::green(l), (int)own.emit[1]) / 15.0f,
-                     std::max(light::blue(l), (int)own.emit[2]) / 15.0f);
+                     std::max(light::red(l) / 15.0f, glow),
+                     std::max(light::green(l) / 15.0f, glow),
+                     std::max(light::blue(l) / 15.0f, glow));
         }
     };
     // Cube faces: each corner averages the light of the (up to) 4 cells in front of the face
@@ -568,17 +573,18 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
                 ++n;
             };
             add(base);
-            if (smoothLighting && !frontSolid) {
+            if (smoothOn && !frontSolid) {
                 if (!s1) add(c1);
                 if (!s2) add(c2);
                 if (!sc && !(s1 && s2)) add(cc);
             }
             const float k = 1.0f / (15.0f * static_cast<float>(n));
+            const float glow = std::max(own.emit[0], std::max(own.emit[1], own.emit[2])) / 15.0f;   // self-lit in white (see lightCell)
             setLight(v, sum[0] * k,
-                     std::max(sum[1] * k, own.emit[0] / 15.0f),
-                     std::max(sum[2] * k, own.emit[1] / 15.0f),
-                     std::max(sum[3] * k, own.emit[2] / 15.0f));
-            if (ambientOcclusion && !frontSolid) {
+                     std::max(sum[1] * k, glow),
+                     std::max(sum[2] * k, glow),
+                     std::max(sum[3] * k, glow));
+            if (aoOn && !frontSolid) {
                 const int level = (s1 && s2) ? 0 : 3 - (int(s1) + int(s2) + int(sc));
                 v.faceShading *= kAoLevels[level];
             }
@@ -609,6 +615,11 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
             verts[i].tintR = r * k;
             verts[i].tintG = g * k;
             verts[i].tintB = b * k;
+        }
+        if (lod > 0) {                // distant detail: one colour for the whole face (the average), so the faces can be merged
+            float r = 0, g = 0, b = 0;
+            for (int i = 0; i < count; ++i) { r += verts[i].tintR; g += verts[i].tintG; b += verts[i].tintB; }
+            for (int i = 0; i < count; ++i) { verts[i].tintR = r / count; verts[i].tintG = g / count; verts[i].tintB = b / count; }
         }
     };
 
@@ -1207,6 +1218,9 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
                     continue;
                 }
             }
+            // Distant detail, player outdoors (lod 2): a solid face that only looks into air with no sky light (a cave, the
+            // inside of a roofed room) can't be seen from out here, so it is not built. Open air at the chunk's edge counts as sky.
+            if (lod >= 2 && !renderingWater && !renderProp.isTransparent && light::sky(data.getLight(nx, ny, nz)) == 0) continue;
 
             // A face with no texture of its own uses the top's (or any face that has one),
             // e.g. water whose game only gave it a top texture: its sides show in holes
@@ -1352,7 +1366,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker) {
                     if (!waterlogged) continue;          // (waterlogged: its water below)
                 }
                 if (isPlantLike(prop)) {
-                    emitPlant(x, y, z, prop);
+                    if (lod > 0 && !waterlogged) continue;   // distant detail: grass tufts and flowers are too small to see from here
+                    if (lod == 0 || waterlogged) emitPlant(x, y, z, prop);
                     if (!waterlogged) continue;
                 }
 

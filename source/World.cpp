@@ -46,6 +46,7 @@ constexpr uint32_t kTerrainMagic = 0x52524554;  // "TERR"
 // then back: u8 r g b, u8 glowing, u8 lines, { u16 length, bytes }. Before the colours.
 constexpr uint32_t kTextMagic    = 0x54584554;  // "TEXT"
 constexpr uint32_t kDataMagic    = 0x54414442;  // "BDAT" (block data)
+constexpr uint32_t kTicksMagic   = 0x4B434954;  // "TICK" (scheduled block ticks: BlockUpdates.h)
 constexpr int      kChunkCells   = CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH;
 
 // Neighbor slots match ChunkData::neighbors:
@@ -467,6 +468,7 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     }
     ChunkData& added = *chunk;
     chunks[ChunkCoord{cx, cz}] = std::move(chunk);
+    if (fromDisk && onChunkLoaded) onChunkLoaded(cx, cz, added);    // BlockUpdates takes the ticks that were saved in it
     linkChunk(cx, cz);
     lightChunkAdded(added);
     repairMultiparts(added);
@@ -530,6 +532,7 @@ void World::unloadDistantChunks() {
         const int cz = it->first.second;
 
         if (!wanted(it->first)) {
+            if (onChunkUnloading) onChunkUnloading(cx, cz);       // BlockUpdates: a chunk with ticks is always written (their time moved on)
             // Keep player changes: write the chunk out before throwing it away
             if (m_modified.count(it->first)) {
                 if (!saveChunkToDisk(it->first, *it->second)) {
@@ -540,6 +543,7 @@ void World::unloadDistantChunks() {
                 m_modified.erase(it->first);
             }
 
+            if (onChunkUnload) onChunkUnload(cx, cz);             // its scheduled ticks were saved with it
             unlinkChunk(cx, cz);                 // clear neighbor pointers before destroying
             if (m_light) m_light->forget(it->second.get());   // the light engine holds chunk pointers
             m_dirty.erase(it->first);
@@ -708,6 +712,7 @@ void World::reset() {
 
 int World::saveAll() {
     if (m_saveDir.empty()) return 0;
+    if (onBeforeSaveAll) onBeforeSaveAll();
 
     int written = 0;
     for (auto it = m_modified.begin(); it != m_modified.end();) {
@@ -896,6 +901,24 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
         }
     }
 
+    // Scheduled ticks that wait in this chunk (they travel with it, also when the chunk file is copied): u16 count, then per tick
+    // u8 x, u8 z, u16 y, u32 remaining ticks, i16 priority, u8 name length, name
+    if (withData && !chunk.pendingTicks.empty()) {
+        put32(out, kTicksMagic);
+        const size_t n = std::min<size_t>(chunk.pendingTicks.size(), 0xFFFF);
+        put16(out, static_cast<uint16_t>(n));
+        for (size_t i = 0; i < n; ++i) {
+            const auto& t = chunk.pendingTicks[i];
+            out.push_back(static_cast<uint8_t>(t.x)); out.push_back(static_cast<uint8_t>(t.z));
+            put16(out, static_cast<uint16_t>(t.y));
+            put32(out, t.remaining);
+            put16(out, static_cast<uint16_t>(static_cast<int16_t>(std::max(-32768, std::min(32767, t.priority)))));
+            const size_t len = std::min<size_t>(t.block.size(), 255);
+            out.push_back(static_cast<uint8_t>(len));
+            out.insert(out.end(), t.block.begin(), t.block.begin() + static_cast<std::ptrdiff_t>(len));
+        }
+    }
+
     // Biome colours (if this chunk has them)
     bool anyTint = false;
     for (int c = 0; c < ChunkData::kTintChannels; ++c) anyTint = anyTint || chunk.hasTint(c);
@@ -919,6 +942,7 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
 
 bool World::saveChunkToDisk(const ChunkCoord& c, const ChunkData& chunk) const {
     if (m_saveDir.empty()) return false;
+    if (onChunkSave) onChunkSave(c.first, c.second, chunk);        // BlockUpdates fills chunk.pendingTicks
     const std::vector<uint8_t> out = encodeChunk(chunk);
 
     // Write to a temp file, then swap it in, so a crash mid-write can't corrupt the save
@@ -1130,6 +1154,26 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
             if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT && !bd.empty()) chunk.setData(x, y, z, bd);
         }
         if (!ok) p = d.size();
+    }
+    // Scheduled ticks, if saved (a damaged section just ends it)
+    if (cell == kChunkCells && p + 6 <= d.size() && get32(d, p) == kTicksMagic) {
+        p += 4;
+        const uint16_t count = get16(d, p);
+        p += 2;
+        for (uint16_t i = 0; i < count; ++i) {
+            if (p + 11 > d.size()) { p = d.size(); break; }
+            ChunkData::PendingTick t;
+            t.x = d[p]; t.z = d[p + 1];
+            t.y = get16(d, p + 2);
+            t.remaining = get32(d, p + 4);
+            t.priority = static_cast<int16_t>(get16(d, p + 8));
+            const size_t len = d[p + 10];
+            p += 11;
+            if (p + len > d.size()) { p = d.size(); break; }
+            t.block.assign(reinterpret_cast<const char*>(d.data() + p), len);
+            p += len;
+            if (t.x < CHUNK_WIDTH && t.z < CHUNK_WIDTH && t.y < CHUNK_HEIGHT) chunk.pendingTicks.push_back(std::move(t));
+        }
     }
     // Biome colours, if saved
     if (cell == kChunkCells && p + 4 <= d.size() && get32(d, p) == kTintMagic) {

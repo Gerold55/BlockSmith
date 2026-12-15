@@ -1727,6 +1727,7 @@ void registerEngineLua(EngineLuaCtx& c) {
         };
         g_ServerApi.addFunctions(engineTable);
         equip::install(engineTable);
+        accessory::install(engineTable);
         equip::loader() = [](const std::string& name) -> GLuint {      // a worn picture, found like any texture of the mods
             const std::string file = findTextureFile(name);
             if (file.empty()) return 0;
@@ -2792,6 +2793,12 @@ void registerEngineLua(EngineLuaCtx& c) {
                     if (sid == "leaves") {
                         names = { "Fast", "Fancy" };
                         note = "Fast: leaves are drawn without the faces inside the tree. Far fewer triangles, nearly the same look";
+                    } else if (sid == "auto_performance") {
+                        names = { "Off", "On" };
+                        note = "Keeps about 60 fps on any computer: if frames run long the game draws less far away (and more detail comes back when it can)";
+                    } else if (sid == "distant_detail") {
+                        names = { "Off", "On" };
+                        note = "Chunks far from you are drawn with fewer vertices: flat lighting, no tiny plants. Faster on big view distances, almost the same look";
                     } else if (sid == "connected_glass") {
                         names = { "Off", "On" };
                         note = "Glass blocks join up: the frame is drawn only around the edge of a whole wall, window or dome, not around every block";
@@ -2937,6 +2944,11 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_Clouds) { g_Clouds->setWeather("clear", 0.0f); g_Clouds->clearLooks(); g_Clouds->setShape(CloudShape{}, true); }   // (looks are registered by Lua again as the mods load)
         };
         engineTable["quit_to_menu"] = [window, &lua, resetSkyForNextWorld]() {
+            // While playing: hold the quit back one frame so the world's thumbnail can be taken (main.cpp)
+            if (g_CurrentGameState == GameState::PLAYING && !g_ThumbQuitDone && g_ThumbQuit == 0 && !g_ActiveWorldName.empty()) {
+                g_ThumbQuit = 1; g_ThumbQuitIsClose = false; g_ThumbQuitWaited = 0;
+                return;
+            }
             resetSkyForNextWorld();
             g_SettingsInGame = false;
             g_HudHidden = false;   // (F1 is for the world you were in: the next one shows the HUD)

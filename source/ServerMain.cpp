@@ -45,6 +45,7 @@
 #include "LuaSandbox.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
+#include "BlockDataLua.h"
 #include "BlockModifiers.h"
 #include "Light.h"
 #include "RemoteLua.h"
@@ -1271,6 +1272,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         };
         ctx.api.addFunctions(engine);             // players: get_online_players, kick_player...
         // block text (signs): get / set where the world runs; the server has no player of its own
+        blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h: chests' slots live here
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
     } else {

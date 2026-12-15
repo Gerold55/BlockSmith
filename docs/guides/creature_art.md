@@ -31,3 +31,20 @@ a pitch and a speed (`self.hy`, `self.pt`, `self.sp`) and eases them:
 | dolphin | follows a nearby player through the same steering (boosted speed); a leap tilts with its arc |
 
 Mods using `creatures.swimmer{ ... }` (the reef) get this for free; the old options still work.
+
+
+## Eating, giving way, chickens and wolves (Dec 2026)
+
+**Bone rotation.** In an entity animation, rotation about x is *positive = nose/head UP, negative = DOWN*. A graze keyframe
+that bows the head is therefore a negative rotation (cow/sheep -70 degrees plus a small forward/down position shift).
+
+**Grazing** (`creatures.GRAZE_TIME`, default 4 s): a grazer only lowers its head where `creatures.on_grass(self)` is true; at
+the end `creatures.eat_ground(self)` turns the grass under it to dirt when `creatures.eat_grass[kind]` is set (sheep only by default).
+
+**Giving way** (`creatures.give_way(self, dt, speed)` in `lib.lua`): call it each step of a walking mob. It returns true while the mob
+waits; otherwise it may start a detour. Rules: head-on, the higher entity id waits 0.5-1.4 s; a mob that stands still is walked round.
+Entities whose definition has `gravity = false` (fish, birds) are ignored. Test: `lua tests/creatures_giveway_test.lua`.
+
+**Chicken** (`chicken.lua`): `peck`, `walk`, `idle`, `flap` animations; eggs every 300-600 s (`creatures.chicken_egg_every = { min, max }`).
+**Wolf** (`wolf.lua`): wild `creatures:wolf`, tamed `creatures:wolf_tame` (owner name is saved); `creatures.wolves_hunt = false` stops sheep hunting.
+Models and textures come from `python3 tools/gen_creatures.py [chicken wolf horse parrot butterfly icons]`.

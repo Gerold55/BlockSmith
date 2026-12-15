@@ -37,11 +37,13 @@ local function tops(top, side) return { north = { texture = side }, east = { tex
 for L = 0, 15 do
     model("copperflow_dustdot_" .. L, { ["0"] = "copperflow_dust_" .. L }, { box({ 5.5, 0, 5.5 }, { 10.5, 0.5, 10.5 }, all("#0")) })
     model("copperflow_dustarm_" .. L, { ["0"] = "copperflow_dust_" .. L }, { box({ 6.5, 0, 0 }, { 9.5, 0.5, 5.5 }, all("#0")) })
+    model("copperflow_dustrise_" .. L, { ["0"] = "copperflow_dust_" .. L }, { box({ 6.5, 0, 0 }, { 9.5, 16, 0.5 }, all("#0")) })   -- climbs the wall of the step
 end
 for sv = 0, 30 do
     local tex = "copperflow_conduit_" .. ((sv + 1) // 2)
     model("copperflow_conduitdot_" .. sv, { ["0"] = tex }, { box({ 5, 0, 5 }, { 11, 2, 11 }, all("#0")) })
     model("copperflow_conduitarm_" .. sv, { ["0"] = tex }, { box({ 5.5, 0, 0 }, { 10.5, 2, 5 }, all("#0")) })
+    model("copperflow_conduitrise_" .. sv, { ["0"] = tex }, { box({ 5.5, 0, 0 }, { 10.5, 16, 1 }, all("#0")) })
 end
 for _, m in ipairs({ "c", "s" }) do
     for _, lvl in ipairs({ "0", "1" }) do
@@ -116,7 +118,7 @@ local function callbacks(extra)
         on_state_change    = function(pos, info) core.on_change(pos.x, pos.y, pos.z, info) end,
         on_scheduled_tick  = function(pos) core.on_tick(pos.x, pos.y, pos.z) end,
         on_construct       = function(pos) core.on_change(pos.x, pos.y, pos.z, nil) end,
-        on_rightclick      = function(pos) return core.on_use(pos.x, pos.y, pos.z) end,
+        on_rightclick      = function(pos, node, who, item) return core.on_use(pos.x, pos.y, pos.z, item and item.name ~= "" and item.name or nil, who) end,
     }
     for k, v in pairs(extra or {}) do t[k] = v end
     return t
@@ -164,8 +166,11 @@ local function cube(name, tex, extra, base)
 end
 
 -- every part wire can attach to carries the label "copperflow_wire"; dust and conduit list that label in connects_to
-local function wire_piece(p, arm) p.joins = "copperflow_wire"; p.connect_model = arm; p.connects_to = { "copperflow_wire" }; return p end
-for L = 0, 15 do reg("copperflow:dust_" .. L, "copperflow_dustdot_" .. L, wire_piece(flat(), "copperflow_dustarm_" .. L), L > 0 and "copperflow:dust_0" or nil) end
+-- connect_steps + update_diagonals: the wire also joins a piece one step up or down on a side (like redstone on a stair). The engine draws
+-- the arm, plus `rise` (the climbing piece on the wall) for an upward step, and tells the wire when a piece on a step changes.
+local function wire_piece(p, arm, rise) p.joins = "copperflow_wire"; p.connect_model = arm; p.connects_to = { "copperflow_wire" }
+    p.connect_steps = true; p.update_diagonals = true; p.connect_step_model = rise; return p end
+for L = 0, 15 do reg("copperflow:dust_" .. L, "copperflow_dustdot_" .. L, wire_piece(flat(), "copperflow_dustarm_" .. L, "copperflow_dustrise_" .. L), L > 0 and "copperflow:dust_0" or nil) end
 for _, st in ipairs({ "off", "on" }) do
     local on = st == "on"
     reg("copperflow:switch_" .. st, "copperflow_switch_" .. st, flat(), on and "copperflow:switch_off" or nil)
@@ -194,7 +199,7 @@ for _, st in ipairs({ "off", "on" }) do
     end
 end
 cube("copperflow:charged", "copperflow_charged.png")
-for sv = 0, 30 do reg("copperflow:conduit_" .. sv, "copperflow_conduitdot_" .. sv, wire_piece(flat(), "copperflow_conduitarm_" .. sv), sv > 0 and "copperflow:conduit_0" or nil) end
+for sv = 0, 30 do reg("copperflow:conduit_" .. sv, "copperflow_conduitdot_" .. sv, wire_piece(flat(), "copperflow_conduitarm_" .. sv, "copperflow_conduitrise_" .. sv), sv > 0 and "copperflow:conduit_0" or nil) end
 for _, m in ipairs({ "c", "s" }) do
     for lvl = 0, 15 do
         reg("copperflow:analyzer_" .. m .. "_" .. lvl, "copperflow_analyzer_" .. m .. "_" .. (lvl > 0 and "1" or "0"), callbacks({ rotation = "facing", walkable = true }),
@@ -275,6 +280,8 @@ function W.replaceable(x, y, z) return engine.is_replaceable(x, y, z) end
 function W.has_data(x, y, z) return engine.get_block_data and engine.get_block_data(x, y, z) ~= nil end
 function W.now() local i = engine.tick_info and engine.tick_info(); return i and i.tick or 0 end
 function W.schedule(x, y, z, t) engine.schedule_tick(x, y, z, t) end
+-- dimensions: code runs in the dimension of the block it handles; W.dim says which one (the wireless lists are kept per dimension).
+function W.dim() return dimensions and dimensions.current and dimensions.current() or "overworld" end
 -- A part changes by swapping to another block (lamp_off -> lamp_on), and the engine drops a block's text, and so its skin
 -- (camouflage), whenever the block id changes. So the skin is read first and put back after: a disguised lamp stays disguised.
 function W.set(x, y, z, name, meta)
@@ -327,6 +334,8 @@ function W.occupied(x, y, z)                      -- a player's feet are inside 
 end
 
 copperflow = copperflow or {}
+copperflow.C = C                                                  -- the rules module: copperflow.C.register_kind(kind, def) adds a part of your own (docs/guides/copperflow.md)
+copperflow.register_kind = C.register_kind
 copperflow.immovable = { bedrock = true, obsidian = true }       -- add yours:  copperflow.immovable["mymod:vault"] = true
 W.play_note = play_note
 copperflow.core = C.new(W, { immovable = copperflow.immovable,
@@ -355,16 +364,10 @@ events.on("block_placed", function(e)
     if type(e.block) == "string" and e.block:find("^copperflow:") then core.on_change(e.x, e.y, e.z, nil) end
 end, { name = "copperflow_look_when_placed" })
 
--- Hand controller: right-click holds a channel on, right-click again lets go. /copperflow_channel <1-16> picks the channel.
--- (One channel for the whole world for now: the item-use callback does not say who clicked, and an item cannot carry its own number yet.)
-copperflow.hand_channel = 1
+-- Hand controller: right-click holds its channel on, right-click again lets go. There is one item per channel (see wireless_later.lua).
 engine.register_block("copperflow:hand_controller", 1, 1, 1, "copperflow_hand_controller.png", nil,
     { description = "Hand Controller", inventory_image = "copperflow_hand_controller.png", hardness = 1.0 })
-engine.register_item_use("copperflow:hand_controller", function(pointed)
-    local ch = copperflow.hand_channel
-    core.set_hand(ch, not core.hand[ch])
-    return true
-end)
+-- (its right-click, and the 15 other channels, are in wireless_later.lua: one item per channel)
 
 -- ---- recipes (blocks are the items in this game; ores are used as they are) -----------------------------------------------------------
 local recipes_added = false
@@ -417,7 +420,7 @@ end
 
 -- ---- commands -----------------------------------------------------------------------------------------------------------------------
 chat.register_command("copperflow", "/copperflow", "Get one of every Copperflow part")
-chat.register_command("copperflow_channel", "/copperflow_channel <1-16>", "Pick the channel the hand controller switches")
+chat.register_command("copperflow_channel", "/copperflow_channel <1-16>", "Get a hand controller set to a channel (1-16)")
 chat.register_command("copperflow_demo", "/copperflow_demo", "Build a machine in front of you: wire and lamp, a wireless lamp, and an automatic actuator door")
 local GIVE = { "conduit_0", "analyzer_c_0", "router_1_0_off", "echo_off", "signalplate_off", "tripline_off", "heavy", "rotary_off", "beacon_off", "warning_off", "hand_controller", "dust_0", "switch_off", "button_off", "plate_off", "torch_on", "lamp_off", "relay_1_off", "booster_off", "inverter_off", "resonance_off", "charged",
     "transmitter_1_off", "receiver_1_off", "lantern_1_off", "sensor_off", "doorsense_off", "actuator", "gripper", "note_off" }
@@ -431,10 +434,9 @@ events.on("chat_command", function(e)
         e:handle()
         local n = tonumber(e.text:match("^%S+%s+(%d+)"))
         if n and n >= 1 and n <= 16 then
-            core.set_hand(copperflow.hand_channel, false)
-            copperflow.hand_channel = n
-            e.reply("Hand controller channel: " .. n)
-        else e.reply("Usage: /copperflow_channel <1-16>   (now: " .. copperflow.hand_channel .. ")") end
+            engine.give_item(copperflow.hand_name(n), 1)
+            e.reply("Hand controller for channel " .. n .. " given. (Craft a remote on its own to turn its dial to the next channel.)")
+        else e.reply("Usage: /copperflow_channel <1-16>   gives a hand controller set to that channel") end
     elseif cmd == "copperflow_demo" then
         e:handle()
         local me = engine.get_player_info(e.player)
@@ -461,6 +463,18 @@ events.on("chat_command", function(e)
         e.reply("Copperflow demo east of you: switch+dusts+lamp, a wireless lamp (channel 1), and an automatic door in the wall at the back. Walk up to the door.")
     end
 end, { name = "copperflow_commands" })
+
+-- ---- the later stages --------------------------------------------------------------------------------------------------------------
+-- X is what the later files share with this one. Their parts follow the same rules: core.lua knows the kinds.
+local X = { C = C, W = W, modPath = modPath, box = box, all = all, tops = tops, model = model, reg = reg, cube = cube, callbacks = callbacks, SOLID = SOLID, DISPLAY = DISPLAY,
+            core = function() return core end }
+local function later(file) local f = assert(loadfile(modPath .. "/" .. file)); return f(X) end
+later("wireless_later.lua")
+later("machines_later.lua")
+copperflow.hand_name = X.hand_name
+for _, n in ipairs({ "tower", "crystal", "netcore", "nexus_1_off", "dimbeacon_1_off", "rift_1_off", "pipe", "intake_open", "sorter", "belt", "drawbridge_4_off",
+                     "lift", "elevator_4_off", "quarry_2_off", "bridge" }) do GIVE[#GIVE + 1] = n end
+for ch = 2, 16 do GIVE[#GIVE + 1] = "hand_controller_" .. ch end
 
 -- ---- its own creative tab ---------------------------------------------------------------------------------------------------------
 if creative and creative.register_tab then

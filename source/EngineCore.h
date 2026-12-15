@@ -111,6 +111,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "FirstPerson.h"
 #include "Hotbar.h"
 #include "Equipment.h"
+#include "Accessories.h"
 #include "ItemGlint.h"
 #include "FontRenderer.h"
 #include "ChatSystem.h"
@@ -1068,6 +1069,14 @@ inline glm::vec3 modelLightAt(const glm::vec3& pos) {
 inline bool g_ThumbnailWanted = false;       // take one this frame
 inline bool g_ThumbnailChecked = false;      // (the "has none yet" check, once per opened world)
 inline double g_WorldOpenedAt = 0.0;
+// The picture is only taken when the player leaves: "Quit to Title" or closing the game. The quit is held back
+// one frame so the thumbnail can be read from a finished frame (reading it costs a few hundred ms on Vulkan,
+// which used to show as a stall every time the pause menu opened or every 5 minutes).
+//   0 = nothing pending, 1 = quit asked for, waiting for the frame to be drawn, 2 = frame taken: do the quit now
+inline int g_ThumbQuit = 0;
+inline bool g_ThumbQuitIsClose = false;      // (true: closing the window / Quit Game; false: Quit to Title)
+inline bool g_ThumbQuitDone = false;        // (set while the held-back quit_to_menu runs again)
+inline int g_ThumbQuitWaited = 0;            // (frames waited: gives up after a few so a quit can never hang)
 inline double g_LastThumbnailAt = 0.0;      // (while playing, the picture is refreshed every few minutes)
 
 // A plain PNG (8-bit RGB, deflate "stored" blocks: no compression library needed)
@@ -2070,7 +2079,7 @@ inline void uploadAnimTable() {
     std::vector<float> row(static_cast<size_t>(MAX_TEXTURE_LAYERS) * 4, 0.0f);   // frames, frame time, fluid, how it waves
     const auto& v = layerAnimations();
     for (size_t i = 0; i < v.size() && i < static_cast<size_t>(MAX_TEXTURE_LAYERS); ++i) {
-        row[i * 4] = static_cast<float>(v[i].frames);
+        row[i * 4] = static_cast<float>(v[i].blend ? -v[i].frames : v[i].frames);   // (negative: fade into the next frame)
         row[i * 4 + 1] = v[i].frameTime;
     }
     {   // which layers are fluids
@@ -2293,8 +2302,13 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     float animTime = 0.0f;
     bool animLength = false;
     std::vector<int> animOrder;            // animation = { frames = {...} }: which frame of the strip each step shows
+    bool animBlend = false;                // animation = { interpolate = true }: fade between frames
     if (const size_t m = path.find(kAnimMark); m != std::string::npos) {
         std::string rest = path.substr(m + sizeof(kAnimMark) - 1);
+        if (const size_t b = rest.find("\x1f" "blend"); b != std::string::npos) {
+            animBlend = true;
+            rest.erase(b, sizeof("\x1f" "blend") - 1);
+        }
         if (const size_t o = rest.find("\x1f" "order="); o != std::string::npos) {
             animOrder = parseAnimOrder(rest.substr(o + 7));
             rest = rest.substr(0, o);
@@ -2358,7 +2372,7 @@ inline int loadTextureToLayer(const std::string& pathIn) {
     if (layerGen != g_SessionGeneration) { layerOfFile.clear(); layerGen = g_SessionGeneration; }
     std::string fileKey = found ? fs::path(finalPath).lexically_normal().generic_string() : ("?" + path);
     if (frames > 1) {
-        fileKey += "#anim";                  // (the same picture used still elsewhere: its own layer)
+        fileKey += animBlend ? "#anim-blend" : "#anim";                  // (the same picture used still elsewhere: its own layer)
         for (int f : animOrder) fileKey += "," + std::to_string(f);
     }
     if (auto it = layerOfFile.find(fileKey); it != layerOfFile.end() && it->second < g_NextTextureLayer) return it->second;
@@ -2375,7 +2389,7 @@ inline int loadTextureToLayer(const std::string& pathIn) {
         g_LayerSources[layer + f] = TextureSource{ path, found ? finalPath : "", animOrder.empty() ? f : animOrder[f] };
         uploadLayer(layer + f, g_LayerSources[layer + f]);
     }
-    setLayerAnimation(layer, frames, animTime);
+    setLayerAnimation(layer, frames, animTime, animBlend);
     if (frames > 1) std::cout << "[Texture] " << path << ": animated, " << frames << " frames of " << animTime << " s" << std::endl;
     return layer;
 }
@@ -2795,6 +2809,28 @@ inline bool blockConnectsTo(const BlockProperty& self, const BlockProperty& nb) 
     return false;
 }
 
+// How does a neighbour-aware block join on one of the four sides (0 north, 1 east, 2 south, 3 west)?
+//   0 not joined   1 joined at the same height   2 joined one step UP (needs connect_steps)   3 joined one step DOWN (needs connect_steps)
+// A flat join wins over a step. Used by the drawing code.
+inline int blockConnectSide(const BlockProperty& prop, int bx, int by, int bz, int side, const std::function<BlockId(int, int, int)>& blockAt) {
+    static const int kOffH[4][3] = { {0,0,-1}, {1,0,0}, {0,0,1}, {-1,0,0} };
+    auto& reg = BlockRegistry::getInstance();
+    const int sx = bx + kOffH[side][0], sz = bz + kOffH[side][2];
+    const BlockId flat = blockAt(sx, by, sz);
+    if (flat != 0 && blockConnectsTo(prop, reg.getBlock(flat))) return 1;
+    if (!prop.connectSteps) return 0;
+    auto fullSolid = [&](BlockId id) {
+        if (id == 0) return false;
+        const BlockProperty& nb = reg.getBlock(id);
+        return nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube";
+    };
+    const BlockId upN = blockAt(sx, by + 1, sz);
+    if (upN != 0 && blockConnectsTo(prop, reg.getBlock(upN)) && !fullSolid(blockAt(bx, by + 1, bz))) return 2;
+    const BlockId dnN = blockAt(sx, by - 1, sz);
+    if (dnN != 0 && blockConnectsTo(prop, reg.getBlock(dnN)) && !fullSolid(flat)) return 3;
+    return 0;
+}
+
 inline void loadAndDrawBlockModel(const BlockProperty& prop,
                                    int bx, int by, int bz,
                                    uint8_t meta,
@@ -2806,12 +2842,10 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
     int joinedMask = 0;
     if (prop.connects() && blockAt) {
         static const int kOffH[4][3] = { {0,0,-1}, {1,0,0}, {0,0,1}, {-1,0,0} };
-        auto& regH = BlockRegistry::getInstance();
         for (int side = 0; side < 4; ++side) {
             const std::string& ap = !prop.connectModels[side].empty() ? prop.connectModels[side] : prop.connectModel;
             if (ap.empty()) continue;
-            const BlockId nid = (*blockAt)(bx + kOffH[side][0], by, bz + kOffH[side][2]);
-            if (nid != 0 && blockConnectsTo(prop, regH.getBlock(nid))) joinedMask |= 1 << side;
+            if (blockConnectSide(prop, bx, by, bz, side, *blockAt) != 0) joinedMask |= 1 << side;
         }
     }
     BlockModelEntry* e = nullptr;
@@ -2855,8 +2889,19 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
         for (int side = 0; side < 6; ++side) {
             const std::string& armPath = !prop.connectModels[side].empty() ? prop.connectModels[side] : prop.connectModel;
             if (armPath.empty()) continue;
-            const BlockId nid = (*blockAt)(bx + kOff[side][0], by + kOff[side][1], bz + kOff[side][2]);
-            if (nid == 0 || !blockConnectsTo(prop, reg.getBlock(nid))) continue;
+            int stepKind = 1;
+            if (side < 4) { stepKind = blockConnectSide(prop, bx, by, bz, side, *blockAt); if (stepKind == 0) continue; }
+            else {
+                const BlockId nid = (*blockAt)(bx + kOff[side][0], by + kOff[side][1], bz + kOff[side][2]);
+                if (nid == 0 || !blockConnectsTo(prop, reg.getBlock(nid))) continue;
+            }
+            if (stepKind == 2 && !prop.connectStepModel.empty()) {   // the climbing piece on the neighbour's wall
+                if (BlockModelEntry* se = blockModelEntry(prop, explicitTex, false, 0, &prop.connectStepModel, 6 + side)) {
+                    glm::mat4 sm = glm::rotate(glm::translate(glm::mat4(1.0f), worldPos), glm::radians(-90.0f * static_cast<float>(side)), glm::vec3(0.0f, 1.0f, 0.0f));
+                    sm = glm::scale(sm, glm::vec3(se->model->isB3D ? 1.0f / 16.0f : 1.0f));
+                    se->model->draw(modelShaderProgram, sm);
+                }
+            }
             BlockModelEntry* ae = blockModelEntry(prop, explicitTex, false, 0, &armPath, side);
             if (!ae) continue;
             glm::mat4 am = glm::translate(glm::mat4(1.0f), worldPos);
@@ -3999,6 +4044,8 @@ const VideoSetting kVideoSettings[] = {
     { "ambient_occlusion", 0,  1, 1 },   // dark corners where blocks meet, baked into the chunk meshes (ChunkMesh::ambientOcclusion); 0 = flat faces, meshes faster
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
     // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
+    { "auto_performance", 0,   1, 1 },   // 1 = the game lowers distant detail / draw distance by itself when it cannot hold 60 fps, and raises it again when it can
+    { "distant_detail",   0,   1, 1 },   // 1 = chunks far from you are drawn with fewer vertices (flat light, no tiny plants); 0 = every chunk in full detail
     { "connected_glass",  0,   1, 1 },   // 1 = glass blocks join their neighbours (no frame between them); 0 = every block framed
     { "leaves",           0,   1, 1 },   // 0 = Fast (no faces between leaf blocks), 1 = Fancy
     { "particles",        0,   2, 1 },   // 0 = All, 1 = Decreased, 2 = Minimal
@@ -4059,6 +4106,8 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "ambient_occlusion") return std::clamp(settingInt(id, 1), 0, 1);
     // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
     if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "auto_performance") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "distant_detail") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "connected_glass") return std::clamp(settingInt(id, 0), 0, 1);
     if (id == "leaves") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "particles") return std::clamp(settingInt(id, 0), 0, 2);
@@ -4090,6 +4139,8 @@ inline void applyVideoSetting(const std::string& id, int value) {
         }
     }
     else if (id == "water_reflections") g_WaterReflections = value;
+    else if (id == "auto_performance") { g_AutoPerf = value != 0; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
+    else if (id == "distant_detail") g_DistantDetail = value != 0;   // (WorldRenderer sees it next frame and meshes the chunks that cross the line)
     else if (id == "connected_glass") {
         const bool on = value != 0;
         if (on != g_ConnectedGlass) {
@@ -5047,8 +5098,21 @@ float waterCaustic(vec2 p, float t) {
 float animLayer(float l) {
     if (l < 0.0) return l;
     vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
-    if (a.x > 1.5) l += mod(floor(u_Time / max(a.y, 0.001)), a.x);
+    if (abs(a.x) > 1.5) l += mod(floor(u_Time / max(a.y, 0.001)), abs(a.x));
     return l;
+}
+// For a picture with interpolate = true (the table's frame count is negative): the NEXT frame's layer and how far we are into
+// the current one (0..1), so the shader can fade between the two. Anything else: the same layer and 0.
+float animNext(float l, out float t) {
+    t = 0.0;
+    if (l < 0.0) return l;
+    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
+    if (a.x < -1.5) {
+        float n = -a.x, s = u_Time / max(a.y, 0.001);
+        t = fract(s);
+        return l + mod(floor(s) + 1.0, n);
+    }
+    return animLayer(l);
 }
 
 // 1 when the layer belongs to a fluid (water): only those slide like water, whatever a block's colour is
@@ -5074,6 +5138,8 @@ void main() {
         vec2 animatedUV = TexCoord;
         float baseL = animLayer(BaseLayer);
         float overL = animLayer(OverlayLayer);
+        float baseT;
+        float baseL2 = animNext(BaseLayer, baseT);
 
         if (TintColor.b > TintColor.r && TintColor.b > TintColor.g && BaseLayer > 0.0 && u_IsGUI == 0 && layerFluid(BaseLayer) > 0.5) {
             // Water moves the way water goes. (Texture v runs down a block's sides, and along +z
@@ -5096,6 +5162,7 @@ void main() {
         }
 
         vec4 baseTex = texture(textureArray, vec3(animatedUV, baseL));
+        if (baseT > 0.0) baseTex = mix(baseTex, texture(textureArray, vec3(animatedUV, baseL2)), baseT);
         // A mirror's front (MirrorShape.h, overlay layer -2): where its picture is see-through,
         // silvered glass (the reflection is laid over it afterwards: Mirrors.h); the rest is its frame
         if (OverlayLayer < -1.5) {
@@ -5658,9 +5725,12 @@ uniform float u_UnderwaterAmount;
 uniform float u_WeatherLight;
 uniform vec3  u_LocalLight;     // entities: the light where they stand (1 = full)
 uniform vec4  u_Tint;           // entities: rgb, a = how much (the red flash when hit)
+uniform vec4  u_OneSided;       // xyz = camera, w = 1: faces turned away from the camera are dropped (panes). Decided from the face's
+                                // normal, not its winding, so it behaves the same on every graphics card and path
 
 void main() {
     vec3 norm = normalize(Normal);
+    if (u_OneSided.w > 0.5 && dot(norm, u_OneSided.xyz - FragPos) <= 0.0) discard;
     // Minecraft-like shading: tops brightest, sides a little darker, undersides darkest, and a
     // touch more on the side facing the sun. How bright it is overall is u_LocalLight (the
     // light where the model stands, and the time of day).

@@ -11,7 +11,7 @@ local function load(file)
     local ok, err = pcall(dofile, g_CurrentModPath .. "/" .. file)
     if not ok then print("[Creatures] " .. file .. " failed: " .. tostring(err)) end
 end
-for _, f in ipairs({ "lib.lua", "items.lua", "sheep.lua", "animals.lua", "air.lua", "water.lua", "thornling.lua", "homes.lua", "villagers.lua", "villages.lua" }) do load(f) end
+for _, f in ipairs({ "lib.lua", "items.lua", "sheep.lua", "animals.lua", "chicken.lua", "wolf.lua", "air.lua", "water.lua", "thornling.lua", "homes.lua", "villagers.lua", "villages.lua" }) do load(f) end
 
 -- tags other mods can use (#wool, #meat, #fish ...): add to them from your own mod with tags.add("meat", "mymod:venison")
 if tags and tags.load_file then

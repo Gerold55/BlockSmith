@@ -48,6 +48,7 @@ void BlockRegistry::registerBlockFromLua(BlockId id, const std::string& name, gl
         if (options["walkable"].is<bool>())       prop.isWalkable    = options["walkable"].get<bool>();
         if (options["selectable"].is<bool>())     prop.isSelectable  = options["selectable"].get<bool>();
         if (options["blend"].is<bool>())          prop.blendModel    = options["blend"].get<bool>();
+        if (options["cull"].is<bool>())           prop.cullModel     = options["cull"].get<bool>();
         if (options["gravity"].is<bool>())        prop.hasGravity    = options["gravity"].get<bool>();
         if (options["in_creative"].is<bool>())    prop.in_creative   = options["in_creative"].get<bool>();
         if (options["pattern"].is<std::string>()) prop.pattern       = options["pattern"].get<std::string>();

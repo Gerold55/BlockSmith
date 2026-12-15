@@ -239,6 +239,11 @@ struct Reader {
 
 // What a player wears (Equipment.h): slot -> picture name, checked the same on every side
 static bool validEquipSlot(const std::string& s) {
+    if (s.compare(0, 4, "acc.") == 0) {                                   // an accessory slot (Accessories.h)
+        if (s.size() < 5 || s.size() > 28) return false;
+        for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
+        return true;
+    }
     return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
 }
 static bool validEquipTexture(const std::string& t) {
@@ -252,7 +257,7 @@ static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) 
 }
 static bool readEquip(Reader& r, std::map<std::string, std::string>& out) {
     const uint8_t n = r.u8();
-    if (!r.ok || n > 8) return false;
+    if (!r.ok || n > 16) return false;
     for (int i = 0; i < n; ++i) {
         const std::string slot = r.str();
         const std::string tex = r.str();

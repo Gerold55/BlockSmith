@@ -343,6 +343,74 @@ function inv.load()
     ready = true
 end
 
+-- ---------------------------------------------------------------------------
+-- Keeping it on a server (lualib/playerdata.lua): everything the player carries as one piece of text. A joined game sends it to the
+-- server when it changes and loads it back on the next visit. (Singleplayer and the host's own game keep theirs in the world's storage.)
+-- ---------------------------------------------------------------------------
+function inv.export()
+    local pd = rawget(_G, "playerdata")
+    if not pd then return nil end
+    local t, parts = {}, {}
+    for i = 1, SIZE do parts[i] = pd.stack(slots[i]) end
+    t.storage = table.concat(parts, ";")
+    local eq = {}
+    for _, e in ipairs(EQUIPMENT_SLOTS) do if equipment[e[1]] then eq[#eq + 1] = pd.esc(e[1]) .. ":" .. pd.stack(equipment[e[1]]) end end
+    t.equipment = table.concat(eq, ";")
+    if hotbar and hotbar.get_slot_count then
+        local hb = {}
+        for i = 1, hotbar.get_slot_count() do
+            local name, count, meta = hotbar.get_slot(i)
+            hb[i] = (name and name ~= "" and (count or 0) > 0) and pd.stack({ name = name, count = count, meta = (meta and meta ~= "") and meta or nil }) or ""
+        end
+        t.hotbar = table.concat(hb, ";")
+        if hotbar.get_offhand then
+            local name, count, meta = hotbar.get_offhand()
+            if name and name ~= "" and (count or 0) > 0 then t.offhand = pd.stack({ name = name, count = count, meta = (meta and meta ~= "") and meta or nil }) end
+        end
+        if hotbar.get_active_slot then t.active = tostring(hotbar.get_active_slot()) end
+    end
+    return pd.encode(t)
+end
+
+function inv.import(text)
+    local pd = rawget(_G, "playerdata")
+    if not pd or not text or text == "" then return end
+    local t = pd.decode(text)
+    local list = {}
+    for part in ((t.storage or "") .. ";"):gmatch("([^;]*);") do list[#list + 1] = part end
+    for i = 1, SIZE do slots[i] = pd.unstack(list[i]) end
+    equipment = {}
+    for part in ((t.equipment or "") .. ";"):gmatch("([^;]*);") do
+        local slot, stack = part:match("^([^:]+):(.*)$")
+        local s = stack and pd.unstack(stack)
+        if slot and s then equipment[pd.unesc(slot)] = { name = s.name, count = 1 } end
+    end
+    update_armor()
+    if hotbar and hotbar.set_slot and t.hotbar then
+        local hl = {}
+        for part in (t.hotbar .. ";"):gmatch("([^;]*);") do hl[#hl + 1] = part end
+        for i = 1, hotbar.get_slot_count() do
+            local s = pd.unstack(hl[i])
+            if s then hotbar.set_slot(i, s.name, s.count, s.meta or "") else hotbar.set_slot(i, "", 0) end
+        end
+        if hotbar.set_offhand then
+            local o = pd.unstack(t.offhand)
+            if o then hotbar.set_offhand(o.name, o.count, o.meta or "") else hotbar.set_offhand("") end
+        end
+        if hotbar.set_active_slot and tonumber(t.active) then pcall(hotbar.set_active_slot, tonumber(t.active)) end
+    end
+    save()
+    for slot, e in pairs(equipment) do for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, e.name) end end   -- armour models and the like follow
+end
+
+do
+    local pd = rawget(_G, "playerdata")
+    if not pd then local ok, lib = pcall(require, "playerdata"); pd = ok and lib or nil end
+    if pd and pd.register then
+        pd.register("survival:inventory", { save = inv.export, load = inv.import, ready = function() return ready end })
+    end
+end
+
 function inv.size() return SIZE end
 function inv.get(i) local s = slots[i] if s then return s.name, s.count, s.meta end return "", 0 end
 function inv.set(i, name, count, meta)
@@ -350,7 +418,14 @@ function inv.set(i, name, count, meta)
     slots[i] = (name and name ~= "" and (count or 0) > 0) and { name = name, count = count, meta = (meta and meta ~= "") and meta or nil } or nil
     save()
 end
-function inv.clear() slots = {}; equipment = {}; grid = {}; held = nil; update_armor(); save() end
+local stack_sources = {}   -- { stacks = fn() -> list of { name, count, meta }, clear = fn() }
+-- survival.inventory.add_stack_source{ stacks = fn, clear = fn }: items you keep somewhere else (the backpack mod's contents).
+-- They are listed by all_stacks() (so they fall when you die) and emptied by clear().
+function inv.add_stack_source(src) if type(src) == "table" and type(src.stacks) == "function" then stack_sources[#stack_sources + 1] = src end end
+function inv.clear()
+    slots = {}; equipment = {}; grid = {}; held = nil; update_armor(); save()
+    for _, src in ipairs(stack_sources) do if src.clear then pcall(src.clear) end end
+end
 -- Everything in the inventory (storage, armour, the crafting grid, the cursor) as a list of
 -- { name, count } - e.g. to drop it all when you die
 function inv.all_stacks()
@@ -360,6 +435,10 @@ function inv.all_stacks()
     for _, s in pairs(equipment) do add(s) end
     for _, s in pairs(grid) do add(s) end
     add(held)
+    for _, src in ipairs(stack_sources) do                -- things kept elsewhere that belong to the player (a backpack's contents)
+        local ok, list = pcall(src.stacks)
+        if ok and type(list) == "table" then for _, s in ipairs(list) do add(s) end end
+    end
     return out
 end
 function inv.is_open() return open end
@@ -464,11 +543,17 @@ end
 local function accepts(id, s)
     if not s then return true end
     if type(id) == "string" and id:sub(1, 2) == "e:" then return fits_equipment(id:sub(3), s.name) end
+    if type(id) == "string" and id:sub(1, 1) == "c" and container and container.accepts then
+        local ok, yes = pcall(container.accepts, s)
+        return not ok or yes ~= false
+    end
     return true
 end
 
 local function click_slot(id, button, shift)
     local s = get_slot(id)
+    if shift and button == "left" and container and s and id ~= "output" and container.accepts and (type(id) == "number" or id:sub(1, 1) == "h")
+       and not accepts("c1", s) then return end        -- the container refuses this item
     if shift and button == "left" and container and s and id ~= "output" then
         -- a container is open: your slots send the stack into it, its slots send it to you
         if type(id) == "string" and id:sub(1, 1) == "c" then
@@ -668,14 +753,15 @@ end
 function inv.get_screen() return open and screen or nil end
 
 -- survival.inventory.open_container{ title = "Chest", size = 27 | 54, get = function(i) -> {name,count,meta}|nil end,
---                                    set = function(i, stack|nil) end, on_close = function() end }
+--                                    set = function(i, stack|nil) end, on_close = function() end,
+--                                    accepts = function(stack) -> false to refuse an item (optional) }
 -- Opens the container screen: `size` slots (a multiple of 9) in rows above your storage and hotbar. The screen only calls
 -- get / set; where the items live is the caller's business (mods/chests keeps them in block data). All the usual mouse
 -- moves work, and shift-click sends a stack across.
 function inv.open_container(spec)
     if open then inv.set_open(false) end
     container = { title = spec.title or "Container", size = math.max(9, math.floor((spec.size or 27) / 9) * 9),
-                  get = spec.get, set = spec.set, on_close = spec.on_close }
+                  get = spec.get, set = spec.set, on_close = spec.on_close, accepts = spec.accepts }
     SCREENS.container.title = container.title
     screen = "container"
     open = true
@@ -816,6 +902,10 @@ function render_inventory(W, H)
     if sc.title then ui.draw_text(sc.title, L.x + 8 * L.s, L.y + 5 * L.s, L.s * 0.3, 0.25, 0.25, 0.25) end
 
     local mx, my, left_down, right_down = ui.get_mouse()
+    if survival.effects_ui then   -- status effects: a panel beside the window, like Minecraft
+        local ok, err = pcall(survival.effects_ui.draw_panel, L.x, L.y, L.w, L.h, L.s, mx, my, W, H)
+        if not ok and not survival.effects_ui._warned then survival.effects_ui._warned = true; print("[Survival] effects panel: " .. tostring(err)) end
+    end
     do  -- creative mode: a button back to the creative inventory
         local bx, by, bw, bh = creative_button(L)
         if bx then

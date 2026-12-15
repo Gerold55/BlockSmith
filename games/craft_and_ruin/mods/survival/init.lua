@@ -181,9 +181,12 @@ events.on("game_mode", function(e)
     if loaded and (mode == "survival" or mode == "creative") then apply_mode(mode, true) end
 end)
 
+local emit                      -- (defined below, with the other event code)
 function survival.heal(amount)
     if S.dead then return end
+    local before = S.hp
     S.hp = clamp(S.hp + amount, 0, settings.max_hp)
+    if S.hp ~= before and emit then emit("player_hpchange", { change = S.hp - before, hp = S.hp, reason = "heal" }) end
 end
 
 function survival.feed(food, saturation)
@@ -191,6 +194,13 @@ function survival.feed(food, saturation)
     S.saturation = clamp(S.saturation + (saturation or 0), 0, S.food)
 end
 
+-- events (lualib/events.lua): player_hpchange / player_died / player_respawned. Where this runs: singleplayer, a host, a joined player's own game.
+emit = function(name, fields)
+    if events and events.emit then
+        fields.player = engine.get_player_name and engine.get_player_name() or ""
+        pcall(events.emit, name, fields)
+    end
+end
 local function die(reason)
     S.dead = true
     S.death_reason = reason or "died"
@@ -222,6 +232,8 @@ local function die(reason)
         hotbar.set_offhand("")
     end
     for _, fn in ipairs(callbacks.death) do pcall(fn, S.death_reason) end
+    local dx, dy, dz = engine.get_player_position()
+    emit("player_died", { reason = S.death_reason, x = dx, y = dy, z = dz })
     save()
 end
 
@@ -237,7 +249,9 @@ function survival.damage(amount, reason)
         amount = amount * (1 - S.armor * 0.04)
     end
     if engine.gamepad then engine.gamepad.haptic("hurt") end   -- controller vibration
+    local before = S.hp
     S.hp = math.max(0, S.hp - amount)
+    emit("player_hpchange", { change = S.hp - before, hp = S.hp, reason = reason or "" })
     timers.invulnerable = 0.5            -- Minecraft's half-second after a hit
     timers.flash = 0.35
     exhaust(0.1)
@@ -280,6 +294,8 @@ function survival.respawn()
     local x, y, z = spawn_point()
     engine.respawn_player(x, y, z)       -- on a server, the server picks its spawn
     for _, fn in ipairs(callbacks.respawn) do pcall(fn) end
+    local rx, ry, rz = engine.get_player_position()
+    emit("player_respawned", { x = rx, y = ry, z = rz })
     save()
 end
 
@@ -357,6 +373,29 @@ for item, v in pairs({
     raw_beef = { 3, 1.8 }, raw_porkchop = { 3, 1.8 }, raw_chicken = { 2, 1.2 },
 }) do survival.register_food(item, v[1], v[2]) end
 
+-- Health and hunger are kept on a server between visits (lualib/playerdata.lua; singleplayer saves them in the world's storage)
+do
+    local pd = rawget(_G, "playerdata")
+    if not pd then local ok, lib = pcall(require, "playerdata"); pd = ok and lib or nil end
+    if pd and pd.register then
+        pd.register("survival:vitals", {
+            ready = function() return loaded end,
+            save = function()
+                if S.dead then return nil end
+                return pd.encode{ hp = string.format("%.1f", S.hp), food = string.format("%.1f", S.food), saturation = string.format("%.1f", S.saturation), air = string.format("%.1f", S.air) }
+            end,
+            load = function(text)
+                local t = pd.decode(text)
+                local hp, food = tonumber(t.hp), tonumber(t.food)
+                if hp then S.hp = clamp(hp, 1, settings.max_hp) end        -- (a player who left while dead comes back alive)
+                if food then S.food = clamp(food, 0, settings.max_food) end
+                S.saturation = clamp(tonumber(t.saturation) or S.saturation, 0, S.food)
+                S.air = clamp(tonumber(t.air) or S.air, 0, settings.max_air)
+            end,
+        })
+    end
+end
+
 -- ---------------------------------------------------------------------------
 -- Every frame
 -- ---------------------------------------------------------------------------
@@ -377,6 +416,7 @@ local function first_load()
     loaded = true
     engine.set_storage("survival:session", session)
     if survival.inventory then survival.inventory.load() end
+    if survival.xp then survival.xp.load() end
     fall_top, last, was_on_ground, fall_ready = nil, nil, true, false
     S.mode = server_mode() or S.mode   -- on a server, its mode wins
     engine.set_creative(S.mode == "creative")
@@ -536,7 +576,9 @@ draw_survival_hud = function(W, H)
     local bx, by, bw = hotbar.get_rect(W, H)
     local size = math.floor(math.max(12, bw / 20))
     local step = size * 0.92
-    local y = by - size - size * 0.35
+    local rise = (survival.xp and not S.dead) and survival.xp.draw(bx, by, bw, size) or 0
+    local y = by - size - size * 0.35 - rise
+    if survival.xp and not S.dead then survival.xp.draw_level(bx + bw / 2, y + size * 0.1, size) end
 
     if not S.dead then
         draw_row("heart", math.ceil(S.hp), settings.max_hp, bx, y, size, step, false, S.hp <= 4)
@@ -623,6 +665,8 @@ end
 survival.__loading_inventory = true
 dofile(MOD_PATH .. "/inventory.lua")
 dofile(MOD_PATH .. "/tooltip.lua")
+dofile(MOD_PATH .. "/xp.lua")
+dofile(MOD_PATH .. "/effects_ui.lua")
 survival.__loading_inventory = nil
 
 local function close_inventory()
@@ -634,6 +678,7 @@ end
 survival.on_death(function()
     close_inventory()
     if not keeps_inventory() and survival.inventory then survival.inventory.clear() end
+    if not keeps_inventory() and survival.xp then survival.xp.set_points(0) end      -- (the points are lost with the things)
 end)
 
 -- No picking up items while dead (they stay on the ground for when you're back)

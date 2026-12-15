@@ -27,7 +27,7 @@
 -- Emitter fields: type (required), offset (default the block's middle), rate (per second, default the type's), and any other
 -- particles.add_emitter option (amount, color, near ...). Options you give win over the particle type.
 -- A player in another dimension is handled in that dimension. The player of this game (singleplayer / host) gets the same
--- effects unless skip_local = true (Craft & Ruin's torches and lava keep the engine's richer local version).
+-- effects unless skip_local = true.
 -- Limits: at most `max_per_player` emitters per player at once (the nearest blocks win), a look around every `interval`
 -- seconds, blocks within `range` (at most 15; it looks 10 blocks up and down). A joined player's game keeps at most 64 emitters from all mods together.
 

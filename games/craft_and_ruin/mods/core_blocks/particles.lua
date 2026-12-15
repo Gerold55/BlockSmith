@@ -15,7 +15,8 @@
 --   * water: drips from the ceiling under it
 -- ...and a few ready-made effects for other mods: particle_effects.hearts(x, y, z),
 -- .happy(x, y, z), .smoke(x, y, z), .flame(x, y, z), .notes(x, y, z), .sparks(x, y, z).
--- The torch, lava, furnace, leaf and drip effects, and particle_effects.*, also reach players who joined a server (ambient_fx, see the end of this part).
+-- The torch, lava, furnace, leaf and drip effects, and particle_effects.*, run on the server side for everyone, singleplayer
+-- included (ambient_fx); the client-only code at the end of this file is only a fallback for engines without it.
 
 -- Named particle types (the server can show them to players too: particles.emit("core_blocks:flame", { pos = ... })).
 -- Registered here, before the check below, so they exist on a server as well as in a player's game.
@@ -57,9 +58,8 @@ function particle_effects.happy(x, y, z, amount)  fx("core_blocks:happy", x, y, 
 function particle_effects.notes(x, y, z, color)   fx("core_blocks:note", x, y, z, { color = color or { math.random(), math.random(), math.random() } }) end
 function particle_effects.sparks(x, y, z, amount) fx("core_blocks:spark", x, y, z, { amount = amount or 12 }) end
 
--- The same effects for players who joined a server (their game runs no Lua of ours): ambient_fx runs on the server, finds
--- torches, lava and lit furnaces near each player and starts an emitter for them. The player of this game keeps the richer
--- local version below (skip_local), so nothing is drawn twice.
+-- ambient_fx runs where the game rules run (singleplayer, a host, a dedicated server), finds torches, lava and lit furnaces
+-- near each player and starts an emitter for them, so singleplayer and multiplayer share one code path.
 if particles and particles.register and ambient_fx then
     local function reg(id, def) if not particles.has(id) then particles.register(id, def) end end
     local smoke = {}
@@ -76,14 +76,16 @@ if particles and particles.register and ambient_fx then
                                      size = 0.15, size_end = 0.08, color = { 0.3, 0.3, 0.3 }, collide = false, amount = 1,
                                      spread = { 0.5, 0, 0.5 } })
     local function once(id, def) if not ambient_fx.has(id) then ambient_fx.register(id, def) end end
-    once("core_blocks:torches", { match = "torch", skip_local = true, emitters = {
+    once("core_blocks:torches", { match = "torch", emitters = {
         { type = "core_blocks:torch_flame", offset = { 0.5, 0.72, 0.5 }, rate = 3 },
         { type = "core_blocks:torch_smoke", offset = { 0.5, 0.8, 0.5 }, rate = 3 } } })
-    once("core_blocks:lava", { nodenames = { "lava", "flowing_lava" }, needs_air_above = true, skip_local = true, emitters = {
+    once("core_blocks:lava", { nodenames = { "lava", "flowing_lava" }, needs_air_above = true, emitters = {
         { type = "core_blocks:lava_pop",   offset = { 0.5, 1, 0.5 }, rate = 0.5 },
         { type = "core_blocks:lava_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 0.3 } } })
-    once("core_blocks:lit_furnaces", { match = "furnace_lit", skip_local = true, needs_air_above = true, emitters = {
-        { type = "core_blocks:torch_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 1 } } })
+    for _, word in ipairs({ "furnace_lit", "furnace_active", "controller_lit" }) do
+        once("core_blocks:lit_" .. word, { match = word, needs_air_above = true, emitters = {
+            { type = "core_blocks:torch_smoke", offset = { 0.5, 1.05, 0.5 }, rate = 1 } } })
+    end
 end
 
 -- Leaves that drift down and water that drips through a ceiling, for every player (ambient_fx runs where the rules run).
@@ -100,13 +102,13 @@ if particles and particles.register and ambient_fx then
                 local id = "core_blocks:leaf_" .. name:gsub(":", "_")
                 reg(id, { block = name, velocity = { 0, -0.4, 0 }, velocity_spread = { 0.5, 0.1, 0.5 }, gravity = 0.6, drag = 1.6,
                           life = 5, size = 0.09, amount = 1, spread = { 0.5, 0, 0.5 } })
-                once("core_blocks:leaves_" .. name:gsub(":", "_"), { nodenames = { name }, needs_air_below = true, skip_local = true,
+                once("core_blocks:leaves_" .. name:gsub(":", "_"), { nodenames = { name }, needs_air_below = true,
                      emitters = { { type = id, offset = { 0.5, -0.05, 0.5 }, rate = 0.12 } } })
             end
         end
         reg("core_blocks:drip", { texture = "particle_drip.png", velocity = { 0, -0.2, 0 }, gravity = 12, life = 3, size = 0.06,
                                   amount = 1, spread = { 0.3, 0, 0.3 } })
-        once("core_blocks:dripping_water", { nodenames = { "water" }, skip_local = true,
+        once("core_blocks:dripping_water", { nodenames = { "water" },
              when = function(x, y, z)       -- water above a ceiling drips through it: a solid block under, air below that
                  local below = engine.get_block_name(x, y - 1, z)
                  return below ~= "air" and not below:find("water", 1, true) and engine.get_block_name(x, y - 2, z) == "air"
@@ -115,6 +117,13 @@ if particles and particles.register and ambient_fx then
     end)
 end
 
+-- Everything above runs on the SERVER SIDE (singleplayer, a host and a dedicated server all use ambient_fx), so one player
+-- and many players see the same thing. The client-only version below is kept as a fallback for an engine without
+-- ambient_fx / particles.add_emitter, and is not used otherwise.
+if ambient_fx and particles and particles.add_emitter then
+    print("[Particles] Ready (core_blocks): torch, lava, leaf, drip and furnace effects run through ambient_fx")
+    return
+end
 if not particles or not particles.spawn or not particles.register_ambient then
     print("[Particles] this engine has no particles.* API")
     return

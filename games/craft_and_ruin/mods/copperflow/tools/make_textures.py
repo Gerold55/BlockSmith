@@ -186,3 +186,83 @@ def note_tex(on):
     d.ellipse([4, 9, 8, 13], fill=c + (255,)); d.rectangle([8, 3, 9, 11], fill=c + (255,)); d.polygon([(9, 3), (13, 5), (13, 7), (9, 6)], fill=c + (255,))
     return top
 save(note_tex(False), "note_off"); save(note_tex(True), "note_on")
+
+# ---- later stages: wireless extensions ---------------------------------------------------------------------------------------
+# Dimensional Beacon (cross-dimension sender), Rift Receiver (cross-dimension receiver), World Signal Nexus (unlimited-range sender):
+# each a pad with a channel-coloured gem; the mark in the middle tells them apart
+RIFT = (170, 90, 240)
+for ch in range(1, 17):
+    c = CH[ch - 1]
+    for st in ("off", "on"):
+        gem = (c if st == "on" else lerp(c, SLATE, 0.6)) + (255,)
+        im = img(SLATE + (255,)); d = ImageDraw.Draw(im); border(d, RIFT, 1)
+        d.polygon([(8, 2), (13, 8), (8, 13), (3, 8)], fill=gem, outline=COPPER_L)          # a diamond: it sends through the rift
+        save(im, "dimbeacon_%d_%s" % (ch, st))
+        im = img(SLATE + (255,)); d = ImageDraw.Draw(im); border(d, RIFT, 1)
+        d.ellipse([3, 3, 12, 12], outline=COPPER_L, fill=SLATE_D + (255,))
+        d.ellipse([5, 5, 10, 10], fill=gem)                                               # a ring with a gem: the rift it listens to
+        save(im, "rift_%d_%s" % (ch, st))
+        im = img(COPPER_D + (255,)); d = ImageDraw.Draw(im); border(d, COPPER_L, 1)
+        d.rectangle([4, 4, 11, 11], fill=SLATE_D + (255,), outline=COPPER_L)
+        d.rectangle([6, 6, 9, 9], fill=gem)
+        d.line([0, 8, 3, 8], fill=gem); d.line([12, 8, 15, 8], fill=gem); d.line([8, 0, 8, 3], fill=gem); d.line([8, 12, 8, 15], fill=gem)
+        save(im, "nexus_%d_%s" % (ch, st))
+# Relay Tower: a copper lattice
+im = img(SLATE_D + (255,)); d = ImageDraw.Draw(im); border(d, COPPER, 1)
+for i in range(0, 16, 4): d.line([0, i, 15, i + 3], fill=COPPER_L); d.line([15, i, 0, i + 3], fill=COPPER_D)
+save(im, "tower")
+# Resonance Crystal: pale cyan facets
+im = img((90, 200, 220, 255)); d = ImageDraw.Draw(im)
+for i in range(0, 16, 3): d.line([i, 0, 15, 15 - i], fill=(170, 240, 250, 255)); d.line([0, i, 15 - i, 15], fill=(50, 140, 170, 255))
+border(d, (40, 110, 140)); save(im, "crystal")
+# Ancient Network Core: dark stone with a glowing eye
+im = img((46, 40, 58, 255)); d = ImageDraw.Draw(im); border(d, RIFT, 1)
+d.ellipse([3, 3, 12, 12], outline=GLOW, fill=(20, 16, 30, 255)); d.ellipse([6, 6, 9, 9], fill=GLOW)
+for x, y in ((1, 1), (14, 1), (1, 14), (14, 14)): d.point((x, y), fill=COPPER_L)
+save(im, "netcore")
+
+# hand controllers 2..16: the same handset with its channel colour on the screen and antenna tip
+for ch in range(2, 17):
+    c = CH[ch - 1]
+    im = img(); d = ImageDraw.Draw(im); d.rectangle([5, 5, 10, 14], fill=COPPER + (255,), outline=COPPER_D); d.rectangle([6, 7, 9, 9], fill=c + (255,))
+    d.rectangle([6, 11, 6, 11], fill=COPPER_L + (255,)); d.rectangle([9, 11, 9, 11], fill=COPPER_L + (255,)); d.line([8, 1, 8, 5], fill=COPPER_L + (255,)); d.point((8, 0), fill=c + (255,))
+    save(im, "hand_controller_%d" % ch)
+
+# ---- machines ----------------------------------------------------------------------------------------------------------------------
+def tex(name, fn):
+    im = img(SLATE + (255,)); d = ImageDraw.Draw(im); fn(im, d); save(im, name)
+def pipe(im, d):
+    d.rectangle([0, 0, 15, 15], fill=COPPER + (255,)); border(d, COPPER_D); d.line([2, 5, 13, 5], fill=COPPER_L); d.line([2, 10, 13, 10], fill=COPPER_D)
+tex("pipe", pipe)
+for st, c in (("open", GLOW), ("shut", SLATE_L)):
+    def intake(im, d, c=c, st=st):
+        border(d, COPPER_D, 2); d.polygon([(3, 3), (12, 3), (8, 12)], fill=(20, 20, 26, 255), outline=COPPER_L)
+        d.rectangle([7, 12, 8, 14], fill=c + (255,))
+    tex("intake_" + st, intake)
+tex("sorter_front", lambda im, d: (border(d, COPPER_D, 2), d.polygon([(8, 2), (13, 8), (10, 8), (10, 13), (6, 13), (6, 8), (3, 8)], fill=GLOW + (255,))))
+tex("sorter_side", lambda im, d: (border(d, COPPER_D, 1), d.line([3, 8, 12, 8], fill=COPPER_L)))
+tex("sorter_back", lambda im, d: (border(d, COPPER_D, 2), d.ellipse([4, 4, 11, 11], outline=COPPER_L, fill=SLATE_D + (255,))))
+def belt_top(im, d):
+    d.rectangle([0, 0, 15, 15], fill=(36, 38, 44, 255))
+    for y in (2, 7, 12): d.polygon([(8, y), (12, y + 3), (4, y + 3)], fill=COPPER_L + (255,))
+    d.line([0, 0, 0, 15], fill=COPPER_D + (255,)); d.line([15, 0, 15, 15], fill=COPPER_D + (255,))
+tex("belt_top", belt_top)
+tex("belt_side", lambda im, d: (d.rectangle([0, 0, 15, 15], fill=SLATE_D + (255,)), d.line([0, 1, 15, 1], fill=COPPER_D + (255,))))
+def bridge(im, d):
+    d.rectangle([0, 0, 15, 15], fill=(150, 105, 62, 255))
+    for y in range(0, 16, 4): d.line([0, y, 15, y], fill=(110, 76, 44, 255))
+    border(d, COPPER_D)
+tex("bridge", bridge)
+def lift(im, d):
+    d.rectangle([0, 0, 15, 15], fill=SLATE_L + (255,)); border(d, COPPER, 2); d.line([2, 2, 13, 13], fill=COPPER_L + (255,)); d.line([13, 2, 2, 13], fill=COPPER_L + (255,))
+tex("lift", lift)
+for st in ("off", "on"):
+    c = GLOW if st == "on" else SLATE_D
+    tex("drawbridge_front_" + st, lambda im, d, c=c: (border(d, COPPER_D, 2), d.rectangle([4, 7, 11, 9], fill=c + (255,)), d.rectangle([4, 10, 11, 12], fill=COPPER + (255,))))
+    def elev(im, d, c=c):
+        border(d, COPPER_D, 2); d.polygon([(8, 3), (12, 8), (4, 8)], fill=c + (255,)); d.polygon([(8, 13), (12, 8), (4, 8)], fill=lerp(c, SLATE, 0.5) + (255,))
+    tex("elevator_" + st, elev)
+    def quarry(im, d, c=c):
+        border(d, COPPER_D, 2); d.ellipse([3, 3, 12, 12], fill=(20, 20, 26, 255), outline=COPPER_L); d.polygon([(8, 14), (5, 7), (11, 7)], fill=c + (255,))
+    tex("quarry_" + st, quarry)
+tex("drawbridge_side", lambda im, d: (border(d, COPPER_D, 1), d.line([2, 4, 13, 4], fill=COPPER_L), d.line([2, 11, 13, 11], fill=COPPER_L)))

@@ -58,10 +58,23 @@ local SENSOR_POLL, PLATE_POLL = 5, 4   -- how often (game ticks) sensors and pla
 --   switch_on -> "switch", 0, true   charged -> "charged", 0, true              gripper_ext -> "gripper", 0, true
 local TWO_STATE = { echo = true, signalplate = true, tripline = true, rotary = true, switch = true, button = true, plate = true, sensor = true, doorsense = true, torch = true, inverter = true, booster = true,
                     lamp = true, resonance = true, note = true }
-local RADIO = { transmitter = true, receiver = true, lantern = true }
+local RADIO = { transmitter = true, receiver = true, lantern = true, rift = true, dimbeacon = true, nexus = true }
+-- which radio parts SEND (their channel list is core.tx) and which RECEIVE (core.rx)
+local SENDER = { transmitter = true, dimbeacon = true, nexus = true }
+C.SENDER = SENDER
 function C.kind(name)
     local rest = name:match("^copperflow:(.+)$")
-    if not rest then return nil end
+    if not rest then
+        if next(C.extensions) then                           -- another mod's part (its own prefix)
+            for _, d in ipairs(C.list_extensions()) do
+                if d.prefix and name:sub(1, #d.prefix) == d.prefix then
+                    local v, on, extra = d.match(name:sub(#d.prefix + 1))
+                    if v ~= nil then return d.name, v, on, extra end
+                end
+            end
+        end
+        return nil
+    end
     local lvl = rest:match("^dust_(%d+)$")
     if lvl then return "dust", tonumber(lvl) end
     local cl = rest:match("^conduit_(%d+)$")
@@ -79,6 +92,9 @@ function C.kind(name)
     local k2, st3 = rest:match("^(%a+)_(%a+)$")
     if k2 and TWO_STATE[k2] and (st3 == "on" or st3 == "off") then return k2, 0, st3 == "on" end
     if rest == "charged" then return "charged", 0, true end
+    if rest == "tower" then return "tower", 0, true end              -- Relay Tower: extends the wireless range (no state)
+    if rest == "crystal" then return "crystal", 0, true end          -- Resonance Crystal: doubles the range of radio parts touching it
+    if rest == "netcore" then return "netcore", 0, true end          -- Ancient Network Core: links every tower near it into one network
     if rest == "actuator" then return "actuator", 0, false end
     if rest == "actuator_ext" then return "actuator", 0, true end
     if rest == "gripper" then return "gripper", 0, false end
@@ -86,8 +102,37 @@ function C.kind(name)
     if rest == "heavy" then return "heavy", 0, false end
     if rest == "heavy_ext" then return "heavy", 0, true end
     if rest == "actuator_head" then return "head", 0, false end
+    for _, d in ipairs(C.list_extensions()) do
+        if not d.prefix or d.prefix == "copperflow:" then
+            local v, on, extra = d.match(rest)
+            if v ~= nil then return d.name, v, on, extra end
+        end
+    end
     return nil
 end
+
+-- ---- the part API: give Copperflow a part of your own ---------------------------------------------------------------------------------
+-- C.register_kind(kind, def)  (call it BEFORE your blocks are registered, from your own mod, on copperflow.core's module: copperflow.C)
+--   def.match(rest)                   rest = the block name without "copperflow:" (or the part after your own prefix; see def.prefix).
+--                                     Return number, on, extra  when that name is yours (number may be 0), or nil when it is not.
+--   def.prefix                        the mod prefix your blocks use; default "copperflow:". "mymod:" parts are recognised too.
+--   def.on_change(ctx, x, y, z, info, number, on)    a neighbour or the part itself changed (info.from = where, nil = just placed)
+--   def.on_tick(ctx, x, y, z, number, on)            a W.schedule(x, y, z, t) came due
+--   def.on_use(ctx, x, y, z, number, on, held, who)  right-click (held = the name of the item in hand or nil, who = the player): return true when you used the click
+--   def.out(ctx, x, y, z, d, number, on)             the power this part gives the block touching it on side d (1 west 2 east 3 down 4 up 5 north 6 south):
+--                                                    return power 0-15, direct (true: can power a solid block it touches)
+--   def.joins = true                                 wire reaches out to it (draws an arm, lets power pass)
+-- ctx is the core: ctx.W (the adapter), ctx.kind_at(x,y,z), ctx.put(x,y,z,name,meta), ctx.set_name(x,y,z,name), ctx.input(x,y,z) (the power
+-- the block receives, 0-15), ctx.at(x,y,z,d), ctx.opaque(x,y,z).
+C.extensions = {}
+function C.register_kind(kind, def)
+    assert(type(kind) == "string" and type(def) == "table" and type(def.match) == "function", "register_kind(kind, { match = function(rest) ... })")
+    def.name = kind
+    C.extensions[kind] = def
+    C.extension_list = nil
+    return def
+end
+function C.list_extensions() if not C.extension_list then C.extension_list = {}; for _, d in pairs(C.extensions) do C.extension_list[#C.extension_list + 1] = d end table.sort(C.extension_list, function(a, b) return a.name < b.name end) end return C.extension_list end
 
 function C.new(W, opts)
     opts = opts or {}
@@ -95,7 +140,8 @@ function C.new(W, opts)
                    push_limit = opts.push_limit or MAX_PUSH, range = opts.range or 128,
                    sensor_radius = opts.sensor_radius or 4, tx = {}, rx = {},
                    heavy_limit = opts.heavy_limit or 36, echo_radius = opts.echo_radius or 8, echo = {}, occ = {},
-                   hand = {}, tripline_length = opts.tripline_length or 8 }
+                   hand = {}, tripline_length = opts.tripline_length or 8,
+                   towers = {}, cores = {}, rift = {}, beacon_on = {}, netcore_radius = opts.netcore_radius or 64, crystal_boost = opts.crystal_boost or 2 }
 
     local function at(x, y, z, d) local v = DIR[d]; return x + v[1], y + v[2], z + v[3] end
     local function kind_at(x, y, z) return C.kind(W.name(x, y, z)) end
@@ -113,49 +159,153 @@ function C.new(W, opts)
     -- ---- wireless: who is on which channel -------------------------------------------------------------------------
     -- The lists are kept by the parts themselves (they sign in whenever they hear about a change) and checked before they are
     -- believed, so a broken or moved part drops out by itself. After a restart a load hook signs everything in again.
+    -- Every entry is { x, y, z, dimension }: the same x,y,z in two dimensions are two different blocks. The adapter says where the
+    -- code runs (W.dim(), default "overworld"). Nothing here ever LOOKS into another dimension (that would load it): a Dimensional Beacon
+    -- writes its state into core.beacon_on, and a Rift Receiver reads that table and polls it once a second.
+    local function dim_now() return W.dim and W.dim() or "overworld" end
     local function sign_in(list, ch, x, y, z)
+        local d = dim_now()
         list[ch] = list[ch] or {}
-        list[ch][key(x, y, z)] = { x, y, z }
+        list[ch][key(x, y, z) .. "@" .. d] = { x, y, z, d }
     end
-    local function sign_out(list, ch, x, y, z) if list[ch] then list[ch][key(x, y, z)] = nil end end
-    local function within(x, y, z, a)
-        if core.range <= 0 then return true end
+    local function sign_out(list, ch, x, y, z) if list[ch] then list[ch][key(x, y, z) .. "@" .. dim_now()] = nil end end
+    core.sign_in, core.sign_out = sign_in, sign_out
+    local function within(x, y, z, a, range)
+        range = range or core.range
+        if range <= 0 then return true end
         local dx, dy, dz = x - a[1], y - a[2], z - a[3]
-        return dx * dx + dy * dy + dz * dz <= core.range * core.range
+        return dx * dx + dy * dy + dz * dz <= range * range
     end
-    -- Is any transmitter of channel `ch` in range of (x,y,z) on right now?
-    function core.channel_active(ch, x, y, z)
-        if core.hand[ch] then return true end                  -- a hand controller holds this channel on
-        local list = core.tx[ch]
-        if not list then return false end
-        local found = false
-        for k, p in pairs(list) do
-            local kind, c, on = kind_at(p[1], p[2], p[3])
-            if kind ~= "transmitter" or c ~= ch then list[k] = nil            -- gone, or retuned: forget it
-            elseif on and within(x, y, z, p) then found = true end
+    -- A radio part with a Resonance Crystal touching it reaches `crystal_boost` times as far.
+    local function reach(p)
+        if core.range <= 0 then return 0 end
+        for d = 1, 6 do
+            local nx, ny, nz = at(p[1], p[2], p[3], d)
+            if kind_at(nx, ny, nz) == "crystal" then return core.range * core.crystal_boost end
         end
-        return found
+        return core.range
     end
-    -- A transmitter changed: every receiver and wireless lamp on its channel looks again
+    -- The live entries of a list in this dimension (broken ones are forgotten on the way).
+    local function live(list, kinds)
+        local out, here = {}, dim_now()
+        for k, p in pairs(list or {}) do
+            if p[4] == here then
+                local kind = kind_at(p[1], p[2], p[3])
+                if not kinds[kind] then list[k] = nil else out[#out + 1] = p end
+            end
+        end
+        return out
+    end
+    local TOWER, CORE = { tower = true }, { netcore = true }
+    -- Towers that carry the signal of channel `ch`: a tower is fed by a live sender in reach, or by a fed tower in reach; towers
+    -- within `netcore_radius` of the same Network Core are one network (feeding one feeds them all).
+    local function fed_towers(senders)
+        local towers = live(core.towers[0], TOWER)
+        if #towers == 0 then return {} end
+        local cores = live(core.cores[0], CORE)
+        local fed, queue = {}, {}
+        local function feed(i) if not fed[i] then fed[i] = true; queue[#queue + 1] = i end end
+        for i, t in ipairs(towers) do
+            for _, s in ipairs(senders) do if within(t[1], t[2], t[3], s, reach(s)) then feed(i); break end end
+        end
+        while #queue > 0 do
+            local i = table.remove(queue)
+            local t = towers[i]
+            for j, u in ipairs(towers) do
+                if not fed[j] then
+                    if within(u[1], u[2], u[3], t, math.max(reach(t), reach(u))) then feed(j)
+                    else
+                        for _, c in ipairs(cores) do
+                            if within(t[1], t[2], t[3], c, core.netcore_radius) and within(u[1], u[2], u[3], c, core.netcore_radius) then feed(j); break end
+                        end
+                    end
+                end
+            end
+        end
+        local out = {}
+        for i in pairs(fed) do out[#out + 1] = towers[i] end
+        return out
+    end
+    -- The senders of channel `ch` that are ON in this dimension.
+    local function live_senders(ch)
+        local on_list, list, here = {}, core.tx[ch], dim_now()
+        for k, p in pairs(list or {}) do
+            if p[4] == here then
+                local kind, c, on = kind_at(p[1], p[2], p[3])
+                if not (SENDER[kind] and c == ch) then list[k] = nil elseif on then on_list[#on_list + 1] = { p[1], p[2], p[3], p[4], kind = kind } end
+            end
+        end
+        return on_list
+    end
+    -- Is any transmitter of channel `ch` in range of (x,y,z) on right now?  `kind` is the asking part ("receiver", "lantern" or "rift").
+    --   a Transmitter / Dimensional Beacon reaches `range` blocks (twice with a Resonance Crystal), further through Relay Towers
+    --   a World Signal Nexus reaches every receiver of its channel in its dimension, with no range at all
+    --   a Rift Receiver hears every Dimensional Beacon of its channel in ANY dimension (and nothing else)
+    function core.channel_active(ch, x, y, z, kind)
+        if core.hand[ch] and kind ~= "rift" then return true end    -- a hand controller holds this channel on
+        if kind == "rift" then
+            local here = dim_now()
+            for k, p in pairs(core.beacon_on[ch] or {}) do
+                if p[4] ~= here then return true end                                  -- another dimension: trust the table
+                local bk, bc, bon = kind_at(p[1], p[2], p[3])
+                if bk == "dimbeacon" and bc == ch and bon then return true end         -- this one: look (it may have been broken)
+                core.beacon_on[ch][k] = nil
+            end
+            return false
+        end
+        local senders = live_senders(ch)
+        if #senders == 0 then return false end
+        local here = { x, y, z }
+        for _, s in ipairs(senders) do
+            if s.kind == "nexus" then return true end
+            if within(x, y, z, s, reach(s)) then return true end
+        end
+        for _, t in ipairs(fed_towers(senders)) do if within(x, y, z, t, reach(t)) then return true end end
+        return false
+    end
+    -- A transmitter changed: every receiver and wireless lamp on its channel looks again (a Rift Receiver in any dimension too)
     local function broadcast(ch)
         local list = core.rx[ch]
-        if not list then return end
-        for k, p in pairs(list) do
-            local kind, c = kind_at(p[1], p[2], p[3])
-            if (kind ~= "receiver" and kind ~= "lantern") or c ~= ch then list[k] = nil
-            else W.schedule(p[1], p[2], p[3], 1) end
+        if list then
+            for k, p in pairs(list) do
+                if p[4] == dim_now() then
+                    local kind, c = kind_at(p[1], p[2], p[3])
+                    if (kind ~= "receiver" and kind ~= "lantern" and kind ~= "rift") or c ~= ch then list[k] = nil
+                    else W.schedule(p[1], p[2], p[3], 1) end
+                end
+            end
+        end
+        local rl = core.rift[ch]                  -- Rift Receivers of THIS dimension look at once; the others poll (once a second)
+        if rl then
+            for k, p in pairs(rl) do
+                if p[4] == dim_now() then
+                    local kind, c = kind_at(p[1], p[2], p[3])
+                    if kind ~= "rift" or c ~= ch then rl[k] = nil else W.schedule(p[1], p[2], p[3], 1) end
+                end
+            end
         end
     end
     core.broadcast = broadcast
+    -- a Dimensional Beacon is on / off: Rift Receivers in every dimension read this (they poll it once a second)
+    function core.beacon_set(ch, x, y, z, on)
+        local list = core.beacon_on[ch] or {}
+        core.beacon_on[ch] = list
+        local k = key(x, y, z) .. "@" .. dim_now()
+        if on then list[k] = { x, y, z, dim_now() } else list[k] = nil end
+    end
+    -- A tower, crystal or network core was placed or BROKEN: every receiver looks again (init.lua calls this from its block_broken hook).
+    function core.network_changed()
+        for ch = 1, C.CHANNELS do if core.rx[ch] or core.rift[ch] then broadcast(ch) end end
+    end
 
     -- ---- wire geometry -------------------------------------------------------------------------------------------
     local JOINS = { dust = true, switch = true, button = true, torch = true, resonance = true, plate = true, sensor = true,
-                    doorsense = true, charged = true, transmitter = true, receiver = true,
+                    doorsense = true, charged = true, transmitter = true, receiver = true, rift = true, dimbeacon = true, nexus = true,
                     router = true, echo = true, signalplate = true, tripline = true, conduit = true }
     local function connects(x, y, z, d)
         local nx, ny, nz = at(x, y, z, d)
         local k = kind_at(nx, ny, nz)
-        if JOINS[k] then return true end
+        if JOINS[k] or (C.extensions[k] and C.extensions[k].joins) then return true end
         if k == "relay" or k == "inverter" or k == "booster" or k == "analyzer" then local f = facing_dir(nx, ny, nz); return f == d or f == OPP[d] end
         if not W.opaque(x, y + 1, z) and (kind_at(nx, ny + 1, nz) == "dust" or kind_at(nx, ny + 1, nz) == "conduit") then return true end
         if not W.opaque(nx, ny, nz) and (kind_at(nx, ny - 1, nz) == "dust" or kind_at(nx, ny - 1, nz) == "conduit") then return true end
@@ -170,12 +320,13 @@ function C.new(W, opts)
         return out
     end
     core.points = points
+    core.W, core.kind_at, core.put, core.set_name, core.at, core.opaque = W, kind_at, put, set_name, at, function(x, y, z) return W.opaque(x, y, z) end
 
     -- ---- what a block gives to a neighbour -----------------------------------------------------------------------
     -- out(n, d): the power the block at (nx,ny,nz) gives to the block touching it on side `d` (seen from n).
     -- Returns power, direct, is_dust.
     local ALL_SIDES = { switch = true, button = true, plate = true, sensor = true, doorsense = true, receiver = true,
-                        echo = true, signalplate = true, tripline = true }
+                        echo = true, signalplate = true, tripline = true, rift = true }
     local function out(nx, ny, nz, d)
         local name = W.name(nx, ny, nz)
         local k, v, on = C.kind(name)
@@ -202,6 +353,10 @@ function C.new(W, opts)
             local p = (v + 1) // 2                                   -- the signal is kept in half steps: 30 = power 15
             if d == 3 then return p, true, true end
             if d ~= 4 and points(nx, ny, nz)[d] then return p, true, true end
+        end
+        if C.extensions[k] and C.extensions[k].out then
+            local p, direct = C.extensions[k].out(core, nx, ny, nz, d, v, on)
+            if p and p > 0 then return p, direct and true or false, false end
         end
         if k == "analyzer" and v > 0 and d == facing_dir(nx, ny, nz) then return v, true, false end
         if k == "router" and on then
@@ -325,16 +480,26 @@ function C.new(W, opts)
             end
         elseif k == "actuator" or k == "gripper" or k == "heavy" then
             W.schedule(x, y, z, 1)
-        elseif k == "transmitter" then
+        elseif SENDER[k] then
             sign_in(core.tx, v, x, y, z)
+            if k == "dimbeacon" then core.beacon_set(v, x, y, z, on) end
             if (input(x, y, z) > 0) ~= on then W.schedule(x, y, z, 1) end
         elseif k == "receiver" or k == "lantern" then
             sign_in(core.rx, v, x, y, z)
             W.schedule(x, y, z, 1)
+        elseif k == "rift" then
+            sign_in(core.rift, v, x, y, z)
+            W.schedule(x, y, z, 1)
+        elseif k == "tower" or k == "netcore" or k == "crystal" then
+            local list = k == "tower" and core.towers or core.cores
+            if k ~= "crystal" then sign_in(list, 0, x, y, z) end
+            core.network_changed()                                                                   -- the network changed: everyone looks again
         elseif k == "sensor" or k == "doorsense" then
             W.schedule(x, y, z, 1)
         elseif k == "plate" then
             W.schedule(x, y, z, 1)
+        elseif C.extensions[k] and C.extensions[k].on_change then
+            C.extensions[k].on_change(core, x, y, z, info, v, on)
         end
     end
 
@@ -500,17 +665,19 @@ function C.new(W, opts)
             else
                 set_name(x, y, z, "copperflow:" .. k .. "_dim"); W.schedule(x, y, z, period)
             end
-        elseif k == "transmitter" then
+        elseif SENDER[k] then
             sign_in(core.tx, v, x, y, z)
             local want = input(x, y, z) > 0
             if want ~= on then
-                set_name(x, y, z, "copperflow:transmitter_" .. v .. "_" .. (want and "on" or "off"))
+                set_name(x, y, z, "copperflow:" .. k .. "_" .. v .. "_" .. (want and "on" or "off"))
                 broadcast(v)
             end
-        elseif k == "receiver" or k == "lantern" then
-            sign_in(core.rx, v, x, y, z)
-            local want = core.channel_active(v, x, y, z)
+            if k == "dimbeacon" then core.beacon_set(v, x, y, z, want) end
+        elseif k == "receiver" or k == "lantern" or k == "rift" then
+            sign_in(k == "rift" and core.rift or core.rx, v, x, y, z)
+            local want = core.channel_active(v, x, y, z, k)
             if want ~= on then set_name(x, y, z, "copperflow:" .. k .. "_" .. v .. "_" .. (want and "on" or "off")) end
+            if k == "rift" then W.schedule(x, y, z, 20) end
         elseif k == "sensor" or k == "doorsense" then
             local near = W.player_near(x, y, z, core.sensor_radius)
             local want = (k == "sensor") == near          -- sensor: on while someone is near. doorsense: on while NO ONE is
@@ -520,11 +687,13 @@ function C.new(W, opts)
             local want = W.occupied(x, y, z)
             if want ~= on then set_name(x, y, z, "copperflow:plate_" .. (want and "on" or "off")) end
             W.schedule(x, y, z, PLATE_POLL)
+        elseif C.extensions[k] and C.extensions[k].on_tick then
+            C.extensions[k].on_tick(core, x, y, z, v, on)
         end
     end
 
     -- A player used it. Returns true if it was ours.
-    function core.on_use(x, y, z)
+    function core.on_use(x, y, z, held, who)
         local k, v, on = kind_at(x, y, z)
         if k == "relay" then                      -- delay 1 -> 2 -> 3 -> 4 -> 1 (the facing stays)
             put(x, y, z, "copperflow:relay_" .. (v % 4 + 1) .. "_" .. (on and "on" or "off"), W.meta(x, y, z))
@@ -551,15 +720,18 @@ function C.new(W, opts)
             if not on then set_name(x, y, z, "copperflow:button_on"); W.schedule(x, y, z, BUTTON_TICKS) end
             return true
         end
+        if C.extensions[k] and C.extensions[k].on_use then return C.extensions[k].on_use(core, x, y, z, v, on, held, who) and true or false end
         if RADIO[k] then                             -- right-click: the next channel (1 -> 2 ... 16 -> 1)
             local nxt = v % C.CHANNELS + 1
-            if k == "transmitter" then sign_out(core.tx, v, x, y, z) else sign_out(core.rx, v, x, y, z) end
+            local list = SENDER[k] and core.tx or (k == "rift" and core.rift or core.rx)
+            sign_out(list, v, x, y, z)
+            if k == "dimbeacon" then core.beacon_set(v, x, y, z, false) end
             put(x, y, z, "copperflow:" .. k .. "_" .. nxt .. "_" .. (on and "on" or "off"), W.meta(x, y, z))
-            if k == "transmitter" then
-                sign_in(core.tx, nxt, x, y, z)
+            sign_in(list, nxt, x, y, z)
+            if k == "dimbeacon" and on then core.beacon_set(nxt, x, y, z, true) end
+            if SENDER[k] then
                 if on then broadcast(v); broadcast(nxt) end          -- it left one channel and joined another
             else
-                sign_in(core.rx, nxt, x, y, z)
                 W.schedule(x, y, z, 1)
             end
             return true

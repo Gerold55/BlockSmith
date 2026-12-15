@@ -16,6 +16,7 @@
 struct LayerAnimation {
     int frames = 1;              // 1 = not animated
     float frameTime = 0.1f;      // seconds each frame shows
+    bool blend = false;          // animation = { interpolate = true }: fade into the next frame instead of jumping (Minecraft's interpolate)
 };
 
 inline std::vector<LayerAnimation>& layerAnimations() { static std::vector<LayerAnimation> v; return v; }
@@ -43,11 +44,11 @@ inline void setLayerWave(int layer, int kind) {
 // The time the animations follow (seconds; set once a frame, the same clock as the shaders' u_Time)
 inline double& animationClock() { static double t = 0.0; return t; }
 
-inline void setLayerAnimation(int base, int frames, float frameTime) {
+inline void setLayerAnimation(int base, int frames, float frameTime, bool blend = false) {
     if (base < 0) return;
     auto& v = layerAnimations();
     if (static_cast<int>(v.size()) <= base) v.resize(base + 1);
-    v[base] = LayerAnimation{ frames, frameTime > 0.001f ? frameTime : 0.1f };
+    v[base] = LayerAnimation{ frames, frameTime > 0.001f ? frameTime : 0.1f, blend && frames > 1 };
     layerAnimationsChanged() = true;
 }
 

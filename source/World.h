@@ -171,6 +171,15 @@ public:
     // Told after every change of a block or its metadata made through the setters below (BlockUpdates.h listens: neighbour
     // updates, observers). (position, old id, old meta, new id, new meta). Must be quick and must not edit the world.
     std::function<void(const glm::ivec3&, BlockId, uint8_t, BlockId, uint8_t)> onBlockChanged;
+    // Scheduled ticks travel WITH their chunk (BlockUpdates.h): asked to fill chunk.pendingTicks just before a chunk is written, told when
+    // a chunk was read from disk (take chunk.pendingTicks), told when a chunk is thrown away (its ticks go with it).
+    std::function<void(int cx, int cz, const ChunkData&)> onChunkSave;
+    std::function<void(int cx, int cz, ChunkData&)> onChunkLoaded;
+    std::function<void()> onBeforeSaveAll;                     // (a chunk with ticks is written again: their time moved on)
+    std::function<void(int cx, int cz)> onChunkUnloading;      // (before it is written out: so it is written with its ticks)
+    std::function<void(int cx, int cz)> onChunkUnload;         // (after: the ticks leave memory with it)
+    // The chunk holding loc must be written again (it is, with the next save)
+    void markChunkForSave(const glm::ivec3& loc) { if (isLoaded(loc)) markModified(loc); }
 
     uint8_t getMetadataAt(const glm::ivec3& loc) const;
     void setMetadataAt(const glm::ivec3& loc, uint8_t meta);

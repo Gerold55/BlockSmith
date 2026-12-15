@@ -31,16 +31,23 @@ function glass_panes.register(name, def)
     --     The post has four sides, each split in two 1-pixel halves. A half is drawn only if its own side has no arm AND the arm beside that half is
     --     missing too (an arm's long face already covers it). So: a lone pane = a small post; a straight run = nothing (no post visible);
     --     a corner = two 1-pixel strips that close the outer corner; a T or a cross = nothing extra.
-    -- The long faces show only the clear middle of the picture (columns 4..12), so a pane run reads as one continuous sheet: just a thin rim at the
-    -- top and bottom, no frame bars at the block joints.
+    -- (The `mid` slice - only the clear middle columns - is still used by nothing but kept for packs that want a frameless run.)
     local function box_face(from, to, face, tex, uv) return { from = from, to = to, faces = { [face] = { texture = tex, uv = uv } } } end
     local mid = { 4, 0, 12, 16 }           -- the clear middle columns of the plain picture: only its top and bottom rows show, so a run has no bars at the joints
+    -- Minecraft's arm: the half of the picture next to the block edge (u 0..8), so the picture's frame lands at the block's edge and every pane
+    -- block looks framed (two neighbours: the frame bar of the join is the two half-frames together). The other long face is seen from the opposite
+    -- side, so its slice runs the other way (u 8..0) to keep the frame at the edge; it uses the picture without the glint (one glint per arm).
+    local half = { 0, 0, 8, 16 }
+    local half_flipped = { 8, 0, 0, 16 }
     local strip = { 7, 0, 8, 16 } -- the clear middle column of the plain picture
     local function top_rim(x0, z0, x1, z1) return { from = { x0, 16 - E, z0 }, to = { x1, 16 - E + 0.01, z1 }, faces = { up = rim } } end
+    -- the bottom edge, seen from underneath (the block has `cull = true`: every face is one-sided, like a glass block's - from above you never see the
+    -- underside of the top rim and through the sheet you never see the far face)
+    local function bottom_rim(x0, z0, x1, z1) return { from = { x0, E, z0 }, to = { x1, E + 0.01, z1 }, faces = { down = rim } } end
     local centers = {}
     for mask = 0, 15 do
         local N, Ea, S, W = mask & 1 ~= 0, mask & 2 ~= 0, mask & 4 ~= 0, mask & 8 ~= 0
-        local el = { top_rim(7, 7, 9, 9) }
+        local el = { top_rim(7, 7, 9, 9), bottom_rim(7, 7, 9, 9) }
         local function add(e) el[#el + 1] = e end
         -- west side (x = 7): north half z 7..8, south half z 8..9
         if not W then
@@ -63,12 +70,12 @@ function glass_panes.register(name, def)
         pmodel(id, el)
         centers[mask] = id
     end
-    pmodel(base .. "_post", centers[0] and { top_rim(7, 7, 9, 9) } or {})
+    pmodel(base .. "_post", { top_rim(7, 7, 9, 9), bottom_rim(7, 7, 9, 9) })
     -- the north arm (the engine turns it to each joined side)
     pmodel(base .. "_arm", {
-        box_face({ 7, 0, 0 }, { 7 + E, 16, 8 }, "west", "#2", mid),
-        box_face({ 9 - E, 0, 0 }, { 9, 16, 8 }, "east", "#2", mid),
-        top_rim(7, 0, 9, 8) })
+        box_face({ 7, 0, 0 }, { 7 + E, 16, 8 }, "west", "#0", half),
+        box_face({ 9 - E, 0, 0 }, { 9, 16, 8 }, "east", "#2", half_flipped),
+        top_rim(7, 0, 9, 7), bottom_rim(7, 0, 9, 7) })   -- (the rims stop at z 7: the post's own rim covers 7..9, so nothing is drawn twice)
     -- A pane on the ground (or under a ceiling) "joins" the solid block there, and the engine tips the arm up/down: nothing to draw, the post is full height.
     pmodel(base .. "_none", {})
     engine.register_block(name, 0.9, 1.0, 1.0, tex, nil, {
@@ -76,7 +83,7 @@ function glass_panes.register(name, def)
         model = base .. "_post", connect_center_models = centers, connect_model = base .. "_arm", connect_models = { up = base .. "_none", down = base .. "_none" },
         connects_to = { "solid", "pane", "wall", "glass" }, joins = "pane",
         selection_box = { 0.4375, 0, 0.4375, 0.5625, 1, 0.5625 }, collision_box = true, collision_height = 1.0,
-        hardness = def.hardness or 0.3, transparent = true, blend = true, walkable = true, groups = { pane = 1, glass = 1 },
+        hardness = def.hardness or 0.3, transparent = true, blend = true, cull = true, walkable = true, groups = { pane = 1, glass = 1 },
         drops = name,
     })
 end

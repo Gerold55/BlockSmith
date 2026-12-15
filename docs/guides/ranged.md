@@ -73,6 +73,66 @@ ranged.get_bobber("Alex")                                          -- their bobb
 ranged.projectiles["mymod:arrow"].damage = 8                       -- everything is a plain table: tune it from another mod
 ```
 
+## Guns and other weapons (crossbows, tridents, ender pearls...)
+
+The bow is one weapon among several. A **gun mod** registers its guns the same way and gets ammunition, wear and enchantments for free.
+
+```lua
+ranged.register_projectile("mygun:bullet", { size = 0.08, gravity = 0, drag = 0, damage = 5, speed = 120, stick = false })
+ranged.register_ammo("bullet", { projectile = "mygun:bullet", damage = 1 })
+ranged.register_gun("rifle", { ammo = { "bullet" }, cooldown = 0.12, auto = true, speed = 140, damage = 5, spread = 1.2,
+                               recoil = 0.8, magazine = 30, reload_time = 2.0, durability = 900 })
+ranged.register_gun("shotgun", { ammo = { "shell" }, pellets = 8, spread = 6, cooldown = 0.9 })
+ranged.register_crossbow("crossbow", { ammo = { "arrow" }, draw_time = 1.25, damage = 8 })      -- hold to load, click to fire
+ranged.register_throwable("trident", { projectile = "mygun:trident", durability = 250 })        -- wears, keeps its enchantments
+```
+
+* **Gun**: a click shoots; `auto = true` keeps shooting while the button is held; `pellets` makes a shotgun; `recoil` kicks the view up (degrees).
+  `magazine = n` makes it load n rounds first (an empty magazine reloads by itself after `reload_time`; `ranged.reload()` starts one by hand,
+  bind it to a key); without a magazine every shot takes a round from the player's ammunition. The magazine is kept in the item's data.
+* **Crossbow**: hold to load (kept in the item's data, so it stays loaded when you change slot or save), then click to fire.
+* **Trident**: a throwable with `durability`. The thrown stack keeps its wear and enchantments; they travel with the projectile and come back
+  when someone picks it up (`pickup = "trident"` on its projectile).
+* **Ender pearl**: a throwable whose projectile moves its owner in `on_remove` (see Craft & Ruin's `ranged_weapons/init.lua`).
+* A weapon with `durability` becomes a *tool* (tools API): `tools.wear` wears it by `wear_per_shot` (1) a shot, it shows a wear bar and a tooltip,
+  Unbreaking works, and it takes enchantments. It breaks at its limit like any tool. Creative players never wear it.
+
+### Ammunition from anywhere
+
+Ammunition is looked for in every **ammo source** in order (lower `priority` first). The hotbar is built in; Craft & Ruin adds the offhand (10),
+the survival inventory (60) and the worn backpack (70). Add your own (a quiver, a magazine pouch, a bandolier):
+
+```lua
+ranged.add_ammo_source("mymod:quiver", {
+    priority = 30,
+    find  = function(wanted) ... return "arrow", token end,   -- wanted = { "arrow", ... }; nil when you have none
+    take  = function(token) ... return true end,              -- use one up
+    count = function(wanted) return 12 end,                   -- (optional) the number shown in the ammunition line
+})
+```
+`ranged.find_ammo(list)` and `ranged.count_ammo(list)` give any mod the same answer. A line at the bottom right shows the ammunition (or `12 / 30`, `Reloading...`,
+`Loaded`) while a ranged weapon is in the hand (`ranged.status_text = false` turns it off).
+
+### Enchantments
+
+```lua
+ranged.register_enchant("power", { max_level = 5, types = { "bow", "crossbow" },
+    modify   = function(ctx, level) ctx.damage = ctx.damage * (1 + 0.25 * (level + 1)) end,     -- before the shot (ctx.speed, damage, spread, pellets, pierce, power, ammo...)
+    on_shoot = function(ctx, level, shot) end,                                                   -- each projectile made
+    on_hit   = function(ctx) ctx.target:set_fire(5) end,                                         -- a projectile hit (ctx.damage can be changed)
+    keeps_ammo = function(level, ammo) return ammo == "arrow" end,                               -- Infinity
+    draw_time  = function(level) return 1 - 0.2 * level end,                                     -- Quick Charge (bows and crossbows)
+    reload_time = function(level) return 0.8 end })                                              -- guns
+```
+This also makes the `enchantments` library entry (so `/enchant power 3` works on the weapon in hand; tool types are `bow`, `crossbow`, `gun`, `thrown`).
+Craft & Ruin ships Power, Punch, Flame, Infinity, Quick Charge, Multishot and Piercing (`mods/ranged_weapons/enchants.lua`).
+
+**What is trusted.** The player's game reads its own item (wear, enchantments, ammunition) and tells the world what was fired; the world makes
+the shot. The world checks the weapon exists, the ammunition fits it, the rate, and that every enchantment exists and its level is within its
+maximum; it never takes the ammunition or wear itself. This is the same trust the rest of the inventory has (the inventory lives in the player's game).
+
+Example: `examples/gun_mod`. Tests: `tests/ranged_weapons_test.lua`.
+
 ## How a shot happens
 
 | Where | What |
