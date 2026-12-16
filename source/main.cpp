@@ -3878,7 +3878,10 @@ int main(int argc, char** argv) {
                     // Walking speed for the bob; "on the ground" by vertical speed, as the grounded
                     // flag flickers frame to frame while standing. Updated in third person too, so
                     // the swing keeps time for the player model (engine.get_swing).
-                    const float walkSpeed = g_Paused ? 0.0f : glm::length(glm::vec2(player.velocity.x, player.velocity.z));
+                    // (not walking at all while a screen has the mouse - inventory, chat, a form - because player.update() is not called
+                    // then and the last velocity would stay: the camera kept bobbing as if sprinting)
+                    const bool playerSteered = isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen);
+                    const float walkSpeed = (g_Paused || !playerSteered) ? 0.0f : glm::length(glm::vec2(player.velocity.x, player.velocity.z));
                     // (flying counts as off the ground: no bob, like Minecraft - flying level would
                     // otherwise look like walking at flying speed)
                     const bool onGround = !g_Flying && std::fabs(player.velocity.y) < 0.6f;
