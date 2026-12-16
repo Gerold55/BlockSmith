@@ -375,15 +375,26 @@ local function layout(W, H)
         tx = tx - 4 * S
     end
 
-    local bw, bh, gap = 124 * S, 20 * S, 6 * S
+    -- the footer: compact buttons, each as wide as its words (not three wide slabs)
+    local bh, gap = 18 * S, 5 * S
     local by = L.py + L.ph - L.foot + (L.foot - bh) / 2
-    local total = bw * 3 + gap * 2
-    local bx = math.floor((W - total) / 2)
-    L.buttons = {
-        { x = bx, y = by, w = bw, h = bh, label = T("mods.open_folder"), action = function() engine.open_mods_folder() end },
-        { x = bx + bw + gap, y = by, w = bw, h = bh, label = T("mods.client_folder"), action = function() engine.open_mods_folder("client") end },
-        { x = bx + (bw + gap) * 2, y = by, w = bw, h = bh, label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
+    local function opt(key, default) return lang.t_or(key, default) end
+    local defs = {
+        { label = opt("mods.online", "Online content"), action = function() if mod_online_open then mod_online_open() end end },
+        { label = opt("mods.install_file", "Install from file"), action = function() if mod_install_open_file then mod_install_open_file() end end },
+        { label = opt("mods.convert_zip", "Convert zip"), action = function() if mod_convert_zip then mod_convert_zip() end end },
+        { label = opt("mods.folder_short", "Mods folder"), action = function() engine.open_mods_folder() end },
+        { label = opt("mods.client_short", "Client mods"), action = function() engine.open_mods_folder("client") end },
+        { label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
     }
+    local total = gap * (#defs - 1)
+    for _, d in ipairs(defs) do d.w = math.max(52 * S, text_width(d.label, fs) + 14 * S); total = total + d.w end
+    local bx = math.floor((W - total) / 2)
+    L.buttons = {}
+    for _, d in ipairs(defs) do
+        L.buttons[#L.buttons + 1] = { x = bx, y = by, w = d.w, h = bh, label = d.label, kind = d.kind, action = d.action }
+        bx = bx + d.w + gap
+    end
     L.toggle = { x = L.infoX + 10 * S, y = L.infoY + L.infoH - 26 * S, w = 110 * S, h = 20 * S }
     L.changes = { x = L.toggle.x + L.toggle.w + 6 * S, y = L.toggle.y, w = 120 * S, h = 20 * S }
     return L

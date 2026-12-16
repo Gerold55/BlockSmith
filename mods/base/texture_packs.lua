@@ -300,13 +300,25 @@ local function layout(W, H)
     L.infoW = L.px + L.pw - 10 * S - L.infoX
     L.infoH = L.listH
 
-    local bw, bh, gap = 124 * S, 20 * S, 6 * S
+    -- footer buttons, each as wide as its words. "Install from file" opens the file window for a .bsmod or a .zip (a Minecraft-style
+    -- resource pack zip is converted on the way); the list refreshes when you come back
+    local bh, gap = 20 * S, 6 * S
     local by = L.py + L.ph - L.foot + (L.foot - bh) / 2
-    local bx = math.floor((W - (bw * 2 + gap)) / 2)
-    L.buttons = {
-        { x = bx, y = by, w = bw, h = bh, label = T("textures.open_folder"), action = function() engine.open_texture_packs_folder() end },
-        { x = bx + bw + gap, y = by, w = bw, h = bh, label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
+    local function opt(key, default) return lang.t_or(key, default) end
+    local defs = {
+        { label = opt("mods.online", "Online content"), action = function() state.packs = nil; if mod_online_open then mod_online_open("texturepack") end end },
+        { label = opt("mods.install_file", "Install from file"), action = function() state.packs = nil; if mod_install_open_file then mod_install_open_file() end end },
+        { label = T("textures.open_folder"), action = function() engine.open_texture_packs_folder() end },
+        { label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
     }
+    local total = gap * (#defs - 1)
+    for _, d in ipairs(defs) do d.w = math.max(60 * S, text_width(d.label, fs) + 16 * S); total = total + d.w end
+    local bx = math.floor((W - total) / 2)
+    L.buttons = {}
+    for _, d in ipairs(defs) do
+        L.buttons[#L.buttons + 1] = { x = bx, y = by, w = d.w, h = bh, label = d.label, kind = d.kind, action = d.action }
+        bx = bx + d.w + gap
+    end
     L.use = { x = L.infoX + 10 * S, y = L.infoY + L.infoH - 26 * S, w = 120 * S, h = 20 * S }
     return L
 end

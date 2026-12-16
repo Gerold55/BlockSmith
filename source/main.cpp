@@ -140,6 +140,7 @@ int main(int argc, char** argv) {
                 const std::string p = paths[i];
                 std::string ext = std::filesystem::path(p).extension().string();
                 std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (ext == ".bsmod" || ext == ".zip") { g_PendingModPackage = p; continue; }     // a package: the Mods screen asks what to do (ModPackage.h)
                 if (ext != ".png") continue;
                 std::string err;
                 const std::string name = skins::import(p, err);

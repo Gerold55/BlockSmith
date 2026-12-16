@@ -7,6 +7,7 @@
 if not (ui and ui.draw_rect and engine.list_skins) then return end
 local open, sel, scroll = false, nil, 0
 local yaw, last_mx, spin_t = 20, nil, 0
+local dragging = false
 local names, last_scan = {}, -100
 -- On the title screen only the menus are loaded, so the game's player model isn't there yet: load it from the active game's player mod.
 local tried_model = false
@@ -59,16 +60,18 @@ local function layout(W, H)
         { id = "use",   label = "Wear this skin", x = x + 8 * S,  y = by, w = bw, h = bh },
         { id = "reset", label = "Game's skin",    x = x + 114 * S, y = by, w = bw, h = bh },
         { id = "back",  label = "Back",           x = x + 220 * S, y = by, w = 102 * S, h = bh },
+        { id = "browse", label = "Browse files...", x = x + 8 * S, y = y + 180 * S, w = 140 * S, h = 18 * S },
     }
     return L
 end
 
+local note   -- one line under the list: what the last "Browse files..." did
 local function skin_path(name) return "skins/" .. name .. ".png" end
 
 local function render(W, H)
     rescan(false)
     local L = layout(W, H)
-    local mx, my = ui.get_mouse()
+    local mx, my, left_down = ui.get_mouse()
     rect(0, 0, W, H, 0, 0, 0, 0.6)
     rect(L.x, L.y, L.w, L.h, 0.1, 0.1, 0.12, 0.95)
     text("Skins", L.x + 8 * L.S, L.y + 8 * L.S, 0.5 * L.S)
@@ -89,25 +92,28 @@ local function render(W, H)
     end
     if #names == 0 then
         text("No skins yet.", L.list.x + 4 * L.S, L.list.y + 6 * L.S, 0.42 * L.S, 0.8, 0.8, 0.8)
-        text("Drop a .png on the", L.list.x + 4 * L.S, L.list.y + 22 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
-        text("window to add one.", L.list.x + 4 * L.S, L.list.y + 32 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
+        text("Use Browse files, or drop", L.list.x + 4 * L.S, L.list.y + 22 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
+        text("a .png on the window.", L.list.x + 4 * L.S, L.list.y + 32 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
     end
     -- the preview: the one you point at, else the one picked in the list, else the one you wear
     local show = hover or sel or (cur ~= "" and cur or nil)
     rect(L.prev.x, L.prev.y, L.prev.w, L.prev.h, 0.2, 0.22, 0.28, 1)
-    if show then
-        local drag = ui.is_mouse_down and ui.is_mouse_down("left") and inside(mx, my, L.prev.x, L.prev.y, L.prev.w, L.prev.h)
+    -- (nothing picked and nothing worn: the game's own skin, drawn with skin "" = the model's own picture)
+    do
+        -- (the button state from ui.get_mouse works with every renderer; ui.is_mouse_down does not under Vulkan)
+        dragging = (left_down == true) and (dragging or inside(mx, my, L.prev.x, L.prev.y, L.prev.w, L.prev.h))
+        local drag = dragging
         local now = ui.get_time()
-        if drag and last_mx then yaw = yaw + (mx - last_mx) * 0.8 elseif not drag then yaw = yaw + (now - spin_t) * 35 end
+        if drag and last_mx then yaw = yaw + (mx - last_mx) * 0.8 / L.S * 2 elseif not drag then yaw = yaw + (now - spin_t) * 35 end
         last_mx = drag and mx or nil; spin_t = now
-        if not (ui.draw_player_preview and (ensure_model() or true) and ui.draw_player_preview(L.prev.x, L.prev.y, L.prev.w, L.prev.h, yaw, show)) then
-            local u = math.max(1, math.floor(L.prev.h / 36 / L.S)) * L.S
-            local fx = L.prev.x + math.floor((L.prev.w - 16 * u) / 2)
-            figure(skin_path(show), fx, L.prev.y + math.floor((L.prev.h - 32 * u) / 2), u)
+        if not (ui.draw_player_preview and (ensure_model() or true) and ui.draw_player_preview(L.prev.x, L.prev.y, L.prev.w, L.prev.h, yaw, show or "")) then
+            if show then
+                local u = math.max(1, math.floor(L.prev.h / 36 / L.S)) * L.S
+                local fx = L.prev.x + math.floor((L.prev.w - 16 * u) / 2)
+                figure(skin_path(show), fx, L.prev.y + math.floor((L.prev.h - 32 * u) / 2), u)
+            end
         end
-        text(show, L.prev.x + 4 * L.S, L.prev.y + 4 * L.S, 0.42 * L.S, 1, 1, 1)
-    else
-        text("The game's own skin", L.prev.x + 8 * L.S, L.prev.y + 70 * L.S, 0.42 * L.S, 0.8, 0.8, 0.8)
+        text(show or "The game's own skin", L.prev.x + 4 * L.S, L.prev.y + 4 * L.S, 0.42 * L.S, 1, 1, 1)
     end
     for _, b in ipairs(L.buttons) do
         local off = (b.id == "use" and not sel)
@@ -117,7 +123,17 @@ local function render(W, H)
         end
         text(b.label, b.x + (b.w - ui.text_width(b.label, 0.42 * L.S)) / 2, b.y + (b.h - ui.text_height(0.42 * L.S)) / 2 - ui.text_height(0.42 * L.S) * 0.0, 0.42 * L.S, off and 0.6 or 1, off and 0.6 or 1, off and 0.6 or 1)
     end
-    text("Drop a .png on the window to add a skin", L.x + 8 * L.S, L.y + 182 * L.S, 0.36 * L.S, 0.7, 0.7, 0.7)
+    if note then
+        local sz, max_w = 0.36 * L.S, L.prev.w
+        local line1, rest = note, ""
+        while ui.text_width(line1, sz) > max_w and #line1 > 4 do
+            local cut = line1:sub(1, #line1 - 1):match("^(.*)%s+%S*$") or line1:sub(1, #line1 - 1)
+            rest = line1:sub(#cut + 1):gsub("^%s+", "") .. (rest ~= "" and " " or "") .. rest
+            line1 = cut
+        end
+        text(line1, L.x + 156 * L.S, L.y + 183 * L.S, sz, 1, 0.8, 0.5)
+        if rest ~= "" then text(rest:sub(1, 70), L.x + 156 * L.S, L.y + 183 * L.S + ui.text_height(sz) + 2 * L.S, sz, 1, 0.8, 0.5) end
+    else text("or drop a .png on the window", L.x + 156 * L.S, L.y + 185 * L.S, 0.36 * L.S, 0.7, 0.7, 0.7) end
 end
 
 local function click(mx, my, W, H)
@@ -130,6 +146,20 @@ local function click(mx, my, W, H)
         if inside(mx, my, b.x, b.y, b.w, b.h) then
             if b.id == "use" and sel then engine.set_skin(sel)
             elseif b.id == "reset" then engine.set_skin(nil); sel = nil
+            elseif b.id == "browse" then
+                -- The system's own Open window (engine.pick_file): the chosen PNG is copied into skins/ and picked in the list
+                if not engine.pick_file then
+                    note = "This game build has no file window yet - drop a .png on the window"
+                    print("[Skins] engine.pick_file is missing: the engine needs the FileDialog.h update (docs: APPLY_FORMS.md)")
+                else
+                    local ok, path, why = pcall(engine.pick_file, "Choose a skin", "PNG pictures", "png")
+                    if not ok then note = "File window failed: " .. tostring(path); print("[Skins] pick_file: " .. tostring(path))
+                    elseif path then
+                        local name, err = engine.import_skin(path)
+                        if name then rescan(true); sel = name; note = "Added " .. name
+                        else note = tostring(err or "could not add that file"); print("[Skins] import " .. tostring(path) .. ": " .. note) end
+                    elseif why and why ~= "" then note = why end
+                end
             elseif b.id == "back" then open = false end
             return true
         end
@@ -138,7 +168,7 @@ local function click(mx, my, W, H)
 end
 
 -- hook into the menus: wrap their functions once they exist (the title screen's and the game menu's), and add the buttons
-local function opener() open = true; sel = nil; scroll = 0; rescan(true) end
+local function opener() open = true; sel = nil; scroll = 0; note = nil; rescan(true) end
 local installed_pause, installed_title = false, false
 local function install()
     if not installed_pause and render_pause_menu and handle_pause_click and pause_menu and pause_menu.add_button then

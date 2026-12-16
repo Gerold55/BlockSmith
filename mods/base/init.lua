@@ -88,6 +88,7 @@ loadScript("lightwells.lua")   -- light-well look (sky.set_light_wells{...}; vol
 loadScript("bloom.lua")       -- bloom look (sky.set_bloom{...})
 loadScript("chat.lua")          -- chat commands
 loadScript("hud.lua")           -- HUD pieces servers and mods show: timers, scoreboards, titles...
+loadScript("forms.lua")         -- declarative forms: screens described as data, opened by the server (forms.open)
 loadScript("explosions.lua")    -- explosions: attach blasts to blocks and items
 loadScript("ranged.lua")        -- throwing, bows and arrows, fishing rods (on the physics bodies)
 loadScript("portals.lua")       -- portals between dimensions
@@ -96,6 +97,7 @@ loadScript("mirrors.lua")       -- mirrors: framed mirrors that reflect the room
 loadScript("trees.lua")         -- trees: tree and sapling API (JSON tree definitions)
 loadScript("advancements.lua")  -- advancements (achievements)
 loadScript("mods_menu.lua")     -- mods menu
+loadScript("mod_install.lua")    -- Online content + installing packages (title screen and Mods screen)
 loadScript("texture_packs.lua") -- texture pack picker
 loadScript("language_menu.lua")  -- language picker
 loadScript("skin_menu.lua")      -- skin screen: title screen "Skins" and Game Menu "Skins..." (3D preview)

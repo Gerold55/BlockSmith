@@ -432,7 +432,16 @@ inline void update(float dt, World& world) {
 
 inline void install(sol::table engine, std::function<World*()> worldNow, sol::state& lua) {
     State& s = state();
-    for (auto& [w, pw] : s.worlds) { if (pw->dirty) save(*w, *pw); w->onBlockChanged = nullptr; clearChunkHooks(*w); }
+    // The worlds in the map may be GONE by now (a world that was closed, a dimension that was unloaded): never touch one through its
+    // pointer, except the one that is running right now. Every other live world gets fresh hooks from update() (its new state has no
+    // folder yet), which replaces the old ones. The old states are kept (never freed) so a hook still pointing at one stays safe.
+    World* current = worldNow();
+    static std::vector<std::unique_ptr<PerWorld>> retired;
+    for (auto& [w, pw] : s.worlds) {
+        if (pw->dirty && !pw->dir.empty()) { try { save(*w, *pw); } catch (...) {} }   // (save() only reads the state, never the world)
+        if (w == current && current) { current->onBlockChanged = nullptr; clearChunkHooks(*current); }
+        retired.push_back(std::move(pw));
+    }
     s.worlds.clear();
     s.hasCb.clear();
     s.lua = &lua;

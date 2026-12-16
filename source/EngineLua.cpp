@@ -9,6 +9,8 @@
 #include "LuaJson.h"
 #include "MultiblockLua.h"
 #include "BlockCallbacks.h"
+#include "ModPackage.h"
+#include "FileDialog.h"
 
 void registerEngineLua(EngineLuaCtx& c) {
         sol::state& lua = c.lua;
@@ -3949,6 +3951,90 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!g_ClientMods) return "";
             std::error_code ec;
             return fs::absolute(g_ClientMods->folder(), ec).string();
+        };
+        // ---- packages: mods, texture packs and games (ModPackage.h, docs/guides/mod_packages.md) ----
+        // engine.modpkg_inspect(path) -> { ok, kind = "mod" | "texturepack" | "game", id, title, author, version, license, description,
+        //   depends, engine, homepage, sha256, files = { ... }, file_count, bytes, problems = { ... }, warnings = { ... }, installed,
+        //   installed_from_package, installed_version, update = "new" | "update" | "same" | "older" }   (reads the package, writes nothing)
+        // engine.modpkg_install(path) -> id, kind, or nil + why      engine.modpkg_uninstall(id, kind) -> true, or false + why
+        // engine.modpkg_installed(kind) -> { id = version, ... }     engine.modpkg_pack(id, kind [, out_path]) -> path, or nil + why
+        auto modpkgStaging = []() { std::error_code ec; return fs::absolute(globalModsFolder(), ec).parent_path() / "cache" / "modpkg"; };
+        auto modpkgEngine = []() { std::string v = BLOCKSMITH_VERSION; const size_t d = v.find('-'); return d == std::string::npos ? v : v.substr(0, d); };
+        auto modpkgDirs = []() { return modpkg::Dirs{ globalModsFolder(), texturePacksRoot(), gamesFolder() }; };
+        engineTable["modpkg_inspect"] = [&lua, modpkgEngine, modpkgDirs](const std::string& path) {
+            const modpkg::Info i = modpkg::inspect(fs::u8path(path), modpkgDirs(), modpkgEngine());
+            sol::table t = lua.create_table();
+            t["ok"] = i.ok; t["kind"] = i.kind; t["path"] = i.path; t["sha256"] = i.sha256; t["id"] = i.id; t["title"] = i.title; t["author"] = i.author;
+            t["version"] = i.version; t["license"] = i.license; t["description"] = i.description; t["depends"] = i.depends;
+            t["engine"] = i.engine; t["homepage"] = i.homepage; t["bytes"] = static_cast<double>(i.bytes); t["file_count"] = static_cast<int>(i.files.size());
+            t["installed"] = i.installed; t["installed_from_package"] = i.installedFromPackage; t["installed_version"] = i.installedVersion; t["update"] = i.update;
+            sol::table files = lua.create_table(), problems = lua.create_table(), warnings = lua.create_table();
+            for (size_t k = 0; k < i.files.size() && k < 300; ++k) files[k + 1] = i.files[k];
+            for (size_t k = 0; k < i.problems.size(); ++k) problems[k + 1] = i.problems[k];
+            for (size_t k = 0; k < i.warnings.size(); ++k) warnings[k + 1] = i.warnings[k];
+            t["files"] = files; t["problems"] = problems; t["warnings"] = warnings;
+            return t;
+        };
+        engineTable["modpkg_install"] = [modpkgStaging, modpkgEngine, modpkgDirs](const std::string& path) -> std::tuple<sol::optional<std::string>, std::string> {
+            modpkg::Info info; std::string err;
+            if (!modpkg::install(fs::u8path(path), modpkgDirs(), modpkgStaging(), info, err, modpkgEngine())) return { sol::nullopt, err };
+            std::cout << "[Mods] Installed " << info.kind << " " << info.id << " " << info.version << " from a package" << std::endl;
+            return { info.id, info.kind };
+        };
+        engineTable["modpkg_uninstall"] = [modpkgStaging, modpkgDirs](const std::string& id, sol::optional<std::string> kind) -> std::tuple<bool, std::string> {
+            std::string err;
+            const bool ok = modpkg::uninstall(modpkgDirs(), modpkgStaging(), kind.value_or("mod"), id, err);
+            return { ok, err };
+        };
+        engineTable["modpkg_installed"] = [&lua, modpkgDirs](sol::optional<std::string> kind) {
+            sol::table t = lua.create_table();
+            for (const auto& [id, v] : modpkg::installedPackages(modpkgDirs().forKind(kind.value_or("mod")))) t[id] = v;
+            return t;
+        };
+        engineTable["modpkg_pack"] = [modpkgStaging, modpkgDirs](const std::string& id, sol::optional<std::string> kind, sol::optional<std::string> out) -> std::tuple<sol::optional<std::string>, std::string> {
+            std::string err;
+            const fs::path file = out ? fs::u8path(*out) : modpkgStaging().parent_path() / "packages" / (id + ".bsmod");
+            if (!modpkg::validId(id)) return { sol::nullopt, "not a valid id" };
+            if (!modpkg::pack(modpkgDirs().forKind(kind.value_or("mod")) / id, file, err)) return { sol::nullopt, err };
+            return { file.string(), std::string() };
+        };
+        // engine.modpkg_convert(zip_path [, opts]) -> { ok, kind, id, out, files, notes = { "what was left out / guessed", ... }, error }
+        // Turns an ordinary .zip (a GitHub download, a resource pack, a loose mod) into a package: finds the mod / texture pack / game
+        // inside, tidies names, leaves out what a package may not hold, fills in the config file's missing lines (ModPackage.h, convertZip).
+        // opts: { keep = true (write <game>/packages/<id>.bsmod, else cache/packages/), kind = "mod"|"texturepack"|"game", id, title, author,
+        //         version, license, description }.  Read-only on the zip; the new package is then judged like any other (engine.modpkg_inspect).
+        engineTable["modpkg_convert"] = [&lua, modpkgStaging](const std::string& path, sol::optional<sol::table> opts) {
+            modpkg::ConvertOptions o; bool keep = false;
+            if (opts) {
+                auto str = [&](const char* k) { sol::optional<std::string> v = (*opts)[k]; return v.value_or(std::string()); };
+                o.kind = str("kind"); o.id = str("id"); o.title = str("title"); o.author = str("author");
+                o.version = str("version"); o.license = str("license"); o.description = str("description");
+                sol::optional<bool> kp = (*opts)["keep"]; keep = kp.value_or(false);
+            }
+            const fs::path outDir = keep ? modpkgStaging().parent_path().parent_path() / "packages" : modpkgStaging().parent_path() / "packages";
+            const modpkg::ConvertResult r = modpkg::convertZip(fs::u8path(path), outDir, o);
+            sol::table t = lua.create_table();
+            t["ok"] = r.ok; t["kind"] = r.kind; t["id"] = r.id; t["out"] = r.out; t["error"] = r.error; t["files"] = static_cast<int>(r.files);
+            sol::table notes = lua.create_table();
+            for (size_t k = 0; k < r.notes.size(); ++k) notes[k + 1] = r.notes[k];
+            t["notes"] = notes;
+            if (r.ok) std::cout << "[Mods] Converted " << path << " to a " << r.kind << " package: " << r.out << std::endl;
+            return t;
+        };
+        // engine.open_url(url) -> true if it was handed to the player's browser: http(s) addresses of plain URL characters only (WebLink.h);
+        // call it from a click ("Get" in Online content), never on its own
+        engineTable["open_url"] = [](const std::string& url) { return weblink::open(url); };
+        // engine.take_dropped_package() -> path or nil: a .bsmod dropped on the window (once)
+        engineTable["take_dropped_package"] = []() -> sol::optional<std::string> {
+            if (g_PendingModPackage.empty()) return sol::nullopt;
+            std::string p = g_PendingModPackage; g_PendingModPackage.clear(); return p;
+        };
+        // engine.pick_file([title [, what [, ext]]]) -> the full path of the file the player chose in the system's own Open window, or nil
+        // (cancelled) and a reason when there is no such window. Waits for the answer: call it from a click. e.g. engine.pick_file("Choose a skin", "PNG pictures", "png"); several kinds: "bsmod;zip"
+        engineTable["pick_file"] = [](sol::optional<std::string> title, sol::optional<std::string> what, sol::optional<std::string> ext) -> std::tuple<sol::optional<std::string>, std::string> {
+            std::string reason; const std::string path = filedialog::openFile(title.value_or(""), what.value_or(""), ext.value_or(""), reason);
+            if (path.empty()) return { sol::nullopt, reason };
+            return { path, std::string() };
         };
         // engine.open_mods_folder(["client"]): the mods folder, or "client" = the client mods folder
         engineTable["open_mods_folder"] = [](sol::optional<std::string> which) {

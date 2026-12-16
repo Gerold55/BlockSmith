@@ -357,6 +357,7 @@ function on_block_placed(x, y, z, block, player, ...)
     advancements.trigger(player, "block_placed", { block = block, x = x, y = y, z = z })
     if previous_placed then return previous_placed(x, y, z, block, player, ...) end
 end
+local fire   -- defined further down; the click hook below needs it
 local previous_click = on_right_click_block
 function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
     if not repeat_click and held and held ~= "" then fire("item_used", { item = held, block = block }) end
@@ -377,7 +378,7 @@ local function unpack_kv(text)
     end
     return t
 end
-local function fire(trigger, data)
+function fire(trigger, data)
     if authority() then advancements.trigger("*", trigger, data)
     elseif engine.send_to_server and engine.is_in_game and engine.is_in_game() then
         engine.send_to_server("advancements:report", trigger .. "|" .. pack(data or {}))

@@ -23,7 +23,19 @@ add("weakness",       { title = "Weakness",       color = { 0.4, 0.4, 0.4 }, har
 add("resistance",     { title = "Resistance",     color = { 0.6, 0.35, 0.2 } })              -- 20% less damage per level
 add("fire_resistance",{ title = "Fire Resistance",color = { 1.0, 0.6, 0.1 } })               -- fire and lava hurt nothing
 add("water_breathing",{ title = "Water Breathing",color = { 0.2, 0.5, 0.9 } })               -- no drowning
-add("invisibility",   { title = "Invisibility",   color = { 0.8, 0.8, 0.9 } })               -- mobs only notice you from very close
+-- Invisibility: mobs only notice you from very close (hook 4 below), your own hand and what it holds vanish from your view, and a faint
+-- chill frames the screen so you can tell it is on. (Other players on a server still see your model: that needs an engine flag.)
+magic._ghost = false
+local function ghost(on)
+    if magic._ghost == on then return end
+    magic._ghost = on
+    if engine.set_first_person_hand then pcall(engine.set_first_person_hand, not on) end
+    if engine.set_third_person_item then pcall(engine.set_third_person_item, not on) end
+end
+add("invisibility",   { title = "Invisibility",   color = { 0.8, 0.8, 0.9 },
+    on_apply  = function(c) if c.player == me() then ghost(true) end end,
+    on_remove = function(c) if c.player == me() then ghost(false) end end })
+pcall(function() if engine.set_first_person_hand then engine.set_first_person_hand(true) end end)   -- a hand hidden by an earlier session comes back
 add("glowing",        { title = "Glowing",        color = { 1.0, 1.0, 0.6 },
     on_apply = function(c) if c.player == me() and sky and sky.add_light and not magic._glow then
         local x, y, z = engine.get_player_position(); magic._glow = sky.add_light(x, y + 1, z, 1.0, 0.95, 0.7, 7, 0.9) end end,
@@ -49,6 +61,10 @@ add("instant_health", { title = "Instant Health", color = { 1.0, 0.3, 0.4 }, sta
 add("instant_damage", { title = "Instant Damage", color = { 0.5, 0.1, 0.1 }, harmful = true, stack = "replace", instant = true,
     on_apply = function(c) effects.damage_fn(c.player, 6 * (2 ^ ((c.level or 1) - 1)), "was hurt by magic"); effects.remove(c.player, "magic:instant_damage") end })
 magic.absorb = magic.absorb or 0
+
+-- Swiftness: the library's "speed" (+20% per level) is too little to feel, so here a level is +30%, and the screen widens like
+-- running does (see "What you see" below). Same id, so /effect give speed and old potions keep working.
+pcall(effects.override, "base:speed", { title = "Swiftness", modifiers = { speed = 0.3 } })
 
 -- The library's own ones belong in the list too
 for _, id in ipairs({ "speed", "slowness", "haste", "jump_boost", "slow_falling", "regeneration", "poison" }) do
@@ -113,6 +129,11 @@ end
 
 -- 5. What you see: night vision (full brightness), blindness (dark screen), nausea (wobbling view). Only the local player's screen.
 local NORMAL_BRIGHTNESS, NORMAL_MIN_LIGHT, seeing, t_nausea = 0.35, 0.02, false, 0
+local fov_base, fov_kick = nil, 0
+local function base_fov()
+    local ok, v = pcall(function() return engine.get_video_settings().fov end)
+    return (ok and tonumber(v)) or 70
+end
 if events and events.on then
     events.on("update", function(e)
         if engine.is_server and engine.is_server() then return end
@@ -142,12 +163,24 @@ if events and events.on then
             local want = 1.6 * lev
             if st and st.vy and st.vy < want then pcall(engine.add_player_velocity, 0, math.min(want - st.vy, 12 * (e.dt or 0.016) * 4), 0) end
         end
+        -- the field of view: it widens with Swiftness (a kick of up to 14 degrees) and wobbles with Nausea; it goes back when both end
+        local sp = effects.value and effects.value(who, "speed") or 1
+        local kick = sp > 1.01 and math.min(14, (sp - 1) * 40) or 0
+        local wob = 0
         if effects.has(who, "magic:nausea") then
             t_nausea = t_nausea + (e.dt or 0.016)
-            if engine.set_fov then engine.set_fov(70 + math.sin(t_nausea * 1.7) * 9 + math.sin(t_nausea * 0.6) * 5) end
-        elseif t_nausea > 0 then
-            t_nausea = 0; if engine.set_fov then engine.set_fov(70) end
+            wob = math.sin(t_nausea * 1.7) * 9 + math.sin(t_nausea * 0.6) * 5
+        else t_nausea = 0 end
+        local want = kick + wob
+        fov_kick = fov_kick + (want - fov_kick) * math.min(1, 5 * (e.dt or 0.016))
+        if math.abs(fov_kick) > 0.05 then
+            if not fov_base then fov_base = base_fov() end
+            if engine.set_fov then engine.set_fov(fov_base + fov_kick) end
+        elseif fov_base then
+            if engine.set_fov then engine.set_fov(fov_base) end
+            fov_base, fov_kick = nil, 0
         end
+        if not effects.has(who, "magic:invisibility") and magic._ghost then ghost(false) end   -- (an effect that ended while the game was closed)
         -- a glowing player carries the light along
         if magic._glow and sky and sky.move_light then local x, y, z = engine.get_player_position(); sky.move_light(magic._glow, x, y + 1, z) end
     end)
@@ -156,6 +189,13 @@ if events and events.on then
         if who and ui and ui.draw_rect and e and e.W then
             if effects.has(who, "magic:blindness") then ui.draw_rect(0, 0, e.W, e.H, 0, 0, 0, 0.9)
             elseif effects.has(who, "magic:nausea") then ui.draw_rect(0, 0, e.W, e.H, 0.2, 0.5, 0.1, 0.12) end
+            if effects.has(who, "magic:invisibility") then      -- a cold, ghostly frame: soft bands that thicken toward the edges
+                for i = 1, 7 do
+                    local a, th = 0.035 * (8 - i) / 7 * 2, math.floor(e.H * 0.012 * i)
+                    ui.draw_rect(0, 0, e.W, th, 0.72, 0.85, 1.0, a); ui.draw_rect(0, e.H - th, e.W, th, 0.72, 0.85, 1.0, a)
+                    ui.draw_rect(0, 0, th, e.H, 0.72, 0.85, 1.0, a); ui.draw_rect(e.W - th, 0, th, e.H, 0.72, 0.85, 1.0, a)
+                end
+            end
         end
     end)
 end

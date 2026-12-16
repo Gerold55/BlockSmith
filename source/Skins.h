@@ -81,3 +81,4 @@ inline std::string import(const std::string& path, std::string& err) {
 // set by the window's file drop (main.cpp), read once a frame to call the mods' on_skin_imported(name, err)
 inline std::pair<std::string, std::string> g_PendingSkinNotice;
 inline bool g_HasSkinNotice = false;
+inline std::string g_PendingModPackage;     // a .bsmod dropped on the window (main.cpp), taken by engine.take_dropped_package()

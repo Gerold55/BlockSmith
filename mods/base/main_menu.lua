@@ -201,10 +201,11 @@ function M.layout(W, H, list, sel)
 
     -- the small buttons at the right of the bar
     local tr_h = round(bar * 0.56)
-    local tr_w = round(tr_h * 3.7)
+    local tr_w0 = round(tr_h * 3.7)
     local right = W - round(pad * 1.5)
     L.top_right = {}
     for i = #M.top_right, 1, -1 do
+        local tr_w = M.top_right[i].icon_only and round(tr_h * 1.15) or tr_w0   -- (an icon-only button is nearly square)
         L.top_right[i] = { x = right - tr_w, y = round((bar + tr_h) * 0.5) - tr_h, w = tr_w, h = tr_h }
         right = right - tr_w - round(pad * 0.8)
     end
@@ -402,6 +403,9 @@ function M.draw_bar(W, H, L, g, mx, my, list, sel)
             local ix, iy = round(r.x + r.h * 0.36), round(r.y + (r.h - is) * 0.5)
             local q = round(is * 0.5)
             local a = hov and 1 or 0.85
+            if b.icon_only then      -- no label: the icon, bigger and in the middle
+                is = round(r.h * 0.58); ix = round(r.x + (r.w - is) * 0.5); iy = round(r.y + (r.h - is) * 0.5); q = round(is * 0.5)
+            end
             if b.icon == "textures" then
                 rect(ix, iy, q - 1, q - 1, { 0.45, 0.75, 0.35 }, a); rect(ix + q, iy, q - 1, q - 1, { 0.60, 0.45, 0.30 }, a)
                 rect(ix, iy + q, q - 1, q - 1, { 0.55, 0.58, 0.62 }, a); rect(ix + q, iy + q, q - 1, q - 1, { 0.40, 0.62, 0.90 }, a)
@@ -409,6 +413,14 @@ function M.draw_bar(W, H, L, g, mx, my, list, sel)
                 local tail = math.max(2, round(is * 0.25))
                 rect(ix, iy, is, is - tail, { 0.55, 0.80, 0.95 }, a)
                 rect(ix + round(is * 0.2), iy + is - tail, math.max(2, round(is * 0.2)), tail, { 0.55, 0.80, 0.95 }, a)
+            elseif b.icon == "online" then
+                -- a tray with an arrow coming down into it
+                local k = math.max(2, round(is * 0.22))
+                local c = { 0.55, 0.85, 0.60 }
+                rect(ix + round(is * 0.4), iy, k, is - k * 2, c, a)
+                rect(ix + round(is * 0.2), iy + is - k * 3, k, k, c, a); rect(ix + is - round(is * 0.2) - k, iy + is - k * 3, k, k, c, a)
+                rect(ix + round(is * 0.2) + k, iy + is - k * 2, is - round(is * 0.4) - k * 2, k, c, a)
+                rect(ix, iy + is - k, is, k, c, a)
             elseif b.icon == "mods" then
                 local k = math.max(2, round(is * 0.22))
                 local c = { 0.95, 0.80, 0.40 }
@@ -416,12 +428,23 @@ function M.draw_bar(W, H, L, g, mx, my, list, sel)
                 rect(ix + (is - k) * 0.5 - k * 0.5, iy, k, k, c, a)
                 rect(ix + is - k, iy + k + (is - k) * 0.5 - k * 0.5, k, k, c, a)
             end
-            local cap = math.max(7, round(r.h * 0.34))
-            local label = button_label(b)
-            local icon_right = r.x + r.h * 0.36 + r.h * 0.44
-            local tw = text_width(label, cap)
-            local tx = round(icon_right + ((r.x + r.w - r.h * 0.25) - icon_right - tw) * 0.5)
-            shadowed(label, tx, round(r.y + (r.h + cap) * 0.5), cap, hov and { 1, 1, 1, 1 } or { 0.88, 0.89, 0.92, 1 })
+            if b.icon_only then
+                if hov then   -- its name, in a small tag under it
+                    local label = button_label(b)
+                    local cap = math.max(7, round(r.h * 0.30))
+                    local tw = text_width(label, cap)
+                    local tx = math.min(r.x + r.w - tw - 8, math.max(4, r.x + (r.w - tw) * 0.5))
+                    box(tx - 5, r.y + r.h + 4, tw + 10, cap + 8, 3, { 0.05, 0.06, 0.09 }, 0.92)
+                    shadowed(label, tx, r.y + r.h + 4 + cap + 3, cap, { 1, 1, 1, 1 })
+                end
+            else
+                local cap = math.max(7, round(r.h * 0.34))
+                local label = button_label(b)
+                local icon_right = r.x + r.h * 0.36 + r.h * 0.44
+                local tw = text_width(label, cap)
+                local tx = round(icon_right + ((r.x + r.w - r.h * 0.25) - icon_right - tw) * 0.5)
+                shadowed(label, tx, round(r.y + (r.h + cap) * 0.5), cap, hov and { 1, 1, 1, 1 } or { 0.88, 0.89, 0.92, 1 })
+            end
         end
     end
 end
