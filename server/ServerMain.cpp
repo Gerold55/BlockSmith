@@ -164,13 +164,21 @@ GameInfo readGameInfo(const fs::path& dir) {
     return g;
 }
 
+// A folder of games/ that is a game: not an internal one (games/_servers holds server profiles) and with a game.conf, a mod.conf or a mods/ folder
+bool isGameFolder(const fs::path& dir) {
+    const std::string name = dir.filename().string();
+    if (name.empty() || name[0] == '_' || name[0] == '.') return false;
+    std::error_code ec;
+    return fs::exists(dir / "game.conf", ec) || fs::exists(dir / "mod.conf", ec) || fs::is_directory(dir / "mods", ec);
+}
+
 std::vector<GameInfo> listGames() {
     std::vector<GameInfo> games;
     const fs::path root = findFolder("games");
     std::error_code ec;
     if (!fs::is_directory(root, ec)) return games;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
-        if (entry.is_directory()) games.push_back(readGameInfo(entry.path()));
+        if (entry.is_directory() && isGameFolder(entry.path())) games.push_back(readGameInfo(entry.path()));
     }
     std::sort(games.begin(), games.end(), [](const GameInfo& a, const GameInfo& b) { return a.folder < b.folder; });
     return games;
@@ -1370,7 +1378,10 @@ int main(int argc, char** argv) {
     } else if (!fs::exists(configFile, ec)) {
         ServerConfig first;
         const auto installed = listGames();                  // (nothing of a game is built into the server: it plays what is in games/)
-        if (!installed.empty()) first.game = installed.front().folder;
+        if (!installed.empty()) {
+            first.game = installed.front().folder;
+            for (const auto& g : installed) if (g.folder == "craft_and_ruin") first.game = g.folder;   // (the engine's own game, when it is there)
+        }
         writeDefaultConfig(configFile, first);
         std::cout << "[Server] Created " << configFile.string() << " with default settings. Edit it, or run "
                   << "BlockSmithServer --setup to answer a few questions instead." << std::endl;
@@ -1393,7 +1404,7 @@ int main(int argc, char** argv) {
 
     // ---- Game ----
     const fs::path gameDir = findFolder("games/" + config.game);
-    if (!fs::is_directory(gameDir, ec)) {
+    if (!fs::is_directory(gameDir, ec) || !isGameFolder(gameDir)) {
         std::cerr << "[Server] There's no game called '" << config.game << "'." << std::endl;
         printGames();
         if (listGames().empty()) {
