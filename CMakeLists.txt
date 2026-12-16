@@ -363,6 +363,16 @@ if (WIN32)
 endif()
 
 add_dependencies(BlockSmithServer blocksmith_buildinfo)
+
+# Memory while compiling (small machines: about 4 GB, or a per-process cap such as OpenBSD's 1.5 GB).
+# The two biggest files (the Lua bindings make them template-heavy) cost, measured on Linux:
+#   server/ServerMain.cpp  GCC 2.4 GB -> 1.8 GB with the settings below; clang about 1.5 GB (no setting needed)
+# GCC is told to collect its garbage earlier for these files (a little slower, same code). Other compilers: nothing to set here.
+# Building fewer files at once also helps:  cmake --build build -j1   (MSBuild: -- /m:1 /p:CL_MPCount=1)
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(server/ServerMain.cpp source/main.cpp PROPERTIES
+        COMPILE_OPTIONS "--param=ggc-min-expand=20;--param=ggc-min-heapsize=131072")
+endif()
 target_include_directories(BlockSmithServer PRIVATE
     ${BLOCKSMITH_GENERATED_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
