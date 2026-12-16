@@ -31,7 +31,7 @@ local opened0 = on_mods_opened          -- the Mods screen's own refresh
 local screen = false                    -- the Online content screen is open
 local card = nil                        -- the install card: { path, info, result }
 local note = nil                        -- one line after something happened
-local OFFICIAL_INDEX = "https://gerold55.github.io/index.json"               -- the project's own content index (an https:// address to an index.json); "" = none yet.
+local OFFICIAL_INDEX = "https://www.blocksmithvoxel.org/index.json"    -- the project's own content index (an https:// address to an index.json); "" = none yet.
                                         -- A player's own source: the ui setting mod_index_url (engine.set_ui_setting).
 
 local TABS = { { id = "mod", label = "Mods", plural = "mods" }, { id = "texturepack", label = "Texture packs", plural = "texture packs" },

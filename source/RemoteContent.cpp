@@ -385,6 +385,9 @@ bool hostAllowed(const std::string& host, const Policy& policy, std::string& why
         const std::string user = host.substr(0, host.size() - std::string(".github.io").size());
         if (!user.empty() && user.find('.') == std::string::npos) return true;
     }
+    // The project's own site (the Online content list and its pictures): approved for everyone, so players don't have to list it.
+    // A mod still has to declare it in remote_sources, and only https:// addresses are ever fetched.
+    if (host == "blocksmithvoxel.org" || endsWith(host, ".blocksmithvoxel.org")) return true;
     for (const auto& d : policy.extraDomains) {
         if (d.empty()) continue;
         if (host == d || endsWith(host, "." + d)) return true;
