@@ -334,6 +334,8 @@ add_custom_target(blocksmith_buildinfo ALL
 
 add_executable(BlockSmithServer
     server/ServerMain.cpp
+    server/ServerLua.cpp                 # the server's Lua setup (split from ServerMain.cpp: each part compiles in less memory)
+    server/ServerGlue.cpp                # glue to the heaviest Lua-binding headers (voice chat, mod info, simple map generator)
     api/Region.cpp
     api/ModApi.cpp                       # engine.register_api / has_api / model helpers (the modules that need no window)
     api/modules/mod_apis.cpp
@@ -370,7 +372,7 @@ add_dependencies(BlockSmithServer blocksmith_buildinfo)
 # GCC is told to collect its garbage earlier for these files (a little slower, same code). Other compilers: nothing to set here.
 # Building fewer files at once also helps:  cmake --build build -j1   (MSBuild: -- /m:1 /p:CL_MPCount=1)
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    set_source_files_properties(server/ServerMain.cpp source/main.cpp PROPERTIES
+    set_source_files_properties(server/ServerMain.cpp server/ServerLua.cpp server/ServerGlue.cpp source/main.cpp PROPERTIES
         COMPILE_OPTIONS "--param=ggc-min-expand=20;--param=ggc-min-heapsize=131072")
 endif()
 target_include_directories(BlockSmithServer PRIVATE
