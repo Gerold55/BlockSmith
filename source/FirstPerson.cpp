@@ -69,6 +69,9 @@ void setHandUniforms(const rhi::ProgramView& p, const glm::vec4& light) {
     p.setInt("u_VoxelLight", 0);
     p.setVec4("u_FallbackLight", light.x, light.y, light.z, light.w);
     p.setFloat("u_ChunkFade", 1.0f);
+    // The hand is placed near the world origin, not where the player is: without this the shader measured its distance from the camera
+    // to the origin and, far from the origin, drew the held block as far-off land (averaged flat colour, washed out). Reset after the hand.
+    p.setInt("u_Detached", 1);
 }
 
 } // namespace
@@ -302,17 +305,8 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
             for (const std::string& bone : leftHanded ? leftArmBones : rightArmBones) {
                 // The left arm is already the mirror of the right one: mirror it back
                 glm::mat4 armM = leftHanded ? m * glm::scale(glm::mat4(1.0f), glm::vec3(-1, 1, 1)) : m;
-                // Minecraft shows the BACK and OUTER sides of the arm in first person (checked against its first-person transform: the
-                // same hand direction on screen, the opposite two faces from before), so the arm is rolled half a turn about its own
-                // long axis - through the middle of its cubes, not the shoulder pivot.
-                if (const std::shared_ptr<Bone> ab = playerModel->getBone(bone)) {
-                    glm::vec2 c(0.0f);
-                    if (ab->hasBounds) c = glm::vec2((ab->boundsMin.x + ab->boundsMax.x) * 0.5f - ab->pivot.x,
-                                                     (ab->boundsMin.z + ab->boundsMax.z) * 0.5f - ab->pivot.z) * playerModel->scale;
-                    armM = glm::translate(armM, glm::vec3(c.x, 0.0f, c.y));
-                    armM = glm::rotate(armM, glm::radians(180.0f), glm::vec3(0, 1, 0));
-                    armM = glm::translate(armM, glm::vec3(-c.x, 0.0f, -c.y));
-                }
+                // The arm is drawn as the model has it (no extra roll about its long axis): the end of the hand faces you with its plain skin
+                // and the finger marks sit on the side.
                 if (playerModel->drawBone(modelShader, bone, armM)) {
                     drawn = true;
                     equip::drawSleeve(playerModel.get(), modelShader, bone, armM);      // the chestplate's sleeve and the glove over your arm
@@ -331,6 +325,7 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
             if (fogLoc.valid()) fogLoc.setInt(fogWas);
         }
     }
+    rhi::ProgramView(blockShader).setInt("u_Detached", 0);
     rhi::clearDepth();   // the HUD draws on top without fighting the hand
 }
 

@@ -1163,6 +1163,9 @@ int main(int argc, char** argv) {
             // Auto Performance (PerfGovernor.h): too many long frames -> draw less far away; calm for a while -> draw more again
             {
                 static PerfGovernor perf;
+                // A world just opened (also after quit-to-menu and back in): start counting afresh. The level and the drawn fraction of the view
+                // distance used to carry over from the last world, so the fog could already be closed in at the start of the next one.
+                { static double perfWorldAt = -1.0; if (g_WorldOpenedAt != perfWorldAt) { perfWorldAt = g_WorldOpenedAt; perf.reset(); g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
                 if (g_AutoPerf && g_CurrentGameState == GameState::PLAYING && !g_Paused && glfwGetWindowAttrib(window, GLFW_FOCUSED) &&
                     glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {   // (a menu or the inventory open: its drawing is not the world's, so not counted)
                     perf.setTargetFps(g_MaxFps > 0 && g_MaxFps < 60 ? g_MaxFps : 60);

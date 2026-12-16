@@ -8,7 +8,7 @@
 -- worked out for a 12-chunk view, which ended the view early at larger settings.)
 fog.set_enabled(true)
 fog.set_exponential(false)   -- linear fog, like Minecraft's
-fog.set_relative(0.75, 1.0)  -- fractions of the render distance; fog.set_range(start, end) would pin it to blocks instead
+fog.set_relative(0.80, 1.0)  -- fractions of the render distance; fog.set_range(start, end) would pin it to blocks instead
 fog.set_rain_scale(0.4)
 
 -- Fog color should match the sky near the horizon, or a seam shows.
@@ -18,8 +18,8 @@ fog.set_night_color(0.04, 0.06, 0.12)
 
 -- Weather narrows the fog a little, the way Minecraft's rain and storms do.
 local fogPresets = {
-    clear  = { near = 0.75, far = 1.00 },
-    cloudy = { near = 0.70, far = 1.00 },
+    clear  = { near = 0.80, far = 1.00 },
+    cloudy = { near = 0.75, far = 1.00 },
     rain   = { near = 0.50, far = 0.95 },
     storm  = { near = 0.30, far = 0.85 },
 }
