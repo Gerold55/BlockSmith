@@ -867,6 +867,8 @@ local function layout(W, H)
     return L
 end
 
+function inv.get_rect(W, H) local L = layout(W, H); return L.x, L.y, L.w, L.h end
+
 local function draw_stack(s, x, y, size)
     if not s then return end
     ui.draw_block_icon(s.name, x + size * 0.06, y + size * 0.06, size * 0.88)
