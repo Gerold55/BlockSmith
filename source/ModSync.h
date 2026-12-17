@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 
 constexpr size_t kMaxMods       = 256;
 constexpr size_t kMaxFiles      = 20000;                // in all
-constexpr size_t kMaxFilesPerMod = 1000;                // (one S_MOD_INFO packet lists a mod's files)
+constexpr size_t kMaxFilesPerMod = 5000;                // (one S_MOD_INFO packet lists a mod's files)
 constexpr size_t kMaxFileBytes  = 64u * 1024 * 1024;    // one file (the block definitions of a game with tens of thousands of blocks are big)
 constexpr uint64_t kMaxTotalBytes = 128ull * 1024 * 1024;
 constexpr size_t kChunkBytes    = 16 * 1024;            // what one S_MOD_DATA carries
