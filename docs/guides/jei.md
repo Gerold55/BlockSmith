@@ -41,7 +41,8 @@ In survival, press **E**: the JEI list is on the right of your inventory, like J
 - **Search box** (top): click it and type. `@mod` filters by mod, `#tag` by tag. Right-click the box to empty it. Esc or Enter leaves the box.
 - **Items**: bookmarked items come first, then everything else. Left-click an item: how it is made. Right-click: what it is used for.
   Shift + left-click bookmarks it.
-- **< 1 / 13 >** at the bottom: the pages.
+- **Wrench** (bottom right): the settings. **Icon size** with - and + (24 to 72 px, or Auto), and **Only with recipes** to hide items that take part in no recipe. Both are remembered.
+- **< 1/13 >** at the top: the pages.
 - Clicking an item closes the inventory and opens the full viewer (K / U / `/recipes` still work anywhere).
 
 The panel needs the `survival` mod (it uses `survival.inventory`, including `survival.inventory.get_rect(W, H)` to sit next to the window)

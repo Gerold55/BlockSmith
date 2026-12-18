@@ -279,15 +279,59 @@ local function villagers_of(v)
     return out
 end
 
+-- 1. In save() / load() / found_village(): include `saplings` (default 8)
+-- In found_village():
+local v = {
+    id = V.nextid, cx = floor(x), cy = floor(y), cz = floor(z),
+    planks = 70, saplings = 8, food = 12, beds = 0, built = 0, spiral = 0,
+    cells = { ["0,0"] = "well" }, houses = {}, farms = {}, born = 0,
+    name = NAMES[random(#NAMES)] .. (random() < 0.5 and "" or " " .. random(2, 9))
+}
+
+-- 2. Strategic sapling placement around the village perimeter
+local function plant_strategic_sapling(v, ox, oz)
+    if (v.saplings or 0) <= 0 then return false end
+    if not (engine.get_block_id and engine.get_block_id("sapling_oak") ~= 0) then return false end
+    for _ = 1, 16 do
+        local angle = random() * math.pi * 2
+        local dist = random(16, 34)
+        local tx = floor((ox or v.cx) + math.cos(angle) * dist)
+        local tz = floor((oz or v.cz) + math.sin(angle) * dist)
+        local g = C.ground_below(tx, v.cy + 14, tz, 30)
+        if g then
+            local ground = C.block(tx, g - 1, tz)
+            local here = C.block(tx, g, tz)
+            if (ground == "grass" or ground == "dirt") and here == "air" and not C.is_water(tx, g, tz) then
+                engine.set_block(tx, g, tz, "sapling_oak")
+                v.saplings = v.saplings - 1
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- 3. In choose_project(v, pop, beds): let farms start when food is tight or planks are mid-range
 local function choose_project(v, pop, beds)
-    if v.planks < 20 then return nil end
-    local want
-    local farms_needed = math.ceil(pop / 4)
-    if beds < pop + 1 and v.planks >= COST.house then want = "house"
-    elseif #v.farms < farms_needed and v.planks >= COST.farm then want = "farm"
-    elseif pop >= 8 and not v.tower and v.planks >= COST.tower then want = "tower"
-    elseif v.planks >= COST.house + 30 then want = "house" end
-    return want
+    if v.planks < COST.farm then return nil end
+    local farms_needed = math.max(1, math.ceil(pop / 4))
+    local food_low = v.food < math.max(6, pop * 1.5)
+    if (#v.farms == 0 or food_low) and #v.farms < farms_needed then
+        return "farm"
+    end
+    if beds < pop + 1 and v.planks >= COST.house then
+        return "house"
+    end
+    if #v.farms < farms_needed then
+        return "farm"
+    end
+    if pop >= 8 and not v.tower and v.planks >= COST.tower then
+        return "tower"
+    end
+    if v.planks >= COST.house + 30 then
+        return "house"
+    end
+    return nil
 end
 
 local JOB_NEED = function(v, pop)
