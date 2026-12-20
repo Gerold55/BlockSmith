@@ -1315,9 +1315,9 @@ void registerEngineLua(EngineLuaCtx& c) {
         };
         cloudTable["get_look"] = [lookTable](sol::this_state ts, const std::string& name) -> sol::object {
             sol::state_view lua(ts);
-            if (!g_Clouds) return sol::nil;
+            if (!g_Clouds) return sol::lua_nil;
             const auto it = g_Clouds->looks().find(name);
-            if (it == g_Clouds->looks().end()) return sol::nil;
+            if (it == g_Clouds->looks().end()) return sol::lua_nil;
             return lookTable(lua, it->second);
         };
         cloudTable["looks"] = [](sol::this_state ts) {

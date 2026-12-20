@@ -46,6 +46,8 @@ constexpr uint32_t kTerrainMagic = 0x52524554;  // "TERR"
 // then back: u8 r g b, u8 glowing, u8 lines, { u16 length, bytes }. Before the colours.
 constexpr uint32_t kTextMagic    = 0x54584554;  // "TEXT"
 constexpr uint32_t kDataMagic    = 0x54414442;  // "BDAT" (block data)
+constexpr uint32_t kTextBandMagic = 0x42545854; // "TXTB" (v70: block text of a band other than 0: i32 band, then like TEXT with the local y)
+constexpr uint32_t kDataBandMagic = 0x42544442; // "BDTB" (v70: block data of a band other than 0, same)
 constexpr uint32_t kTicksMagic   = 0x4B434954;  // "TICK" (scheduled block ticks: BlockUpdates.h)
 constexpr uint32_t kBandsMagic   = 0x444E4142;  // "BAND" (v65 infinite height: u16 count, then per band i32 index, u32 byte length, runs like the main ones; only written when a chunk has bands other than 0)
 constexpr int      kChunkCells   = CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH;
@@ -674,6 +676,41 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         disableCaves = value.get_type() == sol::type::boolean && value.as<bool>();
     }
     if (caves && !disableCaves) CaveGenerator::carveChunk(chunk, cx, cz);
+    // Infinite height (v69): the band generators mods registered with structure.register_band_generator(min, max, fn). For each band in their range (band 0 is
+    // the normal terrain above) fn(chunk, cx, cz, band, dimension, seed) fills a scratch chunk whose y 0..255 is that band's own height; whatever it
+    // placed becomes the column's band. On generator threads.
+    if (lua) {
+        sol::object gens = lua->registry()["blocksmith.band_generators"];
+        if (gens.get_type() == sol::type::table) {
+            sol::table list = gens.as<sol::table>();
+            for (size_t i = 1; i <= list.size(); ++i) {
+                sol::table g = list[i];
+                const int lo = g["min"], hi = g["max"];
+                sol::protected_function fn = g["fn"];
+                if (!fn.valid()) continue;
+                for (int band = lo; band <= hi; ++band) {
+                    if (band == 0) continue;
+                    ChunkData scratch;
+                    auto result = fn(&scratch, cx, cz, band, dimension.empty() ? std::string("overworld") : dimension, seed);
+                    if (!result.valid()) {
+                        sol::error err = result;
+                        std::cerr << "[Mapgen Error] (band generator, band " << band << "): " << err.what() << std::endl;
+                        continue;
+                    }
+                    auto got = std::make_unique<ChunkBand>();
+                    scratch.exportOwnBand(got->blocks, got->metadata);
+                    bool any = false;
+                    for (int x = 0; x < CHUNK_WIDTH && !any; ++x)
+                        for (int y = 0; y < CHUNK_HEIGHT && !any; ++y)
+                            for (int z = 0; z < CHUNK_WIDTH; ++z) if (got->blocks[x][y][z] != 0) { any = true; break; }
+                    if (!any) continue;
+                    ChunkBand& dst = chunk.bandForWrite(band);
+                    std::memcpy(dst.blocks, got->blocks, sizeof(dst.blocks));
+                    std::memcpy(dst.metadata, got->metadata, sizeof(dst.metadata));
+                }
+            }
+        }
+    }
     computeBiomeTint(chunk, cx, cz, lua);
 }
 
@@ -859,15 +896,22 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
         out.push_back(chunk.built ? 1 : 0);
     }
 
-    // Block text (signs)
-    if (!chunk.allTexts().empty()) {
-        put32(out, kTextMagic);
-        put16(out, static_cast<uint16_t>(std::min<size_t>(chunk.allTexts().size(), 0xFFFF)));
+    // Block text (signs): band 0 as TEXT, every other band as TXTB (v70)
+    std::set<int> textBands;
+    for (const auto& kv : chunk.allTexts()) textBands.insert(ChunkData::textBand(kv.first));
+    for (const int tb : textBands) {
+        put32(out, tb == 0 ? kTextMagic : kTextBandMagic);
+        if (tb != 0) put32(out, static_cast<uint32_t>(tb));
+        size_t total = 0;
+        for (const auto& kv : chunk.allTexts()) if (ChunkData::textBand(kv.first) == tb) ++total;
+        put16(out, static_cast<uint16_t>(std::min<size_t>(total, 0xFFFF)));
         size_t n = 0;
         for (const auto& [key, t] : chunk.allTexts()) {
+            if (ChunkData::textBand(key) != tb) continue;
             if (++n > 0xFFFF) break;
             int x, y, z;
             ChunkData::textPos(key, x, y, z);
+            y -= tb * CHUNK_HEIGHT;
             out.push_back(static_cast<uint8_t>(x)); out.push_back(static_cast<uint8_t>(y)); out.push_back(static_cast<uint8_t>(z));
             out.push_back(t.waxed ? 1 : 0);
             for (const BlockTextSide* side : { &t.front, &t.back }) {
@@ -887,15 +931,22 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
         }
     }
 
-    // Block data (a chest's slots...): saved, never sent to players
-    if (withData && !chunk.allData().empty()) {
-        put32(out, kDataMagic);
-        put16(out, static_cast<uint16_t>(std::min<size_t>(chunk.allData().size(), 0xFFFF)));
+    // Block data (a chest's slots...): saved, never sent to players; band 0 as BDAT, the others as BDTB (v70)
+    std::set<int> dataBands;
+    if (withData) for (const auto& kv : chunk.allData()) dataBands.insert(ChunkData::textBand(kv.first));
+    for (const int db : dataBands) {
+        put32(out, db == 0 ? kDataMagic : kDataBandMagic);
+        if (db != 0) put32(out, static_cast<uint32_t>(db));
+        size_t total = 0;
+        for (const auto& kv : chunk.allData()) if (ChunkData::textBand(kv.first) == db) ++total;
+        put16(out, static_cast<uint16_t>(std::min<size_t>(total, 0xFFFF)));
         size_t n = 0;
         for (const auto& [key, bd] : chunk.allData()) {
+            if (ChunkData::textBand(key) != db) continue;
             if (++n > 0xFFFF) break;
             int x, y, z;
             ChunkData::textPos(key, x, y, z);
+            y -= db * CHUNK_HEIGHT;
             out.push_back(static_cast<uint8_t>(x)); out.push_back(static_cast<uint8_t>(y)); out.push_back(static_cast<uint8_t>(z));
             auto putStr8 = [&](const std::string& s) { const size_t len = std::min<size_t>(s.size(), 255); out.push_back(static_cast<uint8_t>(len)); out.insert(out.end(), s.begin(), s.begin() + static_cast<std::ptrdiff_t>(len)); };
             out.push_back(static_cast<uint8_t>(std::min<size_t>(bd.values.size(), BlockData::kMaxValues)));
@@ -1108,7 +1159,9 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
         p += 7;
     }
     // Block text (signs), if saved - read carefully: a damaged section just ends it
-    if (cell == kChunkCells && p + 6 <= d.size() && get32(d, p) == kTextMagic) {
+    while (cell == kChunkCells && p + 6 <= d.size() && (get32(d, p) == kTextMagic || (get32(d, p) == kTextBandMagic && p + 10 <= d.size()))) {
+        int sectionBand = 0;
+        if (get32(d, p) == kTextBandMagic) { sectionBand = static_cast<int32_t>(get32(d, p + 4)); p += 4; }
         p += 4;
         const uint16_t count = get16(d, p);
         p += 2;
@@ -1135,12 +1188,14 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
                     p += len;
                 }
             }
-            if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT) chunk.setText(x, y, z, t);
+            if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT) chunk.setText(x, y + sectionBand * CHUNK_HEIGHT, z, t);
         }
         if (!ok) p = d.size();
     }
     // Block data (a chest's slots...), if saved - read carefully: a damaged section just ends it
-    if (cell == kChunkCells && p + 6 <= d.size() && get32(d, p) == kDataMagic) {
+    while (cell == kChunkCells && p + 6 <= d.size() && (get32(d, p) == kDataMagic || (get32(d, p) == kDataBandMagic && p + 10 <= d.size()))) {
+        int sectionBand = 0;
+        if (get32(d, p) == kDataBandMagic) { sectionBand = static_cast<int32_t>(get32(d, p + 4)); p += 4; }
         p += 4;
         const uint16_t count = get16(d, p);
         p += 2;
@@ -1186,7 +1241,7 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
                 }
                 if (bd.lists.size() < BlockData::kMaxLists) bd.lists[name] = std::move(slots);
             }
-            if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT && !bd.empty()) chunk.setData(x, y, z, bd);
+            if (ok && x < CHUNK_WIDTH && z < CHUNK_WIDTH && y < CHUNK_HEIGHT && !bd.empty()) chunk.setData(x, y + sectionBand * CHUNK_HEIGHT, z, bd);
         }
         if (!ok) p = d.size();
     }
@@ -1302,7 +1357,14 @@ void World::noteFluidChange(const glm::ivec3& loc) {
 
 // Air, a fluid, or something you walk through (grass, flowers, torches - they're crushed)
 bool World::canFallInto(const glm::ivec3& p) const {
-    if (p.y < 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) return false;   // unloaded: wait
+    const ChunkData* col = chunkAt(p);
+    if (!col) return false;   // unloaded: wait
+    if (p.y < 0 || p.y >= CHUNK_HEIGHT) {   // infinite height (v69): only within the bands the column really has (else the void below/above would never stop a fall)
+        if (!col->hasExtraBands()) return false;
+        const int band = p.y >= 0 ? p.y / CHUNK_HEIGHT : -((-p.y + CHUNK_HEIGHT - 1) / CHUNK_HEIGHT);
+        if (p.y < 0 && band < col->extraBands().begin()->first) return false;      // below the lowest band the column has
+        if (p.y >= CHUNK_HEIGHT && band > col->extraBands().rbegin()->first) return false;   // above the highest
+    }
     const BlockId id = getBlockAt(p);
 
     if (id == 0) return true;
@@ -1332,7 +1394,7 @@ bool World::stepFalling(FallingBlock& f, float dt) {
     int cell = static_cast<int>(std::floor(f.y + 1e-4f));   // the cell its bottom is in
     while (newY < static_cast<float>(cell)) {
         const glm::ivec3 below(f.x, cell - 1, f.z);
-        if (below.y >= 0 && below.y < CHUNK_HEIGHT && !isLoaded(below)) {
+        if (!isLoaded(below)) {
             f.y = static_cast<float>(cell);                     // not loaded yet: wait above it
             f.speed = 0.0f;
             return false;
@@ -1350,8 +1412,9 @@ bool World::stepFalling(FallingBlock& f, float dt) {
 void World::landFalling(const FallingBlock& f, int cellY) {
     // Normally the cell it fell into; if someone built there meanwhile, the first free one above
     glm::ivec3 at(f.x, cellY, f.z);
-    while (at.y < CHUNK_HEIGHT && !canFallInto(at)) ++at.y;
-    if (at.y >= CHUNK_HEIGHT) return;
+    int tries = 0;
+    while (!canFallInto(at) && ++tries <= CHUNK_HEIGHT) ++at.y;
+    if (tries > CHUNK_HEIGHT) return;
     setBlockWithMetaAt(at, f.id, f.meta);
 }
 
@@ -1379,7 +1442,7 @@ void World::updateFalling(float dt) {
         std::vector<glm::ivec3> checks;
         checks.swap(m_fallChecks);
         for (const auto& p : checks) {
-            if (p.y <= 0 || p.y >= CHUNK_HEIGHT || !isLoaded(p)) continue;
+            if (!isLoaded(p)) continue;
             const BlockId id = getBlockAt(p);
 
             if (id == 0 || !reg.getBlock(id).hasGravity) continue;
@@ -1593,7 +1656,7 @@ const BlockText* World::getBlockTextAt(const glm::ivec3& loc) const {
 
 bool World::setBlockTextAt(const glm::ivec3& loc, const BlockText& text) {
     ChunkData* c = chunkAt(loc);
-    if (!c || loc.y < 0 || loc.y >= CHUNK_HEIGHT) return false;
+    if (!c) return false;
     BlockText t = text;   // (kept within the limits)
     for (BlockTextSide* side : { &t.front, &t.back }) {
         if (side->lines.size() > BlockText::kMaxLines) side->lines.resize(BlockText::kMaxLines);
@@ -1627,7 +1690,7 @@ const BlockData* World::getBlockDataAt(const glm::ivec3& loc) const {
 
 bool World::setBlockDataAt(const glm::ivec3& loc, const BlockData& data) {
     ChunkData* c = chunkAt(loc);
-    if (!c || loc.y < 0 || loc.y >= CHUNK_HEIGHT || m_remote) return false;
+    if (!c || m_remote) return false;
     c->setData(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH), data);
     markModified(loc);
     return true;

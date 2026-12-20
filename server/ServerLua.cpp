@@ -199,7 +199,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
         engine["get_metadata"] = [](sol::variadic_args) { return 0; };
         engine["set_block_meta"] = [](sol::variadic_args) {};
         for (const char* n : { "register_multiblock", "place_multiblock", "can_place_multiblock", "multiblock_info" })
-            engine[n] = [](sol::variadic_args) { return sol::nil; };   // (the main state does these)
+            engine[n] = [](sol::variadic_args) { return sol::lua_nil; };   // (the main state does these)
         engine["facing_from_yaw"] = [](double) { return 0; };
     } else {
         engine["get_metadata"] = [&ctx](int x, int y, int z) -> int {

@@ -141,25 +141,39 @@ public:
     uint16_t getLight(int x, int y, int z) const;
 
     // ---- Block text (BlockText above), by local position ----
-    static uint32_t textKey(int x, int y, int z) { return (static_cast<uint32_t>(y) << 8) | (static_cast<uint32_t>(z) << 4) | static_cast<uint32_t>(x); }
-    static void textPos(uint32_t key, int& x, int& y, int& z) { x = key & 15; z = (key >> 4) & 15; y = static_cast<int>(key >> 8); }
+    // Keys: y 0..255 as always; any other height sets bit 31 and carries the band (15 bits) above the local y.
+    static uint32_t textKey(int x, int y, int z) {
+        const uint32_t xz = (static_cast<uint32_t>(z) << 4) | static_cast<uint32_t>(x);
+        if (y >= 0 && y < CHUNK_HEIGHT) return (static_cast<uint32_t>(y) << 8) | xz;
+        return 0x80000000u | ((static_cast<uint32_t>(bandOf(y)) & 0x7FFFu) << 16) | (static_cast<uint32_t>(bandY(y)) << 8) | xz;
+    }
+    static int textBand(uint32_t key) {   // 0 for the normal height
+        if (!(key & 0x80000000u)) return 0;
+        int b = static_cast<int>((key >> 16) & 0x7FFFu);
+        return (b & 0x4000) ? b - 0x8000 : b;
+    }
+    // y is the full world height (band * 256 + local)
+    static void textPos(uint32_t key, int& x, int& y, int& z) {
+        x = key & 15; z = (key >> 4) & 15;
+        y = static_cast<int>((key >> 8) & 0xFFu) + textBand(key) * CHUNK_HEIGHT;
+    }
     const BlockText* getText(int x, int y, int z) const {
-        if (!inside(x, y, z) || texts.empty()) return nullptr;
+        if (!insideXZ(x, z) || texts.empty()) return nullptr;
         const auto it = texts.find(textKey(x, y, z));
         return it == texts.end() ? nullptr : &it->second;
     }
-    void setText(int x, int y, int z, const BlockText& t) { if (inside(x, y, z)) texts[textKey(x, y, z)] = t; }
-    void clearText(int x, int y, int z) { if (inside(x, y, z) && !texts.empty()) texts.erase(textKey(x, y, z)); }
+    void setText(int x, int y, int z, const BlockText& t) { if (insideXZ(x, z)) texts[textKey(x, y, z)] = t; }
+    void clearText(int x, int y, int z) { if (insideXZ(x, z) && !texts.empty()) texts.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockText>& allTexts() const { return texts; }
 
     // ---- Block data (BlockData above), by local position; goes when the block there changes ----
     const BlockData* getData(int x, int y, int z) const {
-        if (!inside(x, y, z) || datas.empty()) return nullptr;
+        if (!insideXZ(x, z) || datas.empty()) return nullptr;
         const auto it = datas.find(textKey(x, y, z));
         return it == datas.end() ? nullptr : &it->second;
     }
-    void setData(int x, int y, int z, const BlockData& d) { if (inside(x, y, z)) datas[textKey(x, y, z)] = d; }
-    void clearData(int x, int y, int z) { if (inside(x, y, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
+    void setData(int x, int y, int z, const BlockData& d) { if (insideXZ(x, z)) datas[textKey(x, y, z)] = d; }
+    void clearData(int x, int y, int z) { if (insideXZ(x, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockData>& allData() const { return datas; }
 
     // Scheduled block ticks that wait in this chunk (BlockUpdates.h). Only filled while the chunk is being written (World::saveChunkToDisk

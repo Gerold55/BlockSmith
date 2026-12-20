@@ -737,9 +737,9 @@ inline void install(sol::table& engineTable) {
         if (n == "invert_y") return sol::make_object(v, c.invertY);
         if (n == "swap_sticks") return sol::make_object(v, c.swapSticks);
         if (n == "adaptive_triggers") return sol::make_object(v, c.adaptiveTriggers);
-        if (n == "swap_confirm") { if (c.swapConfirm < 0) return sol::nil; return sol::make_object(v, c.swapConfirm == 1); }
+        if (n == "swap_confirm") { if (c.swapConfirm < 0) return sol::lua_nil; return sol::make_object(v, c.swapConfirm == 1); }
         if (n == "capture") return sol::make_object(v, c.capture);
-        return sol::nil;
+        return sol::lua_nil;
     };
     // gamepad.set_capture(true): the controller belongs to your screen - the game's own mappings stop
     // (no walking, looking, clicking); you read gamepad.stick / button / get_events yourself. Give it back with false.
@@ -913,7 +913,7 @@ inline void install(sol::table& engineTable) {
     //   (for learning a controller's buttons: see ControllerSettings in mods/base/controller.lua)
     t["raw"] = [](sol::this_state ts, int id) -> sol::object {
         sol::state_view v(ts);
-        if (id < GLFW_JOYSTICK_1 || id > GLFW_JOYSTICK_LAST || !glfwJoystickPresent(id)) return sol::nil;
+        if (id < GLFW_JOYSTICK_1 || id > GLFW_JOYSTICK_LAST || !glfwJoystickPresent(id)) return sol::lua_nil;
         sol::table e = v.create_table();
         int na = 0, nb = 0, nh = 0;
         const float* a = glfwGetJoystickAxes(id, &na);

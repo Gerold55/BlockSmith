@@ -103,11 +103,11 @@ inline void install(sol::table engine, std::function<World*()> worldOf) {
     engine["multiblock_info"] = [worldOf](sol::this_state ts, int x, int y, int z) -> sol::object {
         sol::state_view lua(ts);
         World* w = worldOf();
-        if (!w) return sol::nil;
+        if (!w) return sol::lua_nil;
         const glm::ivec3 here(x, y, z);
         int gi, pi;
         const uint8_t meta = w->getMetadataAt(here);
-        if (!Registry::get().identify(w->getBlockAt(here), meta, gi, pi)) return sol::nil;
+        if (!Registry::get().identify(w->getBlockAt(here), meta, gi, pi)) return sol::lua_nil;
         const Group& g = Registry::get().group(gi);
         const int facing = meta & 3;
         sol::table t = lua.create_table();

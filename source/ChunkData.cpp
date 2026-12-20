@@ -15,6 +15,11 @@ void ChunkData::setBlock(int x, int y, int z, BlockId blockId) {
         const int b = bandOf(y);
         auto it = bands.m.find(b);
         if (it == bands.m.end()) { if (blockId == 0) return; it = bands.m.emplace(b, std::make_unique<ChunkBand>()).first; }
+        const BlockId was = it->second->blocks[x][bandY(y)][z];
+        if (was != 0 && was != blockId) {   // (another block: its text and data go)
+            if (!texts.empty()) texts.erase(textKey(x, y, z));
+            if (!datas.empty()) datas.erase(textKey(x, y, z));
+        }
         it->second->blocks[x][bandY(y)][z] = blockId;
         return;
     }
@@ -30,6 +35,11 @@ void ChunkData::setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t m
         const int b = bandOf(y);
         auto it = bands.m.find(b);
         if (it == bands.m.end()) { if (blockId == 0 && meta == 0) return; it = bands.m.emplace(b, std::make_unique<ChunkBand>()).first; }
+        const BlockId was = it->second->blocks[x][bandY(y)][z];
+        if (was != 0 && was != blockId) {
+            if (!texts.empty()) texts.erase(textKey(x, y, z));
+            if (!datas.empty()) datas.erase(textKey(x, y, z));
+        }
         it->second->blocks[x][bandY(y)][z] = blockId;
         it->second->metadata[x][bandY(y)][z] = meta;
         return;

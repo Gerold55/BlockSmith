@@ -527,6 +527,19 @@ inline sol::table installData(sol::state_view lua, bool quiet = false) {
         sol::table t = list.as<sol::table>();
         t[t.size() + 1] = fn;
     };
+    // structure.register_band_generator(min_band, max_band, function(chunk, cx, cz, band, dimension, seed) end): infinite height. For every new chunk, once per band
+    // in min_band..max_band (band 0 is the normal terrain; band 1 is y 256..511, band -1 is y -256..-1), `chunk` is a scratch chunk: write y 0..255 as the band's
+    // own height. Whatever you place becomes that band of the column (an empty result stores nothing). Only chunks generated from now on get them.
+    st["register_band_generator"] = [](int lo, int hi, sol::protected_function fn, sol::this_state ts) {
+        sol::state_view lv(ts);
+        if (!fn.valid()) throw sol::error("structure.register_band_generator: (min_band, max_band, function(chunk, cx, cz, band, dimension, seed))");
+        if (lo > hi || hi - lo > 63) throw sol::error("structure.register_band_generator: min_band..max_band must be at most 64 bands");
+        sol::object list = lv.registry()["blocksmith.band_generators"];
+        if (!list.is<sol::table>()) { lv.registry()["blocksmith.band_generators"] = lv.create_table(); list = lv.registry()["blocksmith.band_generators"]; }
+        sol::table t = list.as<sol::table>();
+        sol::table g = lv.create_table(); g["min"] = lo; g["max"] = hi; g["fn"] = fn;
+        t[t.size() + 1] = g;
+    };
     st["place_in_chunk"] = [](ChunkData& chunk, int cx, int cz, sol::object what, sol::object pos, sol::optional<sol::table> opts, sol::this_state ts) {
         sol::state_view lv(ts);
         const Region& src = structureOf(lv, what, "structure.place_in_chunk");

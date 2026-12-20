@@ -469,6 +469,10 @@ void WorldRenderer::collectVisible(const glm::mat4& viewProj, const glm::vec3& e
         const glm::vec3 boxMax = boxMin + glm::vec3(static_cast<float>(CHUNK_WIDTH), static_cast<float>(CHUNK_HEIGHT), static_cast<float>(CHUNK_WIDTH));
         if (!boxInFrustum(frustum, boxMin, boxMax)) continue;
         const glm::vec3 d = (boxMin + boxMax) * 0.5f - eye;
+        {   // Phase 3: bands beyond the view distance (sideways OR up/down) are not drawn: a tower far above or below costs nothing
+            const float reach = (m_lodRD > 0 ? static_cast<float>(m_lodRD) * static_cast<float>(CHUNK_WIDTH) : 256.0f) * g_PerfDrawScale + 24.0f + 0.5f * static_cast<float>(CHUNK_HEIGHT);
+            if (glm::dot(d, d) > reach * reach) continue;
+        }
         list.push_back(Visible{mesh, boxMin, glm::dot(d, d), 1.0f});
     }
 }

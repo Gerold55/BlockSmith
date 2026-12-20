@@ -13,7 +13,7 @@ Blocks can now exist at any y, not only 0..255. Nothing existing changes: y 0..2
 * Drawing: only band 0 is meshed and drawn. Blocks above 255 or below 0 exist, save and reload, but cannot be seen yet (phase 2: mesh and render bands, light across the seams).
 * Block text and block data (signs, chests) still only work in band 0 (their saved position holds one byte of y).
 * Mapgen only generates band 0; many scans (falling blocks, fluids, ABMs, weather, structures, assemblies) still stop at 0..255 (phase 4).
-* Loading bands on demand by vertical distance (phase 3): today a column has a band only if something wrote there.
+* Bands are created where something writes, or by a band generator (phase 4, below).
 
 Checked (Linux, dedicated server + joined client): blocks and metadata at y = -1, 0, 255, 256, -257, -300, 600, 1000, 5000, -70000 and 123456 read back right, survived the
 chunk being unloaded (the player sent 900 blocks away and back) and the chunk file contains the BAND section. The client joined and drew the normal world as before.
@@ -33,10 +33,8 @@ No shader, vertex format or Vulkan blob changed.
   main thread, a couple of columns a frame (bands are rare).
 - Clients: a block change above/below the normal range now reaches the client (`World::applyNetworkBlock` no longer drops it) and whole bands
   arrive with the chunk (`BAND` section, v65).
-- **Light:** bands are not lit by the light engine yet. Bands at 0 and above are drawn with open-sky light, bands below 0 are dark. Edits in a band
-  do not move light. (Phase 3/4.)
-- **Not in bands yet:** block models (`model =`), mirrors, block text/data, players *editing* above/below the world from a client (the server's
-  reach checks still refuse y outside 0..255 for players; mods can place anything with `engine.set_block`), falling blocks, fluids.
+- **Light:** (v66: flat) now lit per band, see Phase 3.
+- **Not in bands yet:** block models (`model =`), mirrors, block text/data, (players editing above/below the world works since v68), falling blocks, fluids.
 
 ## Chunk tickets: mods that work across unloaded chunks (v66)
 
@@ -56,3 +54,48 @@ block data can be read and written like next to the player. The ticket's dimensi
 
 How a mod uses it: a storage network keeps a ticket per controller/drive (`chunks.force_load("net:"..id, x, z, 0)`); a mail carrier moves its ticket
 along its flight path and releases it on arrival. Nothing existing changed; the `chunks` table is new.
+
+
+## Phase 3: players edit bands, bands are lit, far bands are not drawn (v68)
+
+- **Editing:** the server's reach checks no longer refuse y outside 0..255. A player can place and break blocks at any height within reach
+  (`engine.player_set_block` too); `can_edit_block`, game modes and spawn protection apply as usual. The edit creates the band on demand.
+- **Light (per band):** `api/BandView.h` works light out for each band view: sky light falls straight down through the band wherever the band is at or
+  above y=0 and no band above holds an opaque block in that column (so a roofed hut in the sky is dark inside); sky and the three block-light colours
+  (torches, lava, anything with `light`) spread sideways and down, losing 1 per block, and water / leaves dim sky light as in `Light.h`. Bands below 0 get
+  no sky light. Limits: light does not cross a column's border between band views, and light does not flow between two bands (a lamp at the very top
+  of a band does not light the band above).
+- **Distance:** a band mesh is drawn only within the view distance (sideways and up/down, plus half a band), so a tower far above or below costs nothing.
+- **Verified (Linux, dedicated server + joined client, software GL):** `player_set_block` at y=302 and 303 succeeded and read back; at y=900 (out of reach)
+  it was refused; a sealed stone hut at y=300 with a torch inside was dark with warm light near the torch (before: bright flat sky light).
+- **Not verified:** Windows / Vulkan; performance with many bands; fall damage and block text/data above 255 (phase 4).
+
+
+## Phase 4 (first part): band mapgen and falling blocks (v69)
+
+```lua
+structure.register_band_generator(min_band, max_band, function(chunk, cx, cz, band, dimension, seed)
+    -- `chunk` is a scratch chunk: y 0..255 is this band's own height (band 1 = world y 256..511, band -1 = y -256..-1).
+    -- Place blocks with chunk:set_block(x, y, z, id) as in generate_chunk. An empty result stores nothing.
+end)
+```
+
+Runs once per band in the range for every NEW chunk, after the terrain, caves and `register_on_generated` callbacks, on the generator threads. At most 64 bands per
+generator; band 0 is skipped (that is the normal terrain). Chunks that already exist are not touched. The bands are saved with the chunk and sent to joined players like any others.
+
+**Falling blocks** (sand, gravel, anything with gravity) now fall across y=0 and y=255 and land on bands above/below. A column falls only as far as the lowest band it has
+(so the void below a world with no bands under it still stops a falling block at y=0, and nothing falls forever).
+
+Verified (Linux, dedicated server + client): a generator for bands -1..2 put stone at y=266 and y=-6 in new chunks and `engine.get_block_name` read them back; sand set at y=310
+and y=520 fell and landed at 301 and 302 on a stone at y=300.
+
+Still open in phase 4: fluids, ABMs, weather, structure placement and safe spawn across bands, fall damage.
+
+## Phase 4b: block text and data at any height (v70)
+
+`engine.get_block_text / set_block_text / edit_block_text` and `engine.get_block_data / set_block_data` now work at any y (signs, chests, mod data above 255 or below 0). They are
+kept per chunk with the band in the key, go when the block there is replaced, and are saved in two new chunk sections (`TXTB`, `BDTB`: an i32 band, then the usual entries with the local y).
+Old saves and old readers are unaffected: height 0..255 still uses `TEXT` / `BDAT`. Text is sent to joined players with the chunk like any other.
+
+Verified (Linux dedicated server): text and data set at y=300 and y=-20 read back, vanish when the block is replaced, and survive stop + restart.
+Not tested: a joined client reading band text/data from the chunk packet (same writer/reader as the save), signs drawn above 255 on screen.

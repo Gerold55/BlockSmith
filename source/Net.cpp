@@ -1276,7 +1276,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (++c.entityActs > 10) return;
         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach) return;
-        if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || worldOf(c).chunkData(chunkOf(glm::vec3(pos))) == nullptr) return;
+        if (worldOf(c).chunkData(chunkOf(glm::vec3(pos))) == nullptr) return;
         const std::string name = c.name;
         dims::InDimension here(c.dimension);   // (the mod's world functions act in their dimension)
         onHarvest(name, item, pos);
@@ -1790,7 +1790,7 @@ bool GameServer::editBlockText(const std::string& name, const glm::ivec3& pos, i
         World& world = worldOf(c);
         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + 1.0f) return false;
-        if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || !world.chunkData(chunkOf(glm::vec3(pos)))) return false;
+        if (!world.chunkData(chunkOf(glm::vec3(pos)))) return false;
         const BlockId id = world.getBlockAt(pos);
 
         if (id == 0 || !BlockRegistry::getInstance().getBlock(id).holdsText) return false;
@@ -2087,7 +2087,7 @@ std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, Bloc
     const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
     if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + slack) return kSilentRefusal;
     const World& world = worldOf(c);
-    if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
+    if (world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
     const BlockId was = world.getBlockAt(pos);
 
     const uint8_t wasMeta = world.getMetadataAt(pos);
@@ -2129,8 +2129,7 @@ void GameServer::handleBlocks(Client& c, const uint8_t* data, size_t size) {
 
         BlockId id = 0;
 
-        const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr &&
-                            pos.y >= 0 && pos.y < CHUNK_HEIGHT;
+        const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr;
         const std::string why = blockIdFromName(name, id) ? editRefusal(c, pos, id, meta, 0.0f) : std::string(kSilentRefusal);
         if (why.empty()) {
             const BlockId oldId = world.getBlockAt(pos);
