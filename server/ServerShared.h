@@ -61,6 +61,7 @@ struct ServerConfig {
     double luaTimeLimit = 5.0;   // seconds one mod event may run before it's stopped (0 = no limit)
     bool remoteContent = true;   // mods may download data (JSON, text, pictures, sounds) - never code
     bool sendMods = true;        // players' games take the mods this server runs (ModSync.h)
+    std::string protectGame = "auto";   // true / false / auto (= on when the game comes from a pack): joiners get media only, never scripts
     bool thinClients = true;     // ... and a game that asks may take just the definitions and files, no scripts
     std::vector<std::string> remoteDomains;   // approved besides GitHub
     bool updateCheck = true;                  // look for a newer BlockSmith now and then (data only)

@@ -6,12 +6,15 @@
 #include "rhi/vulkan/ShaderBlobs.h"
 #include "MultiblockLua.h"
 #include "EngineCore.h"
+#include "GameModes.h"   // v43
+#include "CameraDirector.h"   // v43
 #include "RenderProfile.h"
 #include "PerfGovernor.h"
 #include "BlockCallbacks.h"
 #include "Fullscreen.h"
 #include "Skins.h"
 #include "ItemCooldowns.h"
+#include "SafeSpawn.h"   // v64
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 int main(int argc, char** argv) {
@@ -408,6 +411,7 @@ int main(int argc, char** argv) {
                     return;
                 }
 
+                if (key == GLFW_KEY_ESCAPE && camera::director().skip()) return;   // v43: Escape skips a skippable cutscene
                 if (key == GLFW_KEY_ESCAPE) {
                     // Escape closes the inventory first; otherwise it opens the pause menu
                     if (g_LuaInventoryOpen) {
@@ -595,6 +599,7 @@ int main(int argc, char** argv) {
             modorder::sortRoot(modFiles, rootStart);   // alphabetical, whatever the file system's order
         }
         modorder::applyDepends(modFiles);              // mod.conf depends = ... loads after those mods
+        modorder::dropUnmet(modFiles);                 // strict_depends = true: not loaded when something it needs is missing
 
         auto isInsideInitFolder = [&initFolders](const fs::path& file) {
             for (fs::path p = file.parent_path(); ; p = p.parent_path()) {
@@ -1282,7 +1287,8 @@ int main(int argc, char** argv) {
             if (g_Client.takeModeChange()) {
                 const std::string mode = g_Client.gameMode();
                 if (!mode.empty()) {
-                    g_Creative = mode == "creative";
+                    gamemodes::localMode() = mode;   // v43
+                    g_Creative = gamemodes::get(mode).creative;
                     g_Dig = DigState{};
                     if (!g_Creative && g_Inventory.isCreativeOpen()) g_Inventory.setCreativeOpen(false);
                 }
@@ -1548,6 +1554,7 @@ int main(int argc, char** argv) {
                 worldRenderer.setMeshBudgetMs(30.0f);
                 worldRenderer.setUploadBudgetMs(30.0f);
                 world.update(player.position, lua);
+                if (!g_Server.running() && g_Client.state() != GameClient::State::Joined) assembly::of(&world).step(world, deltaTime);   // (a hosting game is stepped by its server)
                 renderprof::hitch::mark("world_update");
                 if (!world.fatalError().empty()) { leaveBrokenWorld(); continue; }
                 worldRenderer.update(world, player.position);
@@ -1568,7 +1575,20 @@ int main(int argc, char** argv) {
                 const bool spawnChunkReady = world.isLoaded(glm::ivec3(sx, 0, sz));
                 if (!g_SpawnPlaced) {
                     const int ground = world.groundHeightAt(sx, sz);
-                    if (ground >= 0) {
+                    // v64 safe spawn: water, lava, a lake's bed or a tree top under the spawn: the nearest safe land among the chunks that are loaded
+                    // (the search runs again every frame while more of them arrive; when the wait is over the old placement is used)
+                    bool movedToSafe = false;
+                    if (ground >= 0 && safespawn::enabled()) {
+                        const safespawn::Result r = safespawn::find(world, sx, sz, 80);
+                        if (r.found) {
+                            player.position = glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f);
+                            g_SpawnPlaced = true; movedToSafe = true;
+                        } else if (!timedOut && g_LoadingProgress < 1.0f) {
+                            movedToSafe = true;      // (keep waiting for more land to load)
+                        }
+                    }
+                    if (movedToSafe) {
+                    } else if (ground >= 0) {
                         player.position.y = static_cast<float>(ground);
                         g_SpawnPlaced = true;
                     } else if (timedOut && spawnChunkReady) {   // loaded, with nothing to stand on
@@ -1624,7 +1644,7 @@ int main(int argc, char** argv) {
                     const bool wasGrounded = player.isGrounded;
                     const float fallSpeed = -player.velocity.y;
                     // Creative flying: double-tap Jump (only while the game has the keyboard)
-                    updateFlight(window, g_Creative && g_FlyAllowed, player.isGrounded);
+                    updateFlight(window, gamemodes::local().can_fly && g_FlyAllowed, player.isGrounded);   // v43: any mode that allows flying
                     player.update(deltaTime, world, window, lua);
                     // Footsteps: every g_FootstepDistance blocks walked on the ground (so faster
                     // walking gives faster steps), quieter when sneaking;
@@ -1772,6 +1792,12 @@ int main(int argc, char** argv) {
                 prevCursorDisabled = isCursorDisabled;
                 if (ignoreLeft)  { if (leftPress)  leftPress = false;  else ignoreLeft = false; }
                 if (ignoreRight) { if (rightPress) rightPress = false; else ignoreRight = false; }
+            }
+            // v43: a game mode that can do nothing with the buttons (spectator): no digging, hitting, placing or using
+            {
+                const gamemodes::Mode& gm = gamemodes::local();
+                if (!gm.can_break && !gm.flagged_break && !gm.can_attack) leftPress = false;
+                if (!gm.can_place && !gm.flagged_place && !gm.can_interact) rightPress = false;
             }
 
             // engine.register_item_release: a hold starts on the right-click press with such an item in the hand and
@@ -2074,6 +2100,13 @@ int main(int argc, char** argv) {
                     clearBrokenBlock(world, pos);
                     blockBroken(pos, block.name, brokenMeta);
                     if (handled) return;
+                    {   // a server that keeps our inventory (lualib/pinv.lua) decides what the block gives: nothing is dropped from here
+                        sol::object po = lua["pinv"];
+                        if (po.is<sol::table>()) {
+                            sol::protected_function st = po.as<sol::table>()["status"];
+                            if (st.valid()) { auto sr = st(); if (sr.valid() && sr.get_type() == sol::type::string && sr.get<std::string>() == "mirror") return; }
+                        }
+                    }
                     if (blockNeedsTool(block) && !rightTool(block) && !toolOk) return;   // stone by hand: nothing
                     {   // loot tables (lualib/loot.lua): loot._block_drops -> { {item, count}, ... } when this block has one
                         sol::object lootObj = lua["loot"];
@@ -2326,6 +2359,8 @@ int main(int argc, char** argv) {
                                     multiblock::Registry::get().groupPlacedBy(selectedBlock) < 0) {   // (a bed has a flat picture and is still placed)
                                     selectedBlock = 0;
                                 }
+                                // v43: the game mode decides what may be put down (adventure: only what the game listed)
+                                if (selectedBlock != 0 && !gamemodes::mayPlace(gamemodes::localMode(), BlockRegistry::getInstance().getBlock(selectedBlock).name)) selectedBlock = 0;
                                 // the held block's on_place(itemstack, placer, pointed): true = it placed it itself
                                 if (selectedBlock != 0 && blockcb::onPlace(lua, BlockRegistry::getInstance().getBlock(selectedBlock).name, playerName(),
                                         hitPos, hitPos + glm::ivec3(glm::round(glm::vec3(rayResult.faceNormal))))) {
@@ -2561,6 +2596,40 @@ int main(int argc, char** argv) {
                 view = glm::lookAt(eye + away * dist, eye, glm::vec3(0.0f, 1.0f, 0.0f));
             }
 
+            // v43: the camera director (CameraDirector.h): cutscene shots, orbits, a free camera, shakes. It gets the player's own camera
+            // and may replace it; while it runs the player's controls can be locked (the mouse then steers a free camera instead).
+            {
+                static float prevYaw = player.yaw, prevPitch = player.pitch;
+                static bool forcedThirdPerson = false, forcedHudHidden = false;
+                camera::Director& dir = camera::director();
+                camera::Input camIn;
+                const bool camPlaying = g_CurrentGameState == GameState::PLAYING;
+                if (camPlaying && dir.inputLocked()) {
+                    camIn.lookX = camera::wrap180(player.yaw - prevYaw);
+                    camIn.lookY = player.pitch - prevPitch;
+                    player.yaw = prevYaw; player.pitch = prevPitch;
+                }
+                if (camPlaying && dir.mode() == camera::Mode::Free && !g_Paused && !g_LuaInventoryOpen) {
+                    camIn.forward = (isActionDown(window, "forward") ? 1.0f : 0.0f) - (isActionDown(window, "back") ? 1.0f : 0.0f);
+                    camIn.right = (isActionDown(window, "right") ? 1.0f : 0.0f) - (isActionDown(window, "left") ? 1.0f : 0.0f);
+                    camIn.up = (isActionDown(window, "jump") ? 1.0f : 0.0f) - (isActionDown(window, "sneak") ? 1.0f : 0.0f);
+                    camIn.fast = isActionDown(window, "sprint");
+                }
+                camera::Pose basePose;
+                basePose.pos = player.eyePosition(); basePose.yaw = player.yaw; basePose.pitch = player.pitch; basePose.fov = g_FieldOfView;
+                const camera::Result camRes = camPlaying ? dir.update(g_Paused ? 0.0f : deltaTime, basePose, camIn) : camera::Result();
+                prevYaw = player.yaw; prevPitch = player.pitch;
+                if (camRes.active) {
+                    view = camera::viewMatrix(camRes.pose);
+                    proj = glm::perspective(glm::radians(camRes.pose.fov), aspectRatio, 0.1f, 500.0f);
+                }
+                const bool wantBody = camRes.active && camRes.detached && !camRes.hideBody;     // the player's body shows, as in third person
+                if (wantBody && !g_ThirdPerson) { g_ThirdPerson = true; forcedThirdPerson = true; }
+                else if (!wantBody && forcedThirdPerson) { g_ThirdPerson = false; forcedThirdPerson = false; }
+                if (camRes.hideHud && !g_HudHidden) { g_HudHidden = true; forcedHudHidden = true; }
+                else if (!camRes.hideHud && forcedHudHidden) { g_HudHidden = false; forcedHudHidden = false; }
+            }
+
             // The dimension's sky (Dimensions.h): a fixed time of day, and how the sky looks -
             // "overworld" (sun, moon, stars, clouds), "nether" (only fog), "end" (a dark sky)
             const DimensionType& dimType = world.dimensionType();
@@ -2578,7 +2647,7 @@ int main(int argc, char** argv) {
             glm::vec3 sunDir = g_LightingSystem->getSunDirection();
             int moonPhase = g_LightingSystem->getMoonPhase();
 
-            const glm::vec3 eyePos = player.eyePosition();
+            const glm::vec3 eyePos = camera::director().active() ? camera::director().lastPose().pos : player.eyePosition();   // v43: fog, water and light follow the camera
             const float waterDepth = (g_CurrentGameState == GameState::PLAYING)
                 ? underwaterDepth(world, eyePos)
                 : -1.0f;
@@ -2902,7 +2971,8 @@ int main(int argc, char** argv) {
                 // Builds moving (world.move_region): meshed once, as the world draws its chunks, and
                 // slid along to where they are this frame
                 {
-                    const auto moving = world.movingRegions();
+                    auto moving = world.movingRegions();
+                    assembly::appendViews(world, moving);      // assemblies are drawn like builds that are moving
                     // the ones that have finished (or belong to a world we've left): their meshes go
                     for (auto it = g_MovingVisuals.begin(); it != g_MovingVisuals.end();) {
                         bool still = false;
@@ -2977,7 +3047,7 @@ int main(int argc, char** argv) {
                                 else { rhi::setBlend(rhi::Blend::Alpha); rhi::setDepthWrite(false); }
                                 for (const auto& piece : vis.pieces) {
                                     const glm::vec3 at = m.corner + glm::vec3(piece.at) - glm::vec3(0.0f, static_cast<float>(m.from.y), 0.0f);
-                                    const glm::mat4 model = glm::translate(glm::mat4(1.0f), at);
+                                    const glm::mat4 model = assembly::modelFor(m, piece.at);      // (slid; an assembly that is tipped is turned too)
                                     modelLoc.setMat4(glm::value_ptr(model));
                                     if (pass == 0) piece.mesh->drawOpaque();
                                     else { piece.mesh->drawLiquid(); piece.mesh->drawTransparent(); }
@@ -3907,7 +3977,7 @@ int main(int argc, char** argv) {
                     const uint16_t here = world.getLightAt(glm::ivec3(glm::floor(eyePos)));
                     const glm::vec4 handLight(light::sky(here) / 15.0f, light::red(here) / 15.0f,
                                               light::green(here) / 15.0f, light::blue(here) / 15.0f);
-                    if (!g_ThirdPerson && !g_HudHidden) {
+                    if (!g_ThirdPerson && !g_HudHidden && !camera::director().hidesHand()) {
                         g_FirstPerson.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
                                              handLight, fpModel, settingInt("main_hand", 0) == 1);
                         if (g_Hotbar && g_Hotbar->getOffhandBlockId() != 0)
@@ -4036,6 +4106,13 @@ int main(int argc, char** argv) {
                     }
                 }
                 }   // !g_HudHidden
+
+                // v43: the camera director's letterbox bars (they stay when the HUD is hidden)
+                if (camera::director().bars() > 0.0f) {
+                    g_Inventory.renderLuaScreen(window, lua, "render_camera_bars", static_cast<float>(width), static_cast<float>(height),
+                                                uiProgram, texturedUIProgram);
+                    rhi::setDepthTest(false);
+                }
 
                 // Chat under an open inventory (it is drawn first and the inventory covers it); typing in it keeps it on top
                 const bool chatUnderInventory = (g_Inventory.isCreativeOpen() || g_LuaInventoryOpen) && g_ChatSystem && !g_ChatSystem->isOpen;

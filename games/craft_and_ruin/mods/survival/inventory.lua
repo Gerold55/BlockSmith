@@ -1044,7 +1044,7 @@ function toggle_main_inventory()
     -- E or Esc with a screen of ours open (the inventory or a workbench, in any mode): close it
     if open then return inv.set_open(false) end
     if survival.is_dead() then return false end
-    if survival.get_mode() ~= "survival" then
+    if not survival.uses_survival_rules() then   -- v43
         if previous_toggle then return previous_toggle() end
         return false
     end
@@ -1118,7 +1118,7 @@ events.on("pick_block", function(e)
     local z = e.z
     local item = e.item
     local meta = e.meta
-    if survival.get_mode() == "survival" then
+    if survival.uses_survival_rules() then   -- v43
         if not survival.is_dead() and not open then inv.pick(item) end
         return true                -- survival never conjures blocks, found or not
     end
@@ -1133,7 +1133,7 @@ events.on("hotbar_full", function(e)
     local bar = name:find("|", 1, true)
     local item, data = name, nil
     if bar then item, data = name:sub(1, bar - 1), name:sub(bar + 1) end
-    if survival.get_mode() == "survival" then
+    if survival.uses_survival_rules() then   -- v43
         local left = inv.add(item, count, data)
         if left < count then return true end
     end

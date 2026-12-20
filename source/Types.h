@@ -106,6 +106,8 @@ struct BlockProperty {
     //     biome_tint = "grass" | "foliage" | "none"). Replaces the tint colour where the
     //     block is tinted. ---
     int biomeTint = -1;
+    // --- Random texture rotation (api/RandomRotation.h): bits 1 top, 2 bottom, 4 sides get a quarter turn chosen from the position ---
+    uint8_t randomRotate = 0;
 
     // --- Sounds the engine plays by itself (Luanti's `sounds`): "" = none ---
     struct SoundSpec { std::string name; float gain = 1.0f; float pitch = 1.0f; };

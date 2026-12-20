@@ -171,6 +171,8 @@ public:
     void setModManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_modManifest = std::move(manifest); }
     // The same without the scripts, plus the server's definitions: for games that ask for only that
     void setThinManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_thinManifest = std::move(manifest); }
+    // A protected game: every joiner is offered only the thin set (media + definitions), kept in memory on their side
+    void setProtectedMods(bool on) { m_protectedMods = on; }
     // The bytes of one file of the offered mods (source "game" / "global", the manifest's path)
     std::function<bool(const std::string& source, const std::string& path, std::string& bytes)> modFileReader;
     int playerCount() const;   // including the host
@@ -318,6 +320,11 @@ public:
     // later); hasVelocity = thrown (Q, a death scatter) with `velocity`; pickupDelay < 0 = usual.
     struct DropInfo { bool returned = false; bool hasVelocity = false; glm::vec3 velocity{0.0f}; float pickupDelay = -1.0f; };
     std::function<void(const std::string& name, const std::string& item, int count, const glm::vec3& pos, const DropInfo& how)> onDropItem;
+    // pinv (lualib/pinv.lua): the server decides for players whose inventory it keeps.
+    //   actionHook(name, "give"|"clear", a, b): 1 done on the server, 0 managed but nothing fit, -1 not managed (send the action as before)
+    //   dropGate(name, item, count, returned): false = a game says it dropped something that is not theirs: nothing is spawned
+    std::function<int(const std::string& name, const std::string& action, const std::string& a, const std::string& b)> actionHook;
+    std::function<bool(const std::string& name, const std::string& item, int count, bool returned)> dropGate;
     // A player used the tool in their hand on a block (the scythe on a crop). Already checked:
     // the block is loaded and within their reach, at most 10 a second (with entity hits). The
     // server works out what happens from its own world (Lua: on_player_harvest).
@@ -420,6 +427,8 @@ private:
         uint8_t lastKeys = 0;          // movement keys in their newest input (MoveInput::Key bits): riding reads them
         bool hasPosition = false;
         MoveState sim;                // the server's own copy of this player's movement
+        std::unordered_map<uint32_t, uint32_t> asmSeen;   // assemblies this player has been sent (id -> revision)
+        std::string asmDim;           // ...in this dimension
         uint32_t lastSeq = 0;         // last input applied (sent back so the client can reconcile)
         float moveBudget = 0.2f;      // seconds of movement they may still send (stops speed hacks)
         // Timeline of their movement: each input moves simClock on by its dt. simOffset turns
@@ -471,6 +480,7 @@ private:
     void pumpMods(Client& c);
     std::shared_ptr<const modsync::Manifest> m_modManifest;
     std::shared_ptr<const modsync::Manifest> m_thinManifest;
+    bool m_protectedMods = false;
     const modsync::Manifest* offeredManifest(const Client& c) const { return (c.offerThin && m_thinManifest) ? m_thinManifest.get() : m_modManifest.get(); }
     World& worldOf(const Client& c) const;
     World& worldByDim(const std::string& dimension) const;
@@ -502,6 +512,7 @@ private:
     void sendFallingStarts(const std::vector<World::FallingStart>& starts, const std::string& dimension);
     void sendMoveStarts(const std::vector<World::MoveStart>& starts, const std::string& dimension);
     void sendMoveEnds(const std::vector<uint32_t>& ends, const std::string& dimension);
+    void sendAssemblies(World& world, const std::string& dimension, float dt);   // steps them, tells everyone in that dimension (Assembly.h)
     void sendPositions();
     void broadcastChat(const std::string& text, const glm::vec3& color);
 
@@ -566,7 +577,8 @@ public:
     const std::string& modGameTitle() const { return m_modGameTitle; }
     // Ask for the server's definitions and files only (no scripts) - set before connect()
     void setWantsThin(bool on) { m_wantsThin = on; }
-    bool modThin() const { return m_modThin; }      // the server's offer is that
+    bool modThin() const { return m_modThin; }
+    bool modMemOnly() const { return m_modMemOnly; }   // ... and its files go to memory only, never to disk      // the server's offer is that
     void setClientModsMirror(const std::string& root) { m_modMirror[3] = root; }
     // Asks for these files (mod index, file index in the offer); an empty list asks for nothing
     void requestMods(const std::vector<std::pair<uint16_t, uint32_t>>& wanted);
@@ -758,12 +770,12 @@ private:
     uint32_t m_modExpectMods = 0, m_modExpectFiles = 0;
     std::string m_modMirror[4];                    // 0 game mods, 1 global mods, 2 the game's own files, 3 the server's client mods
     std::string m_modGame, m_modGameTitle;
-    bool m_wantsThin = false, m_modThin = false;
+    bool m_wantsThin = false, m_modThin = false, m_modMemOnly = false;
     std::unordered_set<uint64_t> m_modWanted;      // (mod << 32 | file) still to arrive
     std::unordered_map<uint64_t, std::string> m_modPartial;
     uint64_t m_modBytesNeeded = 0, m_modBytesGot = 0;
     void failMods(const std::string& why);
-    void resetMods() { m_modPhase = ModPhase::None; m_modOffer = modsync::Manifest(); m_modPartial.clear(); m_modWanted.clear(); m_modBytesNeeded = m_modBytesGot = 0; m_modThin = false; }
+    void resetMods() { m_modPhase = ModPhase::None; m_modOffer = modsync::Manifest(); m_modPartial.clear(); m_modWanted.clear(); m_modBytesNeeded = m_modBytesGot = 0; m_modThin = false; m_modMemOnly = false; }
     std::string m_addressText;
     std::string m_name;
     std::string m_password;   // token, not the password (never sent)

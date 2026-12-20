@@ -27,11 +27,13 @@
 // player while the server is still handling that player's packet.
 
 #include "PlayerMovement.h"
+#include "GameModesLua.h"   // v43
 #include "ClientModSync.h"
 #include "BlockCallbacks.h"
 #include "LuaSandbox.h"
 #include "Net.h"
 #include "Dimensions.h"
+#include "ChunkTickets.h"   // v66
 #include "Block.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -384,6 +386,36 @@ public:
                 return loadArea(dimension, static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
                                 std::clamp(radius.value_or(16), 0, 64));
             };
+            // chunks.force_load / release / list / is_forced: chunk tickets (api/ChunkTickets.h)
+            {
+                sol::table chunks = (*lua)["chunks"].get_or_create<sol::table>();
+                chunks["force_load"] = [](const std::string& key, float x, float z, sol::optional<int> radius, sol::optional<std::string> dimension) {
+                    if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) > 1.0e7f || std::fabs(z) > 1.0e7f) return false;
+                    const std::string dim = dimension ? *dimension : dims::current();
+                    return chunktickets::Registry::get().set(key, dim.empty() ? std::string("overworld") : dim,
+                                                             static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)), radius.value_or(1));
+                };
+                chunks["release"] = [](const std::string& key) { return chunktickets::Registry::get().release(key); };
+                chunks["list"] = [](sol::this_state ts) {
+                    sol::state_view lv(ts);
+                    sol::table out = lv.create_table();
+                    int i = 1;
+                    for (const auto& t : chunktickets::Registry::get().list()) {
+                        sol::table e = lv.create_table();
+                        e["key"] = t.key; e["dimension"] = t.dim.empty() ? std::string("overworld") : t.dim;
+                        e["x"] = t.cx * CHUNK_WIDTH; e["z"] = t.cz * CHUNK_WIDTH; e["radius"] = t.radius;
+                        out[i++] = e;
+                    }
+                    return out;
+                };
+                chunks["is_forced"] = [](float x, float z, sol::optional<std::string> dimension) {
+                    if (!std::isfinite(x) || !std::isfinite(z)) return false;
+                    const std::string dim = dimension ? *dimension : dims::current();
+                    const int cx = static_cast<int>(std::floor(x / static_cast<float>(CHUNK_WIDTH)));
+                    const int cz = static_cast<int>(std::floor(z / static_cast<float>(CHUNK_WIDTH)));
+                    return chunktickets::Registry::get().covers(dim.empty() ? std::string("overworld") : dim, cx, cz);
+                };
+            }
             // dimensions.run_in(dimension, fn, ...) -> fn's first result: runs fn with world
             // functions (engine.set_block, get_block...) acting in that dimension (loaded first)
             dimensions["run_in"] = [this](const std::string& dimension, sol::protected_function fn,
@@ -431,8 +463,9 @@ public:
             t["yaw"] = yaw; t["pitch"] = pitch;
             return t;
         };
+        gamemodes_lua::install(engine);   // v43: engine.register_game_mode and the rest, on the server too
         engine["set_player_mode"] = [this](const std::string& name, const std::string& modeIn) {
-            const std::string mode = modeIn == "creative" ? "creative" : modeIn == "survival" ? "survival" : "";
+            const std::string mode = gamemodes::exists(modeIn) ? modeIn : "";   // v43: any registered mode
             if (mode.empty() || !server || !server->running()) return false;
             const bool online = server->setPlayerMode(name, mode);
             if (online && rememberMode) rememberMode(name, mode);

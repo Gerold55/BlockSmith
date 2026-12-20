@@ -7,6 +7,7 @@
 #include "LuaJson.h"
 #include "Types.h"
 #include "SelectionBox.h"
+#include "RandomRotation.h"
 #include "TextureAnim.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -453,6 +454,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         }
         sol::optional<std::string> biome = props["biome_tint"];
         if (biome) block.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -2;   // -2 = "none" (chosen)
+        { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) block.randomRotate = randrot::parse(rr); }   // true | "top" | "all" ...
 
         // inventory_image = "stick.png" shows a flat picture in the inventory/hotbar instead of a cube
         sol::optional<std::string> invImage = props["inventory_image"];

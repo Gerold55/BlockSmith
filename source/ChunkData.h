@@ -5,6 +5,8 @@
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.
 
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -50,9 +52,42 @@ struct BlockData {
     bool empty() const { return values.empty() && lists.empty(); }
 };
 
+// Infinite height (v65): the chunk's own 256 cells (y 0..255) are "band 0" and stay exactly as they were. Any other y lives in a band of 256 cells
+// (band 1 = y 256..511, band -1 = y -256..-1, ...) that is only allocated when something non-air is put there. Reading where no band exists gives air.
+struct ChunkBand {
+    BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    ChunkBand() { std::memset(blocks, 0, sizeof(blocks)); std::memset(metadata, 0, sizeof(metadata)); }
+};
+// The bands other than band 0, by band index. Copies are deep (a chunk can be copied for a worker thread).
+struct ChunkBandMap {
+    std::map<int, std::unique_ptr<ChunkBand>> m;
+    ChunkBandMap() = default;
+    ChunkBandMap(const ChunkBandMap& o) { for (const auto& [k, v] : o.m) m[k] = std::make_unique<ChunkBand>(*v); }
+    ChunkBandMap& operator=(const ChunkBandMap& o) { if (this != &o) { m.clear(); for (const auto& [k, v] : o.m) m[k] = std::make_unique<ChunkBand>(*v); } return *this; }
+    ChunkBandMap(ChunkBandMap&&) = default;
+    ChunkBandMap& operator=(ChunkBandMap&&) = default;
+};
+
 class ChunkData {
 public:
     ChunkData();
+
+    // Which band a world y is in (floor division), and its y inside that band (0..255)
+    static int bandOf(int y) { return y >= 0 ? y / CHUNK_HEIGHT : -((-(y + 1)) / CHUNK_HEIGHT) - 1; }
+    static int bandY(int y) { return y - bandOf(y) * CHUNK_HEIGHT; }
+    // The bands other than 0 that hold something (for saving and sending); nullptr data never appears
+    const std::map<int, std::unique_ptr<ChunkBand>>& extraBands() const { return bands.m; }
+    bool hasExtraBands() const { return !bands.m.empty(); }
+    // Direct band access for the loader: creates the band
+    void clearExtraBands() { bands.m.clear(); }   // (band views for the mesher: api/BandView.h)
+    void exportOwnBand(BlockId (&b)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH], uint8_t (&m)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH]) const {
+        std::memcpy(b, blocks, sizeof(b)); std::memcpy(m, metadata, sizeof(m));
+    }
+    void importOwnBand(const BlockId (&b)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH], const uint8_t (&m)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH]) {
+        std::memcpy(blocks, b, sizeof(blocks)); std::memcpy(metadata, m, sizeof(metadata));
+    }
+    ChunkBand& bandForWrite(int band) { auto& p = bands.m[band]; if (!p) p = std::make_unique<ChunkBand>(); return *p; }
 
     // Terrain versions (World.h): the world generator's terrain_version this chunk was made with,
     // and whether anything but nature changed it since (a player, a bucket, a mod's structure...).
@@ -138,6 +173,8 @@ public:
     int chunkX = 0, chunkZ = 0;
 
 private:
+    ChunkBandMap bands;
+    static bool insideXZ(int x, int z) { return x >= 0 && x < CHUNK_WIDTH && z >= 0 && z < CHUNK_WIDTH; }
     static bool inside(int x, int y, int z) {
         return x >= 0 && x < CHUNK_WIDTH && y >= 0 && y < CHUNK_HEIGHT && z >= 0 && z < CHUNK_WIDTH;
     }

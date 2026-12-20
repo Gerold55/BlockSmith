@@ -2,17 +2,30 @@
 -- Part of Craft & Ruin, NOT open source.
 -- See games/craft_and_ruin/LICENSE
 --
--- Fences, fence gates, walls, and iron bars.
+-- Fences, fence gates, walls and iron bars.
 --
--- Uses BlockSmith's model and connect_model systems.
+-- Uses BlockSmith's Bedrock geometry model system.
+--
+-- Geometry files:
+--
+-- models/fence_post.geo.json
+-- models/fence_side.geo.json
+-- models/fence_gate.geo.json
+-- models/fence_gate_open.geo.json
+-- models/wall_post.geo.json
+-- models/wall_side.geo.json
+-- models/iron_bars_post.geo.json
+-- models/iron_bars_side.geo.json
+--
+-- All wood types share the same geometry.
+-- Individual block registrations provide their textures.
 --
 -- Public API:
---   fences.register_fence(name, def)
---   fences.register_wall(name, def)
---   fences.register_bars(name, def)
---   fences.register_pane(name, def)
 --
--- Models use 0-16 coordinates.
+-- fences.register_fence(name, def)
+-- fences.register_wall(name, def)
+-- fences.register_bars(name, def)
+-- fences.register_pane(name, def)
 
 
 fences = fences or {}
@@ -21,16 +34,31 @@ local F = fences
 
 
 -- ============================================================
+-- DEBUGGING
+-- ============================================================
+
+local function log(message)
+    print("[Fences] " .. tostring(message))
+end
+
+
+log("Initializing Craft & Ruin fences")
+
+
+-- ============================================================
 -- UTILITIES
 -- ============================================================
 
 local function has(name)
+
     return engine.get_block_id
         and engine.get_block_id(name) ~= 0
+
 end
 
 
 local function copy_table(source)
+
     local result = {}
 
     for k, v in pairs(source) do
@@ -38,10 +66,12 @@ local function copy_table(source)
     end
 
     return result
+
 end
 
 
 local function merge_tables(a, b)
+
     local result = copy_table(a)
 
     for k, v in pairs(b) do
@@ -49,376 +79,49 @@ local function merge_tables(a, b)
     end
 
     return result
+
 end
 
 
 -- ============================================================
--- MODEL HELPERS
+-- SHARED MODEL REFERENCES
 -- ============================================================
 
--- Create a cuboid with proportional 16x16 texture mapping.
+-- These names must match the identifiers recognized by
+-- BlockSmith's Bedrock geometry loader.
 --
--- omit:
---   Optional table specifying faces to exclude.
+-- Model lookup is handled by the engine, not Lua.
 --
--- Example:
---   { north = true, south = true }
+-- Do not include .geo.json unless your model loader
+-- specifically requires the full filename.
 
-local function box(from, to, texture, omit)
+local MODELS = {
 
-    local x0 = from[1]
-    local y0 = from[2]
-    local z0 = from[3]
+    -- The file names, as they are in models/ (the engine looks a model up by its file name;
+    -- without ".geo.json" nothing is found and the block is invisible).
+    -- The textures come from the block's own name: fence_oak -> fence_oak.png,
+    -- fence_oak_gate -> fence_oak_gate.png, wall_cobble -> wall_cobble.png, iron_bars -> iron_bars.png.
 
-    local x1 = to[1]
-    local y1 = to[2]
-    local z1 = to[3]
+    fence_post = "fence_post.geo.json",
+    fence_side = "fence_side.geo.json",
 
-    local uv = {
+    fence_gate = "fence_gate.geo.json",
+    fence_gate_open = "fence_gate_open.geo.json",
 
-        north = {
-            x0, 16 - y1,
-            x1, 16 - y0
-        },
+    wall_post = "wall_post.geo.json",
+    wall_side = "wall_side.geo.json",
 
-        south = {
-            x0, 16 - y1,
-            x1, 16 - y0
-        },
+    bars_post = "iron_bars_post.geo.json",
+    bars_side = "iron_bars_side.geo.json",
 
-        east = {
-            z0, 16 - y1,
-            z1, 16 - y0
-        },
+    -- Nothing: what an arm towards the block above or below draws (bars are not tipped up into a flat plate)
+    none = { textures = {}, elements = {} }
 
-        west = {
-            z0, 16 - y1,
-            z1, 16 - y0
-        },
-
-        up = {
-            x0, z0,
-            x1, z1
-        },
-
-        down = {
-            x0, z0,
-            x1, z1
-        }
-
-    }
-
-    local faces = {}
-
-    local sides = {
-        "north",
-        "east",
-        "south",
-        "west",
-        "up",
-        "down"
-    }
-
-    for _, side in ipairs(sides) do
-
-        if not (omit and omit[side]) then
-
-            faces[side] = {
-                texture = texture,
-                uv = uv[side]
-            }
-
-        end
-
-    end
-
-    return {
-        from = from,
-        to = to,
-        faces = faces
-    }
-
-end
-
-
-local function model(id, texture, elements)
-
-    engine.register_model(id, {
-
-        textures = {
-            ["0"] = texture
-        },
-
-        elements = elements
-
-    })
-
-end
+}
 
 
 -- ============================================================
--- FENCE MODELS
--- ============================================================
-
-local function register_fence_models(base, texture)
-
-    -- Center post: 4x16x4.
-
-    model(base .. "_post", texture, {
-
-        box(
-            { 6, 0, 6 },
-            { 10, 16, 10 },
-            "#0"
-        )
-
-    })
-
-
-    -- Two horizontal connecting rails.
-    --
-    -- Arms face north and are rotated by BlockSmith.
-    -- Rails overlap the central post to prevent gaps.
-    --
-    -- Internal end faces are omitted.
-
-    local hidden_ends = {
-        north = true,
-        south = true
-    }
-
-    model(base .. "_arm", texture, {
-
-        -- Upper rail
-
-        box(
-            { 7, 12, 0 },
-            { 9, 15, 8 },
-            "#0",
-            hidden_ends
-        ),
-
-        -- Lower rail
-
-        box(
-            { 7, 6, 0 },
-            { 9, 9, 8 },
-            "#0",
-            hidden_ends
-        )
-
-    })
-
-end
-
-
--- ============================================================
--- FENCE GATE MODELS
--- ============================================================
-
-local function register_gate_models(base, texture)
-
-    local T = "#0"
-
-    -- Stationary gate post.
-
-    local function gate_post(x)
-
-        return box(
-            { x, 5, 6 },
-            { x + 2, 16, 10 },
-            T
-        )
-
-    end
-
-
-    -- ========================================================
-    -- CLOSED GATE
-    -- ========================================================
-
-    local closed = {
-
-        -- Left and right posts
-
-        gate_post(0),
-        gate_post(14),
-
-
-        -- Lower left rail
-
-        box(
-            { 2, 6, 7 },
-            { 7, 9, 9 },
-            T,
-            {
-                west = true,
-                east = true
-            }
-        ),
-
-
-        -- Lower right rail
-
-        box(
-            { 9, 6, 7 },
-            { 14, 9, 9 },
-            T,
-            {
-                west = true,
-                east = true
-            }
-        ),
-
-
-        -- Upper left rail
-
-        box(
-            { 2, 12, 7 },
-            { 7, 15, 9 },
-            T,
-            {
-                west = true,
-                east = true
-            }
-        ),
-
-
-        -- Upper right rail
-
-        box(
-            { 9, 12, 7 },
-            { 14, 15, 9 },
-            T,
-            {
-                west = true,
-                east = true
-            }
-        ),
-
-
-        -- Center latch
-
-        box(
-            { 7, 6, 7 },
-            { 9, 15, 9 },
-            T
-        )
-
-    }
-
-    model(base .. "_gate", texture, closed)
-
-
-    -- ========================================================
-    -- OPEN GATE
-    -- ========================================================
-
-    local opened = {
-
-        -- Stationary posts keep their original positions.
-
-        gate_post(0),
-        gate_post(14)
-
-    }
-
-
-    -- ========================================================
-    -- LEFT GATE LEAF
-    -- ========================================================
-
-    -- Lower horizontal rail.
-    --
-    -- Ends at Z=13, where the vertical support begins.
-
-    opened[#opened + 1] = box(
-        { 0, 6, 10 },
-        { 2, 9, 13 },
-        T,
-        {
-            north = true,
-            south = true
-        }
-    )
-
-
-    -- Upper horizontal rail.
-
-    opened[#opened + 1] = box(
-        { 0, 12, 10 },
-        { 2, 15, 13 },
-        T,
-        {
-            north = true,
-            south = true
-        }
-    )
-
-
-    -- Vertical end support.
-    --
-    -- Touches the rails without overlapping their volumes.
-
-    opened[#opened + 1] = box(
-        { 0, 6, 13 },
-        { 2, 15, 15 },
-        T,
-        {
-            north = true
-        }
-    )
-
-
-    -- ========================================================
-    -- RIGHT GATE LEAF
-    -- ========================================================
-
-    -- Lower horizontal rail.
-
-    opened[#opened + 1] = box(
-        { 14, 6, 10 },
-        { 16, 9, 13 },
-        T,
-        {
-            north = true,
-            south = true
-        }
-    )
-
-
-    -- Upper horizontal rail.
-
-    opened[#opened + 1] = box(
-        { 14, 12, 10 },
-        { 16, 15, 13 },
-        T,
-        {
-            north = true,
-            south = true
-        }
-    )
-
-
-    -- Vertical end support.
-
-    opened[#opened + 1] = box(
-        { 14, 6, 13 },
-        { 16, 15, 15 },
-        T,
-        {
-            north = true
-        }
-    )
-
-
-    model(base .. "_gate_open", texture, opened)
-
-end
-
-
--- ============================================================
--- REGISTER FENCE
+-- FENCE REGISTRATION
 -- ============================================================
 
 function F.register_fence(name, def)
@@ -430,10 +133,11 @@ function F.register_fence(name, def)
         "Fence requires a texture: " .. name
     )
 
-    local base = name:gsub(":", "_")
+    local description = def.description or name
 
-    register_fence_models(base, texture)
-    register_gate_models(base, texture)
+    local hardness = def.hardness or 2
+
+    local tool = def.tool or "axe"
 
 
     -- ========================================================
@@ -447,11 +151,14 @@ function F.register_fence(name, def)
         nil,
         {
 
-            description = def.description or name,
+            description = description,
+            inventory_image = name .. "_item.png",
 
-            model = base .. "_post",
+            -- Main Bedrock model
+            model = MODELS.fence_post,
 
-            connect_model = base .. "_arm",
+            -- Connected Bedrock model
+            connect_model = MODELS.fence_side,
 
             connects_to = {
                 "solid",
@@ -469,12 +176,10 @@ function F.register_fence(name, def)
             collision_box = true,
             collision_height = 1.5,
 
-            hardness = def.hardness or 2,
-
-            tool = def.tool or "axe",
+            hardness = hardness,
+            tool = tool,
 
             transparent = true,
-
             walkable = true,
 
             groups = {
@@ -486,13 +191,21 @@ function F.register_fence(name, def)
     )
 
 
+    log("Registered fence: " .. name)
+
+
     -- ========================================================
-    -- FENCE GATE BLOCKS
+    -- FENCE GATE NAMES
     -- ========================================================
 
     local gate = name .. "_gate"
+
     local opened = name .. "_gate_open"
 
+
+    -- ========================================================
+    -- GATE TOGGLE
+    -- ========================================================
 
     local function toggle(target)
 
@@ -539,11 +252,14 @@ function F.register_fence(name, def)
     end
 
 
+    -- ========================================================
+    -- SHARED GATE PROPERTIES
+    -- ========================================================
+
     local common = {
 
-        description = (
-            def.description or name
-        ) .. " Gate",
+        description = description .. " Gate",
+        inventory_image = name .. "_gate_item.png",
 
         rotation = "facing",
 
@@ -556,9 +272,8 @@ function F.register_fence(name, def)
 
         transparent = true,
 
-        hardness = def.hardness or 2,
-
-        tool = def.tool or "axe",
+        hardness = hardness,
+        tool = tool,
 
         groups = {
             fence_gate = 1,
@@ -568,7 +283,9 @@ function F.register_fence(name, def)
     }
 
 
-    -- Closed gate
+    -- ========================================================
+    -- CLOSED FENCE GATE
+    -- ========================================================
 
     engine.register_block(
         gate,
@@ -577,13 +294,13 @@ function F.register_fence(name, def)
         nil,
         merge_tables(common, {
 
-            model = base .. "_gate",
+            model = MODELS.fence_gate,
 
             walkable = true,
 
             selection_box = {
-                0, 0, 0.375,
-                1, 1, 0.625
+                0, 0, 0.4375,
+                1, 1, 0.5625
             },
 
             collision_box = true,
@@ -596,7 +313,9 @@ function F.register_fence(name, def)
     )
 
 
-    -- Open gate
+    -- ========================================================
+    -- OPEN FENCE GATE
+    -- ========================================================
 
     engine.register_block(
         opened,
@@ -605,14 +324,14 @@ function F.register_fence(name, def)
         nil,
         merge_tables(common, {
 
-            model = base .. "_gate_open",
+            model = MODELS.fence_gate_open,
 
             walkable = false,
 
             in_creative = false,
 
             selection_box = {
-                0, 0, 0.375,
+                0, 0, 0.4375,
                 1, 1, 0.9375
             },
 
@@ -625,54 +344,14 @@ function F.register_fence(name, def)
         })
     )
 
-end
 
-
--- ============================================================
--- WALL MODELS
--- ============================================================
-
-local function register_wall_models(base, texture)
-
-    -- Center wall post.
-    --
-    -- 8 pixels wide, full block height.
-
-    model(base .. "_post", texture, {
-
-        box(
-            { 4, 0, 4 },
-            { 12, 16, 12 },
-            "#0"
-        )
-
-    })
-
-
-    -- Connecting wall section.
-    --
-    -- 6 pixels wide and 14 pixels tall.
-    -- Extends into the central post.
-
-    model(base .. "_arm", texture, {
-
-        box(
-            { 5, 0, 0 },
-            { 11, 14, 8 },
-            "#0",
-            {
-                north = true,
-                south = true
-            }
-        )
-
-    })
+    log("Registered gate: " .. gate)
 
 end
 
 
 -- ============================================================
--- REGISTER WALL
+-- WALL REGISTRATION
 -- ============================================================
 
 function F.register_wall(name, def)
@@ -684,11 +363,6 @@ function F.register_wall(name, def)
         "Wall requires a texture: " .. name
     )
 
-    local base = name:gsub(":", "_")
-
-    register_wall_models(base, texture)
-
-
     engine.register_block(
         name,
         0.5, 1.0, 0.5,
@@ -696,11 +370,13 @@ function F.register_wall(name, def)
         nil,
         {
 
+            inventory_image = name .. "_item.png",
+
             description = def.description or name,
 
-            model = base .. "_post",
+            model = MODELS.wall_post,
 
-            connect_model = base .. "_arm",
+            connect_model = MODELS.wall_side,
 
             connects_to = {
                 "solid",
@@ -722,7 +398,7 @@ function F.register_wall(name, def)
 
             hardness = def.hardness or 2,
 
-            tool = "pickaxe",
+            tool = def.tool or "pickaxe",
 
             walkable = true,
 
@@ -734,112 +410,13 @@ function F.register_wall(name, def)
         }
     )
 
-end
-
-
--- ============================================================
--- IRON BAR MODELS
--- ============================================================
-
-local function register_bar_models(base, texture)
-
-    local function face(u0, v0, u1, v1)
-
-        return {
-            texture = "#0",
-
-            uv = {
-                u0, v0,
-                u1, v1
-            }
-        }
-
-    end
-
-
-    -- Empty model for vertical connections.
-
-    model(base .. "_none", texture, {})
-
-
-    -- ========================================================
-    -- CENTER POST
-    -- ========================================================
-
-    model(base .. "_post", texture, {
-
-        {
-
-            from = { 7, 0, 7 },
-
-            to = { 9, 16, 9 },
-
-            faces = {
-
-                north = face(7, 0, 9, 16),
-
-                south = face(7, 0, 9, 16),
-
-                east = face(7, 0, 9, 16),
-
-                west = face(7, 0, 9, 16),
-
-                up = face(7, 7, 9, 9),
-
-                down = face(7, 7, 9, 9)
-
-            }
-
-        }
-
-    })
-
-
-    -- ========================================================
-    -- CONNECTING BAR
-    -- ========================================================
-
-    model(base .. "_arm", texture, {
-
-        {
-
-            from = { 7, 0, 0 },
-
-            to = { 9, 16, 8 },
-
-            faces = {
-
-                east = face(
-                    0, 0,
-                    8, 16
-                ),
-
-                west = face(
-                    0, 0,
-                    8, 16
-                ),
-
-                up = face(
-                    7, 0,
-                    9, 8
-                ),
-
-                down = face(
-                    7, 0,
-                    9, 8
-                )
-
-            }
-
-        }
-
-    })
+    log("Registered wall: " .. name)
 
 end
 
 
 -- ============================================================
--- REGISTER IRON BARS
+-- IRON BARS REGISTRATION
 -- ============================================================
 
 function F.register_bars(name, def)
@@ -850,11 +427,6 @@ function F.register_bars(name, def)
         def.texture,
         "Iron bars require a texture: " .. name
     )
-
-    local base = name:gsub(":", "_")
-
-    register_bar_models(base, texture)
-
 
     engine.register_block(
         name,
@@ -869,13 +441,13 @@ function F.register_bars(name, def)
 
             placeable = true,
 
-            model = base .. "_post",
+            model = MODELS.bars_post,
 
-            connect_model = base .. "_arm",
+            connect_model = MODELS.bars_side,
 
             connect_models = {
-                up = base .. "_none",
-                down = base .. "_none"
+                up = MODELS.none,
+                down = MODELS.none
             },
 
             connects_to = {
@@ -897,7 +469,7 @@ function F.register_bars(name, def)
 
             hardness = def.hardness or 5,
 
-            tool = "pickaxe",
+            tool = def.tool or "pickaxe",
 
             transparent = true,
 
@@ -911,6 +483,8 @@ function F.register_bars(name, def)
         }
     )
 
+    log("Registered iron bars: " .. name)
+
 end
 
 
@@ -918,9 +492,7 @@ end
 -- GLASS PANE COMPATIBILITY
 -- ============================================================
 
--- Glass panes are registered by core_blocks/panes.lua.
---
--- This wrapper keeps older mods compatible.
+-- Glass panes remain in core_blocks/panes.lua.
 
 function F.register_pane(name, def)
 
@@ -995,20 +567,25 @@ local woods = {
 
 
 -- ============================================================
--- REGISTER WOODEN FENCES AND GATES
+-- REGISTER ALL WOODEN FENCES AND GATES
 -- ============================================================
 
 for _, wood in ipairs(woods) do
 
     local id = wood[1]
-    local label = wood[2]
+
+    local description = wood[2]
+
     local texture = wood[3]
 
     F.register_fence(
         "fence_" .. id,
         {
+
             texture = texture,
-            description = label .. " Fence"
+
+            description = description .. " Fence"
+
         }
     )
 
@@ -1016,14 +593,17 @@ end
 
 
 -- ============================================================
--- REGISTER STONE WALLS
+-- REGISTER WALLS
 -- ============================================================
 
 F.register_wall(
     "wall_cobble",
     {
+
         texture = "cw_cobblestone.png",
+
         description = "Cobblestone Wall"
+
     }
 )
 
@@ -1031,8 +611,11 @@ F.register_wall(
 F.register_wall(
     "wall_stonebricks",
     {
+
         texture = "stone_brick.png",
+
         description = "Stone Brick Wall"
+
     }
 )
 
@@ -1044,11 +627,13 @@ F.register_wall(
 F.register_bars(
     "iron_bars",
     {
+
         texture = "iron_bars.png",
 
         inventory_image = "iron_bars_item.png",
 
         description = "Iron Bars"
+
     }
 )
 
@@ -1069,6 +654,7 @@ if survival and survival.register_craft then
     for _, wood in ipairs(woods) do
 
         local id = wood[1]
+
         local plank = wood[4]
 
         if has(plank) then
@@ -1102,7 +688,7 @@ if survival and survival.register_craft then
             })
 
 
-            -- 2 planks + 4 sticks = 1 fence gate
+            -- 2 planks + 4 sticks = 1 gate
 
             survival.register_craft({
 
@@ -1240,3 +826,18 @@ if survival and survival.register_craft then
     end
 
 end
+
+
+-- ============================================================
+-- INITIALIZATION COMPLETE
+-- ============================================================
+
+log("========================================")
+
+log("Craft & Ruin fences initialized")
+
+log("Registered wooden fence types: " .. #woods)
+
+log("Using Bedrock geometry model references")
+
+log("========================================")

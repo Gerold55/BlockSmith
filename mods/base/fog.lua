@@ -84,7 +84,8 @@ function get_water_color(x, z)
     local s = base
     local d = { base[1] * 0.35, base[2] * 0.35, base[3] * 0.35 }   -- deep: the same colour, darker
 
-    local ok, c, temp, hum = pcall(get_biome_parameters, x, z)
+    local ok, c, temp, hum = false
+    if get_biome_parameters then ok, c, temp, hum = pcall(get_biome_parameters, x, z) end   -- (a joined game without the game's terrain mods has none: no log spam)
     if ok and c then
         local swamp = smooth(0.50, 0.60, hum) * smooth(0.30, 0.40, temp)
         local warm  = smooth(0.62, 0.70, temp) * (1 - smooth(0.30, 0.38, hum))

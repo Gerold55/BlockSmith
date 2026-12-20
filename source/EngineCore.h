@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // the game pack / memory layer (bsvfs::)
 // EngineCore.h: everything main.cpp used to define before main(): the engine's shared state and helpers.
 // main.cpp (the window, sessions and main loop) and EngineLua.cpp (the engine.* Lua API) both include it.
 #include <deque>
@@ -84,6 +85,10 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "BlockUpdates.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
+#include "BlockSpin.h"       // animated block models: a model block that turns (engine.set_block_spin)
+#include "BlockFrames.h"     // moving textures on model blocks (engine.set_block_frames)
+#include "AssemblyLua.h"    // assemblies: blocks that move as one thing (assembly.*)
+#include "AssemblyView.h"
 #include "server/Narrator.h"
 #include "server/VoiceChat.h"    // voice chat: codecs, the server's routing, the client
 #include "server/VoiceNet.h"     // ...carried by Net.h's GameServer / GameClient
@@ -1224,6 +1229,7 @@ inline bool openActiveWorld(World& world, Player& player) {
     g_WorldDir = dir.string();
     g_DimWorlds.primary = &world;
     g_DimWorlds.worldDir = g_WorldDir;
+    if (!g_WorldDir.empty()) chunktickets::Registry::get().setFile((fs::path(g_WorldDir) / "chunk_tickets.txt").string());   // v66
     // The dimension the player was in (one no longer registered: back to the overworld spawn)
     std::string dimension = meta.dimension;
     if (!dimension.empty() && !dims::Registry::get().has(dimension)) {
@@ -2742,6 +2748,8 @@ struct BlockModelEntry {
 struct BlockModelCacheT {
     std::unordered_map<uint32_t, BlockModelEntry> block, item;
     std::unordered_set<uint32_t> failedBlock, failedItem;
+    std::unordered_map<std::string, BlockModelEntry> frame;   // engine.set_block_frames: the models of the frames, by name
+    std::unordered_set<std::string> failedFrame;
 };
 inline BlockModelCacheT g_BlockModelCache;
 
@@ -2832,6 +2840,21 @@ inline int blockConnectSide(const BlockProperty& prop, int bx, int by, int bz, i
     return 0;
 }
 
+// One frame of a block that has frames (api/BlockFrames.h): loaded on first use, kept until the mods reload
+inline BlockModelEntry* blockFrameEntry(const BlockProperty& prop, const std::string& explicitTex, const std::string& modelName) {
+    auto& c = g_BlockModelCache;
+    if (c.failedFrame.count(modelName)) return nullptr;
+    auto it = c.frame.find(modelName);
+    if (it != c.frame.end()) return &it->second;
+    auto m = std::make_shared<AnimatedModel>();
+    if (!loadModelRef(*m, modelName, "frame of block '" + prop.name + "'")) { c.failedFrame.insert(modelName); return nullptr; }
+    std::string tex = explicitTex;
+    if (tex.empty() && m->textureHint.empty() && !prop.name.empty()) tex = prop.name + ".png";
+    loadModelTextures(*m, tex);
+    BlockModelEntry e; e.model = std::move(m);
+    return &(c.frame[modelName] = std::move(e));
+}
+
 inline void loadAndDrawBlockModel(const BlockProperty& prop,
                                    int bx, int by, int bz,
                                    uint8_t meta,
@@ -2856,7 +2879,10 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
         e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[0], 16);
     if (!e) e = blockModelEntry(prop, explicitTex, false, meta);
     if (!e) return;
-    const auto& model = e->model;
+    std::shared_ptr<AnimatedModel> model = e->model;
+    if (blockframes::active()) {   // a moving texture (conveyor belt): the frame for this moment
+        if (const std::string* fm = blockframes::current(prop.name)) { if (BlockModelEntry* fe = blockFrameEntry(prop, explicitTex, *fm)) model = fe->model; }
+    }
 
     const glm::vec3 worldPos(
         static_cast<float>(bx) + 0.5f,
@@ -2871,6 +2897,7 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
     // Bedrock / Blockbench / Java model files are already in blocks (16 pixels each); b3d meshes are in their own units
     const float blockModelScale = model->isB3D ? 1.0f / 16.0f : 1.0f;
     glm::mat4 world = glm::translate(glm::mat4(1.0f), worldPos);
+    if (blockspin::active()) blockspin::apply(world, bx, by, bz, prop.name);   // a spinning block (shaft, cog, fan): turned about its middle
     // rotation = "facing": the model's front (north, -z, in the file) turns to face the way the block was placed
     if (prop.rotation == 4 || (prop.rotation == 5 && meta <= 3))
         world = glm::rotate(world, glm::radians(-90.0f * static_cast<float>(meta & 3)), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -6174,6 +6201,7 @@ inline std::vector<fs::path> localModRoots(const std::string& source) {
 }
 
 // The mirror's folder for a kind of file: the game's mods, the player's mods/ ones, the game's own files
+inline bool memOnlyFor(const modsync::Mod& mod) { return g_Client.modMemOnly() && mod.source != "clientmods"; }
 inline const fs::path& mirrorFor(const std::string& source) {
     return source == "game" ? g_ModPlan.mirrorGame : source == "gamefiles" ? g_ModPlan.mirrorGameFiles : source == "clientmods" ? g_ModPlan.mirrorClientMods : source == "defs" ? g_ModPlan.mirrorGameFiles : g_ModPlan.mirrorGlobal;
 }
@@ -6191,6 +6219,7 @@ inline fs::path serverModsMirror(const std::string& address) {
 inline void analyseServerMods() {
     const modsync::Manifest& m = g_Client.modOffer();
     g_ModPlan = ModPlan{};
+    if (g_Client.modMemOnly()) bsvfs::clearMemory();      // (a protected game: nothing of it is kept on this PC)
     g_ModPlan.analysed = true;
     g_ModPlan.digestHex = modsync::toHex(m.digest());
     const fs::path base = serverModsMirror(g_Client.address());
@@ -6250,13 +6279,15 @@ inline void applyServerMods() {
         const modsync::Mod& mod = m.mods[c.mod];
         const modsync::File& f = mod.files[c.file];
         std::string bytes;
-        if (!modsync::readFile(c.from / fs::path(f.path), bytes) || !modsync::store(mirrorFor(mod.source), f, bytes)) {
+        if (!modsync::readFile(c.from / fs::path(f.path), bytes) || !(memOnlyFor(mod) ? modsync::storeMemory(mirrorFor(mod.source), f, bytes) : modsync::store(mirrorFor(mod.source), f, bytes))) {
             fail("could not copy " + f.path); return;
         }
     }
-    modsync::pruneMirror(g_ModPlan.mirrorGlobal, m, "global");
-    modsync::pruneMirror(g_ModPlan.mirrorGame, m, "game");
-    modsync::pruneMirror(g_ModPlan.mirrorGameFiles, m, "gamefiles");
+    if (!g_Client.modMemOnly()) {
+        modsync::pruneMirror(g_ModPlan.mirrorGlobal, m, "global");
+        modsync::pruneMirror(g_ModPlan.mirrorGame, m, "game");
+        modsync::pruneMirror(g_ModPlan.mirrorGameFiles, m, "gamefiles");
+    }
     modsync::pruneMirror(g_ModPlan.mirrorClientMods, m, "clientmods");
     {   // the server's client mods all run (the server chose them; there is no per-player switch for them)
         std::ofstream conf(g_ModPlan.mirrorClientMods / "mods.conf", std::ios::trunc);
@@ -6286,6 +6317,7 @@ inline void serverModsStep() {
     // Left the server (or it never let us in): the player's own mods come back
     if (g_ServerMods.active && g_Client.state() == GameClient::State::Idle && ph == Phase::None && !g_Reload.pending) {
         const std::string backTo = g_ServerMods.prevGame.empty() ? g_LoadedGameFolder : g_ServerMods.prevGame;
+        bsvfs::clearMemory();
         g_ServerMods = ServerMods{};
         g_ModPlan = ModPlan{};
         g_ModsReadyPending = false;

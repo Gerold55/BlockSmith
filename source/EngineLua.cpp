@@ -3,9 +3,12 @@
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
 #include "ItemCooldowns.h"
+#include "RandomRotation.h"
 #include "Skins.h"
 #include <chrono>
 #include "EngineCore.h"
+#include "GameModesLua.h"   // v43: game modes
+#include "CameraLua.h"      // v43: camera director
 #include "LuaJson.h"
 #include "MultiblockLua.h"
 #include "BlockCallbacks.h"
@@ -1598,6 +1601,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                                const fs::path mods = globalModsFolder();
                                return (mods.has_parent_path() ? mods.parent_path() : fs::path(".")) / "schematics" / g_ActiveGameFolder;
                            });
+        assembly::install(lua, []() { return apiWorld(); }, []() { return g_Client.state() != GameClient::State::Joined; });   // blocks that move as one thing (AssemblyLua.h)
         worldTable["set_render_distance"] = [](int chunks) { if (g_WorldInstance) g_WorldInstance->setRenderDistance(chunks); };
         worldTable["get_render_distance"] = []() { return g_WorldInstance ? g_WorldInstance->renderDistance() : 10; };
         worldTable["get_falling_blocks"] = [](sol::this_state ts) {
@@ -2275,16 +2279,26 @@ void registerEngineLua(EngineLuaCtx& c) {
         // engine.set_place_repeat(seconds): holding right-click places / uses again this often
         // (Minecraft: 0.2). 0 = one per click.
         engineTable["set_place_repeat"] = [](float seconds) { g_PlaceRepeatSeconds = std::max(0.0f, seconds); };
-        engineTable["set_creative"] = [](bool on) -> bool {
-            if (g_Client.state() == GameClient::State::Joined && !g_Client.gameMode().empty() &&
-                on != (g_Client.gameMode() == "creative")) {
+        // v43: game modes (GameModes.h). engine.set_game_mode("adventure"), engine.register_game_mode(...) and the rest come from
+        // GameModesLua.h; set_creative(true/false) is "creative"/"survival" and keeps working.
+        static const auto applyLocalMode = [](const std::string& mode) -> bool {
+            if (!gamemodes::exists(mode)) return false;
+            if (g_Client.state() == GameClient::State::Joined && !g_Client.gameMode().empty() && mode != g_Client.gameMode()) {
                 std::cout << "[Game mode] Refused: on this server only operators can change your game mode" << std::endl;
                 return false;
             }
-            g_Creative = on;
+            gamemodes::localMode() = mode;
+            g_Creative = gamemodes::get(mode).creative;
             g_Dig = DigState{};
-            if (!on && g_Inventory.isCreativeOpen()) g_Inventory.setCreativeOpen(false);
+            if (!g_Creative && g_Inventory.isCreativeOpen()) g_Inventory.setCreativeOpen(false);
             return true;
+        };
+        gamemodes_lua::install(engineTable, applyLocalMode);
+        camera_lua::install(lua);   // v43: the `camera` table
+        engineTable["set_creative"] = [](bool on) -> bool {
+            if (g_Client.state() == GameClient::State::Joined && !g_Client.gameMode().empty() &&
+                on == gamemodes::get(g_Client.gameMode()).creative) return true;   // (already what the server gave you)
+            return applyLocalMode(on ? "creative" : "survival");
         };
         engineTable["is_creative"] = []() { return g_Creative; };
         // engine.get_server_game_mode() -> "survival" / "creative" (what the server gave you), or nil
@@ -2503,6 +2517,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             applySelectionBox(b, props);
             sol::optional<std::string> biome = props["biome_tint"];
             if (biome) b.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -1;
+            { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) b.randomRotate = randrot::parse(rr); }
             b.in_creative = props.get_or("in_creative", b.in_creative);
             // description = the name players see (the language support changes it with the language)
             if (sol::optional<std::string> d = props["description"]) b.description = *d;
@@ -3082,7 +3097,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_Weather.setSkyTint(glm::vec4(0.0f));
             g_Weather.setLight(1.0f);
             g_Weather.setPrecipitation(PrecipitationSettings{});
-            if (g_Clouds) { g_Clouds->setWeather("clear", 0.0f); g_Clouds->clearLooks(); g_Clouds->setShape(CloudShape{}, true); }   // (looks are registered by Lua again as the mods load)
+            if (g_Clouds) { if (g_Clouds->looks().count("clear")) g_Clouds->setWeather("clear", 0.0f); g_Clouds->clearLooks();   /* (v44: no looks yet on the first load: nothing to reset, no warning) */ g_Clouds->setShape(CloudShape{}, true); }   // (looks are registered by Lua again as the mods load)
         };
         engineTable["quit_to_menu"] = [window, &lua, resetSkyForNextWorld]() {
             // While playing: hold the quit back one frame so the world's thumbnail can be taken (main.cpp)
@@ -3544,6 +3559,22 @@ void registerEngineLua(EngineLuaCtx& c) {
                 else if (how.pickupDelay >= 0.0f) e->pickupDelay = how.pickupDelay;
             };
             g_Server.onLeave = [](const std::string& name, const glm::vec3& pos) { g_ServerApi.playerLeft(name, pos); };
+            // pinv / pstats (lualib/pinv.lua, lualib/pstats.lua): gives, clears, drops and damage of a joined player whose inventory or health this
+            // host keeps are decided in Lua (the global entry points _pinv_action / _pinv_drop; absent = the old way)
+            g_Server.actionHook = [](const std::string& name, const std::string& action, const std::string& a, const std::string& b) -> int {
+                int r = -1;
+                g_ServerApi.call("_pinv_action", [&r](sol::protected_function_result& res) {
+                    if (res.get_type() == sol::type::number) r = res.get<int>();
+                }, name, action, a, b);
+                return r;
+            };
+            g_Server.dropGate = [](const std::string& name, const std::string& item, int count, bool returned) -> bool {
+                bool ok = true;
+                g_ServerApi.call("_pinv_drop", [&ok](sol::protected_function_result& res) {
+                    if (res.get_type() == sol::type::boolean && !res.get<bool>()) ok = false;
+                }, name, item, count, returned);
+                return ok;
+            };
             g_Server.onChat = [](const std::string& name, std::string& text) { return g_ServerApi.chat(name, text); };
             g_Server.onPlayerHit = [](const std::string& attacker, const std::string& victim, const std::string& item,
                                       const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dim) {

@@ -1563,6 +1563,7 @@ int main(int argc, char** argv) {
 
     const fs::path worldDir = findFolder("saves") / safeName(config.world);
     dimWorlds.worldDir = worldDir.string();   // (dimensions/<name>/ inside it)
+    chunktickets::Registry::get().setFile((worldDir / "chunk_tickets.txt").string());   // v66: chunks mods keep loaded
     fs::create_directories(worldDir / "chunks", ec);
     WorldMeta meta = readWorldMeta(worldDir / "world.dat");
     if (meta.exists && !meta.game.empty() && meta.game != config.game) {

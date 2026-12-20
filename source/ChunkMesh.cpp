@@ -12,6 +12,7 @@
 #include "Fluids.h"
 #include "Light.h"
 #include "DoorShape.h"
+#include "RandomRotation.h"
 #include "SignShape.h"
 #include "MirrorShape.h"
 #include "GraphicsOptions.h"
@@ -1320,6 +1321,18 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                 }
             }
 
+            // random_rotation: the picture turned a quarter turn chosen from the block's position (turned faces are not merged below)
+            bool rotatedPicture = false;
+            if (renderProp.randomRotate && !renderingWater && !turned && randrot::applies(renderProp.randomRotate, f)) {
+                const int rt = randrot::turn(data.chunkX * CHUNK_WIDTH + x, y, data.chunkZ * CHUNK_WIDTH + z, f);
+                if (rt) {
+                    float ru[4], rv[4];
+                    for (int i = 0; i < 4; ++i) { ru[i] = q[i].texCoordX; rv[i] = q[i].texCoordY; }
+                    randrot::rotateUV(ru, rv, rt);
+                    for (int i = 0; i < 4; ++i) { q[i].texCoordX = ru[i]; q[i].texCoordY = rv[i]; }
+                    rotatedPicture = true;
+                }
+            }
             const bool blended = renderProp.isTransparent && !isCutout(renderProp);
             auto& buf = blended ? cpuTransparentVertices : cpuOpaqueVertices;
             if (!renderingWater) applyBiomeTint(q, 4, renderProp.biomeTint);
@@ -1329,7 +1342,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             // a block's far side can't paint over its near one. Liquids keep both sides: their
             // surface shows from underneath too.
             if (!blended && !renderingWater) ++statCubeFaces;
-            if (greedyOn && !blended && !renderingWater && !turned && selfProp.pattern == "cube") {
+            if (greedyOn && !blended && !renderingWater && !turned && !rotatedPicture && selfProp.pattern == "cube") {
                 GreedyAttr ga;
                 if (greedyAttrOf(q, ga)) { greedyAdd(f, x, y, z, ga); continue; }
             }

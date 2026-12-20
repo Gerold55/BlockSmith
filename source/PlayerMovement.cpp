@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "PlayerMovement.h"
 #include "World.h"
+#include "Assembly.h"
 #include "Block.h"
 #include "Fluids.h"
 #include "DoorShape.h"
@@ -70,6 +71,23 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     glm::vec3& velocity = state.velocity;
     bool& grounded = state.grounded;
 
+    // Standing on an assembly (a boat, a lift, a rocket): it carries the player by what it moved since the last step
+    if (state.platform != 0) {
+        const assembly::Set* asmSet = assembly::peek(&world);
+        const assembly::Body* ab = asmSet ? asmSet->get(state.platform) : nullptr;
+        if (ab && ab->rules.carries) {
+            const glm::vec3 carried = ab->pos - state.platformPos;
+            if (glm::dot(carried, carried) < 64.0f) position += carried;
+            if (ab->spinRate != 0.0f) {     // a turning platform swings its riders round its pivot (free rotation, v60)
+                const glm::vec3 pw = ab->pivotWorld();
+                position = pw + glm::angleAxis(glm::radians(ab->spinRate * deltaTime), ab->spinAxis) * (position - pw);
+            }
+            state.platformPos = ab->pos;
+        } else {
+            state.platform = 0;
+        }
+    }
+
     // --- 1. CHECK IF PLAYER IS SUBMERGED IN A SWIMMABLE FLUID (water, lava, modded) ---
     bool inWater = false;
     float swimSpeed = 2.2f;   // (a fluid's own swim_speed replaces this)
@@ -104,7 +122,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     const bool keyJump    = input.down(MoveInput::Jump);
     const bool keySneak   = input.down(MoveInput::Sneak);
     const bool keySprint  = input.down(MoveInput::Sprint);
-    const bool flying     = input.down(MoveInput::Fly);
+    const bool noClip    = input.noClip;                     // v43: a mode that moves through blocks (spectator)
+    const bool flying     = input.down(MoveInput::Fly) || noClip;
     const float yaw = input.yaw;
     const float pitch = input.pitch;
 
@@ -146,6 +165,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         velocity.z = moveDir.z * speed;
     }
 
+    // v43: no-clip: the glide above is all the movement there is; nothing is solid, nothing pulls down
+    if (noClip) {
+        position += velocity * deltaTime;
+        grounded = false;
+        return;
+    }
+
     // --- 3. GRAVITY, BUOYANCY & JUMPING/SWIMMING ---
     if (flying) {
         // no gravity: up and down come from Jump and Sneak above
@@ -184,9 +210,50 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
     // A block's collision boxes in world coordinates (none = you can walk through it). Most
     // blocks are a full cube; doors their thin panel, slabs and stairs their parts (BlockShape.h).
+    const assembly::Set* assemblies = assembly::peek(&world);      // (null nearly always)
     auto solidBoxes = [&](int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
-        return shape::worldBoxes(world, x, y, z, isFluidBlock, out);
+        int n = shape::worldBoxes(world, x, y, z, isFluidBlock, out);
+        if (assemblies && n < shape::kMaxBoxes) n += assemblies->collect(x, y, z, out + n, shape::kMaxBoxes - n);     // assemblies are solid too
+        return n;
     };
+
+    // An assembly that moves into the player pushes them ahead of it (its own motion decides the side); one that is not moving
+    // lets them leave by the nearest side. A player standing on its top (feet on its top face) is not inside it.
+    if (assemblies && assemblies->pushes()) {
+        for (int pass = 0; pass < 6; ++pass) {
+            bool moved = false;
+            for (const auto& bp : assemblies->all()) {
+                const assembly::Body& b = *bp;
+                if (!b.rules.solid || !b.rules.pushes) continue;
+                for (const auto& hb : assembly::hullOf(b)) {
+                    const glm::vec3 mn = hb.mn + b.pos, mx = hb.mx + b.pos;
+                    glm::vec3 bvel = b.vel;      // (a turning body also moves by its spin: tangent at this box)
+                    if (b.spinRate != 0.0f) bvel += glm::cross(b.spinAxis * glm::radians(b.spinRate), (mn + mx) * 0.5f - b.pivotWorld());
+                    const float x0 = position.x - halfWidth + skin, x1 = position.x + halfWidth - skin;
+                    const float z0 = position.z - halfWidth + skin, z1 = position.z + halfWidth - skin;
+                    if (!(x0 < mx.x && x1 > mn.x && z0 < mx.z && z1 > mn.z)) continue;
+                    if (!(position.y + skin < mx.y - 0.05f && position.y + playerHeight - skin > mn.y)) continue;
+                    const float cx = (mn.x + mx.x) * 0.5f, cz = (mn.z + mx.z) * 0.5f;
+                    int axis; float dir;
+                    const bool byX = std::fabs(bvel.x) >= std::fabs(bvel.z);
+                    const float v = byX ? bvel.x : bvel.z;
+                    if (std::fabs(v) > 0.05f && (byX ? (v > 0.0f ? position.x >= cx : position.x <= cx) : (v > 0.0f ? position.z >= cz : position.z <= cz))) {
+                        axis = byX ? 0 : 2; dir = v > 0.0f ? 1.0f : -1.0f;               // ahead of it: pushed on
+                    } else {
+                        const float px = std::min(x1 - mn.x, mx.x - x0), pz = std::min(z1 - mn.z, mx.z - z0);
+                        axis = px <= pz ? 0 : 2;
+                        dir = axis == 0 ? (position.x < cx ? -1.0f : 1.0f) : (position.z < cz ? -1.0f : 1.0f);
+                    }
+                    if (axis == 0) position.x = dir > 0.0f ? mx.x + halfWidth - skin + 0.001f : mn.x - halfWidth + skin - 0.001f;
+                    else position.z = dir > 0.0f ? mx.z + halfWidth - skin + 0.001f : mn.z - halfWidth + skin - 0.001f;
+                    if (axis == 0) velocity.x = dir > 0.0f ? std::max(velocity.x, bvel.x) : std::min(velocity.x, bvel.x);
+                    else velocity.z = dir > 0.0f ? std::max(velocity.z, bvel.z) : std::min(velocity.z, bvel.z);
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+    }
 
     // --- Sneaking: don't walk off edges (Minecraft). On the ground, any horizontal move that
     //     would leave nothing under the player's feet is cut back, one axis at a time, so you can
@@ -433,6 +500,16 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         }
     }
     if (stopY) velocity.y = 0.0f;
+
+    // What is the player standing on? An assembly carries them next step.
+    // (Not by the grounded flag: it flickers while one stands still. The feet being on its top is what counts.)
+    if (assemblies && !flying) {
+        const uint32_t on = assemblies->supporting(position, halfWidth);
+        if (on != 0 && on != state.platform) { state.platform = on; if (const assembly::Body* ab = assemblies->get(on)) state.platformPos = ab->pos; }
+        else if (on == 0) state.platform = 0;
+    } else if (state.platform != 0) {
+        state.platform = 0;
+    }
 
     // --- VOID SAFETY NET ---
     if (position.y < -10.0f) {

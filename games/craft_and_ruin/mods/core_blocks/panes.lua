@@ -74,9 +74,11 @@ function glass_panes.register(name, def)
     end
     pmodel(base .. "_post", { top_rim(7, 7, 9, 9), bottom_rim(7, 7, 9, 9) })
     -- the north arm (the engine turns it to each joined side)
+    -- ONE sheet down the middle (x = 8), not two faces 2px apart: the renderer draws panes from both sides with blending and no depth
+    -- writes, so with two faces the far one (its frame and glint) could be drawn over the near one and the pane looked inside out.
+    -- A single sheet has nothing behind it to come out in the wrong order. (Seen from the other side its picture is mirrored, as in Minecraft.)
     pmodel(base .. "_arm", {
-        box_face({ 7, 0, 0 }, { 7 + E, 16, 8 }, "west", "#0", half),
-        box_face({ 9 - E, 0, 0 }, { 9, 16, 8 }, "east", "#2", half_flipped),
+        box_face({ 8 - E, 0, 0 }, { 8, 16, 8 }, "west", "#0", half),
         top_rim(7, 0, 9, 7), bottom_rim(7, 0, 9, 7) })   -- (the rims stop at z 7: the post's own rim covers 7..9, so nothing is drawn twice)
     -- A pane on the ground (or under a ceiling) "joins" the solid block there, and the engine tips the arm up/down: nothing to draw, the post is full height.
     pmodel(base .. "_none", {})

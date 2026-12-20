@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "ModApi.h"
+#include "../source/GameModes.h"   // v43
 #include "../source/BlockCallbacks.h"
 #include <algorithm>
 #include <iostream>
@@ -66,6 +67,7 @@ void onMouseButton(int button, int action, int mods, bool playing) {
     callHook("on_mouse_button", [](sol::protected_function_result&) {}, button, action, mods);
 }
 bool allowDig(int x, int y, int z, const std::string& block, const std::string& item) {
+    if (!gamemodes::mayBreak(gamemodes::localMode(), block)) return false;   // v43: the game mode
     bool allow = true;
     if (host().lua) {   // the block's own can_dig(pos, player) (BlockCallbacks.h)
         std::string who;

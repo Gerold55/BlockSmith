@@ -23,6 +23,8 @@ struct MoveInput {
     float yaw = 0.0f;     // facing (degrees) - decides which way "forward" is
     float pitch = 0.0f;   // looking up/down (only used to show where the player looks)
 
+    bool noClip = false;  // v43: spectator-style: fly through blocks (not sent: client and server each take it from the player's game mode)
+
     bool down(Key k) const { return (keys & k) != 0; }
 };
 
@@ -75,6 +77,8 @@ struct MoveState {
     glm::vec3 velocity{0.0f};
     bool grounded = false;
     PhysicsMul phys;
+    uint32_t platform = 0;          // the assembly (Assembly.h) stood on last step: it carries the player along
+    glm::vec3 platformPos{0.0f};    // ...and where it was then
 };
 
 // Longest step allowed (longer frames are cut to this, on both client and server).

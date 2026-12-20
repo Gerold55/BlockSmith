@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // the game pack / memory layer (bsvfs::)
 // Server-provided mods: the mods a server runs, as a list of files with SHA-256 hashes, and the
 // checks that make a copy received from a server safe to store.
 //
@@ -135,6 +136,17 @@ inline bool allowedFile(const std::string& path) {
     for (const char* x : ok) if (e == x) return true;
     return false;
 }
+// A protected game (Craft & Ruin from a pack): joiners get media only - never scripts, configs or data tables
+inline bool mediaFile(const std::string& path) {
+    static const char* ok[] = { "png", "jpg", "jpeg", "ogg", "wav", "obj", "mtl", "b3d", "ttf", "otf" };
+    const std::string e = lowerExt(path);
+    for (const char* x : ok) if (e == x) return true;
+    return false;
+}
+inline bool protectedFileOk(const std::string& source, const std::string& path) {
+    if (source == "clientmods" || source == "defs") return true;       // (what the host chose to give everyone / the block data)
+    return mediaFile(path) || (source == "gamefiles" && path == "game.conf");
+}
 // Every file of a mod starts with its id: "id/..." for a folder mod, "id.lua" for a single file
 inline bool pathBelongsTo(const Mod& m, const std::string& path) {
     if (path.size() > m.id.size() + 1 && path.compare(0, m.id.size(), m.id) == 0 && path[m.id.size()] == '/') return true;
@@ -176,7 +188,7 @@ inline bool validate(const Manifest& m, std::string& why) {
 struct Source { std::string id, source; fs::path root; };
 // assetsOnly: no Lua (a game that takes the server's definitions never runs the server's scripts); the
 // server's client mods keep theirs - they are meant to run on every player's game.
-inline bool build(const std::vector<Source>& list, Manifest& out, std::string& why, bool assetsOnly = false) {
+inline bool build(const std::vector<Source>& list, Manifest& out, std::string& why, bool assetsOnly = false, bool mediaOnly = false) {
     out.mods.clear();
     for (const auto& s : list) {
         Mod mod;
@@ -204,6 +216,7 @@ inline bool build(const std::vector<Source>& list, Manifest& out, std::string& w
             const std::string rel = fs::relative(f, s.root, rec).generic_string();
             if (rec || !validRelPath(rel) || !allowedFile(rel)) continue;      // (a .dll, a hidden file, a backup: not sent)
             if (assetsOnly && s.source != "clientmods" && lowerExt(rel) == "lua") continue;
+            if (mediaOnly && !protectedFileOk(s.source, rel)) continue;
             std::string bytes;
             if (!readFile(f, bytes)) { why = "can't read or too big: " + rel; return false; }
             mod.files.push_back({ rel, static_cast<uint32_t>(bytes.size()), sha256(bytes) });
@@ -253,6 +266,12 @@ inline bool store(const fs::path& root, const File& f, const std::string& bytes)
     fs::rename(tmp, target, ec);
     if (ec) { fs::remove(target, ec); ec.clear(); fs::rename(tmp, target, ec); }
     return !ec;
+}
+// The same check as store(), but the file only goes to the memory layer (Vfs.h): never written to the player's disk
+inline bool storeMemory(const fs::path& root, const File& f, const std::string& bytes) {
+    if (!validRelPath(f.path) || !allowedFile(f.path) || bytes.size() != f.size || sha256(bytes) != f.hash) return false;
+    bsvfs::addMemory(root / fs::path(f.path), bytes);
+    return true;
 }
 // Copies a mod's files from a folder that has them exactly (the player's own mods): no download needed
 inline bool copyMod(const Mod& mod, const fs::path& from, const fs::path& to) {

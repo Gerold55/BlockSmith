@@ -3,6 +3,7 @@
 // The Lua setup of the dedicated server, split out of ServerMain.cpp so that each half compiles in a lot less memory.
 
 #include "ServerShared.h"
+#include "AssemblyLua.h"
 #include "BasicMapgen.h"
 #include "Diagnostics.h"
 #include "CaveLua.h"
@@ -282,6 +283,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
     // Editing in boxes: copying, filling, moving builds (StructureAPI.h)
     structure::install(lua, [&ctx]() { return ctx.here(); }, []() { return true; },
                        [&ctx]() { return fs::path("schematics") / ctx.game.folder; });   // (every world of this game)
+    assembly::install(lua, [&ctx]() { return ctx.here(); }, []() { return true; });   // blocks that move as one thing (AssemblyLua.h)
     world["get_falling_blocks"] = [&ctx](sol::this_state ts) {
         // world.get_falling_blocks() -> { { name, x, y, z }, ... }: sand, gravel... in the air now.
         // x, y, z: the block's bottom corner (y has a fraction while it falls)
@@ -372,6 +374,28 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
         sky["set_day_length"] = [&ctx](double sec) { if (ctx.clock && std::isfinite(sec)) ctx.clock->secondsPerDay = std::clamp(sec, 10.0, 1.0e7); };
         sky["get_day_length"] = [&ctx]() { return ctx.clock ? ctx.clock->secondsPerDay : 1200.0; };
     }
+    // engine.get_block_def(name): the same table the game gives (hardness, tool, needs_tool, drops...). The server needs it to decide
+    // what a broken block gives a player whose inventory it keeps (lualib/pinv.lua). Set last, so nothing earlier replaces it.
+    engine["get_block_def"] = [](const std::string& name, sol::this_state ts) -> sol::object {
+        sol::state_view lv(ts);
+        auto& reg = BlockRegistry::getInstance();
+        const BlockId id = reg.getBlockId(name);
+        if (id == 0) return sol::make_object(lv, sol::lua_nil);
+        const BlockProperty& b = reg.getBlock(id);
+        sol::table t = lv.create_table();
+        t["name"] = b.name;
+        t["hardness"] = blockHardness(b);
+        t["tool"] = blockTool(b);
+        t["needs_tool"] = blockNeedsTool(b);
+        t["drops"] = b.dropsSet ? b.drops : b.name;
+        t["pick"] = b.pick.empty() ? b.name : b.pick;
+        t["tool_type"] = b.toolType;
+        t["tool_speed"] = b.toolSpeed;
+        t["solid"] = b.isWalkable;
+        t["item"] = !b.inventoryImage.empty();
+        t["placeable"] = b.inventoryImage.empty() || b.placeable;
+        return t;
+    };
     basic_mapgen::installLuaApi(lua);
 }
 

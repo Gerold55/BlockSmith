@@ -9,7 +9,10 @@
 #include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <chrono>
+#include <map>
 #include <memory>
+#include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -61,6 +64,8 @@ public:
     void collectMirrors(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const;
 
     size_t meshCount() const { return m_meshes.size(); }
+    // Infinite height: meshes for the bands above y=255 / below y=0 (api/BandView.h)
+    size_t bandMeshCount() const { return m_bandMeshes.size(); }
 
 private:
     std::vector<ChunkCoord> m_meshed;
@@ -96,6 +101,11 @@ private:
     std::vector<Visible> m_visible;     // this frame's chunks (renderOpaque -> renderTransparent)
 
     std::unordered_map<ChunkCoord, std::unique_ptr<ChunkMesh>, PairHash> m_meshes;
+    // One mesh per (column x, column z, band) for blocks outside y 0..255. Built on the main thread within a small budget (bands are rare).
+    std::map<std::tuple<int, int, int>, std::unique_ptr<ChunkMesh>> m_bandMeshes;
+    std::set<ChunkCoord> m_bandDirty;                         // columns whose bands must be meshed again
+    void dropBandMeshes(const ChunkCoord& c);
+    void rebuildBands(const World& world);
     std::unordered_set<ChunkCoord, PairHash> m_needsMesh;     // waiting to be (re)built
     std::unordered_set<ChunkCoord, PairHash> m_needsUpload;   // built, waiting for the GPU
     std::unordered_set<ChunkCoord, PairHash> m_inFlight;      // on a mesh worker right now (MeshWorker.h)

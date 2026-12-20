@@ -52,7 +52,13 @@ inline void limitFrameRate(bool vsyncOn) {
     static clock::time_point next = clock::now();
     const auto step = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / g_MaxFps));
     const auto now = clock::now();
-    if (now < next) std::this_thread::sleep_for(next - now);
+    // v67 precise limiter: sleep_for on Windows can overshoot by a few ms, which shows up as fps jitter.
+    // Sleep until 1.5 ms before the target, then yield-spin the rest.
+    if (now < next) {
+        const auto spinFrom = next - std::chrono::microseconds(1500);
+        if (now < spinFrom) std::this_thread::sleep_for(spinFrom - now);
+        while (clock::now() < next) std::this_thread::yield();
+    }
     // (after a long frame, don't try to catch up: that would run a burst of fast frames)
     next = std::max(next + step, now);
 }

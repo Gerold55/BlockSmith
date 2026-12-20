@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "WorldRenderer.h"
+#include "../api/BandView.h"
 #include "RenderProfile.h"
 #include "ChunkMesh.h"
 #include "MeshWorker.h"
@@ -12,6 +13,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <climits>
 #include <cmath>
 
 namespace {
@@ -85,6 +87,8 @@ WorldRenderer::~WorldRenderer() = default;
 void WorldRenderer::clear(bool forceRebuild) {
     if (m_worker) { m_worker->drain(); m_inFlight.clear(); }   // (nothing may still read the registries and textures that are about to change)
     m_meshes.clear();
+    m_bandMeshes.clear();
+    m_bandDirty.clear();
     m_needsMesh.clear();
     m_needsUpload.clear();
     m_firstUpload.clear();
@@ -102,7 +106,7 @@ void WorldRenderer::update(World& world, const glm::vec3& playerPos) {
     // clear(true): mesh every chunk that's still loaded again (nothing else would ask for it)
     if (m_forceRebuild) {
         m_forceRebuild = false;
-        for (const auto& entry : world.chunks) m_needsMesh.insert(entry.first);
+        for (const auto& entry : world.chunks) { m_needsMesh.insert(entry.first); m_bandDirty.insert(entry.first); }
     }
 
     for (const ChunkCoord& c : world.takeUnloadedChunks()) {
@@ -110,15 +114,49 @@ void WorldRenderer::update(World& world, const glm::vec3& playerPos) {
         m_needsMesh.erase(c);
         m_needsUpload.erase(c);
         m_firstUpload.erase(c);
+        dropBandMeshes(c);
+        m_bandDirty.erase(c);
     }
     for (const ChunkCoord& c : world.takeDirtyChunks()) {
         m_needsMesh.insert(c);
+        m_bandDirty.insert(c);
     }
 
     retargetLod(world, playerPos);
     rebuildMeshes(world, playerPos);
     uploadMeshes();
+    rebuildBands(world);
     g_ChunkBacklog = static_cast<int>(m_needsMesh.size() + m_inFlight.size() + m_needsUpload.size());
+}
+
+void WorldRenderer::dropBandMeshes(const ChunkCoord& c) {
+    auto it = m_bandMeshes.lower_bound(std::make_tuple(c.first, c.second, INT_MIN));
+    while (it != m_bandMeshes.end() && std::get<0>(it->first) == c.first && std::get<1>(it->first) == c.second) it = m_bandMeshes.erase(it);
+}
+
+// Infinite height (api/BandView.h): the blocks of a column above y=255 / below y=0 are meshed band by band, each as a copy of the column with
+// that band's blocks in the normal range, and drawn moved up by band*256. A couple of columns a frame.
+void WorldRenderer::rebuildBands(const World& world) {
+    if (m_bandDirty.empty()) return;
+    const auto start = Clock::now();
+    for (auto it = m_bandDirty.begin(); it != m_bandDirty.end();) {
+        const ChunkCoord c = *it;
+        it = m_bandDirty.erase(it);
+        dropBandMeshes(c);
+        const ChunkData* data = world.chunkData(c);
+        if (!data || !data->hasExtraBands()) continue;
+        FluidRegistry::get().refresh();
+        std::vector<int> bands;
+        for (const auto& kv : data->extraBands()) bands.push_back(kv.first);
+        for (int band : bands) {
+            auto snap = bandview::snapshot(*data, band);
+            auto mesh = std::make_unique<ChunkMesh>();
+            mesh->generateMeshData(*snap->cell[4], false, 0);
+            mesh->uploadMesh();
+            m_bandMeshes[std::make_tuple(c.first, c.second, band)] = std::move(mesh);
+        }
+        if (elapsedMs(start) >= m_meshBudgetMs) break;
+    }
 }
 
 int WorldRenderer::lodFor(const ChunkCoord& c, const ChunkCoord& player, int renderDistance, int currentLod) const {
@@ -421,6 +459,17 @@ void WorldRenderer::collectVisible(const glm::mat4& viewProj, const glm::vec3& e
             if (d.x * d.x + d.z * d.z > reach * reach) continue;
         }
         list.push_back(Visible{mesh, boxMin, glm::dot(d, d), chunkFade(entry.first)});
+    }
+    for (const auto& entry : m_bandMeshes) {
+        ChunkMesh* mesh = entry.second.get();
+        if (mesh->opaqueVertexCount == 0 && mesh->transparentVertexCount == 0 && mesh->liquidVertexCount == 0 && mesh->tintVertexCount == 0) continue;
+        const glm::vec3 boxMin(static_cast<float>(std::get<0>(entry.first) * CHUNK_WIDTH),
+                               static_cast<float>(std::get<2>(entry.first)) * static_cast<float>(CHUNK_HEIGHT),
+                               static_cast<float>(std::get<1>(entry.first) * CHUNK_WIDTH));
+        const glm::vec3 boxMax = boxMin + glm::vec3(static_cast<float>(CHUNK_WIDTH), static_cast<float>(CHUNK_HEIGHT), static_cast<float>(CHUNK_WIDTH));
+        if (!boxInFrustum(frustum, boxMin, boxMax)) continue;
+        const glm::vec3 d = (boxMin + boxMax) * 0.5f - eye;
+        list.push_back(Visible{mesh, boxMin, glm::dot(d, d), 1.0f});
     }
 }
 

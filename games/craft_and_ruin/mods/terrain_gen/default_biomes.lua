@@ -84,7 +84,7 @@ local FOLIAGE = {
 -- ---- the ground: top block, the block under it, how deep (nil = grass, dirt, 3)
 local function patch_of(wx, wz, scale, salt) return noise2d(wx, wz, 2, 0.5, scale, salt) end
 local function bare_patch(b, top, wx, wz)         -- the grass bare of its green in a patch of coarse dirt
-    if top == b.grass and noise2d(wx, wz, 1, 0.5, 0.09, 49.0) > 0.86 then return b.coarse end
+    if top == b.grass and noise2d(wx, wz, 1, 0.5, 0.09, 49.0) > 0.965 then return b.coarse end   -- v44: rare, like Minecraft
     return top
 end
 local SURFACE = {
@@ -97,13 +97,13 @@ local SURFACE = {
         return top, under, 3
     end,
     savanna = function(b, col, wx, wz)
-        if noise2d(wx, wz, 1, 0.5, 0.12, 45.0) > 0.88 then return b.coarse end
+        if noise2d(wx, wz, 1, 0.5, 0.12, 45.0) > 0.96 then return b.coarse end   -- v44
     end,
     windswept_hills = function(b, col, wx, wz)
         local patch = patch_of(wx, wz, 0.07, 48.0)
         if col.y > T.SEA + 46 or patch > 0.64 then return b.stone, b.stone
         elseif patch > 0.5 then return b.gravel, b.gravel
-        elseif patch < 0.3 then return b.coarse end
+        elseif patch < 0.12 then return b.coarse end   -- v44
     end,
     mountains = function(b, col, wx, wz, slope)
         local y = col.y

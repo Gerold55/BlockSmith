@@ -19,6 +19,8 @@
 #include "Version.h"
 #include "UpdateCheck.h"
 #include "Diagnostics.h"
+#include "Vfs.h"   // the game pack / memory layer (bsvfs::)
+#include "GameModes.h"   // v43
 #include "ChunkData.h"
 #include "CaveGenerator.h"
 #include "CaveLua.h"
@@ -67,6 +69,7 @@
 #include <vector>
 
 #include "ServerShared.h"
+#include "SafeSpawn.h"   // v64: a spawn in water or lava moves to the nearest safe land
 
 namespace fs = std::filesystem;
 using namespace bssrv;
@@ -252,6 +255,9 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# A game that asks may take only what the server's mods define (blocks) and their pictures, sounds and\n"
         << "# models - never the scripts - and so runs none of the server's code. (Needs send_mods.)\n"
         << "thin_clients = " << (c.thinClients ? "true" : "false") << "\n"
+        << "# A protected game (auto: when it runs from a game pack) keeps its scripts and data on this PC: joining\n"
+        << "# players get only block definitions, pictures, sounds and models, kept in memory. true / false / auto.\n"
+        << "protect_game = " << c.protectGame << "\n"
         << "\n"
         << "# --- Players' client mods ---\n"
         << "# Players can run their own scripts in their game (clientmods/ folder: minimaps, HUDs,\n"
@@ -325,6 +331,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
         const std::string m = lower(trim(kv["gamemode"]));
         if (m == "creative" || m == "1" || m == "c") c.gameMode = "creative";
         else if (m == "survival" || m == "0" || m == "s") c.gameMode = "survival";
+        else if (gamemodes::exists(m)) c.gameMode = m;   // v43: adventure, spectator, or a mode a game registered
     }
     c.generatorThreads = std::clamp(toInt(kv["generator_threads"], 0), 0, 32);
     c.spawnRadius = std::clamp(toInt(kv["spawn_radius"], c.spawnRadius), 1, 12);
@@ -358,6 +365,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
     if (kv.count("remote_content")) c.remoteContent = toBool(kv["remote_content"], c.remoteContent);
     if (kv.count("send_mods")) c.sendMods = toBool(kv["send_mods"], c.sendMods);
     if (kv.count("thin_clients")) c.thinClients = toBool(kv["thin_clients"], c.thinClients);
+    if (kv.count("protect_game")) c.protectGame = kv["protect_game"];
     if (kv.count("update_check")) c.updateCheck = toBool(kv["update_check"], c.updateCheck);
     if (kv.count("update_url") && !kv["update_url"].empty()) c.updateUrl = kv["update_url"];
     {
@@ -839,6 +847,7 @@ std::vector<fs::path> findModFiles(const std::string& game, const std::set<std::
         modorder::sortRoot(modFiles, rootStart);   // alphabetical, the same as the game
     }
     modorder::applyDepends(modFiles);              // mod.conf depends = ... loads after those mods
+    modorder::dropUnmet(modFiles);                 // strict_depends = true: not loaded when something it needs is missing
 
     auto insideInitFolder = [&initFolders](const fs::path& file) {
         for (fs::path p = file.parent_path(); ; p = p.parent_path()) {
@@ -953,7 +962,7 @@ std::vector<std::string> completeConsole(const std::vector<std::string>& before,
         if (cmd == "deop") return d.ops;
         if (cmd == "unban" || cmd == "pardon") return d.banned;
         if (cmd == "whitelist") return {"on", "off", "add", "remove", "list"};
-        if (cmd == "gamemode" || cmd == "gm") return {"survival", "creative"};
+        if (cmd == "gamemode" || cmd == "gm") return gamemodes::names();   // v43
         if (cmd == "password") return {"reset"};
         if (cmd == "mods") return {"list", "enable", "disable"};
         if (cmd == "time") return {"set", "add", "speed", "query"};
@@ -1437,6 +1446,7 @@ int main(int argc, char** argv) {
 
     const fs::path worldDir = findFolder("saves") / safeName(config.world);
     dimWorlds.worldDir = worldDir.string();   // (dimensions/<name>/ inside it)
+    chunktickets::Registry::get().setFile((worldDir / "chunk_tickets.txt").string());   // v66: chunks mods keep loaded
     fs::create_directories(worldDir / "chunks", ec);
     WorldMeta meta = readWorldMeta(worldDir / "world.dat");
     if (meta.exists && !meta.game.empty() && meta.game != config.game) {
@@ -1585,6 +1595,25 @@ int main(int argc, char** argv) {
         if (!e) return;
         if (how.returned) { e->vel = glm::vec3(0.0f); e->pickupDelay = 3.0f; }
         else if (how.pickupDelay >= 0.0f) e->pickupDelay = how.pickupDelay;
+    };
+    // pinv (lualib/pinv.lua): gives, clears and drops of a player whose inventory this server keeps are decided here
+    server.actionHook = [&lua](const std::string& name, const std::string& action, const std::string& a, const std::string& b) -> int {
+        sol::object po = lua["pinv"];
+        if (!po.is<sol::table>()) return -1;
+        sol::protected_function f = po.as<sol::table>()["_action"];
+        if (!f.valid()) return -1;
+        auto r = f(name, action, a, b);
+        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] pinv: " << err.what() << std::endl; return -1; }
+        return r.get_type() == sol::type::number ? r.get<int>() : -1;
+    };
+    server.dropGate = [&lua](const std::string& name, const std::string& item, int count, bool returned) -> bool {
+        sol::object po = lua["pinv"];
+        if (!po.is<sol::table>()) return true;
+        sol::protected_function f = po.as<sol::table>()["_drop"];
+        if (!f.valid()) return true;
+        auto r = f(name, item, count, returned);
+        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] pinv: " << err.what() << std::endl; return true; }
+        return !(r.get_type() == sol::type::boolean && !r.get<bool>());
     };
     // Online content for mods (remote.*): data only, from GitHub and the approved sites
     remote::Policy remotePolicy;
@@ -1767,7 +1796,16 @@ int main(int argc, char** argv) {
         t["whitelist"] = config.whitelist;
     };
 
+    auto ensureChunkAt = [&](int x, int z) {          // (the safe-spawn search asks for the chunks it reaches)
+        const int cx = static_cast<int>(std::floor(x / static_cast<float>(CHUNK_WIDTH)));
+        const int cz = static_cast<int>(std::floor(z / static_cast<float>(CHUNK_WIDTH)));
+        if (!world.chunkData({cx, cz})) world.loadChunk(cx, cz, lua);
+    };
     auto spawnPoint = [&]() {
+        if (safespawn::enabled()) {
+            const safespawn::Result r = safespawn::find(world, config.spawnX, config.spawnZ, 96, ensureChunkAt);
+            if (r.found) return glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f);
+        }
         const int ground = world.groundHeightAt(config.spawnX, config.spawnZ);
         return glm::vec3(config.spawnX + 0.5f, ground >= 0 ? static_cast<float>(ground) : 100.0f, config.spawnZ + 0.5f);
     };
@@ -1935,7 +1973,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     // ---- Server-provided mods (ModSync.h): joining games take the mods this server runs ----
-    if (config.sendMods) {
+    const bool protectedGame = config.protectGame == "true" || (config.protectGame != "false" && bsvfs::active() && bsvfs::packedGameId() == config.game);
+    if (protectedGame) {
+        server.setProtectedMods(true);
+        std::cout << "[Server] Protected game: players get media and block definitions only - no scripts, no data tables" << std::endl;
+    }
+    if (config.sendMods || protectedGame) {
         namespace ms = modsync;
         std::vector<std::pair<fs::path, std::string>> rootList;               // the mods folders, with "global" / "game"
         std::map<std::string, std::vector<fs::path>> rootsBySource;
@@ -1999,12 +2042,12 @@ int main(int argc, char** argv) {
         }
         auto manifest = std::make_shared<ms::Manifest>();
         std::string why;
-        if (ms::build(sources, *manifest, why)) {
+        if (ms::build(sources, *manifest, why, protectedGame, protectedGame)) {
             server.setModManifest(manifest);
             // What the mods registered, as data, plus every mod's files without the scripts: for games that
             // take the server's definitions instead of running its mods
             auto defsBytes = std::make_shared<std::string>();
-            if (config.thinClients) {
+            if (config.thinClients || protectedGame) {
                 std::string blob = "BSD1";
                 std::string records;
                 uint32_t count = 0;
@@ -2028,7 +2071,7 @@ int main(int argc, char** argv) {
                 blob += records;
                 auto thin = std::make_shared<ms::Manifest>();
                 std::string whyThin;
-                if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true)) {
+                if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true, protectedGame)) {
                     ms::addDefs(*thin, blob);
                     *defsBytes = blob;
                     server.setThinManifest(thin);
@@ -2038,14 +2081,14 @@ int main(int argc, char** argv) {
                     std::cerr << "[Server] No definitions-only offer: " << whyThin << std::endl;
                 }
             }
-            server.modFileReader = [rootsBySource, defsBytes](const std::string& source, const std::string& rel, std::string& bytes) {
+            server.modFileReader = [rootsBySource, defsBytes, protectedGame](const std::string& source, const std::string& rel, std::string& bytes) {
                 if (source == "defs") {
                     if (rel != ms::kDefsPath || defsBytes->empty()) return false;
                     bytes = *defsBytes;
                     return true;
                 }
                 const auto it = rootsBySource.find(source);
-                if (it == rootsBySource.end() || !ms::validRelPath(rel) || !ms::allowedFile(rel)) return false;
+                if (it == rootsBySource.end() || !ms::validRelPath(rel) || !ms::allowedFile(rel) || (protectedGame && !ms::protectedFileOk(source, rel))) return false;
                 for (const auto& root : it->second) if (ms::readFile(root / fs::path(rel), bytes)) return true;
                 return false;
             };
@@ -2205,6 +2248,10 @@ int main(int argc, char** argv) {
             // the dimension they died in decides (its `respawn`: the overworld by default)
             const std::string target = dims::respawnDimension(server.playerDimension(from));
             if (!target.empty()) { moveTo(target, dims::Registry::get().type(target).spawn); return; }
+            if (safespawn::enabled()) {
+                const safespawn::Result r = safespawn::find(world, config.spawnX, config.spawnZ, 96, ensureChunkAt);
+                if (r.found) { moveTo(std::string(), glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f)); return; }
+            }
             const int sx = config.spawnX, sz = config.spawnZ;
             int ground = world.groundHeightAt(sx, sz);
             if (ground < 0) ground = 80;
@@ -2611,20 +2658,21 @@ int main(int argc, char** argv) {
             static const std::map<std::string, std::string> modes = {
                 {"survival", "survival"}, {"s", "survival"}, {"0", "survival"},
                 {"creative", "creative"}, {"c", "creative"}, {"1", "creative"}};
-            const auto m = modes.find(word);
-            if (m == modes.end()) { reply("Usage: /gamemode survival|creative [name]"); return; }
+            const auto mit = modes.find(word);   // v43: any registered mode, by its name
+            const std::string modeName = mit != modes.end() ? mit->second : (gamemodes::exists(word) ? word : std::string());
+            if (modeName.empty()) { reply("Usage: /gamemode survival|creative|adventure|spectator [name]"); return; }
             if (who.empty()) who = from;
             if (who.empty()) { reply("Usage (console): gamemode survival|creative <name>"); return; }
             // Use the player's real spelling if they're online
             for (const auto& n : server.playerNames()) if (lower(n) == lower(who)) who = n;
-            if (m->second == config.gameMode) playerModes.remove(who);   // back to the default
-            else playerModes.add(who, m->second);
-            const bool online = server.setPlayerMode(who, m->second);
-            reply(who + "'s game mode is now " + m->second + (online ? "" : " (from when they next join)"));
+            if (modeName == config.gameMode) playerModes.remove(who);   // back to the default
+            else playerModes.add(who, modeName);
+            const bool online = server.setPlayerMode(who, modeName);
+            reply(who + "'s game mode is now " + modeName + (online ? "" : " (from when they next join)"));
             if (online && who != from) {
-                server.messagePlayer(who, "Your game mode is now " + m->second + by, glm::vec3(0.6f, 0.9f, 1.0f));
+                server.messagePlayer(who, "Your game mode is now " + modeName + by, glm::vec3(0.6f, 0.9f, 1.0f));
             }
-            std::cout << "[Server] " << who << " -> " << m->second << by << std::endl;
+            std::cout << "[Server] " << who << " -> " << modeName << by << std::endl;
         } else if (cmd == "me") {
             if (rest.empty()) { reply("Usage: me <action>"); return; }
             server.broadcastMessage("* " + who + " " + rest, glm::vec3(1.0f, 1.0f, 1.0f));   // (the console shows it: [Chat])

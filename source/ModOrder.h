@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Version.h"   // v59: depends = engine >= 0.1
 // The order mods run in, the same in the game and on the dedicated server:
 //   1. global mods (mods/) before the game's mods (games/<game>/mods/)
 //   2. inside each, alphabetically by folder name (any capitals), not in whatever order the
@@ -162,6 +163,61 @@ inline std::vector<std::string> readDepends(const fs::path& modFolder, std::vect
     return all;
 }
 
+// A mod that says `strict_depends = true` in its mod.conf is not run when something it needs (depends = ..., with its version tests, or
+// `engine >= x`) is missing or too old; mods that are strict and need THAT mod go too. Mods without strict_depends load as before.
+inline std::string confValue(const fs::path& folder, const std::string& key) {
+    std::ifstream in(folder / "mod.conf");
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        if (trimStr(line.substr(0, eq)) == key) return trimStr(line.substr(eq + 1));
+    }
+    return "";
+}
+
+// The running engine's version as numbers ("0.1-alpha" -> "0.1"), for `depends = engine >= 0.1`
+inline std::string engineVersionNumber() {
+    std::string v = BLOCKSMITH_VERSION, out;
+    for (char c : v) { if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') out += c; else break; }
+    return out;
+}
+
+inline void dropUnmet(std::vector<fs::path>& files) {
+    for (int round = 0; round < 64; ++round) {
+        std::map<std::string, std::string> have;             // installed mod -> version
+        for (const auto& f : files)
+            if (f.filename() == "init.lua") have.emplace(f.parent_path().filename().string(), confValue(f.parent_path(), "version"));
+        bool changed = false;
+        for (size_t i = 0; i < files.size(); ++i) {
+            if (files[i].filename() != "init.lua") continue;
+            const fs::path folder = files[i].parent_path();
+            const std::string v = lower(confValue(folder, "strict_depends"));
+            if (v != "true" && v != "yes" && v != "1") continue;
+            std::string why;
+            for (const auto& d : readDepList(folder)) {
+                if (!d.required) continue;
+                std::string got;
+                if (d.name == "engine") got = engineVersionNumber();
+                else {
+                    const auto it = have.find(d.name);
+                    if (it == have.end()) { why = "needs '" + d.name + "', which is not installed (or is switched off)"; break; }
+                    got = it->second;
+                }
+                if (d.constraint.empty()) continue;
+                if (got.empty()) { why = "wants " + d.name + " " + d.constraint + ", but " + d.name + " has no version in its mod.conf"; break; }
+                if (!versionSatisfies(got, d.constraint)) { why = "wants " + d.name + " " + d.constraint + ", found " + got; break; }
+            }
+            if (why.empty()) continue;
+            std::cout << "[Mod] " << folder.filename().string() << " is not loaded: it " << why << std::endl;
+            files.erase(files.begin() + static_cast<std::ptrdiff_t>(i));
+            changed = true;
+            break;                                           // (the others may have needed it: look again)
+        }
+        if (!changed) return;
+    }
+}
+
 // Moves each mod's init.lua after the init.lua of the mods it depends on. Mods with no
 // dependencies keep their place; loose .lua files are not moved. Missing dependencies and
 // loops are reported in the console. A loop (b needs c, c needs b) can't be ordered: its
@@ -183,6 +239,7 @@ inline void applyDepends(std::vector<fs::path>& files) {
     for (size_t i = 0; i < inits.size(); ++i) {
         std::vector<std::string> required;
         for (const auto& d : readDepends(inits[i].parent_path(), &required)) {
+            if (d == "engine") continue;               // (the engine itself: checked with its version)
             const auto it = byName.find(d);
             if (it != byName.end()) {
                 if (it->second != i) {

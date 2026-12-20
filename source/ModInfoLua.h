@@ -71,6 +71,11 @@ inline std::vector<Info> collect(const std::vector<fs::path>& modFiles, bool qui
     for (size_t i = 0; i < out.size(); ++i) byName[out[i].name] = i;
     for (auto& m : out) {
         for (const auto& d : m.deps) {
+            if (d.name == "engine") {                  // the engine's own version
+                const std::string ev = modorder::engineVersionNumber();
+                if (!d.constraint.empty() && !modorder::versionSatisfies(ev, d.constraint)) m.problems.push_back("wants engine " + d.constraint + ", this is " + ev);
+                continue;
+            }
             const auto it = byName.find(d.name);
             if (it == byName.end()) {
                 if (d.required) m.problems.push_back("needs '" + d.name + "', which is not installed (or is switched off)");

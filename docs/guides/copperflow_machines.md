@@ -34,7 +34,7 @@ a side funnel feeds coal and a funnel underneath takes the result without steali
 ## Belts
 
 The conveyor belt is 4 pixels high and now *collides* like that (`collision_box`): dropped items and players stand on its top. It carries
-dropped items and blocks, mobs and the player. A signal stops it. A belt ending above a funnel drops its load into the funnel.
+dropped items and blocks, mobs and the player. A signal stops it. A belt ending above a funnel drops its load into the funnel. v62: the tread runs, a held belt stands still, items ride one steady line (see copperflow_belts.md).
 
 ## The machine hall
 

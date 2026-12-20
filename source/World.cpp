@@ -47,6 +47,7 @@ constexpr uint32_t kTerrainMagic = 0x52524554;  // "TERR"
 constexpr uint32_t kTextMagic    = 0x54584554;  // "TEXT"
 constexpr uint32_t kDataMagic    = 0x54414442;  // "BDAT" (block data)
 constexpr uint32_t kTicksMagic   = 0x4B434954;  // "TICK" (scheduled block ticks: BlockUpdates.h)
+constexpr uint32_t kBandsMagic   = 0x444E4142;  // "BAND" (v65 infinite height: u16 count, then per band i32 index, u32 byte length, runs like the main ones; only written when a chunk has bands other than 0)
 constexpr int      kChunkCells   = CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH;
 
 // Neighbor slots match ChunkData::neighbors:
@@ -810,6 +811,27 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
     }
     flush();
 
+    // v65: the bands other than 0 (only chunks that have some): their runs, and their blocks join the palette
+    std::vector<std::pair<int, std::vector<uint8_t>>> bandRuns;
+    for (const auto& [bandIndex, band] : chunk.extraBands()) {
+        std::vector<uint8_t> br;
+        uint16_t bLen = 0; BlockId bId = 0; uint8_t bMeta = 0; bool anyBlock = false;
+        auto bflush = [&]() { if (bLen == 0) return; put16(br, bLen); put16(br, bId); br.push_back(bMeta); };
+        for (int y = 0; y < CHUNK_HEIGHT; ++y)
+            for (int z = 0; z < CHUNK_WIDTH; ++z)
+                for (int x = 0; x < CHUNK_WIDTH; ++x) {
+                    const BlockId id = band->blocks[x][y][z];
+                    const uint8_t meta = band->metadata[x][y][z];
+                    if (id != 0 || meta != 0) anyBlock = true;
+                    if (id >= used.size()) used.resize(static_cast<size_t>(id) + 1, false);
+                    used[id] = true;
+                    if (bLen > 0 && id == bId && meta == bMeta && bLen < 0xFFFF) ++bLen;
+                    else { bflush(); bId = id; bMeta = meta; bLen = 1; }
+                }
+        bflush();
+        if (anyBlock) bandRuns.emplace_back(bandIndex, std::move(br));
+    }
+
     // Header + palette
     std::vector<uint8_t> out;
     out.reserve(runs.size() + 512);
@@ -916,6 +938,19 @@ std::vector<uint8_t> World::encodeChunk(const ChunkData& chunk, bool withData) {
             const size_t len = std::min<size_t>(t.block.size(), 255);
             out.push_back(static_cast<uint8_t>(len));
             out.insert(out.end(), t.block.begin(), t.block.begin() + static_cast<std::ptrdiff_t>(len));
+        }
+    }
+
+    // v65: bands other than 0 (infinite height)
+    if (!bandRuns.empty()) {
+        put32(out, kBandsMagic);
+        put16(out, static_cast<uint16_t>(std::min<size_t>(bandRuns.size(), 0xFFFF)));
+        size_t nb = 0;
+        for (const auto& [bandIndex, br] : bandRuns) {
+            if (++nb > 0xFFFF) break;
+            put32(out, static_cast<uint32_t>(bandIndex));
+            put32(out, static_cast<uint32_t>(br.size()));
+            out.insert(out.end(), br.begin(), br.end());
         }
     }
 
@@ -1175,6 +1210,34 @@ bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
             if (t.x < CHUNK_WIDTH && t.z < CHUNK_WIDTH && t.y < CHUNK_HEIGHT) chunk.pendingTicks.push_back(std::move(t));
         }
     }
+    // v65: bands other than 0 (infinite height), if saved - a damaged section just ends it
+    if (cell == kChunkCells && p + 6 <= d.size() && get32(d, p) == kBandsMagic) {
+        p += 4;
+        const uint16_t count = get16(d, p);
+        p += 2;
+        for (uint16_t i = 0; i < count; ++i) {
+            if (p + 8 > d.size()) { p = d.size(); break; }
+            const int bandIndex = static_cast<int32_t>(get32(d, p));
+            const size_t len = get32(d, p + 4);
+            p += 8;
+            if (p + len > d.size()) { p = d.size(); break; }
+            int bcell = 0;
+            for (size_t q = p; q + 5 <= p + len && bcell < kChunkCells; q += 5) {
+                const uint16_t n = get16(d, q);
+                const unsigned rawId = get16(d, q + 2);
+                const BlockId id = rawId < remap.size() ? remap[rawId] : 0;
+                const uint8_t meta = d[q + 4];
+                for (uint16_t k = 0; k < n && bcell < kChunkCells; ++k, ++bcell) {
+                    if (id == 0 && meta == 0) continue;
+                    const int x = bcell % CHUNK_WIDTH;
+                    const int z = (bcell / CHUNK_WIDTH) % CHUNK_WIDTH;
+                    const int y = bcell / (CHUNK_WIDTH * CHUNK_WIDTH);
+                    chunk.setBlockWithMeta(x, bandIndex * CHUNK_HEIGHT + y, z, id, meta);
+                }
+            }
+            p += len;
+        }
+    }
     // Biome colours, if saved
     if (cell == kChunkCells && p + 4 <= d.size() && get32(d, p) == kTintMagic) {
         p += 4;
@@ -1362,7 +1425,6 @@ void World::finishFalling() {
 
 BlockId World::getBlockAt(const glm::ivec3& loc) const {
 
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return 0;
     const ChunkData* chunk = chunkAt(loc);
     if (!chunk) return 0;
     return chunk->getBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y,
@@ -1371,7 +1433,6 @@ BlockId World::getBlockAt(const glm::ivec3& loc) const {
 
 void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
 
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
 
@@ -1394,7 +1455,6 @@ void World::setBlockAt(const glm::ivec3& loc, BlockId blockId) {
 }
 
 uint8_t World::getMetadataAt(const glm::ivec3& loc) const {
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return 0;
     const ChunkData* chunk = chunkAt(loc);
     if (!chunk) return 0;
     return chunk->getMetadata(positiveMod(loc.x, CHUNK_WIDTH), loc.y,
@@ -1403,7 +1463,6 @@ uint8_t World::getMetadataAt(const glm::ivec3& loc) const {
 
 void World::setBlockWithMetaAt(const glm::ivec3& loc, BlockId blockId, uint8_t meta) {
 
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
     const BlockId oldId = chunk->getLocalBlock(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
@@ -1501,7 +1560,6 @@ void World::repairMultiparts(ChunkData& chunk) {
 }
 
 void World::setMetadataAt(const glm::ivec3& loc, uint8_t meta) {
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     ChunkData* chunk = chunkAt(loc);
     if (!chunk) return;
 
@@ -1643,7 +1701,6 @@ void World::removeChunk(int cx, int cz) {
 
 void World::applyNetworkBlock(const glm::ivec3& loc, BlockId id, uint8_t meta) {
 
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
     // A falling block of ours (shown since the server said it started falling) has landed here:
     // the real block takes over from the moving copy
     if (id != 0) {
@@ -1745,6 +1802,7 @@ void World::lightChunkAdded(ChunkData& chunk) {
 void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
 
     if (!m_light) return;
+    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;   // (blocks in the bands above/below are not lit by the light engine yet)
     ChunkData* chunk = chunkAt(loc);
     if (!chunk || !chunk->hasLight()) return;
     const int lx = positiveMod(loc.x, CHUNK_WIDTH), lz = positiveMod(loc.z, CHUNK_WIDTH);

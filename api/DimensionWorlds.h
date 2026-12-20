@@ -15,6 +15,7 @@
 #include "World.h"
 #include "StructureAPI.h"
 #include "ChunkGenerator.h"
+#include "ChunkTickets.h"
 #include <sol/sol.hpp>
 #include <filesystem>
 #include <functional>
@@ -81,12 +82,15 @@ public:
     void update(sol::state& lua, float dt, double now,
                 const std::map<std::string, std::vector<glm::vec3>>& players) {
         std::vector<std::string> idle;
+        // chunk tickets (ChunkTickets.h): a dimension a mod holds chunks in is loaded and stays loaded
+        for (const std::string& d : chunktickets::Registry::get().dimensions()) if (!find(d)) get(d);
         for (auto& [name, e] : m_worlds) {
+            const bool ticketed = chunktickets::Registry::get().hasDimension(name);
             const auto it = players.find(name);
             const bool anyone = it != players.end() && !it->second.empty();
             // (each dimension's own unload_after; < 0: it stays loaded)
             const double after = e.world->dimensionType().unloadAfter;
-            if (anyone || e.keep || after < 0.0) e.emptySince = now;
+            if (anyone || e.keep || ticketed || after < 0.0) e.emptySince = now;
             else if (now - e.emptySince > after) { idle.push_back(name); continue; }
             e.keep = false;
             const glm::vec3 center = anyone ? it->second.front() : e.lastCenter;
@@ -94,6 +98,11 @@ public:
                 e.lastCenter = center;
                 std::vector<World::LoadCenter> extra;
                 for (size_t i = 1; i < it->second.size(); ++i) extra.push_back({ it->second[i], renderDistance });
+                chunktickets::Registry::get().appendCenters(name, extra);
+                e.world->setExtraLoadCenters(extra);
+            } else if (ticketed) {
+                std::vector<World::LoadCenter> extra;
+                chunktickets::Registry::get().appendCenters(name, extra);
                 e.world->setExtraLoadCenters(extra);
             }
             e.world->update(center, lua);

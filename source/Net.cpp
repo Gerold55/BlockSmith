@@ -13,6 +13,9 @@
 #include <sodium.h>
 
 #include "Net.h"
+#include "../api/ChunkTickets.h"   // v66
+#include "Assembly.h"
+#include "GameModes.h"   // v43
 #include "Version.h"
 #include "UpdateCheck.h"
 #include "Sha256.h"
@@ -30,6 +33,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include "SafeSpawn.h"   // v64
 #include <limits>
 #include <memory>
 
@@ -111,6 +115,11 @@ enum Msg : uint8_t {
                       // a box of blocks started moving (World::startMove): the game animates it;
                       // the blocks leaving and arriving are ordinary S_BLOCKS changes
     S_MOVE_END = 91,  // u32 id   that move has been placed (its blocks were sent just before)
+    S_ASM_CREATE = 100, // u32 id, u32 revision, f32 x y z (position), f32 vx vy vz, i32 turns, str tag, i32 sx sy sz,
+                      // u16 palette count, { str block }, u32 runs, { u16 palette, u8 meta, u32 count }
+                      // an assembly (Assembly.h) is here (or its blocks changed): your game keeps and draws it
+    S_ASM_POSE = 101, // u32 id, f32 x y z, f32 vx vy vz, u8 snap   where it is now (snap: it was placed, do not ease)
+    S_ASM_REMOVE = 102, // u32 id   it is gone
     S_BLOCK_TEXT = 89,// i32 x y z, u8 has (0: none now), then BlockText (writeText)   a block's text changed
     S_VOICE   = 92,   // u16 speaker, u8 codec, u16 seq, u8 gain, u8 flags, rest = the voice data (unreliable)
     S_VOICE_STATE = 93, // u16 id, u8 flags (speaking, muted, deafened, server-muted, enabled)
@@ -977,9 +986,15 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
         else if (!c.joined && c.hasSpawnHint) centers[std::string()].push_back({c.spawnHint, 4});   // (about to join)
     }
     if (forEachWorld) {
-        forEachWorld([&](const std::string& dim, World& w) { w.setExtraLoadCenters(centers[dim]); });
+        forEachWorld([&](const std::string& dim, World& w) {
+            auto& list = centers[dim];
+            chunktickets::Registry::get().appendCenters(dim, list);   // v66: chunks a mod keeps loaded
+            w.setExtraLoadCenters(list);
+        });
     } else {
-        m_world->setExtraLoadCenters(centers[std::string()]);
+        auto& list = centers[std::string()];
+        chunktickets::Registry::get().appendCenters(std::string(), list);
+        m_world->setExtraLoadCenters(list);
     }
 
     // 3. Blocks that started falling (sand, gravel), then block changes (player edits, water,
@@ -993,6 +1008,7 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
             sendBlockChanges(w.takeBlockChanges(), dim);
             sendTextChanges(w, w.takeTextChanges(), dim);
             sendMoveEnds(w.takeMoveEnds(), dim);          // (after they arrived: it settles in)
+            sendAssemblies(w, dim, dt);
         });
     } else {
         sendMoveStarts(m_world->takeMoveStarts(), std::string());
@@ -1000,6 +1016,7 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
         sendBlockChanges(m_world->takeBlockChanges(), std::string());
         sendTextChanges(*m_world, m_world->takeTextChanges(), std::string());
         sendMoveEnds(m_world->takeMoveEnds(), std::string());
+        sendAssemblies(*m_world, std::string(), dt);
     }
 
     // 4. Chunks
@@ -1083,7 +1100,8 @@ void GameServer::handleInputs(Client& c, const uint8_t* data, size_t size) {
         MoveInput in;
         in.keys = r.u8();
         c.lastKeys = in.keys;
-        if (c.mode != "creative") in.keys &= static_cast<uint8_t>(~MoveInput::Fly);   // flying: creative only
+        if (!gamemodes::get(c.mode).can_fly) in.keys &= static_cast<uint8_t>(~MoveInput::Fly);   // flying: only the modes that allow it (v43)
+        in.noClip = gamemodes::get(c.mode).no_clip;   // spectator: through blocks
         in.yaw = r.f32();
         in.pitch = std::clamp(r.f32(), -90.0f, 90.0f);
         float dt = r.f32();
@@ -1244,6 +1262,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (++c.drops > 30) return;
         if (glm::distance(p, c.position + glm::vec3(0.0f, 1.0f, 0.0f)) > 8.0f) return;
         const std::string name = c.name;
+        if (dropGate && !dropGate(name, item, std::min(count, 64 * 64), how.returned)) break;
         { dims::InDimension here(c.dimension); onDropItem(name, item, std::min(count, 64 * 64), p, how); }
         break;
     }
@@ -1485,6 +1504,7 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
         return;
     }
     // Server-provided mods: a game that can take them gets the server's mods before it is let in
+    if (m_protectedMods && !c.modsDone && !c.modsCapable) { kick(c, "This server's game is protected: update BlockSmith to join"); return; }
     if (!c.modsDone && c.modsCapable && m_modManifest && !m_modManifest->mods.empty()) {
         beginModOffer(c);
         return;
@@ -1501,7 +1521,10 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     glm::vec3 spawn = m_hostPos + glm::vec3(1.0f, 0.0f, 1.0f);
     World& over = worldByDim(std::string());
     const int ground = over.groundHeightAt(8, 8);
-    if (ground >= 0) spawn = glm::vec3(8.5f, static_cast<float>(ground), 8.5f);
+    if (ground >= 0) {
+        spawn = glm::vec3(8.5f, static_cast<float>(ground), 8.5f);
+        if (safespawn::enabled()) { const safespawn::Result r = safespawn::find(over, 8, 8, 64); if (r.found) spawn = glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f); }
+    }
     else if (!m_hasHost) spawn = glm::vec3(8.5f, 100.0f, 8.5f);
     glm::vec3 saved;
     if (spawnFor && spawnFor(name, saved)) spawn = saved;
@@ -1592,7 +1615,8 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
 }
 
 void GameServer::beginModOffer(Client& c) {
-    c.offerThin = c.wantsThin && m_thinManifest && !m_thinManifest->mods.empty();
+    c.offerThin = (c.wantsThin || m_protectedMods) && m_thinManifest && !m_thinManifest->mods.empty();
+    if (m_protectedMods && !c.offerThin) { kick(c, "This server's game is protected and its files are not available right now"); return; }
     const modsync::Manifest& m = c.offerThin ? *m_thinManifest : *m_modManifest;
     c.modStage = 1;
     c.modOfferAt = nowSeconds();
@@ -1604,7 +1628,7 @@ void GameServer::beginModOffer(Client& c) {
     b.bytes(std::vector<uint8_t>(digest.begin(), digest.end()));
     b.str(m_game);
     b.str(m_gameTitle.empty() ? m_game : m_gameTitle);
-    b.u8(c.offerThin ? 1 : 0);
+    b.u8(c.offerThin ? (m_protectedMods ? 2 : 1) : 0);   // 2: thin, and kept in memory only
     sendTo(c.peer, b);
     for (const auto& mod : m.mods) {
         Writer w(S_MOD_INFO);
@@ -1695,6 +1719,7 @@ void GameServer::sendMode(Client& c) {
 }
 
 bool GameServer::setPlayerMode(const std::string& name, const std::string& mode) {
+    if (!gamemodes::exists(mode)) return false;   // v43: any registered mode
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         c.mode = mode;
@@ -2068,8 +2093,17 @@ std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, Bloc
     const uint8_t wasMeta = world.getMetadataAt(pos);
     // Outside creative, blocks that can't be dug (bedrock...) can't be broken, whatever the
     // player's game says
-    if (c.mode != "creative" && id == 0 && was != 0 &&
+    if (!gamemodes::get(c.mode).creative && id == 0 && was != 0 &&
         blockHardness(BlockRegistry::getInstance().getBlock(was)) < 0.0f) return kSilentRefusal;
+    // v43: what the player's game mode allows (adventure: no breaking or placing unless the game listed the block; spectator: nothing)
+    {
+        const gamemodes::Edit kind = gamemodes::classify(was, id, wasMeta != meta);
+        if (kind != gamemodes::Edit::None) {
+            const BlockRegistry& reg = BlockRegistry::getInstance();
+            if (!gamemodes::mayEdit(c.mode, kind, was ? reg.getBlock(was).name : std::string(), id ? reg.getBlock(id).name : std::string()))
+                return "You can't do that in " + gamemodes::get(c.mode).title;
+        }
+    }
     // Mods may refuse it (spawn protection, claims...): checked last, for real changes only - a
     // different block, or new metadata on the same one (opening a door, filling a tank...)
     if (canEdit && (was != id || wasMeta != meta)) {
@@ -2301,6 +2335,87 @@ void GameServer::sendMoveEnds(const std::vector<uint32_t>& ends, const std::stri
     }
 }
 
+void GameServer::sendAssemblies(World& world, const std::string& dimension, float dt) {
+    assembly::Set& set = assembly::of(&world);
+    set.step(world, dt);
+    set.takeCreated(); set.takeChanged(); set.takeRemoved();   // (each player is brought up to date below from what they have been sent)
+    static std::map<const World*, std::set<uint32_t>> pendingPoses, pendingSnaps;
+    static std::map<const World*, float> clock;
+    auto& poses = pendingPoses[&world];
+    auto& snaps = pendingSnaps[&world];
+    for (uint32_t id : set.takePosed()) poses.insert(id);
+    for (uint32_t id : set.takeSnaps()) snaps.insert(id);
+    float& t = clock[&world];
+    t += dt;
+    const bool sendPoses = t >= 0.05f;                         // twenty a second
+    if (sendPoses) t = 0.0f;
+    for (auto& [cid, c] : m_clients) {
+        if (!c.joined || c.dimension != dimension) continue;
+        if (c.asmDim != dimension) { c.asmSeen.clear(); c.asmDim = dimension; }
+        for (auto it = c.asmSeen.begin(); it != c.asmSeen.end();) {
+            if (!set.get(it->first)) {
+                Writer w(S_ASM_REMOVE);
+                w.u32(it->first);
+                sendTo(c.peer, w);
+                it = c.asmSeen.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (const auto& bp : set.all()) {
+            const assembly::Body& b = *bp;
+            const auto seen = c.asmSeen.find(b.id);
+            if (seen != c.asmSeen.end() && seen->second == b.revision) continue;
+            Writer w(S_ASM_CREATE);
+            w.u32(b.id); w.u32(b.revision);
+            w.f32(b.pos.x); w.f32(b.pos.y); w.f32(b.pos.z);
+            w.f32(b.vel.x); w.f32(b.vel.y); w.f32(b.vel.z);
+            w.i32(b.turns);
+            w.str(b.tag);
+            const Region& reg = b.region;
+            w.i32(reg.size.x); w.i32(reg.size.y); w.i32(reg.size.z);
+            std::vector<int> pal(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), -1);
+            std::vector<BlockId> names;
+            for (BlockId id : reg.ids) {
+                if (id >= pal.size()) pal.resize(static_cast<size_t>(id) + 1, -1);
+                if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+            }
+            w.u16(static_cast<uint16_t>(names.size()));
+            for (BlockId id : names) w.str(blockName(id));
+            std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> runs;
+            for (size_t i = 0; i < reg.ids.size();) {
+                size_t j = i + 1;
+                while (j < reg.ids.size() && reg.ids[j] == reg.ids[i] && reg.metas[j] == reg.metas[i]) ++j;
+                runs.emplace_back(static_cast<uint16_t>(pal[reg.ids[i]]), reg.metas[i], static_cast<uint32_t>(j - i));
+                i = j;
+            }
+            w.u32(static_cast<uint32_t>(runs.size()));
+            for (const auto& [p, meta, count] : runs) { w.u16(p); w.u8(meta); w.u32(count); }
+            w.u8(static_cast<uint8_t>((b.rules.solid ? 1 : 0) | (b.rules.carries ? 2 : 0) | (b.rules.collides ? 4 : 0) | (b.rules.pushes ? 8 : 0)));   // what it does here
+            w.f32(b.pitch); w.f32(b.roll);
+            { float tw[assembly::kTurnFloats]; assembly::turnToWire(b, tw); for (float f : tw) w.f32(f); }     // free rotation (v60)
+            sendTo(c.peer, w);
+            c.asmSeen[b.id] = b.revision;
+        }
+        if (sendPoses) {
+            for (uint32_t id : poses) {
+                const assembly::Body* b = set.get(id);
+                if (!b || c.asmSeen.find(id) == c.asmSeen.end()) continue;
+                const bool snap = snaps.count(id) > 0;
+                Writer w(S_ASM_POSE);
+                w.u32(id);
+                w.f32(b->pos.x); w.f32(b->pos.y); w.f32(b->pos.z);
+                w.f32(b->vel.x); w.f32(b->vel.y); w.f32(b->vel.z);
+                w.u8(snap ? 1 : 0);
+                w.f32(b->pitch); w.f32(b->roll);
+                { float tw[assembly::kTurnFloats]; assembly::turnToWire(*b, tw); for (float f : tw) w.f32(f); }     // free rotation (v60)
+                sendTo(c.peer, w, snap);                         // a poor connection loses a few poses: the next one fixes it
+            }
+        }
+    }
+    if (sendPoses) { poses.clear(); snaps.clear(); }
+}
+
 void GameServer::sendFallingStarts(const std::vector<World::FallingStart>& starts, const std::string& dimension) {
     if (starts.empty()) return;
     for (auto& [id, c] : m_clients) {
@@ -2324,13 +2439,13 @@ void GameServer::sendFallingStarts(const std::vector<World::FallingStart>& start
 }
 
 void GameServer::sendPositions() {
-    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; };
+    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; bool hidden = false; };   // (hidden: v43, an invisible game mode)
     const float serverTime = net::clockSeconds();
     std::vector<Entry> all;
     if (m_hasHost) all.push_back({0, serverTime, m_hostPos, m_hostYaw, m_hostPitch, m_hostDimension});
     for (const auto& [id, c] : m_clients) {
         if (c.joined && c.hasPosition) {
-            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension});
+            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension, gamemodes::get(c.mode).invisible});
         }
     }
 
@@ -2354,7 +2469,7 @@ void GameServer::sendPositions() {
         w.u16(0);   // count, filled in below
         uint16_t n = 0;
         for (const Entry& e : all) {
-            if (e.id == id || e.dim != c.dimension) continue;   // (other dimensions: not seen)
+            if (e.id == id || e.dim != c.dimension || e.hidden) continue;   // (other dimensions, and spectators: not seen)
             const glm::vec2 d(e.p.x - c.position.x, e.p.z - c.position.z);
             if (glm::length(d) > range) continue;   // too far to see
             w.u16(e.id);
@@ -2546,6 +2661,10 @@ std::string GameServer::playerAddress(const std::string& name) const {
 }
 
 bool GameServer::sendAction(const std::string& name, const std::string& action, const std::string& a, const std::string& b) {
+    if (actionHook && (action == "give" || action == "clear" || action == "damage")) {
+        const int handled = actionHook(name, action, a, b);
+        if (handled >= 0) return handled > 0;
+    }
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         Writer w(S_ACTION);
@@ -2722,6 +2841,7 @@ void GameClient::finish(const std::string& reason) {
 }
 
 void GameClient::update(const MoveState& local, float yaw, float pitch, float dt) {
+    if (m_world && m_state == State::Joined) assembly::of(m_world).smooth(dt);   // assemblies ease to where the server says they are
     (void)yaw; (void)pitch;
     if (!m_host) return;
     m_local = local;
@@ -2990,7 +3110,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modGameTitle = r.str();
         if (r.ok && !modsync::validModId(m_modGame)) { failMods("the game has a bad name"); return; }
         if (m_modGameTitle.size() > 60) m_modGameTitle.resize(60);
-        m_modThin = r.u8() != 0;
+        { const uint8_t t = r.u8(); m_modThin = t != 0; m_modMemOnly = t == 2; }
         if (!r.ok || mods == 0 || mods > modsync::kMaxMods || files > modsync::kMaxFiles) { failMods("the offer is not valid"); return; }
         m_modOffer = modsync::Manifest();
         m_modDigest = digest;
@@ -3022,6 +3142,10 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
                 failMods(why.empty() ? "the offer is not valid" : why);
                 return;
             }
+            if (m_modThin) for (const auto& mm : m_modOffer.mods) {     // (a thin offer never carries scripts, except the host's own client mods)
+                if (mm.source == "clientmods") continue;
+                for (const auto& ff : mm.files) if (modsync::lowerExt(ff.path) == "lua") { failMods("the offer carries scripts"); return; }
+            }
             m_modPhase = ModPhase::Offered;
         }
         break;
@@ -3044,7 +3168,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modBytesGot += chunk.size();
         if (buf.size() == f.size) {
             const std::string& root = m_modMirror[mod.source == "game" ? 0 : mod.source == "gamefiles" ? 2 : mod.source == "clientmods" ? 3 : mod.source == "defs" ? 2 : 1];
-            if (root.empty() || !modsync::store(std::filesystem::path(root), f, buf)) { failMods("a file did not match what the server promised (" + f.path + ")"); return; }
+            if (root.empty() || !((m_modMemOnly && mod.source != "clientmods") ? modsync::storeMemory(std::filesystem::path(root), f, buf) : modsync::store(std::filesystem::path(root), f, buf))) { failMods("a file did not match what the server promised (" + f.path + ")"); return; }
             m_modPartial.erase(key);
             m_modWanted.erase(key);
         }
@@ -3056,6 +3180,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modPhase = ModPhase::Downloaded;
         break;
     case S_DIMENSION: {
+        if (m_world) { assembly::Set& asmSet = assembly::of(m_world); asmSet.clear(); asmSet.takeRemoved(); }   // (the server sends this dimension's again)
         // The server put us in another dimension (or this is where we were last time): a fresh
         // world for its chunks, with its rules (sunlight, sky...)
         if (m_state != State::Joined) return;
@@ -3146,6 +3271,77 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (m_state != State::Joined) return;
         const uint32_t moveId = r.u32();
         if (r.ok) m_world->endMoveVisual(moveId);
+        break;
+    }
+    case S_ASM_CREATE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32(), revision = r.u32();
+        const glm::vec3 pos = r.vec3f(), vel = r.vec3f();
+        const int32_t turns = r.i32();
+        const std::string tag = r.str();
+        const glm::ivec3 size = r.ivec3();
+        if (!r.ok || !Region::validSize(size) || static_cast<size_t>(size.x) * size.y * size.z > assembly::kMaxCells) break;
+        const uint16_t n = r.u16();
+        std::vector<BlockId> pal;
+        for (uint16_t i = 0; i < n && r.ok; ++i) {
+            BlockId bid = 0;
+            if (!blockIdFromName(r.str(), bid)) bid = 0;
+            pal.push_back(bid);
+        }
+        Region region;
+        region.resize(size);
+        const uint32_t runs = r.u32();
+        size_t at = 0;
+        for (uint32_t i = 0; i < runs && r.ok; ++i) {
+            const uint16_t p = r.u16();
+            const uint8_t meta = r.u8();
+            const uint32_t count = r.u32();
+            if (!r.ok || p >= pal.size() || count > region.cells() - at) { r.ok = false; break; }
+            for (uint32_t k = 0; k < count; ++k, ++at) { region.ids[at] = pal[p]; region.metas[at] = pal[p] ? meta : 0; }
+        }
+        const uint8_t asmFlags = r.u8();
+        const float asmPitch = r.f32(), asmRoll = r.f32();
+        float asmTurn[assembly::kTurnFloats] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };   // free rotation (v60); a server without it sends none
+        if (r.ok && r.p + 4 * assembly::kTurnFloats <= r.n) for (int ti = 0; ti < assembly::kTurnFloats; ++ti) asmTurn[ti] = r.f32();
+        if (!r.ok || at != region.cells()) break;
+        assembly::Set& set = assembly::of(m_world);
+        set.remote = true;
+        if (assembly::Body* old = set.get(id)) {
+            old->region = std::move(region);
+            old->revision = revision;
+            old->tag = tag;
+            old->rebuild();
+        } else {
+            std::string why;
+            if (assembly::Body* b = set.create(std::move(region), pos, why, id)) { b->revision = revision; b->turns = turns; b->tag = tag; }
+        }
+        if (assembly::Body* b = set.get(id)) { b->target = pos; b->vel = vel; b->rules.solid = (asmFlags & 1) != 0; b->rules.carries = (asmFlags & 2) != 0; b->rules.collides = (asmFlags & 4) != 0; b->rules.pushes = (asmFlags & 8) != 0; b->pitch = b->tPitch = asmPitch; b->roll = b->tRoll = asmRoll; assembly::turnFromWire(*b, asmTurn, true); }
+        set.takeCreated(); set.takeChanged(); set.takeRemoved(); set.takePosed(); set.takeSnaps();
+        break;
+    }
+    case S_ASM_POSE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32();
+        const glm::vec3 pos = r.vec3f(), vel = r.vec3f();
+        const bool snap = r.u8() != 0;
+        const float poseP = r.f32(), poseR = r.f32();
+        float poseTurn[assembly::kTurnFloats] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };   // free rotation (v60)
+        const bool poseHasTurn = r.ok && r.p + 4 * assembly::kTurnFloats <= r.n;
+        if (poseHasTurn) for (int ti = 0; ti < assembly::kTurnFloats; ++ti) poseTurn[ti] = r.f32();
+        if (!r.ok || !std::isfinite(pos.x + pos.y + pos.z + vel.x + vel.y + vel.z)) break;
+        if (assembly::Body* b = assembly::of(m_world).get(id)) {
+            b->target = pos;
+            b->vel = vel;
+            b->tPitch = poseP; b->tRoll = poseR;
+            if (poseHasTurn) assembly::turnFromWire(*b, poseTurn, snap);
+            if (snap) { b->pos = pos; b->pitch = poseP; b->roll = poseR; }
+        }
+        break;
+    }
+    case S_ASM_REMOVE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32();
+        if (r.ok) { assembly::Set& set = assembly::of(m_world); set.remove(id); set.takeRemoved(); }
         break;
     }
     case S_BLOCK_TEXT: {

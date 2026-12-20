@@ -5,7 +5,9 @@
 
 local function block(name, texture, def)
     if engine.get_block_id and engine.get_block_id(name) ~= 0 then return end        -- a game or mod already made it
-    engine.register_block(name, 1.0, 1.0, 1.0, texture, nil, def)
+    local c = def.color                                                              -- the colour of tinted blocks (the picture is grey)
+    def.color = nil
+    engine.register_block(name, c and c[1] or 1.0, c and c[2] or 1.0, c and c[3] or 1.0, texture, nil, def)
 end
 
 local WOODS = {
@@ -37,7 +39,7 @@ for _, w in ipairs(ORDER) do
         transparent = false, walkable = true, behavior = "solid" })
     block("leaves_" .. w, d.leaves, {
         description = d.leaves_title, hardness = 0.2, groups = { flammable = 30, leaves = 1 },
-        transparent = true, cutout = true, walkable = true, behavior = "solid", tint = false })
+        transparent = true, cutout = true, walkable = true, behavior = "solid", tint = true, color = { 100, 160, 60 } })
     block("sapling_" .. w, d.sapling, {
         description = d.title .. " Sapling", hardness = 0.0, groups = { flammable = 60, plant = 1, sapling = 1 },
         transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = false })
@@ -53,9 +55,10 @@ for _, w in ipairs(ORDER) do
 end
 
 -- the other things the trees give
-block("weeping_vines", "weeping_vines.png", {
-    description = "Weeping Vines", hardness = 0.0, groups = { flammable = 60, plant = 1 },
-    transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = false })
+local vine = { description = "Weeping Vines", hardness = 0.0, groups = { flammable = 60, plant = 1 }, drops = "weeping_vines",
+    transparent = true, walkable = false, selectable = true, pattern = "plantlike", tint = true, color = { 100, 160, 60 } }
+block("weeping_vines", "weeping_vines.png", vine)
+block("weeping_vines_end", "weeping_vines_end.png", vine)
 block("fen_moss", "fen_moss.png", {
     description = "Fen Moss", hardness = 0.3, tool = "shovel", groups = { flammable = 20, moss = 1 },
     transparent = false, walkable = true, behavior = "solid" })
@@ -102,24 +105,30 @@ if trees and trees.register then
     -- willow: strands of weeping vines hang from the edge of the canopy
     if trees.register_decorator then
         trees.register_decorator("weeping_vines", function(ctx, deco)
-            local have, lowest = {}, {}
+            -- vines hang from the underside of the canopy, mostly at its edge: short near the trunk, long and uneven outside,
+            -- the last block of a strand is the frayed tip
+            local have, lowest, maxd = {}, {}, 1
             local function key(x, y, z) return x .. "," .. y .. "," .. z end
             for _, b in ipairs(ctx.blocks) do
                 have[key(b.x, b.y, b.z)] = true
                 if b.kind == "leaves" then
                     local k = b.x .. "," .. b.z
                     if lowest[k] == nil or b.y < lowest[k].y then lowest[k] = b end
+                    maxd = math.max(maxd, math.sqrt(b.x * b.x + b.z * b.z))
                 end
             end
-            local chance = tonumber(deco.chance) or 0.55
+            local chance, longest = tonumber(deco.chance) or 0.6, tonumber(deco.max_length) or 6
             local out = {}
             for _, b in pairs(lowest) do
-                if ctx.r.float() < chance then
-                    local len = 1 + math.floor(ctx.r.float() * (tonumber(deco.max_length) or 4))
+                local edge = math.sqrt(b.x * b.x + b.z * b.z) / maxd            -- 0 at the trunk, 1 at the rim
+                if ctx.r.float() < chance * (0.25 + 0.75 * edge) then
+                    local roll = ctx.r.float()
+                    local len = 1 + math.floor(roll * roll * longest * (0.35 + 0.65 * edge))        -- many short, a few long
                     for i = 1, len do
                         local y = b.y - i
                         if have[key(b.x, y, b.z)] then break end
-                        out[#out + 1] = { x = b.x, y = y, z = b.z, kind = "leaves", block = deco.block or "weeping_vines" }
+                        out[#out + 1] = { x = b.x, y = y, z = b.z, kind = "leaves",
+                                          block = (i == len and len > 1) and "weeping_vines_end" or (deco.block or "weeping_vines") }
                     end
                 end
             end
@@ -131,7 +140,7 @@ if trees and trees.register then
         trunk_provider = "log_willow", foliage_provider = "leaves_willow", dirt_provider = "dirt",
         trunk_placer = { type = "bending", base_height = 5, height_rand_a = 2, bend_length_min = 1, bend_length_max = 2 },
         foliage_placer = { type = "blob", radius = 3, height = 3 },
-        decorators = { { type = "weeping_vines", chance = 0.6, max_length = 4 },
+        decorators = { { type = "weeping_vines", chance = 0.7, max_length = 7 },
                        { type = "alter_ground", provider = "fen_moss", radius = 2, chance = 0.45 } },
         sapling = { block = "sapling_willow", register = false, growth_chance = 0.2 },
         placement = { { biome = "swamp", weight = 70 } },

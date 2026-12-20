@@ -101,7 +101,8 @@ local function load()
     end
     -- A new world: the game mode picked on the Create World screen, else the default
     S.mode = S.mode or engine.get_storage("world:game_mode") or settings.default_mode
-    if S.mode ~= "survival" and S.mode ~= "creative" then S.mode = settings.default_mode end
+    local known_mode = engine.get_game_mode_def and engine.get_game_mode_def(S.mode)   -- v43: any registered game mode
+    if S.mode ~= "survival" and S.mode ~= "creative" and not known_mode then S.mode = settings.default_mode end
 end
 
 -- On a server, the server decides the mode: until it has said (just after joining), nothing
@@ -110,8 +111,15 @@ local function joined_to_server()
     local st = engine.get_connection_status and engine.get_connection_status()
     return type(st) == "table" and st.state == "joined"
 end
+-- v43: hunger, damage and the survival inventory apply in survival and adventure (and any mode that is neither creative nor invulnerable)
+function survival.uses_survival_rules(mode)
+    mode = mode or S.mode
+    local def = engine.get_game_mode_def and engine.get_game_mode_def(mode)
+    if not def then return mode == "survival" end
+    return not def.creative and not def.invulnerable
+end
 local function survival_on()
-    if S.mode ~= "survival" then return false end
+    if not survival.uses_survival_rules() then return false end
     if joined_to_server() and engine.get_server_game_mode and engine.get_server_game_mode() == nil then return false end
     return true
 end
@@ -153,8 +161,8 @@ end
 local function apply_mode(mode, online)
     S.mode = mode
     if not online then engine.set_storage("world:game_mode", mode) end   -- the world list shows it
-    engine.set_creative(mode == "creative")
-    if mode == "creative" and survival.inventory and survival.inventory.is_open() then
+    if engine.set_game_mode then engine.set_game_mode(mode) else engine.set_creative(mode == "creative") end   -- v43
+    if not survival.uses_survival_rules(mode) and survival.inventory and survival.inventory.is_open() then
         survival.inventory.set_open(false)
         if engine.set_inventory_open then engine.set_inventory_open(false) end
     end
@@ -167,7 +175,7 @@ end
 
 -- Returns false (and changes nothing) on a server, unless it's the mode the server gave you
 function survival.set_mode(mode)
-    if mode ~= "survival" and mode ~= "creative" then return false end
+    if mode ~= "survival" and mode ~= "creative" and not (engine.get_game_mode_def and engine.get_game_mode_def(mode)) then return false end   -- v43
     local server = server_mode()
     if server and server ~= mode then return false end
     apply_mode(mode, server ~= nil)
@@ -178,7 +186,7 @@ end
 events.on("game_mode", function(e)
     local mode = e.mode
     local is_operator = e.is_operator
-    if loaded and (mode == "survival" or mode == "creative") then apply_mode(mode, true) end
+    if loaded and mode and (mode == "survival" or mode == "creative" or (engine.get_game_mode_def and engine.get_game_mode_def(mode))) then apply_mode(mode, true) end   -- v43
 end)
 
 local emit                      -- (defined below, with the other event code)
@@ -419,7 +427,7 @@ local function first_load()
     if survival.xp then survival.xp.load() end
     fall_top, last, was_on_ground, fall_ready = nil, nil, true, false
     S.mode = server_mode() or S.mode   -- on a server, its mode wins
-    engine.set_creative(S.mode == "creative")
+    if engine.set_game_mode then engine.set_game_mode(S.mode) else engine.set_creative(S.mode == "creative") end   -- v43
     engine.set_player_controls{ move = not S.dead, jump = not S.dead, sprint = not S.dead, sneak = not S.dead }
 end
 
@@ -737,9 +745,10 @@ events.on("chat_command", function(e)
     if server_mode() then return false end
     local say = reply or function(t) chat.send(t, 0.75, 0.85, 1) end
     local modes = { s = "survival", survival = "survival", ["0"] = "survival",
-                    c = "creative", creative = "creative", ["1"] = "creative" }
+                    c = "creative", creative = "creative", ["1"] = "creative",
+                    a = "adventure", adventure = "adventure", ["2"] = "adventure", sp = "spectator", spectator = "spectator", ["3"] = "spectator" }   -- v43
     local mode = modes[arg]
-    if not mode then say("Game mode: " .. tostring(S.mode) .. ". Use /gamemode survival|creative"); return true end
+    if not mode then say("Game mode: " .. tostring(S.mode) .. ". Use /gamemode survival|creative|adventure|spectator"); return true end
     survival.set_mode(mode)
     say("Game mode set to " .. mode)
     return true

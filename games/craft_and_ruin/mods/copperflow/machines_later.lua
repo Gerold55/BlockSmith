@@ -100,6 +100,7 @@ X.cube("copperflow:intake_open", "copperflow_intake_open.png", { }, nil)
 X.cube("copperflow:intake_shut", "copperflow_intake_shut.png", { }, "copperflow:intake_open")
 reg("copperflow:sorter", "copperflow_sorter", callbacks({ rotation = "facing", walkable = true }), nil)
 reg("copperflow:belt", "copperflow_belt", callbacks({ rotation = "facing", walkable = true }), nil)
+dofile(X.modPath .. "/belt_v62.lua")(X, env)      -- v62: the tread runs, items ride the line, a held belt stands still
 X.cube("copperflow:bridge", "copperflow_bridge.png", {}, nil)
 X.cube("copperflow:lift", "copperflow_lift.png", {}, nil)
 local function describe(kind, label, unit, n) return label .. " (" .. unit .. " " .. n .. ")" end
@@ -120,7 +121,7 @@ DISPLAY.pipe, DISPLAY.intake, DISPLAY.sorter, DISPLAY.belt = "Item Pipe", "Pipe 
 DISPLAY.bridge, DISPLAY.lift = "Bridge", "Lift Platform"
 
 -- ---- after a load ---------------------------------------------------------------------------------------------------------------------
-local names = { "copperflow:intake_open", "copperflow:intake_shut", "copperflow:belt" }
+local names = { "copperflow:intake_open", "copperflow:intake_shut", "copperflow:belt", "copperflow:belt_stopped" }
 for _, st in ipairs({ "off", "on" }) do
     for _, len in ipairs(copperflow.machines.lengths) do names[#names + 1] = "copperflow:drawbridge_" .. len .. "_" .. st end
     for _, h in ipairs(copperflow.machines.heights) do names[#names + 1] = "copperflow:elevator_" .. h .. "_" .. st end

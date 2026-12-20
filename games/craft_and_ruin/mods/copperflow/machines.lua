@@ -35,7 +35,7 @@
 
 return function(C, env)
     local W, cap = env.W, env.cap
-    local M = { pipe_rate = 8, pipe_period = 5, belt_period = 4, belt_speed = 3.0, bridge_period = 2, lift_period = 3, quarry_period = 10,
+    local M = { pipe_rate = 8, pipe_period = 5, belt_period = 2, belt_speed = 3.0, bridge_period = 2, lift_period = 3, quarry_period = 10,
                 lengths = { 4, 8, 12, 16 }, heights = { 4, 8, 16, 32 }, radii = { 2, 4, 6 }, min_y = 1, pipe_limit = 256 }
     local DIR = C.DIR
     local FACE = { [0] = { 0, -1 }, [1] = { 1, 0 }, [2] = { 0, 1 }, [3] = { -1, 0 } }      -- meta -> dx, dz
@@ -55,7 +55,7 @@ return function(C, env)
     C.register_kind("pipe", { match = function(rest) if rest == "pipe" then return 0, true end end, joins = false })
     C.register_kind("intake", { match = function(rest) if rest == "intake_open" then return 0, true end if rest == "intake_shut" then return 0, false end end })
     C.register_kind("sorter", { match = function(rest) if rest == "sorter" then return 0, true end end })
-    C.register_kind("belt", { match = function(rest) if rest == "belt" then return 0, true end end })
+    C.register_kind("belt", { match = function(rest) if rest == "belt" then return 0, true end if rest == "belt_stopped" then return 0, false end end })
     C.register_kind("bridge", { match = function(rest) if rest == "bridge" then return 0, true end end })
     C.register_kind("lift", { match = function(rest) if rest == "lift" then return 0, true end end })
     C.register_kind("drawbridge", { match = state_match("drawbridge") })
@@ -168,7 +168,11 @@ return function(C, env)
     -- ---- the conveyor belt --------------------------------------------------------------------------------------------------
     C.extensions.belt.on_change = function(ctx, x, y, z) W.schedule(x, y, z, 1) end
     C.extensions.belt.on_tick = function(ctx, x, y, z)
-        if env.push and not powered(ctx, x, y, z) then
+        local held = powered(ctx, x, y, z)          -- a signal holds the belt: it swaps to its stopped twin (the tread stands still) and back
+        local nm = W.name(x, y, z)
+        if held and nm == "copperflow:belt" then ctx.put(x, y, z, "copperflow:belt_stopped", W.meta(x, y, z))
+        elseif not held and nm == "copperflow:belt_stopped" then ctx.put(x, y, z, "copperflow:belt", W.meta(x, y, z)) end
+        if env.push and not held then
             local f = FACE[W.meta(x, y, z) % 4]
             env.push(x, y, z, f[1], f[2], M.belt_speed)
         end
