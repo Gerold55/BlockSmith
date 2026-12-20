@@ -101,8 +101,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!name.empty() && skins::nameOk(name)) {
                 const std::string file = std::string(skins::folder()) + "/" + name + ".png";
                 std::error_code ec;
-                const auto stamp = std::to_string(std::filesystem::file_size(file, ec)) + ":" + std::to_string(
-                    std::filesystem::last_write_time(file, ec).time_since_epoch().count());
+                const auto stamp = std::to_string(static_cast<unsigned long long>(std::filesystem::file_size(file, ec))) + ":" + std::to_string(static_cast<long long>(std::filesystem::last_write_time(file, ec).time_since_epoch().count()));
                 auto it = s_cache.find(name);
                 if (it == s_cache.end() || it->second.first != stamp) {
                     if (it != s_cache.end() && it->second.second) rhi::deleteNativeTexture(it->second.second);

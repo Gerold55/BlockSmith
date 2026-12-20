@@ -39,6 +39,10 @@
 --       })
 --   and on the block side: a block with weather = "pass" in its definition lets rain and snow fall through it.
 --
+--   More for weather glass (see weather.register_reaction below for every option):
+--       weather.register_block("glass", { rain = "glass_wet", snow = "glass_frosted" }, { chance = 0.3, exposed_only = true })
+--       weather.at(x, z) -> the weather shown at a place (cold and other variants)    weather.is_precipitating(x, y, z) -> bool
+--       weather.register_exposure(id, function(x, y, z) ... end)   weather.reactions()   weather.unregister_reaction(id)
 --   weather.set("rain" [, fade_seconds [, duration_seconds]])   -- start a weather now
 --   weather.get()                       -- current weather name
 --   weather.list()                      -- every registered name
@@ -409,43 +413,168 @@ end
 -- ---------------------------------------------------------------------------
 -- Blocks that react to the weather (weather glass: wet when it rains, frosted in a blizzard...)
 -- ---------------------------------------------------------------------------
-local reactions = {}
+local reactions, reaction_order, exposure_tests = {}, {}, {}
+
+-- Exposure tests decide which blocks "feel" the weather: function(x, y, z) -> true. Register your own
+-- (weather.register_exposure("cave_mouth", fn)) and name it in a reaction: exposed_only = "cave_mouth".
+function weather.register_exposure(id, fn) exposure_tests[id] = fn end
+weather.register_exposure("sky", function(x, y, z)
+    if engine.is_outdoors then return engine.is_outdoors(x, y + 1, z) and true or false end
+    return true
+end)
+weather.register_exposure("any", function() return true end)
+weather.register_exposure("indoors", function(x, y, z) return not exposure_tests.sky(x, y, z) end)
+
+-- The weather as it is AT a place: this weather's cold variant or the first variant whose test says yes (a desert's rain
+-- is dust, a mountain's is snow). Works on a dedicated server too, for any x, z. weather.at(x, z [, name]) -> name
+function weather.at(x, z, name)
+    name = name or current
+    local def = types[name]
+    if not def then return name end
+    if def.cold_variant and types[def.cold_variant] and weather.is_cold(x, z) then return def.cold_variant end
+    for _, v in ipairs(def.variants or {}) do
+        local ok, res = pcall(v.when, x, z)
+        if ok and res and types[v.use] then return v.use end
+    end
+    return name
+end
+
+-- Is precipitation (rain, snow, dust...) falling on this block right now? Uses the weather at that place and the
+-- exposure test (default "sky": open sky above).
+function weather.is_precipitating(x, y, z, exposure)
+    local def = types[weather.at(x, z)]
+    local p = def and def.precipitation
+    if not (p and (p.intensity or 1) > 0) then return false end
+    local test = exposure_tests[exposure or "sky"]
+    return test == nil or test(x, y, z) and true or false
+end
+
+-- Blocks that react to the weather (weather glass: wet when it rains, frosted in a blizzard...).
+--   weather.register_reaction(id, {
+--       blocks = { default = "glass", rain = "glass_wet", snow = "glass_frosted",       -- weather name -> block
+--                  thunder = function(pos, w) return "glass_wet" end },                  -- or a function(pos, weather) -> name | nil
+--       watch = { "glass_cracked" },    -- more block names to look for (needed when a value is a function)
+--       when = { "rain", "snow" },      -- only react while it is one of these (or function(w) -> bool); the rest = back to default
+--       chance = 0.2,                   -- each block changes with this chance per check (wet by degrees, not all at once)
+--       exposed_only = true,            -- true / "sky": open sky above;  "any";  "indoors";  a registered exposure id;  or function(x, y, z)
+--       use_variants = true,            -- use the weather AT the block (a desert's rain is dust)   [default true]
+--       on_change = function(pos, from, to, w) end,   -- one block changed
+--       radius = 24, height = 5, interval = 2,       -- around each player (radius max 25); seconds between checks
+--       areas = { { x1, y1, z1, x2, y2, z2 } },      -- instead of / as well as around players: fixed boxes (loaded chunks only)
+--       max_blocks = 512,                            -- most blocks looked at per name per check
+--   })
 function weather.register_reaction(id, def)
     def.id = id
     def.radius = math.min(def.radius or 24, 25)
+    def.height = def.height or 5
     def.interval = def.interval or 2
+    def.max_blocks = def.max_blocks or 512
     def.timer = 0
+    if not reactions[id] then reaction_order[#reaction_order + 1] = id end
     reactions[id] = def
 end
 
-local function react_once(def)
-    local px, py, pz
-    if engine.get_player_position then px, py, pz = engine.get_player_position() end
-    if not px or not current then return end
-    local wanted = def.blocks[shown_name or current] or def.blocks[current] or def.blocks.default
-    local r = def.radius
-    local x1, y1, z1 = math.floor(px) - r, math.floor(py) - 5, math.floor(pz) - r
-    local x2, y2, z2 = math.floor(px) + r, math.floor(py) + 5, math.floor(pz) + r
-    local names = {}
-    for _, b in pairs(def.blocks) do names[b] = true end
-    for name in pairs(names) do
-        local found = engine.find_blocks(x1, y1, z1, x2, y2, z2, name, 512)
-        for _, p in ipairs(found or {}) do
-            local want = wanted
-            if def.exposed_only and engine.is_outdoors and not engine.is_outdoors(p.x, p.y + 1, p.z) then want = def.blocks.default end
-            if want and want ~= name then engine.set_block(p.x, p.y, p.z, want) end
+-- Shortcut: weather.register_block("glass", { rain = "glass_wet", snow = "glass_frosted" }, { chance = 0.3 })
+-- Makes `name` turn into the listed blocks in that weather and back again when it ends.
+function weather.register_block(name, states, opts)
+    local blocks = { default = name }
+    for w, b in pairs(states or {}) do blocks[w] = b end
+    local def = {}
+    for k, v in pairs(opts or {}) do def[k] = v end
+    def.blocks = blocks
+    weather.register_reaction(def.id or ("block:" .. name), def)
+end
+function weather.unregister_reaction(id) reactions[id] = nil end
+function weather.reactions() local l = {} for _, id in ipairs(reaction_order) do if reactions[id] then l[#l + 1] = id end end return l end
+
+local function player_positions()
+    local out = {}
+    if engine.get_online_players and engine.get_player_info then
+        for _, pl in ipairs(engine.get_online_players() or {}) do
+            local n = type(pl) == "table" and pl.name or pl
+            local ok, inf = pcall(engine.get_player_info, n)
+            if ok and inf and inf.x then out[#out + 1] = { inf.x, inf.y, inf.z } end
         end
+    end
+    if #out == 0 and engine.get_player_position then
+        local px, py, pz = engine.get_player_position()
+        if px then out[1] = { px, py, pz } end
+    end
+    return out
+end
+
+local function is_active(def, w)
+    local when = def.when
+    if when == nil then return true end
+    if type(when) == "function" then local ok, r = pcall(when, w); return ok and r and true or false end
+    for _, n in ipairs(when) do if n == w then return true end end
+    return false
+end
+
+local function exposed(def, x, y, z)
+    local e = def.exposed_only
+    if e == nil or e == false then return true end
+    if e == true then e = "sky" end
+    if type(e) == "function" then local ok, r = pcall(e, x, y, z); return ok and r and true or false end
+    local test = exposure_tests[e]
+    return test == nil or (test(x, y, z) and true or false)
+end
+
+local function react_box(def, names, x1, y1, z1, x2, y2, z2)
+    local seen = {}
+    for name in pairs(names) do
+        local found = engine.find_blocks(x1, y1, z1, x2, y2, z2, name, def.max_blocks)
+        for _, p in ipairs(found or {}) do
+            local k = p.x .. "," .. p.y .. "," .. p.z
+            if not seen[k] then
+                seen[k] = true
+                local w = def.use_variants == false and current or weather.at(p.x, p.z)
+                local wanted
+                if exposed(def, p.x, p.y, p.z) and is_active(def, w) then
+                    wanted = def.blocks[w] or def.blocks[current] or def.blocks.default
+                else
+                    wanted = def.blocks.default
+                end
+                if type(wanted) == "function" then
+                    local ok, r = pcall(wanted, { x = p.x, y = p.y, z = p.z }, w)
+                    wanted = ok and r or nil
+                end
+                if wanted and wanted ~= name and (not def.chance or def.chance >= 1 or math.random() < def.chance) then
+                    engine.set_block(p.x, p.y, p.z, wanted)
+                    if def.on_change then pcall(def.on_change, { x = p.x, y = p.y, z = p.z }, name, wanted, w) end
+                end
+            end
+        end
+    end
+end
+
+local function react_once(def)
+    if not current then return end
+    local names = {}
+    for _, b in pairs(def.blocks) do if type(b) == "string" then names[b] = true end end
+    for _, b in ipairs(def.watch or {}) do names[b] = true end
+    local r, h = def.radius, def.height
+    if def.areas then
+        for _, a in ipairs(def.areas) do react_box(def, names, a[1], a[2], a[3], a[4], a[5], a[6]) end
+    end
+    if def.areas and def.around == false then return end
+    for _, p in ipairs(player_positions()) do
+        local x, y, z = math.floor(p[1]), math.floor(p[2]), math.floor(p[3])
+        react_box(def, names, x - r, y - h, z - r, x + r, y + h, z + r)
     end
 end
 
 function weather._react(dt)
     if not next(reactions) or not engine.is_authority() or not engine.find_blocks then return end
-    for _, def in pairs(reactions) do
-        def.timer = def.timer + dt
-        if def.timer >= def.interval then
-            def.timer = 0
-            local ok, err = pcall(react_once, def)
-            if not ok then print("[Weather] reaction " .. def.id .. ": " .. tostring(err)) end
+    for _, id in ipairs(reaction_order) do
+        local def = reactions[id]
+        if def then
+            def.timer = def.timer + dt
+            if def.timer >= def.interval then
+                def.timer = 0
+                local ok, err = pcall(react_once, def)
+                if not ok then print("[Weather] reaction " .. def.id .. ": " .. tostring(err)) end
+            end
         end
     end
 end
