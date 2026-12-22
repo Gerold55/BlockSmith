@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Spotlights: stage lights for mods (Lua: lights.*). Each has a position, the way it points,
 // a colour and dimmer, a beam angle with a soft edge, a range, a strobe and a gobo (a picture
@@ -5,7 +7,7 @@
 // the camera (VoxelVolume.h), and show as beams in the air - brighter in haze - that stop at
 // walls. Up to kMaxSpots are drawn at once (the brightest nearest the camera).
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
@@ -36,6 +38,7 @@ struct SpotLight {
 class Spotlights {
 public:
     static constexpr int kMaxSpots = 16;
+    ~Spotlights() { m_beamProgram.abandon(); m_cone.abandon(); }   // (the global one dies after the GL context: nothing to free)
 
     int add(const SpotLight& s);             // -> id (never reused while the game runs)
     SpotLight* get(int id);
@@ -52,15 +55,16 @@ public:
     glm::vec3 hazeColor{ 1.0f };
 
     // Sets the world shader's u_Spot* uniforms (the brightest kMaxSpots near the camera)
-    void upload(GLuint program, const glm::vec3& camera, float time);
+    void upload(const rhi::ProgramView& program, const glm::vec3& camera, float time);
     // Draws the beams (after everything else, added on top)
     void drawBeams(const glm::mat4& viewProj, const glm::vec3& camera, const VoxelVolume& voxels, float time,
-                   GLuint textureArray);
+                   unsigned int textureArray);
 
 private:
     std::vector<SpotLight> m_spots;          // index = id - 1
     std::vector<int> m_drawn;                // ids uploaded this frame (beams use the same)
-    GLuint m_beamProgram = 0, m_vao = 0, m_vbo = 0;
+    rhi::Program m_beamProgram;
+    rhi::VertexBuffer m_cone;
     int m_coneVerts = 0;
     bool initBeams();
     float strobeFactor(const SpotLight& s, float time) const;

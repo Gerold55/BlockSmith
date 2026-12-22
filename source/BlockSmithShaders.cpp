@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "BlockSmithShaders.h"
 
 #include <iostream>
@@ -19,68 +21,46 @@ in vec2 uv;
 out vec4 color;
 uniform sampler2D scene;
 uniform float u_SunHeight;
+uniform vec4 u_Grade;    // x saturation, y contrast, z warmth (sunlight tint), w vignette
+uniform vec2 u_Split;    // x split-toning strength (violet shadows / golden lights), y highlight roll-off
 void main() {
     vec3 source = texture(scene, uv).rgb;
     float luminance = dot(source, vec3(0.2126, 0.7152, 0.0722));
-    vec3 vivid = mix(vec3(luminance), source, 1.16);
-    vivid = (vivid - 0.5) * 1.02 + 0.5;
+    vec3 vivid = mix(vec3(luminance), source, u_Grade.x);
+    // Gentle S-curve around mid-grey: deeper shadows, brighter lights
+    vivid = (vivid - 0.5) * u_Grade.y + 0.5;
+    // Sunlight grade: strongest while the sun is up, turning to a sunset split (golden lights, violet shadows) as it sinks
+    float day = smoothstep(-0.05, 0.35, u_SunHeight);
+    float low = (1.0 - smoothstep(0.05, 0.45, u_SunHeight)) * smoothstep(-0.2, 0.05, u_SunHeight);
+    float l = dot(vivid, vec3(0.2126, 0.7152, 0.0722));
+    vivid *= mix(vec3(1.0), vec3(1.0 + u_Grade.z, 1.0 + u_Grade.z * 0.35, 1.0 - u_Grade.z * 0.9), day * (1.0 - low * 0.5));
+    vec3 shadowTint = vec3(0.94, 0.88, 1.10);
+    vec3 lightTint = vec3(1.10, 0.97, 0.82);
+    vivid *= mix(vec3(1.0), mix(shadowTint, lightTint, smoothstep(0.15, 0.75, l)), u_Split.x * low);
+    // Soft shoulder so bright sun-lit surfaces glow instead of clipping flat
+    vivid = mix(vivid, 1.0 - exp(-vivid * 1.9), u_Split.y * smoothstep(0.55, 1.1, l));
+    // Vignette: pulls the eye to the middle and darkens the corners a little
+    vec2 q = uv - 0.5;
+    vivid *= 1.0 - u_Grade.w * smoothstep(0.25, 0.85, dot(q, q) * 2.2);
     float night = 1.0 - smoothstep(-0.18, 0.25, u_SunHeight);
     vivid *= mix(1.0, 0.9, night);
+    // Half a step of noise (interleaved gradient noise) before the 8-bit store: breaks up the bands in slow
+    // gradients (sky, fog, shadows) without any visible grain
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vivid += (ign - 0.5) / 255.0;
     color = vec4(clamp(vivid, 0.0, 1.0), 1.0);
 }
 )";
 
-GLuint compile(GLenum type, const char* source) {
-    const GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-
-    GLint ok = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
-        std::cerr << "[BlockSmith Shaders] shader: " << log << std::endl;
-        glDeleteShader(shader);
-        return 0;
-    }
-    return shader;
-}
 } // namespace
 
 bool BlockSmithShaders::init() {
-    if (m_program) return true;
+    if (m_program.valid()) return true;
     if (m_failed) return false;
-
-    const GLuint vertex = compile(GL_VERTEX_SHADER, kVertexShader);
-    const GLuint fragment = compile(GL_FRAGMENT_SHADER, kFragmentShader);
-    if (!vertex || !fragment) {
-        if (vertex) glDeleteShader(vertex);
-        if (fragment) glDeleteShader(fragment);
+    if (!m_program.create("BlockSmith Shaders", kVertexShader, kFragmentShader)) {
         m_failed = true;
         return false;
     }
-
-    m_program = glCreateProgram();
-    glAttachShader(m_program, vertex);
-    glAttachShader(m_program, fragment);
-    glLinkProgram(m_program);
-    glDeleteShader(vertex);
-    glDeleteShader(fragment);
-
-    GLint ok = 0;
-    glGetProgramiv(m_program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetProgramInfoLog(m_program, sizeof(log), nullptr, log);
-        std::cerr << "[BlockSmith Shaders] program: " << log << std::endl;
-        glDeleteProgram(m_program);
-        m_program = 0;
-        m_failed = true;
-        return false;
-    }
-
-    glGenVertexArrays(1, &m_vao);
     return true;
 }
 
@@ -88,67 +68,35 @@ void BlockSmithShaders::resize(int width, int height) {
     if (width == m_w && height == m_h) return;
     m_w = width;
     m_h = height;
-
-    GLint previousTexture = 0;
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
-    if (!m_scene) glGenTextures(1, &m_scene);
-    glBindTexture(GL_TEXTURE_2D, m_scene);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+    m_scene.allocate(width, height, rhi::Format::RGBA8, rhi::Filter::Linear);
 }
 
-void BlockSmithShaders::apply(int width, int height, float sunHeight) {
+BlockSmithShaders::Look BlockSmithShaders::lookForTier(int lightQuality) {
+    if (lightQuality >= 2) return {1.30f, 1.07f, 0.07f, 0.22f, 0.9f, 0.55f};   // High: rich, warm, sunset split-toning, soft highlights
+    if (lightQuality == 1) return {1.20f, 1.04f, 0.04f, 0.12f, 0.45f, 0.25f};  // Medium: a lighter version
+    return {1.16f, 1.02f, 0.0f, 0.0f, 0.0f, 0.0f};                             // Low: the plain colour pass (not drawn at Low today)
+}
+
+void BlockSmithShaders::apply(int width, int height, float sunHeight, const Look& look) {
     if (width <= 0 || height <= 0 || !init()) return;
     resize(width, height);
 
-    GLint previousProgram = 0, previousVao = 0, previousReadFramebuffer = 0, previousDrawFramebuffer = 0;
-    GLint previousViewport[4] = {}, previousActiveTexture = 0, previousTexture = 0, previousDepthMask = GL_TRUE;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &previousProgram);
-    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &previousVao);
-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previousReadFramebuffer);
-    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previousDrawFramebuffer);
-    glGetIntegerv(GL_VIEWPORT, previousViewport);
-    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
-    glGetIntegerv(GL_DEPTH_WRITEMASK, &previousDepthMask);
-
-    const GLboolean depthWas = glIsEnabled(GL_DEPTH_TEST);
-    const GLboolean blendWas = glIsEnabled(GL_BLEND);
-    const GLboolean cullWas = glIsEnabled(GL_CULL_FACE);
-    const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
-
-    glActiveTexture(GL_TEXTURE0);
-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
-    glBindTexture(GL_TEXTURE_2D, m_scene);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDrawFramebuffer));
-    glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glDepthMask(GL_FALSE);
-    glBindVertexArray(m_vao);
-    glUseProgram(m_program);
-    glBindTexture(GL_TEXTURE_2D, m_scene);
-    glUniform1i(glGetUniformLocation(m_program, "scene"), 0);
-    glUniform1f(glGetUniformLocation(m_program, "u_SunHeight"), sunHeight);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-
-    glBindVertexArray(static_cast<GLuint>(previousVao));
-    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
-    glActiveTexture(static_cast<GLenum>(previousActiveTexture));
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(previousReadFramebuffer));
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previousDrawFramebuffer));
-    glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
-    if (depthWas) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
-    if (blendWas) glEnable(GL_BLEND); else glDisable(GL_BLEND);
-    if (cullWas) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
-    if (scissorWas) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
-    glDepthMask(previousDepthMask ? GL_TRUE : GL_FALSE);
-    glUseProgram(static_cast<GLuint>(previousProgram));
+    // The picture so far goes into a texture, and one pass over the whole screen reads it back with the colour work done
+    if (!m_scene.copyFromTarget(width, height)) return;
+    rhi::StateScope scope;           // (puts the program, viewport, depth/blend/cull and the render target back)
+    scope.restoreViewport();
+    rhi::setDepthTest(false);
+    rhi::setBlend(rhi::Blend::None);
+    rhi::setCull(false);
+    rhi::setScissor(false);
+    rhi::setDepthWrite(false);
+    m_program.use();
+    m_scene.bind(0);
+    m_program.setInt("scene", 0);
+    m_program.setFloat("u_SunHeight", sunHeight);
+    m_program.setVec4("u_Grade", look.saturation, look.contrast, look.warmth, look.vignette);
+    m_program.setVec2("u_Split", look.splitTone, look.shoulder);
+    m_pass.begin();
+    m_pass.draw();
+    m_pass.end();
 }

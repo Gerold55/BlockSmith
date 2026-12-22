@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // The first-person view of your hand: the block or item you're holding at the bottom of the
 // screen (right hand, or left for left-handed players), or your arm when the hand is empty.
@@ -5,7 +7,7 @@
 // up when you switch hotbar slots, like Minecraft. Drawn last, on its own depth, so it never
 // pokes into walls.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
@@ -19,25 +21,31 @@ public:
     // slot, `speed` = how fast the player walks (blocks/s, horizontal) and `onGround` for the
     // walking bob, `yaw` / `pitch` = where the camera looks (degrees; the hand trails behind it
     // when you turn).
-    void update(float dt, uint8_t held, int slot, float speed, bool onGround, float yaw, float pitch);
+    void update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch);
+    // The camera part of the walking bob (Minecraft sways the whole view, not just the hand): multiply it onto the view matrix.
+    glm::mat4 cameraBob() const;
+    bool bobEnabled = true;             // the View Bobbing setting: off = steady hand and camera
     void swing();                       // dig / place / use: a swing (restarts if one is going)
+    void stopSwing() { m_swing = -1.0f; }
+    bool showEmptyHand = true;          // false for the offhand: with nothing in it, no arm is drawn
     bool swinging() const { return m_swing >= 0.0f; }
     float swingProgress() const { return m_swing; }   // 0..1 while swinging, -1 when not
 
     // Draws the hand. `blockShader` = the world shader (blocks and items), `modelShader` = the
     // model shader (the arm from the player model), `light` = the light where the camera is
     // (sun, r, g, b; 0..1). `leftHanded` mirrors everything to the left side.
-    void render(GLuint blockShader, GLuint modelShader, GLuint textureArray, int width, int height,
+    void render(unsigned int blockShader, unsigned int modelShader, unsigned int textureArray, int width, int height,
                 const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel, bool leftHanded);
 
     // Third person (F5): the same block or item in the player model's hand, drawn in the world
     // (`view` / `proj` = the world camera). `modelWorld` = where the player model is drawn. The
     // hand is the bottom of the first bone in `rightHandBones` (or left) the model has.
-    void renderThirdPerson(GLuint blockShader, GLuint textureArray, const glm::mat4& view, const glm::mat4& proj,
+    void renderThirdPerson(unsigned int blockShader, unsigned int textureArray, const glm::mat4& view, const glm::mat4& proj,
                            const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel,
                            const glm::mat4& modelWorld, bool leftHanded);
 
     // Lua settings
+    bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
     bool showInThirdPerson = true;               // engine.set_third_person_item(false) hides it
     std::vector<std::string> rightHandBones = { "lower_arm_right", "right_hand", "hand_right", "forearm_right",
@@ -49,8 +57,9 @@ public:
     glm::vec3 skinColor{0.88f, 0.69f, 0.55f};    // the plain arm when the model has no arm bone
 
 private:
-    void buildMesh(uint8_t id);
-    void drawVertices(GLuint shader, const glm::mat4& model, const glm::mat4& proj,
+    void buildMesh(BlockId id);
+
+    void drawVertices(unsigned int shader, const glm::mat4& model, const glm::mat4& proj,
                       const glm::mat4& view = glm::mat4(1.0f));
 
     float m_swing = -1.0f;       // 0..1 while swinging, -1 = not
@@ -60,12 +69,13 @@ private:
     float m_lagYaw = 0.0f, m_lagPitch = 0.0f;   // where the hand is still looking (it catches up)
     bool m_lagInit = false;
     float m_yawLag = 0.0f, m_pitchLag = 0.0f;   // camera minus hand, this frame
-    uint8_t m_held = 0;
+    BlockId m_held = 0;
     int m_slot = -1;
 
     // Mesh of what's in the hand (rebuilt when it changes)
-    uint8_t m_meshFor = 255;
+    BlockId m_meshFor = 0xFFFF;
+    int m_meshPicLayer = -2;     // the picture layer the mesh was built with (it changes while a bow is drawn)
     bool m_meshIsFlat = false;   // an item picture or a plant: a flat card instead of a cube
-    GLuint m_vao = 0, m_vbo = 0;
+    rhi::VertexBuffer m_buffer;
     int m_vertexCount = 0;
 };

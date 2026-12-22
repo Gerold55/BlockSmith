@@ -19,7 +19,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_STANDARD 11)
 
-# source/main.cpp has thousands of sol2 bindings; MSVC needs /bigobj for that many sections
+# source/main.cpp and source/EngineLua.cpp have thousands of sol2 bindings; MSVC needs /bigobj for that many sections
 if (MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/bigobj>)
 endif()
@@ -138,9 +138,15 @@ add_library(unofficial::stb ALIAS stb)
 
 target_include_directories(stb INTERFACE "${CMAKE_CURRENT_LIST_DIR}/libs")
 
+# Engine modules: every api/modules/*.cpp registers its own Lua functions (api/ModApi.h)
+file(GLOB BLOCKSMITH_API_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/api/modules/*.cpp")
+
 add_executable(BlockSmith
     source/main.cpp
+    source/EngineLua.cpp
     api/Region.cpp
+    api/ModApi.cpp
+    ${BLOCKSMITH_API_MODULES}
     source/Diagnostics.cpp
     source/Player.cpp
     source/World.cpp
@@ -328,7 +334,13 @@ add_custom_target(blocksmith_buildinfo ALL
 
 add_executable(BlockSmithServer
     server/ServerMain.cpp
+    server/ServerLua.cpp                 # the server's Lua setup (split from ServerMain.cpp: each part compiles in less memory)
+    server/ServerGlue.cpp                # glue to the heaviest Lua-binding headers (voice chat, mod info, simple map generator)
     api/Region.cpp
+    api/ModApi.cpp                       # engine.register_api / has_api / model helpers (the modules that need no window)
+    api/modules/mod_apis.cpp
+    api/modules/introspection.cpp
+    api/modules/model_api.cpp
     source/Diagnostics.cpp
     source/ChunkGenerator.cpp
     api/Fluids.cpp
@@ -353,6 +365,16 @@ if (WIN32)
 endif()
 
 add_dependencies(BlockSmithServer blocksmith_buildinfo)
+
+# Memory while compiling (small machines: about 4 GB, or a per-process cap such as OpenBSD's 1.5 GB).
+# The two biggest files (the Lua bindings make them template-heavy) cost, measured on Linux:
+#   server/ServerMain.cpp  GCC 2.4 GB -> 1.8 GB with the settings below; clang about 1.5 GB (no setting needed)
+# GCC is told to collect its garbage earlier for these files (a little slower, same code). Other compilers: nothing to set here.
+# Building fewer files at once also helps:  cmake --build build -j1   (MSBuild: -- /m:1 /p:CL_MPCount=1)
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    set_source_files_properties(server/ServerMain.cpp server/ServerLua.cpp server/ServerGlue.cpp source/main.cpp PROPERTIES
+        COMPILE_OPTIONS "--param=ggc-min-expand=20;--param=ggc-min-heapsize=131072")
+endif()
 target_include_directories(BlockSmithServer PRIVATE
     ${BLOCKSMITH_GENERATED_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}

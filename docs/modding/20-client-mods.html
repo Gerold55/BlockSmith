@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>20. Client mods - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html" class="active" aria-current="page"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="20-client-mods">20. Client mods<a class="hash" href="#20-client-mods" aria-label="Link to this section">#</a></h2>
+<p>Scripts in <code>clientmods/&lt;name&gt;/init.lua</code> that run only in the player's own game. <a href="l10-client-mods-scripts-for-your-own-game.html#l10-client-mods-scripts-for-your-own-game">L10</a> explains the idea and the server rules. This is the complete API.</p>
+<p><strong>Folders and loading:</strong></p>
+<ul>
+<li><code>clientmods/&lt;name&gt;/init.lua</code> is a client mod. They load alphabetically after the game's mods; <code>depends = other</code> in its <code>mod.conf</code> loads it after another client mod.</li>
+<li><strong>Where the folder is:</strong> <code>clientmods/</code> goes next to <code>mods/</code>. Inside <code>mods/</code> (<code>mods/clientmods/</code>) or next to the game's <code>.exe</code> also works. The console says which folder it uses (<code>[Client mods] Folder: ...</code>) and how many client mods it found. The Mods screen's <strong>Client Mods Folder</strong> button opens it. Client mods are never run as game mods, even inside <code>mods/</code>.</li>
+<li>Pictures in the mod's folder (any subfolder) can be drawn by name: <code>ui.draw_image(&quot;map_frame.png&quot;, ...)</code>. Sounds in the folder or its <code>sounds/</code> play by name.</li>
+<li><strong>Off until switched on.</strong> The Mods screen lists client mods (marked <em>Client mod</em>) with an Enable button, like other mods, and the change applies after a restart. It's saved in <code>clientmods/mods.conf</code> as <code>load_mod_&lt;name&gt; = true</code>. For Lua menus, <code>engine.list_mods()</code> lists them with <code>client = true</code> and id <code>client:&lt;name&gt;</code>, and <code>engine.set_mod_enabled(&quot;client:&lt;name&gt;&quot;, on)</code> switches one.</li>
+<li><code>settings.txt</code>: <code>client_mods = false</code> switches them all off.</li>
+<li>Saved data goes in <code>clientmods/_storage/</code>.</li>
+</ul>
+<p><strong>Callbacks.</strong> Each takes a function and can be used any number of times by any number of mods:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Your function gets</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-client-register_on_update"></a><code>client.register_on_update(fn)</code></td>
+<td><code>dt</code></td>
+<td>every frame while you're in a world</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_hud"></a><code>client.register_on_hud(fn)</code></td>
+<td><code>W, H</code></td>
+<td>every frame, to draw with <code>ui.*</code>, on top of the game's HUD</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_key"></a><code>client.register_on_key(fn)</code></td>
+<td><code>key, action, mods</code></td>
+<td>a key pressed or released while playing. Compare with <code>ui.keys.M</code>, <code>ui.keys.F4</code>, <code>ui.keys[&quot;1&quot;]</code>... and <code>ui.actions.PRESS</code>. You can't take the key away from the game.</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_keybind"></a><code>client.register_keybind(id, { label, default }, fn)</code> → <code>{ key(), name() }</code></td>
+<td><code>fn(action, mods)</code></td>
+<td>a control the player can change. It is listed in <strong>Settings &gt; Controls</strong>, under your mod's title, like the game's own controls (click it, press a new key; a key used twice is shown in red; Reset All puts it back). <code>id</code> is a short name without spaces or <code>/</code>; <code>label</code> is the text in the list; <code>default</code> is a key (<code>ui.keys.V</code>). <code>fn</code> is called with <code>ui.actions.PRESS</code>, <code>RELEASE</code> or <code>REPEAT</code> whenever the player's key for it is pressed (only while playing, like <code>register_on_key</code>). The returned <code>key()</code> is the key code now and <code>name()</code> its name (<code>&quot;V&quot;</code>), for hints like &quot;Hold V to talk&quot;. The choice is kept in the mod's storage. Keyboard keys only; Escape is reserved.</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_chat_message"></a><code>client.register_on_chat_message(fn)</code></td>
+<td><code>text</code></td>
+<td>every line added to chat (not those your client mods write)</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_right_click_block"></a><code>client.register_on_right_click_block(fn)</code></td>
+<td><code>x, y, z, block</code></td>
+<td>you right-click a block</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_dig_block"></a><code>client.register_on_dig_block(fn)</code></td>
+<td><code>x, y, z, block</code></td>
+<td>you break a block</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_join"></a><code>client.register_on_join(fn)</code></td>
+<td><code>{ mode, address, world }</code></td>
+<td>you enter a world (<code>mode</code> = <code>&quot;singleplayer&quot;</code>, <code>&quot;lan_host&quot;</code> or <code>&quot;server&quot;</code>). Use it to load per-world data.</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_on_leave"></a><code>client.register_on_leave(fn)</code></td>
+<td></td>
+<td>you leave it</td>
+</tr>
+<tr>
+<td><a id="fn-client-register_chat_command"></a><code>client.register_chat_command(name, { params, description, func })</code></td>
+<td><code>param</code> (the text after the name)</td>
+<td>you type <code>.name ...</code> in chat. Return <code>true, &quot;message&quot;</code> or <code>false, &quot;error&quot;</code> to answer.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Keys a client mod just checks.</strong> A mod does not have to use <code>register_keybind</code> for the player to move its keys. The engine notes every key a client mod looks up in <code>ui.keys</code> (<code>local KEY = ui.keys.G</code>, <code>key == ui.keys.F7</code>) and lists it in <strong>Settings &gt; Controls</strong> under the mod's title as <em>Uses the &quot;G&quot; key</em>. If the player picks another key there, the engine swaps the keys before the mod sees them: pressing the new key reaches the mod as the old one, and the old key no longer reaches that mod (the game itself is not affected). The mod needs no changes. Keys registered with <code>register_keybind</code> are listed once, with their label, and keys the mod only uses as a <code>default</code> are not listed twice. Only keys looked up through <code>ui.keys</code> are noticed (a mod that compares with a bare number, like <code>key == 71</code>, is not), and this is for client mods only.</p>
+<p><a id="client-screens"></a><strong>Screens and server messages for client mods.</strong> A client mod can open its own screen, with the game paused and the mouse free (the way the pause menu works), and can receive the messages the server's mods send.</p>
+<pre><code class="language-lua">client.register_screen(&quot;notes&quot;, {
+    render = function(W, H)                      -- every frame while it is open; draw with ui.*
+        ui.draw_rect(0, 0, W, H, 0, 0, 0, 0.5)
+        ui.draw_text(&quot;Hello&quot;, 20, 40, 1, 1, 1, 1, 1)
+    end,
+    click  = function(x, y, W, H) ... end,       -- a left click
+    key    = function(key, action, mods) return false end,   -- true if the screen used the key (Escape always closes)
+    scroll = function(dy) end,
+    on_close = function() end,                   -- closed (by you or by Escape)
+})
+client.register_keybind(&quot;notes&quot;, { label = &quot;Notes&quot;, default = ui.keys.N }, function(action)
+    if action == ui.actions.PRESS then client.open_screen(&quot;notes&quot;) end
+end)
+client.register_on_server_message(function(channel, data) ... end)   -- engine.send_to_player / send_to_all
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>client.register_screen(name, { render, click, key, scroll, on_close })</code></td>
+<td><code>render(W, H)</code> is required, the rest are optional. A screen that raises an error is closed and the error is shown in chat.</td>
+</tr>
+<tr>
+<td><code>client.open_screen(name)</code> → <code>true</code></td>
+<td>pause the game, free the mouse and show it (only while playing; <code>false</code> otherwise). Opening another replaces it.</td>
+</tr>
+<tr>
+<td><code>client.close_screen()</code>, <code>client.is_screen_open([name])</code></td>
+<td>close it and give the game back; is it open</td>
+</tr>
+<tr>
+<td><code>client.register_on_server_message(fn)</code></td>
+<td><code>fn(channel, data)</code>: a message the server's mods sent this player (<code>engine.send_to_player(name, channel, data)</code> or <code>send_to_all</code>). <code>data</code> is text.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>The title screen</strong> (<code>mods/base/main_menu.lua</code>) is drawn by Lua; the engine is its backend. The engine finds the games and loads their pictures, draws the game's rotating panorama behind the menu, and carries out what the buttons do. <code>main_menu.lua</code> decides what it looks like: the top bar with the game selector, the logo and its splash, the stack of buttons, the Language / Textures / Mods buttons, the footer and the &quot;new version&quot; line. A game or install without the file gets the engine's own title screen, exactly as before.</p>
+<pre><code class="language-lua">main_menu.add_button{ id = &quot;wiki&quot;, label = &quot;Wiki&quot;, action = function() ... end, before = &quot;credits&quot; }
+main_menu.remove_button(&quot;quit&quot;)
+main_menu.copyright = &quot;My Game Studio 2026&quot;
+main_menu.theme.splash = { 1, 0.6, 0.2, 1 }
+-- change the layout or the drawing: replace a function of the same name
+function main_menu.layout(W, H, games, selected) ... return rectangles ... end
+function main_menu.draw_logo(W, H, L, game) ... end
+-- ...or draw the whole screen yourself:
+function render_main_menu(W, H) ... end
+function handle_main_menu_click(mx, my, W, H) ... end
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main_menu.buttons</code>, <code>main_menu.top_right</code>, <code>main_menu.add_button(def)</code>, <code>main_menu.remove_button(id)</code></td>
+<td>the buttons (<code>{ id, label_key, label, action }</code>; <code>action</code> is a menu action below or a function)</td>
+</tr>
+<tr>
+<td><code>main_menu.layout</code>, <code>draw_scene</code>, <code>draw_bar</code>, <code>draw_logo</code>, <code>draw_buttons</code>, <code>draw_footer</code></td>
+<td>the parts of the screen, each replaceable. <code>draw_scene</code> is the sky and hills shown when a game has no panorama.</td>
+</tr>
+<tr>
+<td><code>engine.menu_action(id)</code> → <code>true</code></td>
+<td>what a button does: <code>&quot;play&quot;</code> (the world list), <code>&quot;multiplayer&quot;</code>, <code>&quot;settings&quot;</code>, <code>&quot;mods&quot;</code>, <code>&quot;language&quot;</code>, <code>&quot;texturepacks&quot;</code>, <code>&quot;update&quot;</code> (opens the new version's download page), <code>&quot;quit&quot;</code></td>
+</tr>
+<tr>
+<td><code>menu.get_menu_games()</code></td>
+<td><code>{ { folder, title, author, description, header, icon, has_panorama, splashes }, ... }</code>: the games as the title screen lists them (<code>header</code> and <code>icon</code> are picture paths for <code>ui.draw_image</code>)</td>
+</tr>
+<tr>
+<td><code>menu.select_game(index)</code> → <code>true</code></td>
+<td>pick a game (an index in that list)</td>
+</tr>
+<tr>
+<td><code>render_main_menu(W, H)</code>, <code>handle_main_menu_click(mx, my, W, H)</code></td>
+<td>the hooks; the engine has already drawn the panorama when <code>render_main_menu</code> runs</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>How long the loading screen waits.</strong> The world is entered only once the chunks around the player are generated, meshed and uploaded, out to the <strong>render distance</strong> (it used to be just the 5 × 5 chunks beside the spawn). The loading screen counts them (&quot;163 / 441 chunks&quot;). In <code>settings.txt</code>, <code>preload_radius = auto</code> (the default) waits for the whole render distance; a number from 2 to 16 waits for fewer, letting the player in sooner with the far chunks still arriving. It gives up and lets the player in after 25 seconds without a new chunk becoming ready, or after 2 minutes in all.</p>
+<p><strong>The loading screen</strong> (<code>mods/base/loading.lua</code>) is shown while a world opens, a server is joined and the spawn area builds. The engine draws the game's rotating panorama behind it (when the game has one) and calls <code>render_loading(W, H)</code> every frame. The stock screen shows the world's name and the game's name under a bobbing block, what the game is doing (&quot;Loading terrain&quot;, &quot;Building the landscape&quot;, &quot;Placing you in the world&quot;, or &quot;Joining <server>&quot;), a progress bar made of grass blocks that fill one by one, and a <strong>Did you know?</strong> tip that changes every seven seconds. Tips can name the player's own keys: <code>{key:sprint}</code> becomes whatever key they chose for sprinting.</p>
+<pre><code class="language-lua">loading.register_tip(&quot;Hold {key:sprint} to run; {key:sneak} keeps you on the edge.&quot;)   -- a game's own tips come first
+loading.set_icon(&quot;core_blocks:grass&quot;)                    -- the block that bobs (default: grass, dirt or stone)
+loading.theme.accent = { 1.0, 0.6, 0.2 }                 -- colours: bar_fill, bar_top, bar_empty, card, accent, title, muted
+loading.stage_text = function(info) return &quot;Waking the golems&quot; end   -- your own status line
+function render_loading(W, H) ... end                     -- or draw the whole screen yourself
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>engine.get_loading_info()</code></td>
+<td><code>{ progress 0..1, elapsed (seconds), world, game (folder), multiplayer, address, spawn_placed, spawn_waiting, reloading, backdrop }</code>: what a loading screen shows. <code>backdrop</code> says the panorama is drawn behind you; <code>spawn_waiting</code> says the ground can't be loaded yet (Esc leaves).</td>
+</tr>
+<tr>
+<td><code>loading.register_tip(text)</code>, <code>loading.set_icon(block)</code>, <code>loading.theme</code>, <code>loading.stage_text(info)</code>, <code>loading.tips()</code></td>
+<td>the stock screen's knobs</td>
+</tr>
+<tr>
+<td><code>render_loading(W, H)</code></td>
+<td>the hook; a game without it gets the engine's plain fallback</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Reloading, and client mods a server provides.</strong> Switching a client mod on or off on the <strong>Mods</strong> screen takes effect <strong>at once</strong>: the engine reloads the client mods (they start over, as if you had just joined; their storage is kept), so there is no restart. The same reload happens when a server's mods arrive or go away.</p>
+<p>A <strong>server</strong> can give every player its own client mods. Put them in the dedicated server's <code>clientmods/</code> folder, laid out like a player's own <code>clientmods/</code> (one folder per mod, each with an <code>init.lua</code>, plus <code>mod.conf</code>, pictures, sounds, more Lua files). When a player joins, the game asks the server for its mods, downloads what it doesn't have yet (anything that changed is fetched again; the rest comes from <code>clientmods/_server/&lt;server&gt;/</code> on the player's computer), and runs them for that session only. When the player leaves, they are gone again. They run in the same sandbox as the player's own client mods and under the same rules the server sets for them (<code>client_mods</code> rules: a server that switches client mods off switches these off too). Edit the folder while the server runs and players get the new files within about 20 seconds of joining again.</p>
+<ul>
+<li><strong>Limits:</strong> up to 200 files, 2 MB each and 16 MB together, of type <code>.lua .json .txt .conf .png .ogg .wav</code>, with plain relative names (letters, digits, <code>_ - .</code>). The game checks every file against its SHA-256 checksum.</li>
+<li><strong>The player decides.</strong> The first time, the game says in chat what the server offers and how big it is, and the player answers <code>.servermods yes</code> or <code>.servermods no</code> (it remembers per server; <code>.servermods forget</code> makes it ask again). The setting <code>server_client_mods = ask | always | never</code> in <code>settings.txt</code> decides for every server (<code>ask</code> is the default).</li>
+<li>A player's own mod with the same name wins over the server's.</li>
+<li>A <strong>hosting</strong> player (in-game LAN host) doesn't send their own <code>clientmods/</code> folder to the people who join, only dedicated servers do.</li>
+</ul>
+<p><strong>Controls from game mods.</strong> Game mods have the same thing in the <code>keybinds</code> library (<code>mods/base/keybinds.lua</code>), built on the <code>on_key(key, action, mods)</code> hook the engine calls for every key pressed or released while playing (not in a menu, not while typing in chat):</p>
+<pre><code class="language-lua">keybinds.register(&quot;open_pack&quot;, { label = &quot;Open Backpack&quot;, default = ui.keys.B, category = &quot;Backpacks&quot; },
+    function(action, mods)
+        if action == ui.actions.PRESS then open_backpack() end
+    end)
+</code></pre>
+<p>The player changes the key in <strong>Settings &gt; Controls</strong>, under the <code>category</code> heading (default &quot;Mods&quot;); the choice is kept in <code>settings.txt</code> (<code>ui_kb_&lt;id&gt;</code>).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>keybinds.register(id, { label, default, category }, fn)</code> → <code>{ key(), name() }</code></td>
+<td>add a control. <code>id</code>: letters, digits and <code>_</code>, unique to your mod. <code>fn(action, mods)</code> gets <code>ui.actions.PRESS</code>, <code>RELEASE</code> or <code>REPEAT</code>.</td>
+</tr>
+<tr>
+<td><code>keybinds.get(id)</code>, <code>keybinds.name(id)</code></td>
+<td>the key code now, and its name (<code>&quot;B&quot;</code>) for hints</td>
+</tr>
+<tr>
+<td><code>keybinds.set(id, key)</code> → <code>true</code> | <code>false, why</code>, <code>keybinds.reset()</code></td>
+<td>change one, or put every control back (Reset All does this)</td>
+</tr>
+<tr>
+<td><code>keybinds.list()</code></td>
+<td>the controls, as the Controls screen reads them</td>
+</tr>
+<tr>
+<td><code>on_key(key, action, mods)</code></td>
+<td>the hook itself, if you want every key. Chain it like the other hooks (<code>local previous = on_key</code> ... <code>if previous then return previous(...) end</code>).</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Reading the world</strong> (limited by the server's block range; nil when out of range or not loaded):</p>
+<ul>
+<li><a id="fn-client-get_block"></a><code>client.get_block(x, y, z)</code> returns name, meta.</li>
+<li><a id="fn-client-get_surface"></a><code>client.get_surface(x, z)</code> returns y, name: the highest block in that column, for maps.</li>
+<li><a id="fn-client-get_light_level"></a><code>client.get_light_level(x, y, z)</code> returns 0–15, like <code>engine.get_light_level</code>.</li>
+<li><a id="fn-client-get_block_color"></a><code>client.get_block_color(name)</code> returns r, g, b (0–1): the average colour of the block's top picture, for maps.</li>
+<li><a id="fn-client-get_block_def"></a><code>client.get_block_def(name)</code> and <a id="fn-client-list_blocks"></a><code>client.list_blocks()</code> work like the <code>engine.</code> ones.</li>
+</ul>
+<p><strong>You and the game:</strong></p>
+<ul>
+<li><a id="fn-client-get_player_state"></a><code>client.get_player_state()</code>, <a id="fn-client-get_player_position"></a><code>client.get_player_position()</code>, <a id="fn-client-get_player_name"></a><code>client.get_player_name()</code>, <a id="fn-client-is_creative"></a><code>client.is_creative()</code>, <a id="fn-client-is_left_handed"></a><code>client.is_left_handed()</code>, <a id="fn-client-get_dig_progress"></a><code>client.get_dig_progress()</code>: the same as the <code>engine.</code> versions.</li>
+<li><a id="fn-client-get_hotbar_slot"></a><code>client.get_hotbar_slot(i)</code> returns name, count; <a id="fn-client-get_active_slot"></a><code>client.get_active_slot()</code>; <a id="fn-client-get_hotbar_size"></a><code>client.get_hotbar_size()</code>.</li>
+<li><a id="fn-client-get_time"></a><code>client.get_time()</code> returns the time of day (0–1, as <code>sky.get_time</code>). <a id="fn-client-key_name"></a><code>client.key_name(code)</code> returns a key's name.</li>
+<li><a id="fn-client-get_players"></a><code>client.get_players()</code> returns other players <code>{ name, x, y, z, yaw }</code>. It's empty if the server doesn't allow it.</li>
+<li><a id="fn-client-get_server_info"></a><code>client.get_server_info()</code> returns <code>{ mode, address, world }</code>. <a id="fn-client-get_rules"></a><code>client.get_rules()</code> returns <code>{ allowed, chat, players, block_range, messages }</code>.</li>
+</ul>
+<p><strong>Chat:</strong></p>
+<ul>
+<li><a id="fn-client-display_chat_message"></a><code>client.display_chat_message(text [, r, g, b])</code> shows a line in your own chat (nobody else sees it).</li>
+<li><a id="fn-client-send_chat_message"></a><code>client.send_chat_message(text)</code> sends chat, or a <code>/command</code>, as if you typed it. It returns false when the server doesn't allow it.</li>
+</ul>
+<p><strong>Talking to the server's mods:</strong></p>
+<ul>
+<li><a id="fn-client-send_to_server"></a><code>client.send_to_server(channel, data)</code> → <code>true</code>, or <code>false, why</code>: a message to the server's mods, like <a href="17-multiplayer-and-servers.html#fn-engine-send_to_server"><code>engine.send_to_server</code></a> from a game mod. They get it in <a href="17-multiplayer-and-servers.html#fn-hooks-on_mod_message"><code>on_mod_message</code></a>, from this player, and check it like anything else a player's game sends. The same channel names and limits (4 KB, 20 a second); only if the server allows it (<code>client_mods_messages</code>). In singleplayer it reaches your own world's mods.</li>
+</ul>
+<p><a id="network-input"></a><strong>Network input</strong> (data from other programs: lighting software's Art-Net, a stream deck, a sensor...). Off until the player turns it on in <strong>Settings &gt; Network &gt; Network input</strong> (shown with <strong>Advanced</strong> on):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>choice</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Off (the default)</td>
+<td>nothing can be received</td>
+</tr>
+<tr>
+<td>This computer</td>
+<td>only from programs on the same PC (127.0.0.1)</td>
+</tr>
+<tr>
+<td>Network</td>
+<td>from any network card: other devices and PCs. The system may ask to let the game through the firewall.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Only on the ports the player allows: <code>udp_ports = 6454</code> in <code>settings.txt</code> (comma-separated; 6454, Art-Net's, unless changed). Up to 4 at once. Mods can't turn it on, choose other ports, or reach the network any other way, and game mods and servers have no network input at all.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-client-udp_listen"></a><code>client.udp_listen(port)</code></td>
+<td>starts receiving UDP packets on that port: <code>true</code>, or <code>false, why</code> (off, a port the player doesn't allow, in use by another program)</td>
+</tr>
+<tr>
+<td><a id="fn-client-udp_receive"></a><code>client.udp_receive(port [, max])</code></td>
+<td>the packets that came since the last call, oldest first: <code>{ { data, from, port, time }, ... }</code>. <code>data</code> is the packet's bytes as a string (read it with <code>string.byte</code>); <code>from</code> and <code>port</code> are the sender's address and port. At most 256 are kept per port; older ones are dropped if nobody reads them.</td>
+</tr>
+<tr>
+<td><a id="fn-client-udp_reply"></a><code>client.udp_reply(port, address, to_port, data)</code></td>
+<td>sends a packet back, for protocols that answer &quot;who's there?&quot;: only to an address that sent this port a packet in the last 10 seconds, at most 1472 bytes and 20 a second. <code>true</code>, or <code>false, why</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-client-udp_status"></a><code>client.udp_status()</code></td>
+<td><code>{ mode = &quot;off&quot; | &quot;local&quot; | &quot;network&quot;, ports = { allowed }, listening = { ports }, received, error }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Packets are only ever data: nothing in them is run.</p>
+<p><strong>Your mod:</strong></p>
+<ul>
+<li><a id="fn-client-get_mod_storage"></a><code>client.get_mod_storage()</code>, called while your mod loads, returns storage kept between sessions: <code>s:get(key)</code>, <code>s:set(key, value)</code> (nil removes), <code>s:get_string</code>, <code>s:get_int</code>, <code>s:get_float</code>, <code>s:get_keys()</code>. Values are text.</li>
+<li><a id="fn-client-dofile"></a><code>client.dofile(&quot;file.lua&quot;)</code> runs another file of your mod, while it loads, and returns what it returns.</li>
+<li><a id="fn-client-get_current_modname"></a><code>client.get_current_modname()</code> (while loading), <a id="fn-client-get_modpath"></a><code>client.get_modpath([name])</code>, <a id="fn-client-get_mod_names"></a><code>client.get_mod_names()</code>.</li>
+</ul>
+<p><strong>Also there:</strong> <code>ui.*</code> (all the drawing functions, <code>ui.keys</code> and <code>ui.actions</code>), <code>sound.play</code> / <code>stop</code> / <code>fade</code> / <code>set_gain</code> / <code>set_pitch</code> / <code>set_position</code> / <code>is_playing</code> / <code>exists</code> / <code>get_volume</code>, <code>print</code>, and Lua's <code>string</code>, <code>table</code>, <code>math</code>, <code>utf8</code>, and <code>os.time</code> / <code>clock</code> / <code>date</code>.</p>
+<p><strong>Server settings</strong> (<code>server.conf</code>, then type <code>reload</code> in the server window):</p>
+<pre><code class="language-text">client_mods = true                 # false: players' client mods don't run here
+client_mods_chat = false           # may they send chat and commands for the player?
+client_mods_players = true         # may they see other players?
+client_mods_block_range = 64       # how far they can read blocks (0 = any distance)
+client_mods_messages = true        # may they send messages to this server's mods (client.send_to_server)?
+</code></pre>
+<p>For a LAN game, the host's <code>settings.txt</code> can set the same keys with <code>lan_</code> in front (<code>lan_client_mods_chat = false</code>...). A game mod running on the server can also change the rules with <code>engine.set_shared(&quot;engine:client_mods&quot;, &quot;allowed=1;chat=0;players=1;range=32&quot;)</code>.</p>
+
+<nav class="prevnext"><a class="prev" href="19-tips.html"><small>Previous</small>19. Tips</a><a class="next" href="21-online-content.html"><small>Next</small>21. Online content</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

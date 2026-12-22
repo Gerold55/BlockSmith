@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Survival: health, hunger, air, damage, death and respawning - Minecraft's rules, all in
 -- Lua so a game can change any number here or leave the mod out for a creative-only game.
 --
@@ -100,7 +101,8 @@ local function load()
     end
     -- A new world: the game mode picked on the Create World screen, else the default
     S.mode = S.mode or engine.get_storage("world:game_mode") or settings.default_mode
-    if S.mode ~= "survival" and S.mode ~= "creative" then S.mode = settings.default_mode end
+    local known_mode = engine.get_game_mode_def and engine.get_game_mode_def(S.mode)   -- v43: any registered game mode
+    if S.mode ~= "survival" and S.mode ~= "creative" and not known_mode then S.mode = settings.default_mode end
 end
 
 -- On a server, the server decides the mode: until it has said (just after joining), nothing
@@ -109,8 +111,15 @@ local function joined_to_server()
     local st = engine.get_connection_status and engine.get_connection_status()
     return type(st) == "table" and st.state == "joined"
 end
+-- v43: hunger, damage and the survival inventory apply in survival and adventure (and any mode that is neither creative nor invulnerable)
+function survival.uses_survival_rules(mode)
+    mode = mode or S.mode
+    local def = engine.get_game_mode_def and engine.get_game_mode_def(mode)
+    if not def then return mode == "survival" end
+    return not def.creative and not def.invulnerable
+end
 local function survival_on()
-    if S.mode ~= "survival" then return false end
+    if not survival.uses_survival_rules() then return false end
     if joined_to_server() and engine.get_server_game_mode and engine.get_server_game_mode() == nil then return false end
     return true
 end
@@ -134,6 +143,8 @@ function survival.get_armor() return S.armor end
 function survival.get_hp() return S.hp end
 function survival.get_food() return S.food end
 function survival.get_air() return S.air end
+function survival.get_max_air() return settings.max_air end
+function survival.set_air(v) S.air = clamp(v or 0, 0, settings.max_air) end   -- (the reef's diving gear refills it)
 function survival.is_dead() return S.dead end
 function survival.get_mode() return S.mode end
 function survival.on_damage(fn) callbacks.damage[#callbacks.damage + 1] = fn end
@@ -150,8 +161,8 @@ end
 local function apply_mode(mode, online)
     S.mode = mode
     if not online then engine.set_storage("world:game_mode", mode) end   -- the world list shows it
-    engine.set_creative(mode == "creative")
-    if mode == "creative" and survival.inventory and survival.inventory.is_open() then
+    if engine.set_game_mode then engine.set_game_mode(mode) else engine.set_creative(mode == "creative") end   -- v43
+    if not survival.uses_survival_rules(mode) and survival.inventory and survival.inventory.is_open() then
         survival.inventory.set_open(false)
         if engine.set_inventory_open then engine.set_inventory_open(false) end
     end
@@ -164,7 +175,7 @@ end
 
 -- Returns false (and changes nothing) on a server, unless it's the mode the server gave you
 function survival.set_mode(mode)
-    if mode ~= "survival" and mode ~= "creative" then return false end
+    if mode ~= "survival" and mode ~= "creative" and not (engine.get_game_mode_def and engine.get_game_mode_def(mode)) then return false end   -- v43
     local server = server_mode()
     if server and server ~= mode then return false end
     apply_mode(mode, server ~= nil)
@@ -172,15 +183,18 @@ function survival.set_mode(mode)
 end
 
 -- The server set our mode (when we join, or an operator changed it)
-local previous_game_mode = on_game_mode
-function on_game_mode(mode, is_operator)
-    if loaded and (mode == "survival" or mode == "creative") then apply_mode(mode, true) end
-    if previous_game_mode then previous_game_mode(mode, is_operator) end
-end
+events.on("game_mode", function(e)
+    local mode = e.mode
+    local is_operator = e.is_operator
+    if loaded and mode and (mode == "survival" or mode == "creative" or (engine.get_game_mode_def and engine.get_game_mode_def(mode))) then apply_mode(mode, true) end   -- v43
+end)
 
+local emit                      -- (defined below, with the other event code)
 function survival.heal(amount)
     if S.dead then return end
+    local before = S.hp
     S.hp = clamp(S.hp + amount, 0, settings.max_hp)
+    if S.hp ~= before and emit then emit("player_hpchange", { change = S.hp - before, hp = S.hp, reason = "heal" }) end
 end
 
 function survival.feed(food, saturation)
@@ -188,6 +202,13 @@ function survival.feed(food, saturation)
     S.saturation = clamp(S.saturation + (saturation or 0), 0, S.food)
 end
 
+-- events (lualib/events.lua): player_hpchange / player_died / player_respawned. Where this runs: singleplayer, a host, a joined player's own game.
+emit = function(name, fields)
+    if events and events.emit then
+        fields.player = engine.get_player_name and engine.get_player_name() or ""
+        pcall(events.emit, name, fields)
+    end
+end
 local function die(reason)
     S.dead = true
     S.death_reason = reason or "died"
@@ -202,6 +223,10 @@ local function die(reason)
                 local name, count, meta = hotbar.get_slot(i)
                 if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count, meta = meta } end
             end
+            do   -- the offhand falls too
+                local name, count, meta = hotbar.get_offhand()
+                if name and name ~= "" and (count or 0) > 0 then stacks[#stacks + 1] = { name = name, count = count, meta = meta } end
+            end
             if survival.inventory and survival.inventory.all_stacks then
                 for _, s in ipairs(survival.inventory.all_stacks()) do stacks[#stacks + 1] = s end
             end
@@ -212,8 +237,11 @@ local function die(reason)
             end
         end
         for i = 1, hotbar.get_slot_count() do hotbar.set_slot(i, "", 0) end
+        hotbar.set_offhand("")
     end
     for _, fn in ipairs(callbacks.death) do pcall(fn, S.death_reason) end
+    local dx, dy, dz = engine.get_player_position()
+    emit("player_died", { reason = S.death_reason, x = dx, y = dy, z = dz })
     save()
 end
 
@@ -228,7 +256,10 @@ function survival.damage(amount, reason)
     if S.armor > 0 and reason ~= "starved" and reason ~= "drowned" and reason ~= "fell from a high place" then
         amount = amount * (1 - S.armor * 0.04)
     end
+    if engine.gamepad then engine.gamepad.haptic("hurt") end   -- controller vibration
+    local before = S.hp
     S.hp = math.max(0, S.hp - amount)
+    emit("player_hpchange", { change = S.hp - before, hp = S.hp, reason = reason or "" })
     timers.invulnerable = 0.5            -- Minecraft's half-second after a hit
     timers.flash = 0.35
     exhaust(0.1)
@@ -237,7 +268,16 @@ function survival.damage(amount, reason)
 end
 
 -- Where you come back: the world's spawn (remembered the first time you stand there)
+-- survival.set_spawn_provider(function() return x, y, z end): where you come back, asked at each respawn
+-- (a bed: its position while it stands). Return nil for the world's spawn. One provider; the latest set wins.
+local spawn_provider
+function survival.set_spawn_provider(fn) spawn_provider = fn end
+
 local function spawn_point()
+    if spawn_provider then
+        local ok, x, y, z = pcall(spawn_provider)
+        if ok and x then return x, y, z end
+    end
     local s = engine.get_storage("survival:spawn")
     if s then
         local x, y, z = s:match("([%d%.%-]+),([%d%.%-]+),([%d%.%-]+)")
@@ -262,6 +302,8 @@ function survival.respawn()
     local x, y, z = spawn_point()
     engine.respawn_player(x, y, z)       -- on a server, the server picks its spawn
     for _, fn in ipairs(callbacks.respawn) do pcall(fn) end
+    local rx, ry, rz = engine.get_player_position()
+    emit("player_respawned", { x = rx, y = ry, z = rz })
     save()
 end
 
@@ -269,8 +311,10 @@ end
 function survival.is_food(item) return foods[item] ~= nil end
 
 function survival.register_food(item, food, saturation)
+    if food == nil then foods[item] = nil; return end                -- (the `items` library takes a food away this way)
     foods[item] = { food = food, saturation = saturation or food * 0.6 }
     engine.register_item_use(item, function(pointed)
+        if not foods[item] or foods[item].food ~= food then return false end         -- changed or taken away since
         if not survival_on() or S.dead then return false end
         if S.food >= settings.max_food then return true end      -- full: can't eat (like Minecraft)
         survival.feed(food, saturation or food * 0.6)
@@ -337,6 +381,29 @@ for item, v in pairs({
     raw_beef = { 3, 1.8 }, raw_porkchop = { 3, 1.8 }, raw_chicken = { 2, 1.2 },
 }) do survival.register_food(item, v[1], v[2]) end
 
+-- Health and hunger are kept on a server between visits (lualib/playerdata.lua; singleplayer saves them in the world's storage)
+do
+    local pd = rawget(_G, "playerdata")
+    if not pd then local ok, lib = pcall(require, "playerdata"); pd = ok and lib or nil end
+    if pd and pd.register then
+        pd.register("survival:vitals", {
+            ready = function() return loaded end,
+            save = function()
+                if S.dead then return nil end
+                return pd.encode{ hp = string.format("%.1f", S.hp), food = string.format("%.1f", S.food), saturation = string.format("%.1f", S.saturation), air = string.format("%.1f", S.air) }
+            end,
+            load = function(text)
+                local t = pd.decode(text)
+                local hp, food = tonumber(t.hp), tonumber(t.food)
+                if hp then S.hp = clamp(hp, 1, settings.max_hp) end        -- (a player who left while dead comes back alive)
+                if food then S.food = clamp(food, 0, settings.max_food) end
+                S.saturation = clamp(tonumber(t.saturation) or S.saturation, 0, S.food)
+                S.air = clamp(tonumber(t.air) or S.air, 0, settings.max_air)
+            end,
+        })
+    end
+end
+
 -- ---------------------------------------------------------------------------
 -- Every frame
 -- ---------------------------------------------------------------------------
@@ -357,9 +424,10 @@ local function first_load()
     loaded = true
     engine.set_storage("survival:session", session)
     if survival.inventory then survival.inventory.load() end
+    if survival.xp then survival.xp.load() end
     fall_top, last, was_on_ground, fall_ready = nil, nil, true, false
     S.mode = server_mode() or S.mode   -- on a server, its mode wins
-    engine.set_creative(S.mode == "creative")
+    if engine.set_game_mode then engine.set_game_mode(S.mode) else engine.set_creative(S.mode == "creative") end   -- v43
     engine.set_player_controls{ move = not S.dead, jump = not S.dead, sprint = not S.dead, sneak = not S.dead }
 end
 
@@ -481,34 +549,121 @@ end
 -- ---------------------------------------------------------------------------
 -- HUD: hearts left, hunger right, air above hunger - just above the hotbar
 -- ---------------------------------------------------------------------------
--- One row of icons. `kind` = "heart", "hunger" or "armor" (pictures from settings.icons)
+-- ---- HUD effects: the animations of the hearts and the hunger bar (Minecraft's shaking, regeneration wave, poison colour...) --------------------
+-- A mod adds its own the same way the built-in ones are made:
+--   survival.hud.register_effect("mymod:burning", {
+--       rows = { "heart" },                              -- "heart", "hunger", "armor", "air" or "*" (all rows)
+--       active = function(S, row) return S.hp < 6 end,   -- row = { kind, value, max, count, size }: asked once per row each frame
+--       offset = function(i, row, t) return 0, -math.abs(math.sin(t * 8 + i)) * row.size * 0.2 end,   -- optional: dx, dy for icon i (1..count) at time t
+--       tint = { 1, 0.5, 0.2 },                          -- optional: colour multiplier (r, g, b [, a]), or function(i, row, t) -> table
+--       overlay = "spark.png",                           -- optional: a picture drawn over each icon (with overlay_alpha = 0..1)
+--       icons = { full = "a.png", half = "b.png" },      -- optional: other pictures for the icons (the last effect that sets them wins)
+--       order = 100,                                     -- optional: later orders draw/tint last (the last tint wins; offsets add up)
+--   })
+--   survival.hud.unregister_effect(id)   survival.hud.list() -> { { id, rows, order }, ... }   survival.hud.set_enabled(id, false)
+survival.hud = survival.hud or {}
+local hud_effects, hud_sorted = {}, nil
+local function effect_on(id) local ok, r = pcall(function() return effects and effects.has and effects.has(nil, id) end); return ok and r end
+function survival.hud.register_effect(id, def)
+    assert(type(def) == "table", "survival.hud.register_effect(id, { rows, active, offset, tint })")
+    def.id, def.order, def.enabled = id, def.order or 100, true
+    hud_effects[id] = def; hud_sorted = nil
+end
+function survival.hud.unregister_effect(id) hud_effects[id] = nil; hud_sorted = nil end
+function survival.hud.set_enabled(id, on) if hud_effects[id] then hud_effects[id].enabled = on and true or false end end
+function survival.hud.list()
+    local out = {}
+    for id, d in pairs(hud_effects) do out[#out + 1] = { id = id, rows = d.rows or "*", order = d.order, enabled = d.enabled } end
+    table.sort(out, function(p, q) return p.order < q.order end)
+    return out
+end
+local function rows_match(d, kind)
+    local r = d.rows or "*"
+    if r == "*" or r == kind then return true end
+    if type(r) == "table" then for _, k in ipairs(r) do if k == kind or k == "*" then return true end end end
+    return false
+end
+local function active_effects(row)
+    if not hud_sorted then
+        hud_sorted = {}
+        for _, d in pairs(hud_effects) do hud_sorted[#hud_sorted + 1] = d end
+        table.sort(hud_sorted, function(p, q) if p.order ~= q.order then return p.order < q.order end return p.id < q.id end)
+    end
+    local out
+    for _, d in ipairs(hud_sorted) do
+        if d.enabled and rows_match(d, row.kind) then
+            local ok, on = pcall(d.active or function() return true end, S, row)
+            if ok and on then out = out or {}; out[#out + 1] = d end
+        end
+    end
+    return out
+end
+-- the ones every game gets
+survival.hud.register_effect("survival:low_health_shake", { rows = { "heart" }, order = 10, active = function(S) return S.hp <= 4 end,
+    offset = function(i, row) return 0, (math.random() - 0.5) * row.size * 0.25 end })
+survival.hud.register_effect("survival:hunger_shake", { rows = { "hunger" }, order = 10, active = function(S) return S.saturation <= 0 and S.food <= 6 end,
+    offset = function(i, row) if math.random() < 0.3 then return 0, (math.random() - 0.5) * row.size * 0.25 end return 0, 0 end })
+survival.hud.register_effect("survival:regeneration_wave", { rows = { "heart" }, order = 20, active = function() return effect_on("regeneration") end,
+    offset = function(i, row, t)
+        local at = math.floor(t * 10) % (row.count + 5) + 1       -- one heart after the other hops up, and the wave runs past the end
+        return 0, (i == at) and -row.size * 0.3 or 0
+    end })
+survival.hud.register_effect("survival:poisoned_hearts", { rows = { "heart" }, order = 30, active = function() return effect_on("poison") end,
+    icons = { full = "heart_poison_full.png", half = "heart_poison_half.png" } })
+survival.hud.register_effect("survival:withered_hearts", { rows = { "heart" }, order = 31, active = function() return effect_on("wither") end,
+    icons = { full = "heart_wither_full.png", half = "heart_wither_half.png" } })
+survival.hud.register_effect("survival:sick_hunger", { rows = { "hunger" }, order = 30, active = function() return effect_on("hunger") end,
+    icons = { full = "hunger_sick_full.png", half = "hunger_sick_half.png" } })
+survival.hud.register_effect("survival:hurt_blink", { rows = { "heart" }, order = 40, active = function() return timers.flash > 0 end,
+    tint = function(i, row, t) local k = 0.6 + 0.4 * math.abs(math.sin(t * 20)); return { 1, k, k, 1 } end })
+
+-- One row of icons. `kind` = "heart", "hunger" or "armor" (pictures from settings.icons); the animations come from the HUD effects above
 local function draw_row(kind, value, max, x, y, size, step, right_to_left, shake)
     local ic = settings.icons
     local full, half, empty = ic[kind .. "_full"], ic[kind .. "_half"], ic[kind .. "_empty"]
     local flip = ic[kind .. "_half_flip"]
     local count = math.ceil(max / 2)
+    local row = { kind = kind, value = value, max = max, count = count, size = size }
+    local fx = active_effects(row)
+    local t = ui.get_time and ui.get_time() or 0
     for i = 1, count do
         local px = right_to_left and (x - i * step) or (x + (i - 1) * step)
         local py = y
-        if shake then py = py + (math.random() - 0.5) * size * 0.25 end
+        if shake then py = py + (math.random() - 0.5) * size * 0.25 end          -- (the old way: still works for callers that pass `shake`)
+        local tint, swap
+        if fx then
+            for _, d in ipairs(fx) do
+                if d.icons then swap = d.icons end
+                if d.offset then local ok, dx, dy = pcall(d.offset, i, row, t); if ok then px = px + (dx or 0); py = py + (dy or 0) end end
+                if d.tint then
+                    local ok, c = pcall(function() if type(d.tint) == "function" then return d.tint(i, row, t) end return d.tint end)
+                    if ok and type(c) == "table" then tint = c end
+                end
+            end
+        end
+        local opts = tint and { tint = tint } or nil
+        local function img(path, flipped)
+            if not path then return end
+            local o = opts
+            if flipped then o = { u0 = 1, v0 = 0, u1 = 0, v1 = 1, tint = tint } end
+            if o then ui.draw_image(path, px, py, size, size, o) else ui.draw_image(path, px, py, size, size) end
+        end
         if empty then ui.draw_image(empty, px, py, size, size) end
         local left = value - (i - 1) * 2
-        if left >= 2 and full then
-            ui.draw_image(full, px, py, size, size)
-        elseif left >= 1 and half then
-            if flip then ui.draw_image(half, px, py, size, size, 1, 0, 0, 1)   -- mirrored
-            else ui.draw_image(half, px, py, size, size) end
+        if left >= 2 and full then img(swap and swap.full or full)
+        elseif left >= 1 and half then img(swap and swap.half or half, flip) end
+        if fx then
+            for _, d in ipairs(fx) do
+                if d.overlay then ui.draw_image(d.overlay, px, py, size, size, { alpha = d.overlay_alpha or 1 }) end
+            end
         end
     end
 end
 
 local hud_note = nil
-local previous_hud = render_hud           -- HUD pieces from mods loaded earlier (chained)
+local events = rawget(_G, "events") or require("events")
 local draw_survival_hud
-function render_hud(W, H)
-    if previous_hud then pcall(previous_hud, W, H) end
-    return draw_survival_hud(W, H)
-end
+events.on("render_hud", function(e) draw_survival_hud(e.W, e.H) end)
 draw_survival_hud = function(W, H)
     if not loaded or not survival_on() then
         local why = not loaded and "survival hasn't started yet (no player)" or ("the game mode is " .. tostring(S.mode))
@@ -519,12 +674,13 @@ draw_survival_hud = function(W, H)
     local bx, by, bw = hotbar.get_rect(W, H)
     local size = math.floor(math.max(12, bw / 20))
     local step = size * 0.92
-    local y = by - size - size * 0.35
+    local rise = (survival.xp and not S.dead) and survival.xp.draw(bx, by, bw, size) or 0
+    local y = by - size - size * 0.35 - rise
+    if survival.xp and not S.dead then survival.xp.draw_level(bx + bw / 2, y + size * 0.1, size) end
 
     if not S.dead then
-        draw_row("heart", math.ceil(S.hp), settings.max_hp, bx, y, size, step, false, S.hp <= 4)
-        draw_row("hunger", math.ceil(S.food), settings.max_food, bx + bw, y, size, step, true,
-                 S.saturation <= 0 and S.food <= 6 and math.random() < 0.3)
+        draw_row("heart", math.ceil(S.hp), settings.max_hp, bx, y, size, step, false, false)
+        draw_row("hunger", math.ceil(S.food), settings.max_food, bx + bw, y, size, step, true, false)
         if S.armor > 0 then   -- above the hearts, like Minecraft
             draw_row("armor", math.ceil(S.armor), settings.max_armor, bx, y - size * 1.1, size, step, false, false)
         end
@@ -548,41 +704,40 @@ draw_survival_hud = function(W, H)
 end
 
 -- ---------------------------------------------------------------------------
--- Hooks (each keeps any other mod's version working)
+-- Events (each mod listens on its own: none can replace another's)
 -- ---------------------------------------------------------------------------
-local previous_update = on_update
-function on_update(dt)
-    -- Another mod's on_update failing must not stop survival (the HUD would never appear)
-    if previous_update then
-        local ok, err = pcall(previous_update, dt)
-        if not ok then print("[Survival] another mod's on_update failed: " .. tostring(err)) end
-    end
+events.on("update", function(e)
+    local dt = e.dt
     if engine.is_server and engine.is_server() then return end   -- each player's own game runs this
     tick(dt)
-end
+end)
 
-local previous_click = on_player_click
-function on_player_click(button)
+events.on("player_click", function(e)
+    local button = e.button
     if S.dead then survival.respawn(); return true end
-    if previous_click then return previous_click(button) end
     return false
-end
+end)
 
 -- Digging costs a little hunger, like Minecraft
-local previous_dig = on_dig_block
-function on_dig_block(x, y, z, block, item)
+events.on("dig_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local item = e.item
     exhaust(0.005)
-    if previous_dig then return previous_dig(x, y, z, block, item) end
     return false
-end
+end, { always = true })     -- (digging costs hunger even when another mod gave the drops)
 
 -- /gamemode survival|creative  (/gm s, /gm c)
 chat.register_command("gamemode", "/gamemode survival|creative", "Switch between survival and creative")
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, arg = text:match("^(%S+)%s*(%S*)")
     if cmd ~= "gamemode" and cmd ~= "gm" then
-        if previous_command then return previous_command(text, player, is_operator, reply) end
         return false
     end
     if engine.is_server and engine.is_server() then return false end
@@ -590,13 +745,14 @@ function on_chat_command(text, player, is_operator, reply)
     if server_mode() then return false end
     local say = reply or function(t) chat.send(t, 0.75, 0.85, 1) end
     local modes = { s = "survival", survival = "survival", ["0"] = "survival",
-                    c = "creative", creative = "creative", ["1"] = "creative" }
+                    c = "creative", creative = "creative", ["1"] = "creative",
+                    a = "adventure", adventure = "adventure", ["2"] = "adventure", sp = "spectator", spectator = "spectator", ["3"] = "spectator" }   -- v43
     local mode = modes[arg]
-    if not mode then say("Game mode: " .. tostring(S.mode) .. ". Use /gamemode survival|creative"); return true end
+    if not mode then say("Game mode: " .. tostring(S.mode) .. ". Use /gamemode survival|creative|adventure|spectator"); return true end
     survival.set_mode(mode)
     say("Game mode set to " .. mode)
     return true
-end
+end)
 
 -- The survival inventory (inventory.lua). If inventory.lua is really a copy of this file, it
 -- would load itself forever: stop with a clear message instead.
@@ -606,6 +762,9 @@ if survival.__loading_inventory then
 end
 survival.__loading_inventory = true
 dofile(MOD_PATH .. "/inventory.lua")
+dofile(MOD_PATH .. "/tooltip.lua")
+dofile(MOD_PATH .. "/xp.lua")
+dofile(MOD_PATH .. "/effects_ui.lua")
 survival.__loading_inventory = nil
 
 local function close_inventory()
@@ -617,20 +776,21 @@ end
 survival.on_death(function()
     close_inventory()
     if not keeps_inventory() and survival.inventory then survival.inventory.clear() end
+    if not keeps_inventory() and survival.xp then survival.xp.set_points(0) end      -- (the points are lost with the things)
 end)
 
 -- No picking up items while dead (they stay on the ground for when you're back)
-local previous_can_pick_up = can_pick_up_item
-function can_pick_up_item(item, count, ...)
+events.on("before_pick_up", function(e)
+    local item = e.item
+    local count = e.count
     if S.dead then return false end
-    if previous_can_pick_up then return previous_can_pick_up(item, count, ...) end
     return true
-end
+end)
 
 -- The server's /kill and /clear (GameServer::sendAction): a death with the death screen, and the
 -- whole inventory (not just the hotbar) cleared
-local previous_server_action = on_server_action
-function on_server_action(action, a, b, ...)
+events.on("server_action", function(e)
+    local action, a, b = e.action, e.a, e.b
     if action == "kill" then
         if survival.kill(a ~= "" and a or nil) then return true end
     elseif action == "damage" then          -- a mob hit us (entities.damage_player)
@@ -638,11 +798,10 @@ function on_server_action(action, a, b, ...)
         return true
     elseif action == "clear" then
         for i = 1, hotbar.get_slot_count() do hotbar.set_slot(i, "", 0) end
+        hotbar.set_offhand("")
         if survival.inventory then survival.inventory.clear() end
         return true
     end
-    if previous_server_action then return previous_server_action(action, a, b, ...) end
-    return false
-end
+end)
 
 print("[Survival] Ready")

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- containers.lua - blocks that hold things: chests, furnaces, shelves, a mod's own storage.
 --
 --   local containers = require("containers")
@@ -16,7 +18,8 @@
 --   c:drop_all()                              -- everything on the ground (what breaking a chest does)
 --
 -- Data lives where the world is decided: singleplayer, a hosted game, the dedicated server (engine.get_block_data /
--- set_block_data). On a joined game the functions do nothing and return nil / false. The data is saved with the chunk and goes
+-- set_block_data). On a joined game the functions do nothing and return nil / false: the screen mods ask the server
+-- (see mods/chests/net.lua for how a chest does it). The data is saved with the chunk and goes
 -- when the block is replaced - set_block of another block. To swap a block for a variant AND keep the data (a lit furnace), use
 -- containers.swap(x, y, z, "other_block").
 --
@@ -167,10 +170,12 @@ function H:is_empty(list) return #self:contents(list) == 0 end
 function H:clear() return engine.set_block_data and engine.set_block_data(self.x, self.y, self.z, nil) end
 
 local function drop(data, x, y, z)
-    if not data or not engine.drop_item then return end
+    -- (the game has engine.drop_item; the dedicated server has no player, so it uses the entities library)
+    local put = engine.drop_item or (rawget(_G, "entities") and entities.drop_item)
+    if not data or not put then return end
     for _, l in pairs(data.lists or {}) do
         for _, s in ipairs(l) do
-            if s.item ~= "" and s.count > 0 then engine.drop_item(s.item, s.count, x + 0.5, y + 0.4, z + 0.5) end
+            if s.item ~= "" and s.count > 0 then put(s.item, s.count, x + 0.5, y + 0.4, z + 0.5) end
         end
     end
 end
@@ -181,7 +186,7 @@ function containers.swap(x, y, z, name)
     local d = engine.get_block_data(x, y, z)
     local meta = engine.get_metadata and engine.get_metadata(x, y, z)
     engine.set_block(x, y, z, name)
-    if meta and engine.set_block_meta and meta ~= 0 then engine.set_block_meta(x, y, z, meta) end
+    if meta and engine.set_block_meta and meta ~= 0 then engine.set_block_meta(x, y, z, name, meta) end
     if d then engine.set_block_data(x, y, z, d) end
 end
 

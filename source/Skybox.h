@@ -1,13 +1,72 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
+#include <memory>
 #include <glm/glm.hpp>
 #include <vector>
 #include <string>
 
+// A game's own sky (sky.set_palette / set_nebula / set_vortex): colours for the sky from the horizon up, drifting nebula clouds and
+// a huge swirling vortex, in place of the day/night sky. The fog takes the same colours, so far-off land melts into it.
+struct SkyLook {
+    bool palette = false;
+    glm::vec3 zenith{ 0.10f, 0.04f, 0.25f }, mid{ 0.30f, 0.12f, 0.45f }, horizon{ 0.55f, 0.30f, 0.65f }, below{ 0.10f, 0.06f, 0.20f };
+    float nebula = 0.0f;                       // 0 = none .. 1
+    glm::vec3 nebulaA{ 0.45f, 0.15f, 0.75f }, nebulaB{ 0.10f, 0.55f, 0.65f };
+    float nebulaScale = 1.0f, nebulaSpeed = 1.0f;
+    float vortex = 0.0f;                       // 0 = none .. 1
+    glm::vec3 vortexDir{ 0.0f, 0.6f, -0.8f };  // toward it (normalised)
+    float vortexSize = 0.45f;                  // outer radius, radians
+    glm::vec3 vortexA{ 0.55f, 0.15f, 0.95f }, vortexB{ 0.95f, 0.45f, 1.0f };
+    float vortexSpin = 1.0f;
+};
+inline SkyLook g_SkyLook;
+
+// A picture in the sky (sky.set_layer): a sprite (a moon, a planet, a vortex a mod painted) or a dome (a whole painted sky wrapped
+// round you), drawn over the sky and under the world. Several can be on at once; they draw in `order`.
+struct SkyLayer {
+    std::string id;
+    std::unique_ptr<rhi::Texture2D> tex;       // the picture (made by sky.set_layer)
+    int texW = 0, texH = 0;
+    bool dome = false;
+    glm::vec3 dir{ 0.0f, 0.6f, -0.8f };        // toward the middle of a sprite
+    float size = 0.4f;                         // a sprite's angular width, radians
+    float aspect = 1.0f;                       // width / height
+    float rotation = 0.0f, spin = 0.0f;        // degrees, degrees per second
+    glm::vec3 color{ 1.0f, 1.0f, 1.0f };
+    float strength = 1.0f;
+    int blend = 0;                             // 0 = add light, 1 = normal transparency
+    float pulse = 0.0f, pulseSpeed = 1.0f;     // brightness breathes by this much
+    int frames = 1;                            // a vertical strip of square frames
+    float frameTime = 0.0f;                    // seconds per frame (0 = frame 1 only)
+    int order = 0;
+};
+inline std::vector<SkyLayer> g_SkyLayers;
+// The game's own sky (g_SkyLook) into a shader that includes BLOCKSMITH_SKY_GLSL. `P` is an rhi::Program or rhi::ProgramView.
+template <class P> void setSkyLookUniforms(const P& p) {
+    const SkyLook& k = g_SkyLook;
+    p.setInt("u_SkyPalette", k.palette ? 1 : 0);
+    p.setVec3("u_SkyZenith", k.zenith.r, k.zenith.g, k.zenith.b);
+    p.setVec3("u_SkyMid", k.mid.r, k.mid.g, k.mid.b);
+    p.setVec3("u_SkyHorizon", k.horizon.r, k.horizon.g, k.horizon.b);
+    p.setVec3("u_SkyBelow", k.below.r, k.below.g, k.below.b);
+    p.setFloat("u_Nebula", k.nebula);
+    p.setVec3("u_NebulaA", k.nebulaA.r, k.nebulaA.g, k.nebulaA.b);
+    p.setVec3("u_NebulaB", k.nebulaB.r, k.nebulaB.g, k.nebulaB.b);
+    p.setFloat("u_NebulaScale", k.nebulaScale);
+    p.setFloat("u_NebulaSpeed", k.nebulaSpeed);
+    p.setFloat("u_Vortex", k.vortex);
+    p.setVec3("u_VortexDir", k.vortexDir.x, k.vortexDir.y, k.vortexDir.z);
+    p.setFloat("u_VortexSize", k.vortexSize);
+    p.setVec3("u_VortexA", k.vortexA.r, k.vortexA.g, k.vortexA.b);
+    p.setVec3("u_VortexB", k.vortexB.r, k.vortexB.g, k.vortexB.b);
+    p.setFloat("u_VortexSpin", k.vortexSpin);
+}
+
 class Skybox {
 public:
-    Skybox();
-    ~Skybox();
+    Skybox() = default;
 
     void init();
     void render(const glm::mat4& view, const glm::mat4& projection, float sunPosY);
@@ -15,8 +74,6 @@ public:
     glm::vec3 sunDirection{ 0.0f, 1.0f, 0.0f };
     // The soft glow around the sun: 0 = none (the standard look), 1 = Lighting Low/High
     float sunHalo = 0.0f;
-
-    GLuint cubemapTexture = 0;
 
     // Stars (set from Lua with sky.set_stars): chance per sky cell (0..1) and brightness (0 = off)
     float starDensity = 0.06f;
@@ -38,16 +95,30 @@ public:
     float time = 0.0f;
 
 private:
-    GLuint VAO = 0;
-    GLuint VBO = 0;
-    GLuint shaderProgram = 0;
+    rhi::VertexBuffer m_cube;
+    rhi::Program m_sky, m_layer;
 };
 // GLSL: the sky's colour looking along `d` (normalised) with the sun toward `sunDir`, without
 // stars. Shared by the sky and the world's fog, so far-off land fades into exactly the sky
 // behind it (no hard edge where the loaded world ends).
 #define BLOCKSMITH_SKY_GLSL R"(
+uniform int  u_SkyPalette;            // 1 = the game's own sky colours (sky.set_palette)
+uniform vec3 u_SkyZenith;
+uniform vec3 u_SkyMid;
+uniform vec3 u_SkyHorizon;
+uniform vec3 u_SkyBelow;
+vec3 blocksmithPaletteSky(vec3 d) {
+    float y = d.y;
+    float t = clamp(y, 0.0, 1.0);
+    vec3 c = mix(u_SkyHorizon, u_SkyMid, smoothstep(0.0, 0.40, t));
+    c = mix(c, u_SkyZenith, smoothstep(0.30, 1.0, t));
+    c += u_SkyHorizon * exp(-abs(y) * 7.0) * 0.22;           // a glowing haze band on the horizon
+    if (y < 0.0) c = mix(c, u_SkyBelow, clamp(-y * 3.0, 0.0, 1.0));
+    return c;
+}
 // halo: the soft glow around the sun (0 = none, the standard look; 1 with Lighting Low/High)
 vec3 blocksmithSky(vec3 d, vec3 sunDir, float halo) {
+    if (u_SkyPalette == 1) return blocksmithPaletteSky(d);
     float y = d.y;
     vec3 dayZenith    = vec3(0.32, 0.52, 0.90);
     vec3 dayHorizon   = vec3(0.62, 0.76, 0.94);

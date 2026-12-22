@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // EntityLua: the `entities` table mods use (see docs/MODDING.md, "Mobs and other entities").
 // The same code runs in the game and on the dedicated server; EntityLuaHost tells it about the
@@ -135,6 +137,25 @@ function M:is_in_water() local _, w = E._flags(self.id) return w end
 function M:set_animation(name, speed, loop) E._anim(self.id, name or "", speed or 1, loop ~= false) end
 function M:get_animation() return E._get_anim(self.id) end
 function M:set_nametag(text) E._nametag(self.id, text or "") end
+-- Per-instance look: a size factor on the model (0.5 = a baby; the hitbox stays the type's), and a tilt in degrees
+-- set_scale(f, true) scales the hitbox too (a baby is smaller to hit and fits through gaps); set_scale(f) only the model
+function M:set_scale(f, hitbox) E._look(self.id, f or 1, nil, nil); if hitbox ~= nil then E._hit_scale(self.id, hitbox and (f or 1) or 1) end end
+function M:set_hitbox_scale(f) E._hit_scale(self.id, f or 1) end
+function M:get_hitbox_scale() return E._get_hit_scale(self.id) end
+-- A model / texture just for this one (file names like the type's own; nil keeps what it has, "" goes back to the type's)
+function M:set_model(model, texture) E._set_look_files(self.id, model, texture) end
+function M:get_model() return E._get_look_files(self.id) end
+-- Attach to another entity (it then rides along; offset x = forwards, y = up, z = right, turned with the parent). detach() frees it.
+function M:attach_to(parent, x, y, z, follow_yaw)
+    local pid = type(parent) == "table" and parent.id or parent
+    return E._attach(self.id, pid, x or 0, y or 0, z or 0, follow_yaw ~= false)
+end
+function M:detach() E._detach(self.id) end
+function M:get_attached() local p, x, y, z = E._get_attached(self.id) if p == 0 then return nil end return p, x, y, z end
+function M:get_children() return E._children(self.id) end
+function M:set_rotation(pitch, roll) E._look(self.id, nil, pitch or 0, roll or 0) end
+function M:get_scale() local s = E._get_look(self.id) return s end
+function M:get_rotation() local _, p, r = E._get_look(self.id) return p, r end
 
 -- Health
 function M:get_health() return E._health(self.id) end
@@ -180,6 +201,11 @@ end
 function E.get_players() return E._players() end
 function E.line_of_sight(x1, y1, z1, x2, y2, z2) return E._line_of_sight(x1, y1, z1, x2, y2, z2) end
 -- A walkable route for a kind of entity: { {x=,y=,z=}, ... } and whether it reaches the end
+-- Moves a free box through the blocks (the physics library uses it): feet position, width, height, the move, and the
+-- ledge height it climbs. Returns the new position and what stopped it.
+function E.move_box(dimension, x, y, z, width, height, dx, dy, dz, step)
+    return E._move_box(dimension, x, y, z, width, height, dx, dy, dz, step or 0)
+end
 function E.find_path(name, x1, y1, z1, x2, y2, z2) return E._find_path(name, x1, y1, z1, x2, y2, z2) end
 function E.damage_player(name, amount, reason) E._damage_player(name, amount or 1, reason or "") end
 function E.drop_item(item, count, x, y, z) return E._drop_item(item, count or 1, x, y, z) end
@@ -248,6 +274,7 @@ public:
             if (!id) return sol::make_object(L, sol::lua_nil);
             self->activate(id, data);
             if (!mgr->get(id)) return sol::make_object(L, sol::lua_nil);   // on_spawn removed it
+            self->fireHook("on_entity_spawned", id, name, x, y, z, std::string("spawn"));
             return sol::make_object(L, id);
         };
         E["_remove"] = [mgr](uint32_t id) { mgr->remove(id); };
@@ -313,6 +340,17 @@ public:
             if (!self->m_host.world) return true;
             return EntityManager::lineOfSight(*self->m_host.world, glm::vec3(x1, y1, z1), glm::vec3(x2, y2, z2));
         };
+        // _move_box(dimension, x,y,z, width,height, dx,dy,dz, step) -> x,y,z, hit_x,hit_y,hit_z, on_ground, submerged, unloaded
+        E["_move_box"] = [self](sol::object dimv, float x, float y, float z, float w, float h, float dx, float dy, float dz, float step) {
+            const World* world = self->m_host.world;
+            if (dimv.is<std::string>() && self->m_host.worldFor) {
+                const std::string d = dimv.as<std::string>();
+                if (!d.empty() && d != "overworld") world = self->m_host.worldFor(d);
+            }
+            if (!world) return std::make_tuple(x, y, z, false, false, false, false, 0.0f, true);
+            const auto r = EntityManager::moveBox(*world, glm::vec3(x, y, z), w, h, glm::vec3(dx, dy, dz), std::clamp(std::isfinite(step) ? step : 0.0f, 0.0f, 1.5f));
+            return std::make_tuple(r.pos.x, r.pos.y, r.pos.z, r.hit[0], r.hit[1], r.hit[2], r.onGround, r.submerged, r.unloaded);
+        };
         E["_find_path"] = [self, mgr](const std::string& name, float x1, float y1, float z1, float x2, float y2, float z2) {
             sol::state_view L(*self->m_lua);
             sol::table out = L.create_table();
@@ -343,6 +381,61 @@ public:
             e->nametag = text.substr(0, 64);
             e->touch();
         };
+        E["_look"] = [mgr](uint32_t id, sol::optional<float> scale, sol::optional<float> pitch, sol::optional<float> roll) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            const float s = scale ? std::clamp(std::isfinite(*scale) ? *scale : 1.0f, 0.05f, 20.0f) : e->scale;
+            const float p = pitch ? (std::isfinite(*pitch) ? std::fmod(*pitch, 360.0f) : 0.0f) : e->pitch;
+            const float r = roll ? (std::isfinite(*roll) ? std::fmod(*roll, 360.0f) : 0.0f) : e->roll;
+            if (s == e->scale && p == e->pitch && r == e->roll) return;
+            e->scale = s; e->pitch = p; e->roll = r;
+            e->touch();
+        };
+        // hitbox scale: 1 = the type's box; self:set_scale(f, true) scales it with the model
+        E["_hit_scale"] = [mgr](uint32_t id, float f) {
+            Entity* e = mgr->get(id);
+            if (!e || !std::isfinite(f)) return;
+            f = std::clamp(f, 0.05f, 20.0f);
+            if (f == e->hitScale) return;
+            e->hitScale = f;
+            e->touch();
+        };
+        E["_get_hit_scale"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->hitScale : 1.0f; };
+        // per-instance model / texture ("" = the type's own)
+        E["_set_look_files"] = [mgr](uint32_t id, sol::optional<std::string> model, sol::optional<std::string> texture) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            bool changed = false;
+            auto clean = [](std::string v) { if (v.size() > 200) v.resize(200); return v; };
+            if (model && e->model != *model) { e->model = clean(*model); changed = true; }
+            if (texture && e->texture != *texture) { e->texture = clean(*texture); changed = true; }
+            if (changed) e->touch();
+        };
+        E["_get_look_files"] = [mgr](uint32_t id) {
+            const Entity* e = mgr->get(id);
+            return e ? std::make_tuple(e->model, e->texture) : std::make_tuple(std::string(), std::string());
+        };
+        // attachment: the child follows its parent at an offset (x forwards, y up, z to the right of the parent's facing)
+        E["_attach"] = [mgr](uint32_t child, uint32_t parent, float x, float y, float z, sol::optional<bool> followYaw) {
+            return mgr->attach(child, parent, glm::vec3(x, y, z), followYaw.value_or(true));
+        };
+        E["_detach"] = [mgr](uint32_t child) { mgr->detach(child); };
+        E["_get_attached"] = [mgr](uint32_t id) {
+            const Entity* e = mgr->get(id);
+            return e && e->attachedTo ? std::make_tuple(e->attachedTo, e->attachOffset.x, e->attachOffset.y, e->attachOffset.z)
+                                      : std::make_tuple(uint32_t(0), 0.0f, 0.0f, 0.0f);
+        };
+        E["_children"] = [mgr](uint32_t parent, sol::this_state ts) {
+            sol::state_view lv(ts);
+            sol::table out = lv.create_table();
+            int n = 0;
+            for (const auto& [id, e] : mgr->all()) if (!e.removed && e.attachedTo == parent) out[++n] = id;
+            return out;
+        };
+        E["_get_look"] = [mgr](uint32_t id) {
+            const Entity* e = mgr->get(id);
+            return e ? std::make_tuple(e->scale, e->pitch, e->roll) : std::make_tuple(1.0f, 0.0f, 0.0f);
+        };
         E["_health"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->health : 0.0f; };
         E["_max_health"] = [mgr](uint32_t id) {
             const Entity* e = mgr->get(id);
@@ -361,7 +454,16 @@ public:
             if (!e || !std::isfinite(amount)) return;
             glm::vec3 from;
             const bool hasFrom = attacker && self->playerPos(*attacker, from);
-            if (mgr->damage(*e, amount, hasFrom ? &from : nullptr)) self->kill(id, attacker.value_or(""));
+            const std::string type = e->type;
+            const bool died = mgr->damage(*e, amount, hasFrom ? &from : nullptr);
+            self->fireHook("on_entity_hurt", id, type, amount, attacker.value_or(std::string()));
+            if (died) self->kill(id, attacker.value_or(""));
+        };
+        // entities._item(id) -> item name, count of a dropped item (nil for anything else)
+        E["_item"] = [mgr](uint32_t id, sol::this_state ts) -> sol::object {
+            const Entity* e = mgr->get(id);
+            if (!e || e->type != EntityManager::kItemType) return sol::make_object(ts, sol::lua_nil);
+            return sol::make_object(ts, sol::as_returns(std::vector<sol::object>{ sol::make_object(ts, e->item), sol::make_object(ts, e->itemCount) }));
         };
         E["_in_radius"] = [mgr](float x, float y, float z, float r, const std::string& name) {
             std::vector<uint32_t> out;
@@ -524,6 +626,7 @@ private:
                                            m_host.spawningEnabled ? m_host.spawningEnabled() : true,
                                            m_host.skyVisible)) {
             activate(id, sol::lua_nil);
+            announceSpawn(id, "natural");
         }
         forgetRemoved();
     }
@@ -557,13 +660,26 @@ public:
         }, player, item, damage);
         e = mgr.get(id);
         if (handled || !e) return;
-        if (mgr.damage(*e, damage, &from)) kill(id, player);
+        const std::string type = e->type;
+        const bool died = mgr.damage(*e, damage, &from);
+        fireHook("on_entity_hurt", id, type, damage, player);
+        if (died) kill(id, player);
     }
 
     // A player right-clicked it
     void rightClick(uint32_t id, const std::string& player, const std::string& item) {
         if (!authority() || !m_host.manager->get(id)) return;
         callDef(id, "on_right_click", [](sol::protected_function_result&) {}, player, item);
+    }
+
+    // The event bus (lualib/events.lua) listens through plain global functions; call one if somebody defined it.
+    template <typename... Args>
+    void fireHook(const char* name, Args&&... args) {
+        sol::protected_function f = (*m_lua)[name];
+        if (!f.valid()) return;
+        luasandbox::TimeLimit limit(m_host.timeLimit, name);
+        auto r = f(std::forward<Args>(args)...);
+        if (!r.valid()) { sol::error err = r; report(name, err.what()); }
     }
 
     // Dies: on_death(self, killer) (return true to keep it alive after all), its drops fall
@@ -581,7 +697,27 @@ public:
         // drops = { {"beef", 1, 3}, {"leather", 0, 2}, ... }  (item, fewest, most)
         sol::object defObj = (*m_lua)["entities"]["_defs"][e->type];
         const glm::vec3 at = e->pos + glm::vec3(0.0f, 0.3f, 0.0f);
-        if (defObj.is<sol::table>()) {
+        bool lootDone = false;
+        {   // loot tables (lualib/loot.lua): loot._entity_drops(type, id, killer) -> { {item, count}, ... } or nil
+            sol::object lt = (*m_lua)["loot"];
+            if (lt.is<sol::table>()) {
+                sol::protected_function lf = lt.as<sol::table>()["_entity_drops"];
+                if (lf.valid()) {
+                    auto r = lf(e->type, id, killer);
+                    if (r.valid() && r.get_type() == sol::type::table) {
+                        sol::table list = r.get<sol::table>();
+                        for (size_t i = 1; i <= list.size(); ++i) {
+                            sol::table s = list[i];
+                            const std::string it = s.get_or(1, std::string());
+                            const int n = s.get_or(2, 1);
+                            if (!it.empty() && n > 0) drop(it, n, at);
+                        }
+                        lootDone = true;
+                    } else if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] loot: " << err.what() << std::endl; }
+                }
+            }
+        }
+        if (!lootDone && defObj.is<sol::table>()) {
             sol::object dropsObj = defObj.as<sol::table>()["drops"];
             if (dropsObj.is<sol::table>()) {
                 for (const auto& kv : dropsObj.as<sol::table>()) {
@@ -594,7 +730,13 @@ public:
                 }
             }
         }
-        mgr.remove(id);
+        {
+            const std::string type = e->type;
+            const glm::vec3 where = e->pos;
+            mgr.remove(id);
+            fireHook("on_entity_died", id, type, killer, where.x, where.y, where.z);
+            return;
+        }
     }
 
     // A dropped item, popping out in a random direction
@@ -615,7 +757,13 @@ public:
             if (!e) continue;
             sol::state_view L(*m_lua);
             activate(id, e->saved.empty() ? sol::object(sol::lua_nil) : sol::make_object(L, e->saved));
+            announceSpawn(id, "loaded");
         }
+    }
+    // event entity_spawned for a mob the world made on its own ("natural") or brought back from a save ("loaded"); entities.spawn says "spawn"
+    void announceSpawn(uint32_t id, const char* reason) {
+        const Entity* e = m_host.manager->get(id);
+        if (e) fireHook("on_entity_spawned", id, e->type, e->pos.x, e->pos.y, e->pos.z, std::string(reason));
     }
 
     // Saving: on_save(self) -> text kept with the world

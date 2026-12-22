@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- snow: Minecraft's snow, built on the engine's "layers" block pattern and lualib/layers.lua.
 --
 --   snow            1-8 layers, each 1/8 of a block. Walk through one, climb a block-high pile. Click the top of a
@@ -145,9 +146,8 @@ local function surface(x, z, y0)
 end
 
 local timer = 0
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
+events.on("update", function(e)
+    local dt = e.dt
     if not S.snowfall or not engine.is_authority() then return end
     timer = timer + dt
     if timer < 1 then return end
@@ -172,30 +172,26 @@ function on_update(dt)
             end
         end
     end
-end
+end)
 
 -- --- hooks: breaking returns every layer ---
 
-local previous_edit = can_edit_block
-function can_edit_block(...)
-    layers.can_edit_block(...)
-    if previous_edit then return previous_edit(...) end
-end
-local previous_broken = on_block_broken
-function on_block_broken(...)
-    layers.on_block_broken(...)
-    if previous_broken then return previous_broken(...) end
-end
+events.on("before_block_edit", function(e)
+    layers.can_edit_block(e.player, e.x, e.y, e.z, e.old_block, e.new_block, e.old_meta, e.new_meta)
+end)
+events.on("block_broken", function(e)
+    layers.on_block_broken(e.x, e.y, e.z, e.block, e.meta, e.player)
+end)
 
 -- --- crafting ---
 
 if survival and survival.register_craft then
-    survival.register_craft({ output = "snow_block", recipe = { { "snowball", "snowball" }, { "snowball", "snowball" } } })
-    survival.register_craft({ output = "snowball", count = 4, type = "shapeless", recipe = { "snow_block" } })
-    survival.register_craft({ output = "snow", count = 6, recipe = { { "snow_block", "snow_block", "snow_block" } } })
-    survival.register_craft({ output = "packed_ice", type = "shapeless",
+    survival.register_craft({ id = "snow:snow_block", output = "snow_block", recipe = { { "snowball", "snowball" }, { "snowball", "snowball" } } })
+    survival.register_craft({ id = "snow:snowball_from_block", output = "snowball", count = 4, type = "shapeless", recipe = { "snow_block" } })
+    survival.register_craft({ id = "snow:snow_layers", output = "snow", count = 6, recipe = { { "snow_block", "snow_block", "snow_block" } } })
+    survival.register_craft({ id = "snow:packed_ice", output = "packed_ice", type = "shapeless",
         recipe = { "ice", "ice", "ice", "ice", "ice", "ice", "ice", "ice", "ice" } })
-    survival.register_craft({ output = "blue_ice", type = "shapeless",
+    survival.register_craft({ id = "snow:blue_ice", output = "blue_ice", type = "shapeless",
         recipe = { "packed_ice", "packed_ice", "packed_ice", "packed_ice", "packed_ice",
                    "packed_ice", "packed_ice", "packed_ice", "packed_ice" } })
 end

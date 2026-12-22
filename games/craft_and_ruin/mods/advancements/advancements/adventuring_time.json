@@ -97,6 +97,12 @@
         "biome": "basalt_hills"
       }
     },
+    "sulfur_flats": {
+      "trigger": "location",
+      "conditions": {
+        "biome": "sulfur_flats"
+      }
+    },
     "beach": {
       "trigger": "location",
       "conditions": {

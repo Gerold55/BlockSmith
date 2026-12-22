@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // BlockSmithServer - the BlockSmith engine's dedicated (headless) multiplayer server, for any game made with it.
 //
 // No window, no graphics card: it loads a game's mods, opens a world, and runs it at a
@@ -43,6 +45,7 @@
 #include "LuaSandbox.h"
 #include "ServerLuaApi.h"
 #include "EntityLua.h"
+#include "BlockDataLua.h"
 #include "BlockModifiers.h"
 #include "Light.h"
 #include "RemoteLua.h"
@@ -1203,12 +1206,22 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
     );
 
     auto engine = lua.create_named_table("engine");
+    // engine.clock(): seconds since start, monotonic. Mods have no `os`, so this is their stopwatch (same call as in the game).
+    engine["clock"] = []() {
+        static const auto t0 = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
     if (worker) {
         engine["register_block"] = [](sol::variadic_args) {};   // already registered by the main thread
+        engine["register_item"] = [](sol::variadic_args) {};
     } else {
-        engine["register_block"] = [](const std::string& name, float r, float g, float b, sol::object tex,
-                                      sol::object overlay, sol::optional<sol::table> props) {
-            registerBlockDefinition(name, r, g, b, tex, overlay, props, [](const std::string&) { return -1; });
+        engine["register_block"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, false);
+            registerBlockDefinition(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props, [](const std::string&) { return -1; });
+        };
+        engine["register_item"] = [](sol::variadic_args va) {
+            RegisterCall c = parseRegisterArgs(va, true);
+            registerBlockDefinition(c.name, c.r, c.g, c.b, c.tex, c.overlay, c.props, [](const std::string&) { return -1; });
         };
     }
     engine["get_block_id"] = [](const std::string& name) { return BlockRegistry::getInstance().getBlockId(name); };
@@ -1226,13 +1239,13 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
                                           static_cast<uint8_t>(meta & 0xFF));
         };
         engine["is_opaque"] = [&ctx](int x, int y, int z) {      // (see the game's engine.is_opaque)
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             if (id == 0 || FluidRegistry::get().forBlock(id)) return false;
             const auto& b = BlockRegistry::getInstance().getBlock(id);
             return b.isWalkable && !b.isTransparent && !b.isCutout;
         };
         engine["is_replaceable"] = [&ctx](int x, int y, int z) {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             if (id == 0) return true;
             const auto& prop = BlockRegistry::getInstance().getBlock(id);
             return FluidRegistry::get().forBlock(id) != nullptr || prop.pattern == "plantlike";
@@ -1241,7 +1254,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
             ctx.here()->setBlockAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name));
         };
         engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
+            const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
             return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name;
         };
     }
@@ -1259,6 +1272,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
         };
         ctx.api.addFunctions(engine);             // players: get_online_players, kick_player...
         // block text (signs): get / set where the world runs; the server has no player of its own
+        blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h: chests' slots live here
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
     } else {
@@ -1549,6 +1563,7 @@ int main(int argc, char** argv) {
 
     const fs::path worldDir = findFolder("saves") / safeName(config.world);
     dimWorlds.worldDir = worldDir.string();   // (dimensions/<name>/ inside it)
+    chunktickets::Registry::get().setFile((worldDir / "chunk_tickets.txt").string());   // v66: chunks mods keep loaded
     fs::create_directories(worldDir / "chunks", ec);
     WorldMeta meta = readWorldMeta(worldDir / "world.dat");
     if (meta.exists && !meta.game.empty() && meta.game != config.game) {
@@ -1622,7 +1637,7 @@ int main(int argc, char** argv) {
             return { std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l)))), light::sky(l) >= 15 };
         }
         for (int yy = y + 1; yy < CHUNK_HEIGHT; ++yy) {
-            const uint8_t id = world.getBlockAt(glm::ivec3(x, yy, z));
+            const BlockId id = world.getBlockAt(glm::ivec3(x, yy, z));
             const auto& bp = BlockRegistry::getInstance().getBlock(id);
             if (id != 0 && !bp.isTransparent && !bp.isCutout && bp.isWalkable) return { 0, false };   // (leaves, glass, plants let light through)
         }
@@ -1739,6 +1754,8 @@ int main(int argc, char** argv) {
     for (const auto& file : findModFiles(config.game, config.disabledMods)) {
         lua["g_CurrentModPath"] = file.parent_path().string();
         try {
+            const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+            luasandbox::TimeLimit limit(60.0, limitName.c_str());   // (a loop that never ends is stopped; the server goes on)
             lua.script_file(file.string());
         } catch (const std::exception& e) {
             ++failed;
@@ -1770,7 +1787,11 @@ int main(int argc, char** argv) {
         // here, where only world generation works, they'd be noise - kept quiet
         for (const auto& file : modFiles) {
             (*workerLua)["g_CurrentModPath"] = file.parent_path().string();
-            try { workerLua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
+            try {
+                const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
+                luasandbox::TimeLimit limit(60.0, limitName.c_str());
+                workerLua->safe_script_file(file.string(), sol::script_pass_on_error);
+            } catch (const std::exception&) {}
         }
         basic_mapgen::installSimpleMapgen(*workerLua, false);
         diag::installLuaTraceback(workerLua->lua_state());   // from now on (generating chunks): with the Lua stack
@@ -1833,6 +1854,7 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
+    ctx.api.publishPhysicsParams = [&](const std::string& v) { if (ctx.server) ctx.server->setShared("engine:player_physics", v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
         return server.setPlayerDimension(name, d, pos);
     };
@@ -1896,14 +1918,14 @@ int main(int argc, char** argv) {
     // A player broke or placed a block: on_block_broken(x, y, z, block, meta, player) /
     // on_block_placed(x, y, z, block, player) - the same hooks as in singleplayer, so mods like
     // leaf decay work on servers (the server is the one that decides)
-    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId) {
+    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId) {
         if (FluidRegistry::get().forBlock(oldId) || FluidRegistry::get().forBlock(newId)) return;
         ctx.api.edited(name, pos, oldId, newId);
     };
     // Spawn protection (server.conf spawn_protection), then mods: can_edit_block may refuse an
     // edit. As in Minecraft it only applies once there are operators, and operators may build.
-    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                         uint8_t newId, uint8_t newMeta) -> std::string {
+    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+                         BlockId newId, uint8_t newMeta) -> std::string {
         const int r = config.spawnProtection;
         if (r > 0 && !ops.entries.empty() && !ops.has(name) &&
             std::abs(pos.x - config.spawnX) <= r && std::abs(pos.z - config.spawnZ) <= r) {
@@ -2995,7 +3017,7 @@ int main(int argc, char** argv) {
             static std::vector<std::string> items;
             if (items.empty()) {
                 for (int id = 1; id < 256; ++id) {
-                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<uint8_t>(id)).name;
+                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<BlockId>(id)).name;
                     if (!n.empty() && n != "air") items.push_back(n);
                 }
             }

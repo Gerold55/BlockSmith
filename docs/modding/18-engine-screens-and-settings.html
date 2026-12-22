@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>18. Engine screens and settings - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html" class="active" aria-current="page"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="18-engine-screens-and-settings">18. Engine screens and settings<a class="hash" href="#18-engine-screens-and-settings" aria-label="Link to this section">#</a></h2>
+<h3 id="creative-inventory-tabs-for-your-mod">Creative inventory: tabs for your mod<a class="hash" href="#creative-inventory-tabs-for-your-mod" aria-label="Link to this section">#</a></h3>
+<p><a id="fn-creative-register_tab"></a>A mod can give its blocks and items <strong>a tab of their own</strong> in the creative inventory's sidebar. Mods' tabs go under the built-in ones (All Items, Tools, Blocks...), below a line. One line in your mod's <code>init.lua</code> is enough:</p>
+<pre><code class="language-lua">creative.register_tab{ name = &quot;Gems&quot;, icon = &quot;ruby&quot; }    -- every block and item THIS mod registers
+</code></pre>
+<p>The engine remembers which mod registered each block (<code>ui.get_block_info(name).mod</code>), so the tab knows what's yours. Other ways to choose what's in it:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td><strong>required</strong>: the tab's label</td>
+</tr>
+<tr>
+<td><code>icon</code></td>
+<td>an item or block shown on the tab (default: its first item)</td>
+</tr>
+<tr>
+<td><code>mod = &quot;farming&quot;</code> or <code>{ &quot;farming&quot;, &quot;farming_plus&quot; }</code></td>
+<td>everything those mods register (to group several mods, or for a mod that only adds things to another's tab)</td>
+</tr>
+<tr>
+<td><code>items = { &quot;ruby&quot;, &quot;ruby_block&quot;, &quot;ruby_sword&quot; }</code></td>
+<td>exactly these, in this order</td>
+</tr>
+<tr>
+<td><code>filter = function(name, info) ... end</code></td>
+<td>your own test (<code>info</code> is <code>ui.get_block_info(name)</code>)</td>
+</tr>
+<tr>
+<td><code>exclusive</code></td>
+<td><code>true</code> (default): its items are only in this tab, not also in Blocks, Tools... <code>false</code>: in both. Either way they're in All Items and in search results.</td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>a name for the tab; register again with the same <code>id</code> to replace it</td>
+</tr>
+<tr>
+<td><code>draw = function(f, state) ... end</code></td>
+<td>instead of an item grid, a <strong>whole page of your own</strong>, drawn with <a href="14-ui-menus-and-screens.html#145-ui_kit-forms-the-easy-way"><code>ui_kit</code></a> in the items area: buttons, sliders, lists, item slots, drag and drop. <code>width</code>, <code>height</code> (units) fit your layout to the space; leave them out and <code>f.w_units</code>, <code>f.h_units</code> tell you how much room there is.</td>
+</tr>
+</tbody>
+</table></div>
+<p>On a page of your own:</p>
+<ul>
+<li><a id="fn-creative-hold"></a><code>creative.hold(name [, count])</code> puts an item on the player's cursor, exactly as if they'd clicked it in the grid, so they can then click a hotbar slot to put it there. <code>creative.get_held()</code> returns <code>name, count</code> (or <code>nil</code>).</li>
+<li>Text fields work: while one has focus, E and Escape type or leave the field instead of closing the screen.</li>
+<li>The mouse wheel goes to your page; over the sidebar it scrolls the sidebar.</li>
+</ul>
+<p>When there are more tabs than fit, the sidebar scrolls with the mouse wheel.</p>
+<p><a id="fn-creative-register_category"></a><a id="fn-creative-set_category"></a>Smaller changes: <code>creative.register_category{ id, name, icons, filter [, before] }</code> adds a built-in-style category (its items sorted in by the filter), and <code>creative.set_category(item, category_id)</code> moves one item to another category or tab.</p>
+<p>The creative inventory only opens in creative mode, so tabs are a creative-mode thing; in survival, players get items the normal way. A mod whose <code>init.lua</code> may run before the inventory mod's should say so in its <code>mod.conf</code>: <code>optional_depends = inventory</code>.</p>
+<p><strong>A complete example</strong> is the <code>ui_showcase</code> mod (<code>mods/ui_showcase/</code>). It registers two tabs: &quot;UI Showcase&quot;, with its own blocks and items, and &quot;UI Kit&quot;, a page drawn with <code>ui_kit</code>: buttons that open the showcase or put its remote or laptop on your cursor, and items you can rearrange by dragging.</p>
+<p>A mod's page isn't remembered when the creative inventory closes: it opens on All Items next time.</p>
+<h3 id="title-screen-look">Title screen look<a class="hash" href="#title-screen-look" aria-label="Link to this section">#</a></h3>
+<p>A game styles the title screen with files in its <code>menu/</code> folder (<code>games/&lt;game&gt;/menu/</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>File</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>header.png</code></td>
+<td>The title picture, drawn at its own proportions (otherwise the game's title in big gold text)</td>
+</tr>
+<tr>
+<td><code>panorama_0.png</code> … <code>panorama_5.png</code></td>
+<td>Optional: six square pictures taken from one spot, turning slowly behind the title screen. In order: 0 front (north, −Z), 1 right, 2 back, 3 left, 4 up, 5 down. Each is a 90° view, as the game's camera sees it with <code>engine.set_fov(90)</code> in a square window and <code>engine.set_player_look(yaw, pitch)</code> at yaws −90, 0, 90, 180 (pitch 0), then −90 with pitch 89.9 (up) and −90 with pitch −89.9 (down). All six or none. Without them the engine draws its own landscape.</td>
+</tr>
+<tr>
+<td><code>splashes.txt</code></td>
+<td>Optional: short lines, one per line (<code>#</code> starts a comment, 80 characters at most). One is picked at random and pulses in yellow under the title picture (a splash text).</td>
+</tr>
+<tr>
+<td><code>icon.png</code></td>
+<td>The game's icon in the top bar</td>
+</tr>
+<tr>
+<td><code>button.png</code></td>
+<td>The picture for every button (otherwise plain grey boxes)</td>
+</tr>
+<tr>
+<td><code>button_hover.png</code></td>
+<td>Optional: the button under the mouse. Without it, <code>button.png</code> lights up.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Behind it all</strong> is the game's panorama, or, without one, an animated scene the engine draws: a sky, a sun, drifting blocky clouds and three layers of hills with trees scrolling past at different speeds.</p>
+<p><strong>No picture?</strong> The engine looks for the game's <code>menu/button.png</code>, then <code>mods/base/menu/button.png</code> (shared by every game), and otherwise draws its own built-in button. So buttons always look like buttons, even with no texture files at all.</p>
+<p><strong>Every menu uses it:</strong> the pause menu, Settings, Singleplayer, Multiplayer, Mods and Texture Packs draw their buttons with the same picture, so they all match the title screen. Disabled buttons are darker, Delete buttons are tinted red, and the open tab uses the hover look.</p>
+<p><a id="fn-ui-draw_button"></a><a id="fn-ui-get_button_text_color"></a>Your own screens can do the same:</p>
+<pre><code class="language-lua">local state = (not enabled and &quot;disabled&quot;) or (hovered and &quot;hover&quot;) or &quot;normal&quot;   -- or &quot;selected&quot;
+ui.draw_button(x, y, w, h, state, is_delete_button)   -- true if drawn
+local r, g, b = ui.get_button_text_color(hovered)      -- the label colour from game.conf
+ui.draw_text(label, ...)                                -- then draw the label on top
+</code></pre>
+<p>Button pictures are drawn <strong>9-slice</strong>. The corners stay as drawn, the edges stretch one way and the middle stretches both ways, so one picture fits wide and narrow buttons. The picture is scaled to each button's height, so pixel art stays crisp and square. A 100×20 picture with a 3-pixel border is a good start.</p>
+<p>Optional settings in <code>game.conf</code>:</p>
+<pre><code class="language-text">button_border = 3                 # corner size in the picture's pixels (default: a sixth of its height)
+button_text_color = #e0e0e0       # label colour (or 224, 224, 224)
+button_text_hover_color = #ffffa0
+</code></pre>
+<p>Mostly used by the base mod's menus. You'll only need these to replace those menus:</p>
+<ul>
+<li><a id="fn-engine-create_world"></a><a id="fn-engine-delete_world"></a><a id="fn-engine-get_active_world"></a><a id="fn-engine-get_game_info"></a><a id="fn-engine-get_worlds"></a><a id="fn-engine-list_worlds"></a><a id="fn-engine-play_world"></a><a id="fn-engine-save_world"></a><a id="fn-engine-set_active_world"></a><a id="fn-engine-start_game"></a><a id="fn-engine-take_world_error"></a><strong>Worlds:</strong> <code>engine.list_worlds</code>, <code>create_world</code>, <code>play_world</code>, <code>delete_world</code>, <code>save_world</code>, <code>get_game_info</code>, and the older <code>get_worlds</code>, <code>get_active_world</code>, <code>set_active_world</code>, <code>start_game</code>. <code>engine.play_world(name)</code> returns <code>true</code>, or <code>false</code> and why not: the name isn't a world folder in <code>saves/</code>, the selected game isn't installed, or the world was made with another game than the selected one. It doesn't have to be the game that's loaded: playing a world whose game or mods differ from the loaded ones reloads the mods for it first, behind the loading screen. <code>engine.take_world_error()</code> returns why the last world was closed or couldn't be opened (for example, its world generator failed), once, else <code>nil</code>; the world list shows it. Each <code>engine.list_worlds()</code> entry is <code>{ name, seed, game_mode, played, has_thumbnail }</code>, newest first: <code>played</code> reads like &quot;2 hours ago&quot;, and <code>has_thumbnail</code> says the world has a picture. The engine takes that picture (<code>saves/&lt;world&gt;/thumbnail.png</code>, 320x180) from the game view whenever you pause, every five minutes while you play, and a few seconds after a world without one is opened; <code>ui.world_thumbnail(name)</code> returns it for <code>ui.draw_image</code> (or <code>nil</code>), and picks up a newer one by itself.</li>
+<li><a id="fn-engine-get_keybinds"></a><a id="fn-engine-get_video_settings"></a><a id="fn-engine-key_name"></a><a id="fn-engine-reset_keybinds"></a><a id="fn-engine-set_keybind"></a><a id="fn-engine-set_video_setting"></a><strong>Settings:</strong> <code>engine.get_keybinds</code>, <code>set_keybind</code>, <code>reset_keybinds</code>, <code>key_name</code>, <code>get_video_settings</code>, <code>set_video_setting</code></li>
+<li><a id="fn-engine-get_ui_setting"></a><a id="fn-engine-set_ui_setting"></a><strong>Menu preferences:</strong> <code>engine.get_ui_setting(key)</code> (a string, or nil) and <code>engine.set_ui_setting(key, value)</code> (nil removes it) keep a menu's own choices between sessions, in <code>settings.txt</code> as <code>ui_&lt;key&gt;</code>. Keys are <code>a-z</code>, <code>0-9</code> and <code>_</code> (up to 32); values up to 64 printable characters. The Settings screen keeps its <strong>Advanced</strong> switch here (<code>settings_advanced</code>): off, each tab lists only the settings most players use, and a line at the bottom shows how many more there are.
+<ul>
+<li><a id="fn-hooks-handle_settings_mouse"></a><strong>Mouse buttons as controls:</strong> keybinds store a mouse button as <code>1000 + button</code> (1002 = middle, 1003 and up = side buttons). <code>engine.key_name(1002)</code> returns <code>&quot;Middle Mouse&quot;</code>. Movement, jump, sneak, sprint and pick block can use mouse buttons, but not left or right, which dig and place. The engine calls <code>handle_settings_mouse(code)</code> when a mouse button is pressed on the Settings screen. Return true to use the press (the base settings menu binds it to the control waiting for a key).</li>
+</ul>
+</li>
+<li><a id="fn-engine-back_to_title"></a><a id="fn-engine-close_settings"></a><a id="fn-engine-is_in_game"></a><a id="fn-engine-is_paused"></a><a id="fn-engine-open_settings"></a><a id="fn-engine-pause"></a><a id="fn-engine-quit"></a><a id="fn-engine-quit_to_menu"></a><a id="fn-engine-resume"></a><strong>Game flow:</strong> <code>engine.open_settings</code>, <code>close_settings</code>, <code>pause</code>, <code>resume</code>, <code>is_paused</code>, <code>is_in_game</code>, <code>quit_to_menu</code>, <code>back_to_title</code>, <code>quit</code></li>
+<li><a id="fn-engine-get_texture_pack"></a><a id="fn-engine-list_mods"></a><a id="fn-engine-list_texture_packs"></a><a id="fn-engine-open_mods_folder"></a><a id="fn-engine-open_texture_packs_folder"></a><a id="fn-engine-set_mod_enabled"></a><a id="fn-engine-set_texture_pack"></a><strong>Mods and texture packs:</strong> <code>engine.list_mods</code>, <code>set_mod_enabled</code>, <code>open_mods_folder</code>, <code>list_texture_packs</code>, <code>set_texture_pack</code>, <code>get_texture_pack</code>, <code>open_texture_packs_folder</code>. For a <code>mods/</code> folder mod, <code>enabled</code> and <code>set_mod_enabled(id, on)</code> are the selected game's default for its worlds (<a href="l1-how-blocksmith-runs-your-mod.html#which-mods-a-world-runs">which mods a world runs</a>).</li>
+<li><a id="fn-engine-get_world_mods"></a><a id="fn-engine-set_world_mod"></a><strong>A world's mods:</strong> <code>engine.get_world_mods(world)</code> returns <code>{ game, mods = { { id, title, description, source, required, enabled, default, choice, loaded }, ... } }</code>. <code>source</code> is <code>&quot;Global&quot;</code> (the <code>mods/</code> folder) or <code>&quot;Game&quot;</code> (always on). <code>default</code> is the game's choice, <code>choice</code> the world's own (<code>true</code>/<code>false</code>, nil to follow the game), <code>enabled</code> what the world runs, and <code>loaded</code> whether it's running right now. <code>engine.set_world_mod(world, id, on)</code> returns <code>true</code>, or <code>false</code> and a reason. Pass <code>on = nil</code> to follow the game again. It takes effect the next time the world is opened, reloading mods then if needed.</li>
+<li><a id="fn-engine-create_server_profile"></a><a id="fn-engine-delete_server_profile"></a><a id="fn-engine-get_server_profile"></a><a id="fn-engine-has_server_build"></a><a id="fn-engine-list_games"></a><a id="fn-engine-list_mods_for_game"></a><a id="fn-engine-list_server_profiles"></a><a id="fn-engine-open_server_profile_folder"></a><a id="fn-engine-save_server_profile"></a><a id="fn-engine-start_server_profile"></a><a id="fn-engine-stop_server_profile"></a><strong>Dedicated servers (My Servers):</strong> <code>engine.list_games</code>, <code>list_server_profiles</code>, <code>get_server_profile</code>, <code>save_server_profile</code>, <code>create_server_profile</code>, <code>delete_server_profile</code>, <code>start_server_profile</code>, <code>stop_server_profile</code>, <code>list_mods_for_game</code>, <code>open_server_profile_folder</code>, <code>has_server_build</code></li>
+<li><a id="fn-menu-get_active_game"></a><a id="fn-menu-get_games"></a><a id="fn-menu-set_active_game"></a><strong>Choosing a game:</strong> <code>menu.get_games</code>, <code>get_active_game</code>, <code>set_active_game</code></li>
+</ul>
+
+<nav class="prevnext"><a class="prev" href="17-multiplayer-and-servers.html"><small>Previous</small>17. Multiplayer and servers</a><a class="next" href="19-tips.html"><small>Next</small>19. Tips</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

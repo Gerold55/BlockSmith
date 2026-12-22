@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Client mods a server provides. Put mods in the dedicated server's clientmods/ folder (the same layout as a
 // player's own clientmods/: one folder per mod, with an init.lua) and every player who joins gets them for that

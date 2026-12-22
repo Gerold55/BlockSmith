@@ -1,4 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Bloom.h"
+#include "rhi/Rhi.h"
 #include <algorithm>
 #include <iostream>
 
@@ -21,6 +24,8 @@ uniform vec2 texel;
 uniform float threshold;
 uniform vec2 fade;        // distance where the glow starts fading, and where it's gone
 uniform vec2 clipZ;       // near, far
+uniform float lumMix;
+uniform float kneePow;
 void main() {
     float near_ = 1.0;
     if (useDepth == 1) {
@@ -34,9 +39,9 @@ void main() {
               texture(src, uv + texel * vec2(-0.5, 0.5)).rgb + texture(src, uv + texel * vec2(0.5, 0.5)).rgb) * 0.25;
     // (brightness between the brightest channel and the luminance: a yellow sand face isn't
     // treated as a lamp)
-    float b = mix(dot(c, vec3(0.2126, 0.7152, 0.0722)), max(c.r, max(c.g, c.b)), 0.5);
+    float b = mix(dot(c, vec3(0.2126, 0.7152, 0.0722)), max(c.r, max(c.g, c.b)), lumMix);
     float knee = clamp((b - threshold) / max(1.0 - threshold, 0.01), 0.0, 1.0);
-    color = vec4(c * knee * knee * near_, 1.0);
+    color = vec4(c * pow(knee, kneePow) * near_, 1.0);
 }
 )";
 // Down one level: the centre and four diagonal taps (dual-filter blur: smooth, no blockiness)
@@ -78,173 +83,116 @@ in vec2 uv;
 out vec4 color;
 uniform sampler2D src;
 uniform float strength;
+uniform vec3 tint;
+uniform float rolloff;
 void main() {
     vec3 g = texture(src, uv).rgb * strength;
-    g *= vec3(1.0, 0.97, 0.92);
-    color = vec4(g / (1.0 + g), 1.0);       // (soft roll-off: very bright glow never clips)
+    g *= tint;
+    color = vec4(mix(g, g / (1.0 + g), rolloff), 1.0);       // (soft roll-off: very bright glow never clips)
 }
 )";
 
-GLuint program(const char* fsSrc) {
-    auto compile = [](GLenum type, const char* src) {
-        GLuint s = glCreateShader(type);
-        glShaderSource(s, 1, &src, nullptr);
-        glCompileShader(s);
-        GLint ok = 0;
-        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-        if (!ok) {
-            char log[1024];
-            glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-            std::cerr << "[Bloom] shader: " << log << std::endl;
-            glDeleteShader(s);
-            return 0u;
-        }
-        return s;
-    };
-    const GLuint vs = compile(GL_VERTEX_SHADER, kVS), fs = compile(GL_FRAGMENT_SHADER, fsSrc);
-    if (!vs || !fs) return 0;
-    GLuint p = glCreateProgram();
-    glAttachShader(p, vs);
-    glAttachShader(p, fs);
-    glLinkProgram(p);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) { glDeleteProgram(p); return 0; }
-    return p;
-}
-
-void makeTex(GLuint& t, int w, int h, GLenum internal) {
-    if (!t) glGenTextures(1, &t);
-    glBindTexture(GL_TEXTURE_2D, t);
-    glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-}
 } // namespace
 
 bool Bloom::init() {
-    if (m_bright) return true;
+    if (m_ready) return true;
     if (m_failed) return false;
-    m_bright = program(kBright);
-    m_down = program(kDown);
-    m_up = program(kUp);
-    m_comp = program(kComp);
-    if (!m_bright || !m_down || !m_up || !m_comp) { m_failed = true; return false; }
-    glGenVertexArrays(1, &m_vao);
-    glGenFramebuffers(kLevels, m_fbo);
+    if (!m_bright.create("Bloom", kVS, kBright) || !m_down.create("Bloom", kVS, kDown) ||
+        !m_up.create("Bloom", kVS, kUp) || !m_comp.create("Bloom", kVS, kComp)) {
+        m_failed = true;
+        return false;
+    }
+    m_ready = true;
     return true;
 }
 
 void Bloom::resize(int w, int h) {
     if (w == m_w && h == m_h) return;
     m_w = w; m_h = h;
-    makeTex(m_scene, w, h, GL_RGBA8);
-    if (!m_depth) glGenTextures(1, &m_depth);
-    glBindTexture(GL_TEXTURE_2D, m_depth);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+    m_scene.allocate(w, h, rhi::Format::RGBA8, rhi::Filter::Linear);
+    m_depth.allocate(w, h, rhi::Format::Depth24, rhi::Filter::Nearest);
     for (int i = 0; i < kLevels; ++i) {
         m_lw[i] = std::max(1, w >> (i + 1));
         m_lh[i] = std::max(1, h >> (i + 1));
-        makeTex(m_level[i], m_lw[i], m_lh[i], GL_RGBA16F);   // (smooth glow: no banding in the faint edges)
-        glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[i]);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_level[i], 0);
+        m_level[i].allocate(m_lw[i], m_lh[i], rhi::Format::RGBA16F, rhi::Filter::Linear);   // (smooth glow: no banding in the faint edges)
+        m_target[i].setColor(m_level[i]);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    rhi::RenderTarget::bindScreen();
 }
 
 void Bloom::apply(int width, int height, float strength, float threshold, float fadeStart, float fadeEnd,
-                  float nearZ, float farZ) {
+                  float nearZ, float farZ, const BloomParams& p) {
     if (width <= 0 || height <= 0 || strength <= 0.0f || !init()) return;
     resize(width, height);
-    GLint prevProg = 0, vp[4];
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
-    glGetIntegerv(GL_VIEWPORT, vp);
-    const GLboolean depthWas = glIsEnabled(GL_DEPTH_TEST), blendWas = glIsEnabled(GL_BLEND), cullWas = glIsEnabled(GL_CULL_FACE);
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_BLEND);
-    glDepthMask(GL_FALSE);
-    glBindVertexArray(m_vao);
-    glActiveTexture(GL_TEXTURE0);
+    const int lv = std::clamp(static_cast<int>(p.levels + 0.5f), 1, kLevels);
+    rhi::StateScope scope;                      // puts program, viewport, depth/blend/cull back at the end
+    rhi::apply(rhi::PassState{});               // no depth test, no depth writes, no culling, no blending
+    m_pass.begin();
 
     // 1. the frame so far
-    glBindTexture(GL_TEXTURE_2D, m_scene);
-    glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    m_scene.bind(0);
+    m_scene.copyFromTarget(width, height);
     // and how far away each pixel is (if this driver can copy the depth buffer; otherwise the
     // glow just isn't faded with distance)
     if (m_depthOk) {
-        while (glGetError() != GL_NO_ERROR) {}
-        glBindTexture(GL_TEXTURE_2D, m_depth);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
-        if (glGetError() != GL_NO_ERROR) {
+        m_depth.bind(0);
+        if (!m_depth.copyFromTarget(width, height)) {
             m_depthOk = false;
             std::cerr << "[Bloom] can't copy the depth buffer here: the glow won't fade with distance" << std::endl;
         }
     }
     // 2. its bright parts, at half size
-    glViewport(0, 0, m_lw[0], m_lh[0]);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[0]);
-    glUseProgram(m_bright);
-    glBindTexture(GL_TEXTURE_2D, m_scene);
-    glUniform1i(glGetUniformLocation(m_bright, "src"), 0);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, m_depth);
-    glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(m_bright, "depth"), 1);
-    glUniform1i(glGetUniformLocation(m_bright, "useDepth"), m_depthOk ? 1 : 0);
-    glUniform2f(glGetUniformLocation(m_bright, "fade"), fadeStart, fadeEnd);
-    glUniform2f(glGetUniformLocation(m_bright, "clipZ"), nearZ, farZ);
-    glUniform2f(glGetUniformLocation(m_bright, "texel"), 1.0f / width, 1.0f / height);
-    glUniform1f(glGetUniformLocation(m_bright, "threshold"), std::clamp(threshold, 0.0f, 0.99f));
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    m_target[0].bind();
+    m_bright.use();
+    m_scene.bind(0);
+    m_bright.setInt("src", 0);
+    m_depth.bind(1);
+    m_scene.bind(0);
+    m_bright.setInt("depth", 1);
+    m_bright.setInt("useDepth", m_depthOk ? 1 : 0);
+    m_bright.setVec2("fade", fadeStart, fadeEnd);
+    m_bright.setVec2("clipZ", nearZ, farZ);
+    m_bright.setVec2("texel", 1.0f / width, 1.0f / height);
+    m_bright.setFloat("lumMix", p.brightnessMix);
+    m_bright.setFloat("kneePow", p.kneePower);
+    m_bright.setFloat("threshold", std::clamp(threshold, 0.0f, 0.99f));
+    m_pass.draw();
     // 3. down the chain: each level a blurred, half-size copy of the one before
-    glUseProgram(m_down);
-    glUniform1i(glGetUniformLocation(m_down, "src"), 0);
-    for (int i = 1; i < kLevels; ++i) {
-        glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[i]);
-        glViewport(0, 0, m_lw[i], m_lh[i]);
-        glBindTexture(GL_TEXTURE_2D, m_level[i - 1]);
-        glUniform2f(glGetUniformLocation(m_down, "texel"), 1.0f / m_lw[i - 1], 1.0f / m_lh[i - 1]);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+    m_down.use();
+    m_down.setInt("src", 0);
+    for (int i = 1; i < lv; ++i) {
+        m_target[i].bind();
+        m_level[i - 1].bind(0);
+        m_down.setVec2("texel", 1.0f / m_lw[i - 1], 1.0f / m_lh[i - 1]);
+        m_pass.draw();
     }
     // 4. back up: each smaller level spread out and added onto the next bigger one, so the
     //    biggest ends up with all of them - the wide halo a little fainter than the core
-    glUseProgram(m_up);
-    glUniform1i(glGetUniformLocation(m_up, "src"), 0);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);
-    for (int i = kLevels - 1; i > 0; --i) {
-        glBindFramebuffer(GL_FRAMEBUFFER, m_fbo[i - 1]);
-        glViewport(0, 0, m_lw[i - 1], m_lh[i - 1]);
-        glBindTexture(GL_TEXTURE_2D, m_level[i]);
-        glUniform2f(glGetUniformLocation(m_up, "texel"), 0.5f / m_lw[i], 0.5f / m_lh[i]);
-        glUniform1f(glGetUniformLocation(m_up, "weight"), 0.8f);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
+    m_up.use();
+    m_up.setInt("src", 0);
+    rhi::PassState add;
+    add.blend = rhi::Blend::Additive;
+    rhi::apply(add);
+    for (int i = lv - 1; i > 0; --i) {
+        m_target[i - 1].bind();
+        m_level[i].bind(0);
+        m_up.setVec2("texel", 0.5f / m_lw[i], 0.5f / m_lh[i]);
+        m_up.setFloat("weight", p.upWeight);
+        m_pass.draw();
     }
     // 5. onto the frame, screen-blended: brightens without washing out
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(vp[0], vp[1], vp[2], vp[3]);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_COLOR);
-    glUseProgram(m_comp);
-    glBindTexture(GL_TEXTURE_2D, m_level[0]);
-    glUniform1i(glGetUniformLocation(m_comp, "src"), 0);
+    rhi::RenderTarget::bindScreen();
+    scope.restoreViewport();
+    rhi::PassState screen;
+    screen.blend = rhi::Blend::Screen;
+    rhi::apply(screen);
+    m_comp.use();
+    m_level[0].bind(0);
+    m_comp.setInt("src", 0);
     // (the chain adds about three levels' worth of light: scaled so the strength setting means
     // about what it did)
-    glUniform1f(glGetUniformLocation(m_comp, "strength"), strength * 0.55f);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-
-    glBindVertexArray(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (!blendWas) glDisable(GL_BLEND);
-    if (depthWas) glEnable(GL_DEPTH_TEST);
-    if (cullWas) glEnable(GL_CULL_FACE);
-    glDepthMask(GL_TRUE);
-    glUseProgram(static_cast<GLuint>(prevProg));
+    m_comp.setFloat("strength", strength * p.compositeScale);
+    m_comp.setVec3("tint", p.tint.r, p.tint.g, p.tint.b);
+    m_comp.setFloat("rolloff", p.rolloff);
+    m_pass.draw();
 }

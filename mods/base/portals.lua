@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- portals.lua: an API for portals between dimensions (Dimensions.h). Part of the base mod.
 -- Nothing about how a portal works is fixed: its frame, which way it faces, where it takes you,
 -- whether it links to a portal at the other end or builds one, how long you stand in it, who may
@@ -25,12 +27,14 @@
 --
 -- Settings (everything is optional except block, from and to):
 --   block           the portal block (your game registers it: transparent, walkable = false).
---                   Its metadata is which way it faces: 0 along x, 1 along z, 2 flat.
+--                   Its metadata is which way it faces: 0 along x, 4 along z, 2 flat (never an odd number: a see-through block with bit 0 set is drawn as waterlogged). Old worlds' 1 still reads as z.
 --   from, to        the two dimensions it links. one_way = true: it only goes from -> to.
 --   frame           a block name, or a list of them: what a lit frame is made of. Without a frame,
 --                   portals only appear where your code puts them (portals.create).
 --   orientations    { "x", "z" } (default: standing, either way), { "y" } (flat on the ground), or any mix
 --   min_size, max_size   the inside, { width, height }: default { 2, 3 } .. { 21, 21 }
+--   keep            blocks that may stand inside the frame (a pedestal in the middle of a pool): they count as open for the shape and the portal leaves them alone
+--   can_light(shape, x, y, z) -> ok, message   a rule for lighting (e.g. open sky needed); false keeps the portal dark
 --   igniters        items that light a frame when used on its inside (or call portals.light)
 --   delay           seconds standing in it before it takes you (0 = at once); creative_delay for
 --                   creative players (default: delay)
@@ -87,6 +91,7 @@ function P.register(name, def)
     assert(type(name) == "string" and name ~= "", "portals.register: a name")
     assert(type(def) == "table" and type(def.block) == "string", "portals.register: block (the portal block's name)")
     assert(type(def.from) == "string" and type(def.to) == "string", "portals.register: from and to (dimensions)")
+    print(string.format("[Portals] register '%s': block=%s %s -> %s", name, tostring(def.block), tostring(def.from), tostring(def.to)))
     def = copy(def)   -- (functions are kept as they are)
     def.name = name
     def.from, def.to = dim_name(def.from), dim_name(def.to)
@@ -105,6 +110,8 @@ function P.register(name, def)
     def.arrive = def.arrive or "find_or_build"
     def.search_radius = def.search_radius or "scaled"
     if def.build == nil then def.build = true end
+    def.keep_set = {}
+    for _, k in ipairs(type(def.keep) == 'table' and def.keep or (def.keep and { def.keep } or {})) do def.keep_set[k] = true end
     def.build_radius = tonumber(def.build_radius) or 16
     if def.mobs == nil then def.mobs = true end
     def.mob_cooldown = tonumber(def.mob_cooldown) or 15
@@ -153,7 +160,7 @@ end
 -- The directions of a portal's inside: u (width), v (height), n (out of it)
 local AXES = {
     x = { u = { 1, 0, 0 }, v = { 0, 1, 0 }, n = { 0, 0, 1 }, meta = 0 },
-    z = { u = { 0, 0, 1 }, v = { 0, 1, 0 }, n = { 1, 0, 0 }, meta = 1 },
+    z = { u = { 0, 0, 1 }, v = { 0, 1, 0 }, n = { 1, 0, 0 }, meta = 4 },
     y = { u = { 1, 0, 0 }, v = { 0, 0, 1 }, n = { 0, 1, 0 }, meta = 2 },
 }
 local function at(s, i, j) -- the cell i along, j up, of a shape
@@ -188,7 +195,9 @@ local function shape_on(def, x, y, z, axis)
     local a = AXES[axis]
     if not a or not def.frames then return nil end
     local u, v = a.u, a.v
-    local function open(n) return n == "air" or n == def.block or n == "fire" end
+    -- (water inside a frame counts as open: a frame built at a shore or in a pond is lit and the water is pushed out
+    -- by the portal; lava and every other block still stop it)
+    local function open(n) return n == "air" or n == def.block or n == "fire" or n == "water" or n == "flowing_water" or def.keep_set[n] == true end
     local function frame(n) return def.frame_set[n] == true end
     local maxw, maxh = def.max_size[1], def.max_size[2]
     if not open(block_at(x, y, z)) then return nil end
@@ -258,19 +267,29 @@ local function fill(def, s, blockname)
     for i = 0, s.w - 1 do
         for j = 0, s.h - 1 do
             local x, y, z = at(s, i, j)
+            if def.keep_set[block_at(x, y, z)] then goto skip end
             if blockname == def.block and engine.set_block_meta then engine.set_block_meta(x, y, z, blockname, meta)
             else engine.set_block(x, y, z, blockname) end
+            ::skip::
         end
     end
+    -- def.on_fill(shape, lit): a hook for decoration around the portal (e.g. beams of light) when it lights up or goes out
+    if def.on_fill then local ok, err = pcall(def.on_fill, s, blockname ~= "air"); if not ok then print("[Portals] on_fill failed: " .. tostring(err)) end end
 end
 
 -- portals.light(x, y, z [, name]) -> true: a frame around x, y, z was lit (where the world runs)
 function P.light(x, y, z, name)
+    if P.debug then print(string.format("[Portals] light request at %s,%s,%s kind=%s authority=%s", tostring(x), tostring(y), tostring(z), tostring(name), tostring(is_authority()))) end
     if not is_authority() then return false end
     local here = dim_name(dimensions.current())
     for kind, def in pairs(P.defs) do
         if (not name or kind == name) and def.frames and (def.from == here or (def.to == here and not def.one_way)) then
-            local s = P.shape_at(kind, x, y, z)
+            local s = P.shape_at(kind, x, y, z) or P.shape_at(kind, x, y - 1, z)      -- (the lens used on the pedestal in the middle: the cell below)
+            if s and def.can_light then
+                local ok, why = def.can_light(s, x, y, z)
+                if ok == false then if why and chat and chat.send then chat.send(why, 1, 0.8, 0.5) end return false end
+            end
+            if P.debug then print("[Portals] light: kind " .. kind .. " shape " .. (s and "FOUND" or "not found") .. " in " .. here) end
             if s then
                 fill(def, s, def.block)
                 remember(here, s)
@@ -463,12 +482,12 @@ end
 
 -- Works out where a trip ends: true, with trip.to / aim set and trip.arrive_x/y/z
 local function plan(def, trip)
-    if not dimensions.exists(trip.to) then return false end
-    if not aim(def, trip) then return false end
+    if not dimensions.exists(trip.to) then trip.fail = "the dimension '" .. tostring(trip.to) .. "' is not registered in this world (is its mod switched on?)"; return false end
+    if not aim(def, trip) then trip.fail = "no place to arrive could be worked out (aim failed)"; return false end
     local mode = def.arrive
     if type(mode) == "function" then
         local x, y, z = mode(trip)
-        if not x then return false end
+        if not x then trip.fail = "the arrive function gave no place"; return false end
         trip.arrive_x, trip.arrive_y, trip.arrive_z = x, y, z
         return true
     end
@@ -506,7 +525,21 @@ local function portal_at(x, y, z)
     for _, def in pairs(P.defs) do
         if def.block == n then
             local meta = engine.get_metadata and engine.get_metadata(x, y, z) or 0
-            return def, (meta == 2 and "y") or (meta == 1 and "z") or "x"
+            return def, (meta == 2 and "y") or ((meta == 4 or meta == 1) and "z") or "x"
+        end
+    end
+    return nil
+end
+
+-- The portal a body is touching: samples the feet, middle and head, and the sides of the body (0.3 each way),
+-- so a thin sheet, a body pressed against the frame, or a position reported at the eyes is still noticed.
+local function portal_touching(x, y, z)
+    local ys = { 0.2, 0.9, 1.5, -0.5 }
+    local offs = { { 0, 0 }, { 0.3, 0 }, { -0.3, 0 }, { 0, 0.3 }, { 0, -0.3 } }
+    for _, dy in ipairs(ys) do
+        for _, o in ipairs(offs) do
+            local d, a = portal_at(x + o[1], y + dy, z + o[2])
+            if d then return d, a end
         end
     end
     return nil
@@ -518,20 +551,28 @@ local standing = {}      -- player -> { time, ready (stepped out since the last 
 function P.travel(player, name)
     local def = P.defs[name]
     local info = engine.get_player_info and engine.get_player_info(player)
-    if not def or not info then return false end
+    if not def or not info then if P.debug then print("[Portals] travel: no such portal kind or player", tostring(name), tostring(player)) end return false end
     local from = dim_name(info.dimension)
     local to = other_side(def, from)
-    if not to then return false end
+    if not to then if P.debug then print("[Portals] travel: " .. name .. " does not connect from " .. tostring(from)) end return false end
     local found = dimensions.run_in(from, function()
-        local d, a = portal_at(info.x, info.y + 0.2, info.z)
-        if not d then d, a = portal_at(info.x, info.y + 1.2, info.z) end
+        local d, a = portal_touching(info.x, info.y, info.z)
         return { d, a }
     end)
     local trip = { name = name, player = player, from = from, to = to, x = info.x, y = info.y, z = info.z,
                    axis = found and found[2] }
-    if def.can_use and def.can_use(player, trip) == false then return false end
-    if not plan(def, trip) then return false end
+    local function fizzle(why)
+        print("[Portals] trip " .. name .. " " .. tostring(from) .. " -> " .. tostring(to) .. " failed: " .. tostring(why))
+        if engine.message_player then engine.message_player(player, "The portal flickers and stays shut (" .. tostring(why) .. ").") end
+        return false
+    end
+    if def.can_use and def.can_use(player, trip) == false then return fizzle("a rule of this portal refused you") end
+    local planned, perr = pcall(plan, def, trip)
+    if not planned then return fizzle("error while preparing the other side: " .. tostring(perr)) end
+    if not perr then return fizzle(trip.fail or "the other side could not be prepared") end
     local ok = engine.set_player_dimension(player, to, trip.arrive_x, trip.arrive_y, trip.arrive_z)
+    if not ok then fizzle("the game refused to move you to " .. tostring(to)) end
+    if P.debug then print(string.format("[Portals] travel %s %s -> %s at %.1f,%.1f,%.1f: %s", name, tostring(from), tostring(to), trip.arrive_x or 0, trip.arrive_y or 0, trip.arrive_z or 0, tostring(ok))) end
     if ok then
         -- (arriving in a portal: it waits until they step out, or for the cooldown)
         standing[player] = { time = 0, ready = false, cooldown = def.cooldown }
@@ -549,13 +590,23 @@ local mob_timer = 0
 
 local prev_update = on_update
 function on_update(dt, ...)
+    -- (diagnostics: once at the first tick, and every 2 s with /portaldebug, which of the conditions below holds)
+    P.diag_t = (P.diag_t or 2) + (tonumber(dt) or 0)
+    if not P.diag_once or (P.debug and P.diag_t >= 2) then
+        P.diag_once, P.diag_t = true, 0
+        local kinds = {}
+        for k in pairs(P.defs) do kinds[#kinds + 1] = k end
+        table.sort(kinds)
+        local n = engine.get_online_players and #(engine.get_online_players() or {}) or -1
+        print(string.format("[Portals] tick: kinds=%d (%s) authority=%s get_online_players=%s players=%d",
+            #kinds, table.concat(kinds, ","), tostring(is_authority()), tostring(engine.get_online_players ~= nil), n))
+    end
     if next(P.defs) and is_authority() and engine.get_online_players then
         dt = tonumber(dt) or 0
         for _, p in ipairs(engine.get_online_players() or {}) do
             local dim = dim_name(p.dimension)
             local found = dimensions.run_in(dim, function()
-                local d = portal_at(p.x, p.y + 0.2, p.z) or portal_at(p.x, p.y + 1.2, p.z)
-                if not d then d = portal_at(p.x, p.y - 0.5, p.z) end   -- (flat ones: standing on it)
+                local d = portal_touching(p.x, p.y, p.z)
                 return d and { d } or nil
             end)
             local def = found and found[1]
@@ -563,8 +614,19 @@ function on_update(dt, ...)
             standing[p.name] = st
             st.cooldown = math.max(0, st.cooldown - dt)
             if def and not other_side(def, dim) then def = nil end
+            if def then st.out = 0 end
+            if P.debug then
+                P.debug_t = (P.debug_t or 0) + dt
+                if P.debug_t >= 0.5 then
+                    P.debug_t = 0
+                    print(string.format("[Portals] %s dim=%s pos=%.2f,%.2f,%.2f portal=%s time=%.2f out=%.2f ready=%s cooldown=%.2f mode=%s",
+                        p.name, tostring(dim), p.x, p.y, p.z, def and def.name or "none", st.time, st.out or 0, tostring(st.ready), st.cooldown, tostring(p.mode)))
+                end
+            end
             if not def then
-                st.time, st.ready = 0, true
+                -- a jump or a hop out of the opening for a moment doesn't undo the wait: the timer only resets after 0.6 s outside
+                st.out = (st.out or 0) + dt
+                if st.out >= 0.6 then st.time, st.ready = 0, true end
             elseif (st.ready or not def.step_out) and st.cooldown <= 0 then
                 st.time = st.time + dt
                 local need = (p.mode == "creative") and def.creative_delay or def.delay
@@ -654,4 +716,16 @@ function on_block_broken(x, y, z, block, ...)
         end
     end
     if prev_broken then return prev_broken(x, y, z, block, ...) end
+end
+
+-- /portaldebug: prints (to the log) where you stand relative to every portal, once every half second, and each trip's outcome.
+-- Use it when a portal "does nothing": the lines say whether the game sees you inside it, how long you have waited, and why a trip failed.
+if chat and chat.register_command and events and events.on then
+    chat.register_command("portaldebug", "/portaldebug", "Logs portal diagnostics (toggle)")
+    events.on("chat_command", function(e)
+        if not e or not e.text or e.text:gsub("^/", ""):match("^(%S+)") ~= "portaldebug" then return end
+        if e.handle then e:handle() end
+        P.debug = not P.debug
+        if e.reply then e.reply("Portal diagnostics " .. (P.debug and "on: see the log" or "off")) end
+    end)
 end

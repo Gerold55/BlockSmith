@@ -1,4 +1,7 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Version.h"   // v59: depends = engine >= 0.1
 // The order mods run in, the same in the game and on the dedicated server:
 //   1. global mods (mods/) before the game's mods (games/<game>/mods/)
 //   2. inside each, alphabetically by folder name (any capitals), not in whatever order the
@@ -37,40 +40,182 @@ inline void sortRoot(std::vector<fs::path>& files, size_t start) {
                      });
 }
 
-// "a, b c" -> { "a", "b", "c" }   (commas or spaces; a trailing '?' means optional, as in some Luanti mods)
-inline std::vector<std::string> splitList(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    auto flush = [&] {
-        while (!cur.empty() && cur.back() == '?') cur.pop_back();
-        if (!cur.empty()) out.push_back(cur);
-        cur.clear();
-    };
-    for (char c : s) {
-        if (c == ',' || std::isspace(static_cast<unsigned char>(c))) flush();
-        else cur += c;
+// One entry of a depends / optional_depends list: a mod name, and (optionally) the versions it needs.
+//   depends = base >= 1.2, farming, doors < 3        (commas separate mods; a version test follows the name)
+//   depends = a b c                                  (Luanti style: spaces separate names when there is no version test)
+struct Dep {
+    std::string name;
+    std::string constraint;   // "" or e.g. ">= 1.2" or ">= 1.2 < 2"
+    bool required = false;
+};
+
+inline std::string trimStr(std::string s) {
+    const auto a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    const auto b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+// "base >= 1.2, a b" -> { {base, ">= 1.2"}, {a}, {b} }.  A trailing '?' on a name is accepted and ignored.
+inline std::vector<Dep> parseDeps(const std::string& s, bool required) {
+    std::vector<Dep> out;
+    std::stringstream parts(s);
+    std::string piece;
+    while (std::getline(parts, piece, ',')) {
+        piece = trimStr(piece);
+        if (piece.empty()) continue;
+        const bool hasTest = piece.find_first_of("<>=") != std::string::npos;
+        if (!hasTest) {                               // plain names, space separated
+            std::stringstream names(piece);
+            std::string n;
+            while (names >> n) {
+                while (!n.empty() && n.back() == '?') n.pop_back();
+                if (!n.empty()) out.push_back({ n, "", required });
+            }
+            continue;
+        }
+        const auto cut = piece.find_first_of(" \t<>=");
+        Dep d;
+        d.name = piece.substr(0, cut);
+        d.constraint = trimStr(piece.substr(cut));
+        d.required = required;
+        while (!d.name.empty() && d.name.back() == '?') d.name.pop_back();
+        if (!d.name.empty()) out.push_back(d);
     }
-    flush();
     return out;
 }
 
-// depends + optional_depends from a mod folder's mod.conf
-inline std::vector<std::string> readDepends(const fs::path& modFolder, std::vector<std::string>* required = nullptr) {
-    std::vector<std::string> all;
+// "a, b c" -> { "a", "b", "c" }   (names only)
+inline std::vector<std::string> splitList(const std::string& s) {
+    std::vector<std::string> out;
+    for (const auto& d : parseDeps(s, false)) out.push_back(d.name);
+    return out;
+}
+
+// Compares dotted versions numerically: 1.10 > 1.9, 1.2 == 1.2.0. Non-numeric parts compare as text.
+inline int compareVersions(const std::string& a, const std::string& b) {
+    auto split = [](const std::string& v) {
+        std::vector<std::string> p;
+        std::stringstream ss(v);
+        std::string x;
+        while (std::getline(ss, x, '.')) p.push_back(x);
+        while (!p.empty() && (p.back() == "0" || p.back().empty())) p.pop_back();
+        return p;
+    };
+    const auto pa = split(a), pb = split(b);
+    for (size_t i = 0; i < std::max(pa.size(), pb.size()); ++i) {
+        const std::string x = i < pa.size() ? pa[i] : "0", y = i < pb.size() ? pb[i] : "0";
+        const bool nx = !x.empty() && std::all_of(x.begin(), x.end(), ::isdigit);
+        const bool ny = !y.empty() && std::all_of(y.begin(), y.end(), ::isdigit);
+        int c;
+        if (nx && ny) { const long long lx = std::stoll(x), ly = std::stoll(y); c = lx < ly ? -1 : (lx > ly ? 1 : 0); }
+        else c = x < y ? -1 : (x > y ? 1 : 0);
+        if (c) return c;
+    }
+    return 0;
+}
+
+// Does `have` meet ">= 1.2 < 2" ?  (every test must hold; an empty constraint always holds)
+inline bool versionSatisfies(const std::string& have, const std::string& constraint) {
+    std::stringstream ss(constraint);
+    std::string tok;
+    std::vector<std::string> toks;
+    while (ss >> tok) toks.push_back(tok);
+    for (size_t i = 0; i < toks.size(); ++i) {
+        std::string op = toks[i], ver;
+        size_t k = 0;
+        while (k < op.size() && (op[k] == '<' || op[k] == '>' || op[k] == '=')) ++k;
+        ver = op.substr(k);
+        op = op.substr(0, k);
+        if (ver.empty() && i + 1 < toks.size()) ver = toks[++i];
+        if (op.empty()) op = "=";
+        if (ver.empty()) continue;
+        const int c = compareVersions(have, ver);
+        const bool ok = (op == ">=" && c >= 0) || (op == "<=" && c <= 0) || (op == ">" && c > 0) ||
+                        (op == "<" && c < 0) || ((op == "=" || op == "==") && c == 0);
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// Every dependency a mod folder's mod.conf lists, with version tests
+inline std::vector<Dep> readDepList(const fs::path& modFolder) {
+    std::vector<Dep> all;
     std::ifstream in(modFolder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
-        std::string key = line.substr(0, eq), value = line.substr(eq + 1);
-        key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char c) { return std::isspace(c); }), key.end());
+        const std::string key = trimStr(line.substr(0, eq));
         if (key != "depends" && key != "optional_depends") continue;
-        for (const auto& d : splitList(value)) {
-            all.push_back(d);
-            if (required && key == "depends") required->push_back(d);
-        }
+        for (const auto& d : parseDeps(line.substr(eq + 1), key == "depends")) all.push_back(d);
     }
     return all;
+}
+
+// depends + optional_depends from a mod folder's mod.conf (names only)
+inline std::vector<std::string> readDepends(const fs::path& modFolder, std::vector<std::string>* required = nullptr) {
+    std::vector<std::string> all;
+    for (const auto& d : readDepList(modFolder)) {
+        all.push_back(d.name);
+        if (required && d.required) required->push_back(d.name);
+    }
+    return all;
+}
+
+// A mod that says `strict_depends = true` in its mod.conf is not run when something it needs (depends = ..., with its version tests, or
+// `engine >= x`) is missing or too old; mods that are strict and need THAT mod go too. Mods without strict_depends load as before.
+inline std::string confValue(const fs::path& folder, const std::string& key) {
+    std::ifstream in(folder / "mod.conf");
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        if (trimStr(line.substr(0, eq)) == key) return trimStr(line.substr(eq + 1));
+    }
+    return "";
+}
+
+// The running engine's version as numbers ("0.1-alpha" -> "0.1"), for `depends = engine >= 0.1`
+inline std::string engineVersionNumber() {
+    std::string v = BLOCKSMITH_VERSION, out;
+    for (char c : v) { if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') out += c; else break; }
+    return out;
+}
+
+inline void dropUnmet(std::vector<fs::path>& files) {
+    for (int round = 0; round < 64; ++round) {
+        std::map<std::string, std::string> have;             // installed mod -> version
+        for (const auto& f : files)
+            if (f.filename() == "init.lua") have.emplace(f.parent_path().filename().string(), confValue(f.parent_path(), "version"));
+        bool changed = false;
+        for (size_t i = 0; i < files.size(); ++i) {
+            if (files[i].filename() != "init.lua") continue;
+            const fs::path folder = files[i].parent_path();
+            const std::string v = lower(confValue(folder, "strict_depends"));
+            if (v != "true" && v != "yes" && v != "1") continue;
+            std::string why;
+            for (const auto& d : readDepList(folder)) {
+                if (!d.required) continue;
+                std::string got;
+                if (d.name == "engine") got = engineVersionNumber();
+                else {
+                    const auto it = have.find(d.name);
+                    if (it == have.end()) { why = "needs '" + d.name + "', which is not installed (or is switched off)"; break; }
+                    got = it->second;
+                }
+                if (d.constraint.empty()) continue;
+                if (got.empty()) { why = "wants " + d.name + " " + d.constraint + ", but " + d.name + " has no version in its mod.conf"; break; }
+                if (!versionSatisfies(got, d.constraint)) { why = "wants " + d.name + " " + d.constraint + ", found " + got; break; }
+            }
+            if (why.empty()) continue;
+            std::cout << "[Mod] " << folder.filename().string() << " is not loaded: it " << why << std::endl;
+            files.erase(files.begin() + static_cast<std::ptrdiff_t>(i));
+            changed = true;
+            break;                                           // (the others may have needed it: look again)
+        }
+        if (!changed) return;
+    }
 }
 
 // Moves each mod's init.lua after the init.lua of the mods it depends on. Mods with no
@@ -94,6 +239,7 @@ inline void applyDepends(std::vector<fs::path>& files) {
     for (size_t i = 0; i < inits.size(); ++i) {
         std::vector<std::string> required;
         for (const auto& d : readDepends(inits[i].parent_path(), &required)) {
+            if (d == "engine") continue;               // (the engine itself: checked with its version)
             const auto it = byName.find(d);
             if (it != byName.end()) {
                 if (it->second != i) {

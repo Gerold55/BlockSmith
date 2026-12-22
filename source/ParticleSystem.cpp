@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "ParticleSystem.h"
 #include "Block.h"
 #include "ChunkMesh.h"
 #include "Light.h"
 #include "Types.h"
 #include "World.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -14,13 +17,13 @@ constexpr float kPieceSize = 0.25f;   // block bits show a quarter-width piece o
 // Particles stop against anything you can't walk through (plants, water and air let them by)
 bool solidAt(const World& world, const glm::vec3& p) {
     const glm::ivec3 c(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)), static_cast<int>(std::floor(p.z)));
-    const uint8_t id = world.getBlockAt(c);
+    const BlockId id = world.getBlockAt(c);
     if (id == 0) return false;
     const BlockProperty& b = BlockRegistry::getInstance().getBlock(id);
     return b.isWalkable && b.pattern != "plantlike";
 }
 
-glm::vec3 blockTint(uint8_t blockId, float texLayer) {
+glm::vec3 blockTint(BlockId blockId, float texLayer) {
     if (blockId == 0) return glm::vec3(1.0f);
     const auto& block = BlockRegistry::getInstance().getBlock(blockId);
     for (const auto& f : block.faces) {
@@ -32,13 +35,12 @@ glm::vec3 blockTint(uint8_t blockId, float texLayer) {
 
 ParticleSystem::ParticleSystem() = default;
 
-ParticleSystem::~ParticleSystem() {
-    if (m_vao) glDeleteVertexArrays(1, &m_vao);
-    if (m_vbo) glDeleteBuffers(1, &m_vbo);
-}
+ParticleSystem::~ParticleSystem() = default;
 
 void ParticleSystem::spawn(const ParticleSpec& p) {
     if (m_particles.size() >= kMaxParticles || p.frames.empty() || !(p.life > 0.0f)) return;
+    // Settings > Video > Particles: Decreased / Minimal make only a share of them
+    if (g_ParticleKeep < 1.0f && random01() >= g_ParticleKeep) return;
     Particle q;
     q.s = p;
     q.s.life = std::min(p.life, 60.0f);
@@ -64,7 +66,7 @@ void ParticleSystem::burst(const ParticleSpec& p, int count, const glm::vec3& sp
     }
 }
 
-void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, float texLayer) {
+void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;   // block has no texture
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -84,7 +86,7 @@ void ParticleSystem::spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, 
     }
 }
 
-void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, uint8_t blockId, float texLayer) {
+void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -101,7 +103,7 @@ void ParticleSystem::spawnDigParticles(const glm::vec3& blockPos, const glm::vec
     spawn(s);
 }
 
-void ParticleSystem::spawnFootParticles(const glm::vec3& feet, uint8_t blockId, float texLayer, int count, float speed) {
+void ParticleSystem::spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed) {
     if (texLayer < 0.0f) return;
     ParticleSpec s;
     s.frames = { static_cast<int>(texLayer) };
@@ -111,9 +113,10 @@ void ParticleSystem::spawnFootParticles(const glm::vec3& feet, uint8_t blockId, 
     s.pos = feet + glm::vec3(0.0f, 0.05f, 0.0f);
     s.life = 0.6f;
     s.size = 0.08f;
+    const size_t before = m_particles.size();   // (with fewer particles, only the new ones get the kick)
     burst(s, count, glm::vec3(0.3f, 0.0f, 0.3f), glm::vec3(speed, 0.0f, speed));
     // (upwards: a little kick for each)
-    for (size_t i = m_particles.size() - std::min(m_particles.size(), static_cast<size_t>(count)); i < m_particles.size(); ++i) {
+    for (size_t i = before; i < m_particles.size(); ++i) {
         m_particles[i].s.vel.y += randomRange(0.8f, 2.0f) * std::max(0.5f, speed);
     }
 }
@@ -199,25 +202,24 @@ void ParticleSystem::update(float dt, const World* world, const glm::vec3& playe
     }
 }
 
-void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, GLuint shaderProgram, GLuint textureArrayID,
+void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const rhi::ProgramView& shaderProgram, unsigned int textureArrayID,
                             const World* world) {
     if (m_particles.empty()) return;
 
-    glUseProgram(shaderProgram);
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "view"), 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "projection"), 1, GL_FALSE, glm::value_ptr(proj));
+    shaderProgram.use();
+    shaderProgram.setMat4("view", glm::value_ptr(view));
+    shaderProgram.setMat4("projection", glm::value_ptr(proj));
     // Particles are already in world space. Reset the per-chunk uniforms left over from drawing
     // the world (otherwise particles get the last chunk's offset/fade).
     const glm::mat4 identity(1.0f);
-    glUniformMatrix4fv(glGetUniformLocation(shaderProgram, "model"), 1, GL_FALSE, glm::value_ptr(identity));
-    glUniform1f(glGetUniformLocation(shaderProgram, "u_ChunkFade"), 1.0f);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_IsGUI"), 0);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_Unlit"), 0);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 1);   // each particle's own light
+    shaderProgram.setMat4("model", glm::value_ptr(identity));
+    shaderProgram.setFloat("u_ChunkFade", 1.0f);
+    shaderProgram.setInt("u_IsGUI", 0);
+    shaderProgram.setInt("u_Unlit", 0);
+    shaderProgram.setInt("u_VoxelLight", 1);   // each particle's own light
 
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArrayID);
-    glUniform1i(glGetUniformLocation(shaderProgram, "textureArray"), 0);
+    rhi::bindNativeTextureArray(0, textureArrayID);
+    shaderProgram.setInt("textureArray", 0);
 
     // Camera axes from the view matrix (same for every particle)
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);
@@ -265,21 +267,18 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, GLuint
         vert(c0, u0, v1); vert(c2, u1, v0); vert(c3, u0, v0);
     }
     if (verts.empty()) {
-        glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
+        shaderProgram.setInt("u_VoxelLight", 0);
         return;
     }
-    ChunkMesh::uploadVertices(m_vao, m_vbo, verts);
+    ChunkMesh::uploadVertices(m_buffer, verts);
 
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setCull(false);
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
-    glBindVertexArray(m_vao);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(verts.size()));
-    glBindVertexArray(0);
+    m_buffer.drawTriangles(0, static_cast<int>(verts.size()));
 
-    glDepthMask(GL_TRUE);
-    glUniform1i(glGetUniformLocation(shaderProgram, "u_VoxelLight"), 0);
+    rhi::setDepthWrite(true);
+    shaderProgram.setInt("u_VoxelLight", 0);
 }

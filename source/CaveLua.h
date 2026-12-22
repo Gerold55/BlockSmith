@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // world.set_cave_settings / world.get_cave_settings - shared by the game and the dedicated
 // server, so a game's caves come out the same on both (see CaveGenerator.h)

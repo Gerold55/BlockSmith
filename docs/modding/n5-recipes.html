@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N5. Recipes - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html" class="active" aria-current="page"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n5-recipes">N5. Recipes<a class="hash" href="#n5-recipes" aria-label="Link to this section">#</a></h2>
+<p><strong>What this guide is for.</strong> You want a new item to be craftable, a furnace to smelt something, a recipe removed or made
+harder, or your own kind of machine with its own recipes. Everything here works in plain Lua <em>and</em> in JSON files, and
+none of it needs a particular crafting screen: the base API knows every recipe in the game, and a crafting screen
+(Craft &amp; Ruin's survival inventory, a workbench, a machine of yours) simply asks "what does this grid make?".</p>
+<ul>
+<li>Runnable example: <code>examples/recipes_basics/</code> (copy it into <code>mods/</code> and read the console)</li>
+<li>Tests (they double as more examples): <code>lua tests/recipes_test.lua</code></li>
+<li>Code: <code>lualib/recipes.lua</code> (one file; the header comment lists every call)</li>
+<li>Related guides: <code>tags.md</code> (<code>#planks</code>-style ingredients), <code>registry.md</code> (ids, layers, <code>/explain</code>), <code>loot.md</code> (what blocks drop)</li>
+</ul>
+<p>Contents: <a href="#n5-in-five-minutes">In five minutes</a> · <a href="#n5-ids-the-one-idea-to-learn">Ids</a> · <a href="#n5-writing-a-recipe">Writing a recipe</a> ·
+<a href="#n5-every-field-of-a-recipe">Every field</a> · <a href="#n5-the-kinds-of-recipe">The kinds</a> · <a href="#n5-recipes-as-data-json">JSON</a> ·
+<a href="#n5-changing-and-removing-recipes-also-other-mods">Changing and removing</a> · <a href="#n5-cookbook">Cookbook</a> ·
+<a href="#n5-finding-recipes">Finding recipes</a> · <a href="#n5-for-a-crafting-screen">Crafting screens</a> · <a href="#n5-making-a-new-kind-of-recipe">New kinds</a> ·
+<a href="#n5-craft--ruins-own-recipes-and-their-ids">Craft &amp; Ruin's recipes</a> · <a href="#n5-moving-old-code-over">Moving old code over</a> ·
+<a href="#n5-troubleshooting">Troubleshooting</a></p>
+<hr>
+<h3 id="n5-in-five-minutes">In five minutes<a class="hash" href="#n5-in-five-minutes" aria-label="Link to this section">#</a></h3>
+<p>Make a folder <code>mods/ruby/</code> with a <code>mod.conf</code> (<code>title = Ruby</code>, <code>depends = base</code>) and this <code>init.lua</code>:</p>
+<pre><code class="language-lua">-- 1. an item (any block registered with an inventory image is an item)
+engine.register_block({ name = &quot;ruby&quot;, inventory_image = &quot;ruby.png&quot;, stackable = true })
+
+-- 2. a recipe for it, with an id
+recipes.register(&quot;ruby:ruby_from_ore&quot;, {
+    type = &quot;shapeless&quot;, ingredients = { &quot;ruby_ore&quot; }, output = &quot;ruby 2&quot;,
+})
+
+-- 3. a pickaxe: letters stand for items, spaces are empty cells
+recipes.register(&quot;ruby:pickaxe&quot;, {
+    type = &quot;shaped&quot;,
+    pattern = { &quot;rrr&quot;,
+                &quot; s &quot;,
+                &quot; s &quot; },
+    key = { r = &quot;ruby&quot;, s = &quot;stick&quot; },
+    output = &quot;ruby_pickaxe&quot;,
+})
+</code></pre>
+<p>That is all. Start the game, open the crafting grid, put three rubies over two sticks and the pickaxe appears. If it does
+not, jump to <a href="#n5-troubleshooting">Troubleshooting</a>: the console says why in plain words.</p>
+<hr>
+<h3 id="n5-ids-the-one-idea-to-learn">Ids: the one idea to learn<a class="hash" href="#n5-ids-the-one-idea-to-learn" aria-label="Link to this section">#</a></h3>
+<p>Every recipe has an <strong>id</strong> of the form <code>mod:name</code>, for example <code>survival:planks_oak</code> or <code>ruby:pickaxe</code>.</p>
+<ul>
+<li>The part before the colon is the name of <strong>your mod</strong> (the folder name). That keeps two mods from fighting over a name.</li>
+<li>The part after it names the recipe, not necessarily the item. One item can have many recipes
+  (<code>survival:sticks_from_planks_oak</code>, <code>survival:sticks_from_planks_birch</code>...), so put what makes this one different
+  into the name: <code>bed_red_from_reed</code>, <code>cooked_fish_from_raw_salmon</code>.</li>
+<li>Use only letters, digits and <code>_</code>, in lower case.</li>
+<li><strong>Pick ids once and never change them.</strong> Other mods remove or change your recipe by its id, and so do modpacks.</li>
+</ul>
+<p>Why it matters: with an id anybody (you, a modpack author, a server owner) can later write
+<code>recipes.remove("ruby:pickaxe")</code> or <code>recipes.override(...)</code>, and <code>/explain ruby:pickaxe</code> shows who added, changed or
+removed it. A recipe <strong>without</strong> an id still works, but the name made for it is only a guess (<code>yourmod:output_name</code>, or
+<code>_runtime_:output_name</code> if it was registered after loading finished), and removing it is awkward.
+<strong>Always give recipes an id.</strong></p>
+<p>Two ways to write the same recipe:</p>
+<pre><code class="language-lua">-- With the id as the first argument and a pattern (recommended).
+recipes.register(&quot;ruby:pickaxe&quot;, { type = &quot;shaped&quot;, pattern = { &quot;rrr&quot;, &quot; s &quot;, &quot; s &quot; }, key = { r = &quot;ruby&quot;, s = &quot;stick&quot; }, output = &quot;ruby_pickaxe&quot; })
+
+-- Luanti style: rows of names. Pass id = &quot;...&quot; so it has a stable id too.
+recipes.register_craft{ id = &quot;ruby:pickaxe&quot;, output = &quot;ruby_pickaxe&quot;,
+                        recipe = { { &quot;ruby&quot;, &quot;ruby&quot;, &quot;ruby&quot; }, { &quot;&quot;, &quot;stick&quot;, &quot;&quot; }, { &quot;&quot;, &quot;stick&quot;, &quot;&quot; } } }
+</code></pre>
+<p>Both produce exactly the same recipe. Pick whichever reads better to you. (Registering the same id twice makes the
+second one replace the first.)</p>
+<hr>
+<h3 id="n5-writing-a-recipe">Writing a recipe<a class="hash" href="#n5-writing-a-recipe" aria-label="Link to this section">#</a></h3>
+<h4 id="n5-output">Output<a class="hash" href="#n5-output" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">output = &quot;planks_oak 4&quot;                       -- name and amount in one string
+output = &quot;planks_oak&quot;, count = 4              -- the same, in two fields
+output = { item = &quot;planks_oak&quot;, count = 4 }   -- the same, as a table
+output = &quot;stick&quot;                              -- an amount of 1 is the default
+</code></pre>
+<h4 id="n5-ingredients">Ingredients<a class="hash" href="#n5-ingredients" aria-label="Link to this section">#</a></h4>
+<p>An ingredient can be:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>You write</th>
+<th>It means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"log_oak"</code></td>
+<td>exactly that item</td>
+</tr>
+<tr>
+<td><code>"#planks"</code></td>
+<td>any item with the tag <code>planks</code> (see <code>tags.md</code>; <code>tags.add("planks", "planks_ruby")</code> makes yours count)</td>
+</tr>
+<tr>
+<td><code>"group:wool"</code></td>
+<td>any item in the group <code>wool</code> (Luanti spelling; works the same as a tag)</td>
+</tr>
+<tr>
+<td><code>""</code> (or a space in a <code>pattern</code>)</td>
+<td>an empty cell</td>
+</tr>
+</tbody>
+</table></div>
+<p>Prefer tags when "any kind of X" is what you mean. A recipe with exact names is tried <strong>before</strong> one with tags, so a
+specific recipe wins over a general one.</p>
+<h4 id="n5-shaped-pattern-and-key">Shaped: pattern and key<a class="hash" href="#n5-shaped-pattern-and-key" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:bucket&quot;, {
+    type = &quot;shaped&quot;,
+    pattern = { &quot;i i&quot;,
+                &quot; i &quot; },
+    key = { i = &quot;iron_ingot&quot; },
+    output = &quot;bucket&quot;,
+})
+</code></pre>
+<p>Each string is a row. Each letter is looked up in <code>key</code>. A space is an empty cell. Rows may be different lengths (short
+rows are padded with empties). The recipe matches <strong>anywhere</strong> in the grid, so a 2x2 inventory grid and a 3x3 workbench
+grid both accept it as long as it fits, and it also matches <strong>mirrored</strong> (set <code>mirror = false</code> for recipes that must not).</p>
+<p>The Luanti way is the same thing as rows of names: <code>recipe = { { "iron", "", "iron" }, { "", "iron", "" } }</code>.</p>
+<h4 id="n5-shapeless">Shapeless<a class="hash" href="#n5-shapeless" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:torch&quot;, { type = &quot;shapeless&quot;, ingredients = { &quot;coal&quot;, &quot;stick&quot; }, output = &quot;torch 4&quot; })
+</code></pre>
+<p>Order and position do not matter. Using the same item twice means you need two of it (<code>{ "ice", "ice", "ice" }</code>).</p>
+<h4 id="n5-needing-a-workbench-station">Needing a workbench: <code>station</code><a class="hash" href="#n5-needing-a-workbench-station" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:chest&quot;, { ..., station = &quot;workbench&quot; })                  -- one place
+recipes.register(&quot;mymod:anvil&quot;, { ..., station = { &quot;workbench&quot;, &quot;smithy&quot; } })    -- any of these
+</code></pre>
+<p>A recipe without a station can be made anywhere (including the 2x2 inventory grid). With a station it only matches
+when the crafting screen says it is that station. Stations are just names: a screen of yours can pass
+<code>station = "smithy"</code>, and then the smithy recipes (and the no-station ones) apply.</p>
+<h4 id="n5-things-that-stay-behind-replacements">Things that stay behind: <code>replacements</code><a class="hash" href="#n5-things-that-stay-behind-replacements" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:cake&quot;, {
+    type = &quot;shapeless&quot;, ingredients = { &quot;bucket_milk&quot;, &quot;sugar&quot;, &quot;egg&quot;, &quot;wheat&quot; }, output = &quot;cake&quot;,
+    replacements = { bucket_milk = &quot;bucket&quot; },          -- the bucket is given back
+})
+</code></pre>
+<p>Luanti's <code>{ { "bucket_milk", "bucket" } }</code> is accepted too. The crafting screen hands the replacement to the player.</p>
+<hr>
+<h3 id="n5-every-field-of-a-recipe">Every field of a recipe<a class="hash" href="#n5-every-field-of-a-recipe" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Used by</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td>all</td>
+<td><code>"shaped"</code>, <code>"shapeless"</code>, <code>"cooking"</code>, <code>"fuel"</code>, or a type you registered. If left out it is guessed from the other fields.</td>
+</tr>
+<tr>
+<td><code>output</code></td>
+<td>all but fuel</td>
+<td><code>"item N"</code>, or <code>{ item=, count= }</code> (<code>result</code> is accepted as another spelling).</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>all but fuel</td>
+<td>Amount, when <code>output</code> is only a name.</td>
+</tr>
+<tr>
+<td><code>pattern</code> + <code>key</code></td>
+<td>shaped</td>
+<td>Rows of letters, and what each letter is.</td>
+</tr>
+<tr>
+<td><code>recipe</code></td>
+<td>shaped, shapeless, cooking, fuel</td>
+<td>Luanti spelling: rows of names (shaped), a list (shapeless), one name (cooking/fuel).</td>
+</tr>
+<tr>
+<td><code>ingredients</code></td>
+<td>shapeless</td>
+<td>List of names.</td>
+</tr>
+<tr>
+<td><code>mirror</code></td>
+<td>shaped</td>
+<td><code>true</code> by default. <code>false</code> = only this exact orientation.</td>
+</tr>
+<tr>
+<td><code>station</code> / <code>stations</code></td>
+<td>all</td>
+<td>Where it can be made (see above). Missing = anywhere.</td>
+</tr>
+<tr>
+<td><code>replacements</code></td>
+<td>shaped, shapeless</td>
+<td>What is given back, as <code>{ [used_item] = given_item }</code>.</td>
+</tr>
+<tr>
+<td><code>input</code> (or <code>ingredient</code>)</td>
+<td>cooking, fuel</td>
+<td>The one item that is cooked or burnt.</td>
+</tr>
+<tr>
+<td><code>cooktime</code> (or <code>time</code>)</td>
+<td>cooking</td>
+<td>Seconds in a furnace (default 10).</td>
+</tr>
+<tr>
+<td><code>burntime</code> (or <code>time</code>)</td>
+<td>fuel</td>
+<td>Seconds it burns (default 10).</td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td><code>register_craft</code> only</td>
+<td>A stable id (with <code>recipes.register</code> the id is the first argument).</td>
+</tr>
+<tr>
+<td>anything else</td>
+<td>all</td>
+<td>Kept as written (for example <code>title</code>, <code>notes</code>, <code>experience</code>). Your own machine can read it.</td>
+</tr>
+</tbody>
+</table></div>
+<hr>
+<h3 id="n5-the-kinds-of-recipe">The kinds of recipe<a class="hash" href="#n5-the-kinds-of-recipe" aria-label="Link to this section">#</a></h3>
+<h4 id="n5-cooking-furnaces-and-the-like">Cooking (furnaces and the like)<a class="hash" href="#n5-cooking-furnaces-and-the-like" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:glass_from_sand&quot;, { type = &quot;cooking&quot;, input = &quot;sand&quot;, output = &quot;glass&quot;, cooktime = 8 })
+</code></pre>
+<p>A furnace asks <code>recipes.cooking_for("sand")</code>, which gives <code>{ output = { item, count }, time, id }</code>.</p>
+<h4 id="n5-fuel">Fuel<a class="hash" href="#n5-fuel" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">recipes.register(&quot;mymod:coal_fuel&quot;, { type = &quot;fuel&quot;, input = &quot;coal&quot;, burntime = 80 })
+recipes.register(&quot;mymod:log_fuel&quot;,  { type = &quot;fuel&quot;, input = &quot;#logs&quot;, burntime = 15 })   -- tags work here too
+</code></pre>
+<p><code>recipes.fuel_time("coal")</code> is <code>80</code>; an item that is not a fuel gives <code>0</code>.</p>
+<h4 id="n5-your-own-kinds">Your own kinds<a class="hash" href="#n5-your-own-kinds" aria-label="Link to this section">#</a></h4>
+<p>See <a href="#n5-making-a-new-kind-of-recipe">Making a new kind of recipe</a>.</p>
+<hr>
+<h3 id="n5-recipes-as-data-json">Recipes as data (JSON)<a class="hash" href="#n5-recipes-as-data-json" aria-label="Link to this section">#</a></h3>
+<p>Put recipes in a <code>.json</code> file instead of Lua. Good for large sets, for modpacks, and for people who do not write Lua.
+Use the <strong>same field names</strong> as in Lua. The file is a map of id to recipe:</p>
+<pre><code class="language-json">{
+  &quot;ruby:pickaxe&quot;: {
+    &quot;type&quot;: &quot;shaped&quot;,
+    &quot;pattern&quot;: [&quot;rrr&quot;, &quot; s &quot;, &quot; s &quot;],
+    &quot;key&quot;: { &quot;r&quot;: &quot;ruby&quot;, &quot;s&quot;: &quot;stick&quot; },
+    &quot;output&quot;: &quot;ruby_pickaxe&quot;
+  },
+  &quot;ruby:ruby_block&quot;: {
+    &quot;type&quot;: &quot;shaped&quot;,
+    &quot;pattern&quot;: [&quot;rrr&quot;, &quot;rrr&quot;, &quot;rrr&quot;],
+    &quot;key&quot;: { &quot;r&quot;: &quot;ruby&quot; },
+    &quot;output&quot;: { &quot;item&quot;: &quot;ruby_block&quot;, &quot;count&quot;: 1 }
+  },
+  &quot;ruby:ruby_from_block&quot;: {
+    &quot;type&quot;: &quot;shapeless&quot;,
+    &quot;ingredients&quot;: [&quot;ruby_block&quot;],
+    &quot;output&quot;: &quot;ruby 9&quot;
+  },
+  &quot;ruby:smelt_ore&quot;: { &quot;type&quot;: &quot;cooking&quot;, &quot;input&quot;: &quot;ruby_ore&quot;, &quot;output&quot;: &quot;ruby&quot;, &quot;cooktime&quot;: 12 }
+}
+</code></pre>
+<p>Load it from your <code>init.lua</code>:</p>
+<pre><code class="language-lua">recipes.load_file(&quot;recipes.json&quot;)      -- a file inside your mod's folder
+</code></pre>
+<p>Or from a table you built: <code>recipes.load({ ["ruby:x"] = { ... } })</code>. (A JSON <em>list</em> of recipes also works if each one has an
+<code>"id"</code> field.) A mistake in a recipe is an error that names the recipe id and what is wrong, so you find it straight away.</p>
+<hr>
+<h3 id="n5-changing-and-removing-recipes-also-other-mods">Changing and removing recipes (also other mods')<a class="hash" href="#n5-changing-and-removing-recipes-also-other-mods" aria-label="Link to this section">#</a></h3>
+<p>All of these take effect for every crafting screen at once.</p>
+<pre><code class="language-lua">recipes.remove(&quot;survival:sign_oak&quot;)                 -- hide one recipe by its id
+recipes.restore(&quot;survival:sign_oak&quot;)                -- bring it back
+recipes.remove_output(&quot;tnt&quot;)                        -- hide every recipe that makes tnt
+recipes.override(&quot;farming:bread&quot;, { output = &quot;bread 2&quot; })            -- change fields of one recipe
+recipes.override(&quot;survival:workbench_from_planks_oak&quot;, { station = &quot;workbench&quot;, count = 2 })
+recipes.override(&quot;ruby:pickaxe&quot;, { pattern = { &quot;rrr&quot;, &quot; s &quot; }, key = { r = &quot;ruby&quot;, s = &quot;stick&quot; } })   -- a new shape
+</code></pre>
+<p>Details worth knowing:</p>
+<ul>
+<li><strong><code>override</code> takes fields the way you write a recipe</strong>: <code>output = "bread 2"</code>, <code>count = 2</code>, <code>station = "..."</code>,
+  <code>cooktime</code> / <code>burntime</code>, <code>pattern</code> + <code>key</code>, <code>recipe = ...</code>, <code>ingredients = ...</code>. Anything you do not mention stays as it
+  was. An explicit <code>count</code> wins over a number inside <code>output = "name N"</code>.</li>
+<li><strong><code>remove</code> and <code>override</code> by id work from a mod that loads before the game's mods too</strong>: the change is remembered
+  and applied when the recipe appears, so load order is not something to worry about.</li>
+<li><strong><code>remove_output(item)</code> is order-aware on purpose.</strong> It hides the recipes for that item that were registered <em>before</em> the
+  call (by lower layers, or earlier in your own mod). A recipe your mod registers afterwards stays. So "remove the old
+  one and add mine" works in either order and never removes your own.</li>
+<li>Removed recipes are not deleted: <code>/explain mymod:id</code> still shows them, marked removed, and by whom.</li>
+<li>Layers: engine &lt; base &lt; game &lt; mods &lt; world. A later layer wins over an earlier one, so a mod can change the game's
+  recipes and a world's own overrides can change the mod's. <code>registry.override</code> and friends work the same on recipes
+  (see <code>registry.md</code>).</li>
+<li>You change <em>recipes</em> here, not items. To change an item itself (durability, stack size) see <code>registry.md</code>.</li>
+</ul>
+<hr>
+<h3 id="n5-cookbook">Cookbook<a class="hash" href="#n5-cookbook" aria-label="Link to this section">#</a></h3>
+<p><strong>Make a vanilla recipe harder (tools cost more).</strong></p>
+<pre><code class="language-lua">recipes.override(&quot;farming:stone_hoe&quot;, { pattern = { &quot;ss&quot;, &quot; i&quot;, &quot; s&quot; }, key = { s = &quot;stone&quot;, i = &quot;iron_ingot&quot; } })
+</code></pre>
+<p><strong>Remove a recipe, and give it a replacement of your own.</strong></p>
+<pre><code class="language-lua">recipes.remove(&quot;survival:sign_oak&quot;)
+recipes.register(&quot;mymod:sign_oak&quot;, { type = &quot;shaped&quot;, pattern = { &quot;ppp&quot;, &quot;ppp&quot;, &quot; s &quot; }, key = { p = &quot;planks_oak&quot;, s = &quot;stick&quot; },
+                                      output = &quot;sign_oak 2&quot; })
+</code></pre>
+<p><strong>An alternative way to craft something (both work).</strong> Add a second recipe with a different id.</p>
+<pre><code class="language-lua">recipes.register(&quot;mymod:sticks_from_bamboo&quot;, { type = &quot;shaped&quot;, pattern = { &quot;b&quot;, &quot;b&quot; }, key = { b = &quot;bamboo&quot; }, output = &quot;stick 2&quot; })
+</code></pre>
+<p><strong>Make a custom wood work with recipes written with tags.</strong> Do not copy every recipe. Add your planks to the tag:</p>
+<pre><code class="language-lua">tags.add(&quot;planks&quot;, &quot;planks_ruby&quot;)
+</code></pre>
+<p>Craft &amp; Ruin's own recipes name each wood exactly (<code>planks_oak</code>), so for them add a recipe per wood with your own id.</p>
+<p><strong>Get an ingredient back (not consumed).</strong></p>
+<pre><code class="language-lua">recipes.register(&quot;mymod:book_and_quill&quot;, { type = &quot;shapeless&quot;, ingredients = { &quot;book&quot;, &quot;ink&quot;, &quot;feather&quot; }, output = &quot;writable_book&quot;,
+                                            replacements = { ink = &quot;glass_bottle&quot; } })
+</code></pre>
+<p><strong>Block every way to make something.</strong> <code>recipes.remove_output("tnt")</code> in a mod that loads after the one that adds it.</p>
+<p><strong>Change how fast something cooks or how long fuel lasts.</strong></p>
+<pre><code class="language-lua">recipes.override(&quot;mymod:glass_from_sand&quot;, { cooktime = 4 })
+recipes.override(&quot;mymod:coal_fuel&quot;, { burntime = 120 })
+</code></pre>
+<p><strong>List everything a mod added</strong> (handy to check your work):</p>
+<pre><code class="language-lua">for _, r in ipairs(recipes.list{ owner = &quot;ruby&quot; }) do print(r.id, r.output and r.output.item) end
+</code></pre>
+<hr>
+<h3 id="n5-finding-recipes">Finding recipes<a class="hash" href="#n5-finding-recipes" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">recipes.get(&quot;survival:planks_oak&quot;)                     -- one recipe (a copy) or nil
+recipes.for_output(&quot;planks_oak&quot;)                       -- every recipe that makes it
+recipes.uses_of(&quot;log_oak&quot;)                             -- every recipe that uses it (tags and groups included)
+recipes.list{ type = &quot;shaped&quot;, output = &quot;stick&quot;, owner = &quot;mymod&quot;, station = &quot;workbench&quot;, uses = &quot;coal&quot; }   -- all filters optional
+</code></pre>
+<p>Every result has its <code>id</code>, <code>type</code>, <code>output</code> (<code>{ item, count }</code>) and the other fields. Removed recipes are not listed.
+Results are copies: changing them does nothing, use <code>override</code>.</p>
+<hr>
+<h3 id="n5-for-a-crafting-screen">For a crafting screen<a class="hash" href="#n5-for-a-crafting-screen" aria-label="Link to this section">#</a></h3>
+<p>You do not need survival's screen. Any screen, machine or command can ask:</p>
+<pre><code class="language-lua">-- Which recipe does this grid make?
+local r = recipes.match{ w = 3, h = 3, cells = { &quot;log_oak&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot; }, station = &quot;workbench&quot; }
+-- r = { id = &quot;survival:planks_oak&quot;, output = { item = &quot;planks_oak&quot;, count = 4 }, replacements = { ... } } or nil
+
+-- Or: what must I take out of the grid, and what do I hand the player?
+local plan = recipes.craft{ w = 2, h = 2, cells = { ... } }
+--   plan.take = cell numbers that lose one item      plan.give = { { item = &quot;...&quot;, count = n }, ... }   (output + replacements)
+recipes.cooking_for(&quot;iron_ore&quot;)     --&gt; { output = { item, count }, time, id }  or nil
+recipes.fuel_time(&quot;coal&quot;)           --&gt; seconds (0 = not a fuel)
+</code></pre>
+<p><code>cells</code> is a flat list, row by row, <code>""</code> for empty. The grid may be any size and the recipe may be smaller than it. Pass
+<code>station = "..."</code> for the place the player is at (omit it for the plain inventory grid).</p>
+<hr>
+<h3 id="n5-making-a-new-kind-of-recipe">Making a new kind of recipe<a class="hash" href="#n5-making-a-new-kind-of-recipe" aria-label="Link to this section">#</a></h3>
+<p>For a grinder, a brewing stand, an anvil: register a type, then add recipes of that type. The library stores and
+validates them; <strong>your machine</strong> decides what to do with them.</p>
+<pre><code class="language-lua">recipes.register_type(&quot;grinding&quot;, { title = &quot;Grinding&quot; })
+recipes.register(&quot;mymod:flour&quot;, { type = &quot;grinding&quot;, input = &quot;wheat&quot;, output = &quot;flour 2&quot;, time = 5, experience = 0.3 })
+
+-- in your machine's code:
+for _, r in ipairs(recipes.list{ type = &quot;grinding&quot; }) do
+    if r.input == held_item then start_grinding(r.output.item, r.output.count, r.time) end
+end
+</code></pre>
+<p>Unknown types are rejected with the list of known ones, which catches typos like <code>"shapless"</code>.</p>
+<hr>
+<h3 id="n5-craft--ruins-own-recipes-and-their-ids">Craft &amp; Ruin's own recipes and their ids<a class="hash" href="#n5-craft--ruins-own-recipes-and-their-ids" aria-label="Link to this section">#</a></h3>
+<p>Every recipe in the game has an id, so you can remove or change any of them. The namespace is the mod that adds it.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Id</th>
+<th>Makes</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>survival:planks_&lt;wood&gt;</code></td>
+<td>4 planks</td>
+<td>from a log; woods: <code>oak birch spruce jungle</code> (and any other wood the game has)</td>
+</tr>
+<tr>
+<td><code>survival:workbench_from_planks_&lt;wood&gt;</code></td>
+<td>workbench</td>
+<td>2x2 planks, fits the inventory grid</td>
+</tr>
+<tr>
+<td><code>survival:sticks_from_planks_&lt;wood&gt;</code></td>
+<td>4 sticks</td>
+<td>two planks, stacked</td>
+</tr>
+<tr>
+<td><code>survival:slab_&lt;wood or stone&gt;</code></td>
+<td>6 slabs</td>
+<td><code>stone</code> and <code>andesite</code> too</td>
+</tr>
+<tr>
+<td><code>survival:stairs_&lt;wood or stone&gt;</code></td>
+<td>4 stairs</td>
+<td>the staircase shape</td>
+</tr>
+<tr>
+<td><code>survival:sign_&lt;wood&gt;</code></td>
+<td>3 signs</td>
+<td>six planks over a stick</td>
+</tr>
+<tr>
+<td><code>doors:door_oak</code></td>
+<td>3 doors</td>
+<td>2x3 planks</td>
+</tr>
+<tr>
+<td><code>beds:bed_&lt;colour&gt;</code></td>
+<td>a bed</td>
+<td>wool over planks; <code>beds:bed_red_from_reed</code> uses reeds</td>
+</tr>
+<tr>
+<td><code>farming:wooden_hoe</code>, <code>farming:stone_hoe</code>, <code>farming:scythe</code>, <code>farming:bread</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>snow:snow_block</code>, <code>snow:snowball_from_block</code>, <code>snow:snow_layers</code>, <code>snow:packed_ice</code>, <code>snow:blue_ice</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>creatures:cooked_&lt;food&gt;_from_&lt;raw&gt;</code></td>
+<td>cooked food</td>
+<td>raw food + a stick, e.g. <code>creatures:cooked_fish_from_raw_salmon</code></td>
+</tr>
+<tr>
+<td><code>creatures:shears</code></td>
+<td>shears</td>
+<td></td>
+</tr>
+<tr>
+<td><code>mirrors:*</code></td>
+<td>mirrors</td>
+<td>from the mirrors library</td>
+</tr>
+</tbody>
+</table></div>
+<p>To see them all: <code>for _, r in ipairs(recipes.list()) do print(r.id) end</code>.</p>
+<p>Examples:</p>
+<pre><code class="language-lua">recipes.remove(&quot;beds:bed_red_from_reed&quot;)                          -- beds only from wool
+recipes.override(&quot;creatures:cooked_beef_from_raw_beef&quot;, { output = &quot;cooked_beef 2&quot; })
+recipes.remove_output(&quot;shears&quot;)                                   -- no shears at all
+</code></pre>
+<hr>
+<h3 id="n5-moving-old-code-over">Moving old code over<a class="hash" href="#n5-moving-old-code-over" aria-label="Link to this section">#</a></h3>
+<p>If your mod still calls <code>survival.register_craft</code> (Craft &amp; Ruin's old name), it keeps working: it forwards to
+<code>recipes.register_craft</code>. To get the benefits of ids:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>survival.register_craft({ output = "x", recipe = {...} })</code></td>
+<td><code>recipes.register_craft{ id = "mymod:x", output = "x", recipe = {...} }</code> (or <code>survival.register_craft({ id = "mymod:x", ... })</code>, which is the same)</td>
+</tr>
+<tr>
+<td>two recipes for the same output</td>
+<td>give each its own id: <code>mymod:x_from_a</code>, <code>mymod:x_from_b</code></td>
+</tr>
+<tr>
+<td>recipes made inside <code>on_update</code> or after loading</td>
+<td>fine; give them an id, otherwise the id is <code>_runtime_:name</code></td>
+</tr>
+<tr>
+<td><code>survival.find_recipe</code>, <code>survival.list_recipes</code></td>
+<td><code>recipes.match</code>, <code>recipes.list</code></td>
+</tr>
+<tr>
+<td><code>furnaces.register_recipe</code>, <code>furnaces.register_fuel</code></td>
+<td>still work (stored in <code>recipes</code>); new code: <code>type = "cooking"</code> / <code>"fuel"</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>From <strong>Luanti</strong>: <code>minetest.register_craft</code> becomes <code>recipes.register_craft</code> with the same table. Shaped <code>recipe</code> rows,
+<code>type = "shapeless"</code>, <code>"cooking"</code> (with <code>cooktime</code>), <code>"fuel"</code> (with <code>burntime</code>), <code>replacements</code> and <code>group:name</code> all work.
+<code>minetest.clear_craft{ output = "x" }</code> is <code>recipes.remove_output("x")</code>. (The compatibility layer, <code>luanti_compat.md</code>, maps
+these for you when you import a mod.)</p>
+<p>From <strong>Minecraft data packs</strong>: <code>pattern</code> and <code>key</code> are the same, <code>ingredients</code> is the same, and the result is <code>output</code>
+with <code>item</code> and <code>count</code>. Use <code>#tag</code> where a data pack writes a tag.</p>
+<hr>
+<h3 id="n5-troubleshooting">Troubleshooting<a class="hash" href="#n5-troubleshooting" aria-label="Link to this section">#</a></h3>
+<p>The console prints a line starting with <code>[Recipes]</code> for the usual mistakes, naming the recipe id and the mod.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nothing happens when I put the items in</td>
+<td>An item name is wrong. After loading the game prints <code>recipe 'mymod:x' (mod mymod) uses 'sandd', which no mod registered - did you mean sand?</code>. Fix the name.</td>
+</tr>
+<tr>
+<td>It works at the workbench, not in the 2x2 grid</td>
+<td>The recipe is bigger than 2x2, or has <code>station = "workbench"</code>.</td>
+</tr>
+<tr>
+<td>It works one way round but not mirrored</td>
+<td>You set <code>mirror = false</code>.</td>
+</tr>
+<tr>
+<td><code>pattern letter 'x' has no entry in key</code></td>
+<td>A letter in <code>pattern</code> is missing from <code>key</code> (a space is the only letter that needs no entry).</td>
+</tr>
+<tr>
+<td><code>unknown recipe type 'brewing'</code></td>
+<td>Call <code>recipes.register_type("brewing", {...})</code> before registering recipes of that type.</td>
+</tr>
+<tr>
+<td><code>[Registry] ... registers ids in the 'x' namespace</code></td>
+<td>The id's namespace is not your mod's name. Use your mod's folder name, or <code>registry.allow_namespace("x")</code> if it is on purpose.</td>
+</tr>
+<tr>
+<td><code>remove_output</code> did not remove my own recipe</td>
+<td>It only hides recipes registered before the call. Call it before your own <code>register</code>.</td>
+</tr>
+<tr>
+<td>A second recipe replaced the first</td>
+<td>Same id twice. Give each recipe its own id.</td>
+</tr>
+<tr>
+<td><code>recipes.override</code> seems to do nothing</td>
+<td>The id is probably wrong (a typo is silent, because the change may be for a recipe that appears later). <code>/explain the:id</code> tells you whether the recipe exists and which changes apply.</td>
+</tr>
+<tr>
+<td>My general recipe never wins</td>
+<td>A recipe with exact names is tried before one with tags. Make the special one exact and the general one a tag.</td>
+</tr>
+<tr>
+<td>I do not know which mod added a recipe</td>
+<td><code>/explain survival:planks_oak</code> (or <code>registry.explain_text(id)</code>): who registered it, and every change since.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Still unclear? <code>print(#recipes.list{ output = "your_item" })</code> and print the ids that come back: that is exactly what the game sees.</p>
+<hr>
+<h3 id="n5-for-authors-of-crafting-screens-porting-note">For authors of crafting screens (porting note)<a class="hash" href="#n5-for-authors-of-crafting-screens-porting-note" aria-label="Link to this section">#</a></h3>
+<p>Replace your own recipe table with these calls: <code>recipes.match</code> (or <code>craft</code>, which also tells you what stays behind) to ask,
+<code>recipes.list</code> to show a recipe book. In Craft &amp; Ruin's survival mod <code>survival.register_craft</code> forwards to
+<code>recipes.register_craft</code>, and <code>survival.find_recipe</code> / <code>list_recipes</code> read from <code>recipes</code>. <code>lualib/furnaces.lua</code> keeps
+its calls (<code>furnaces.register_recipe</code>, <code>register_fuel</code>) but stores them here, and <code>lualib/crafts.lua</code> (the recipe list screens
+like JEI show) reads from here too.</p>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n4-tags.html"><small>Previous</small>N4. Tags</a><a class="next" href="n6-loot-tables.html"><small>Next</small>N6. Loot tables</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

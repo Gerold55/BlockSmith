@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- signs.lua: signs any game can have - placed on the ground (turned toward you, in 16 steps) or
 -- on a wall, with text on the front and the back, edited in a little screen. Part of the base mod.
 --
@@ -19,6 +21,22 @@
 -- place another block against it instead. A sign whose block underneath (or wall behind) is
 -- broken drops as an item.
 --
+-- Clickable signs (servers: rules, teleports, warps...): an operator types a /sign command, then
+-- right-clicks a sign to give it that action. Anyone who right-clicks it afterwards runs it
+-- (checked where the world runs; the sign's text stays whatever was written on it):
+--   /sign message <text>          tells them the text in chat ("|" starts a new line)
+--   /sign show <title> | <lines>  opens a window with the text, lines split by "|" (rules, help)
+--   /sign teleport <x> <y> <z> [dimension]
+--   /sign warp <name>             to a warp made with /sign setwarp <name> (where you stand)
+--   /sign <action> <args>         any action a mod registered (signs.register_action)
+--   /sign clear  /sign info  /sign edit   remove the action, say what it is, write on the sign
+--   /sign setwarp <name>, /sign delwarp <name>, /sign warps, /sign cancel
+-- Mods add actions (where the world runs; args is the text after the action's name):
+--   signs.register_action("heal", { description = "Heal fully",
+--       run = function(player, args, pos) ... end })   -- return a message for them, or nothing
+--   signs.set_action(x, y, z, action, args [, dimension]) / signs.get_action(x, y, z [, dimension])
+-- Actions are kept with the world (engine.set_storage) and dropped when the sign is broken.
+--
 -- Functions: signs.register(name, def), signs.register_style_item(item, style),
 --   signs.open_editor(x, y, z [, side]) (this game's player), signs.get_text(x, y, z) / set_text
 --   (engine.get_block_text / set_block_text), signs.is_sign(block).
@@ -27,6 +45,7 @@
 
 signs = signs or {}
 local S = signs
+S.item_on_sign = S.item_on_sign or {}   -- item name -> function(x, y, z, block) -> true when it used the click (paintings hang over a sign: furnishings)
 S.defs = S.defs or {}            -- sign item name -> def
 S.by_block = S.by_block or {}    -- standing / wall block name -> def
 S.style_items = S.style_items or {}
@@ -170,9 +189,17 @@ function S.open_editor(x, y, z, side, fresh)
 end
 
 -- Right-clicking a sign: a style item styles it; otherwise the side you're facing is edited
-local prev_click = on_right_click_block
-function on_right_click_block(x, y, z, block, held, sneaking, repeat_, ...)
+events.on("right_click_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local held = e.item
+    local sneaking = e.sneaking
+    local repeat_ = e.repeating
     if S.by_block[block] and not sneaking and not repeat_ then
+        local over = held and S.item_on_sign[held]
+        if over and over(x, y, z, block) then return true end
         local style = held and S.style_items[held]
         if style then
             if engine.send_to_server then
@@ -180,15 +207,27 @@ function on_right_click_block(x, y, z, block, held, sneaking, repeat_, ...)
             end
             return true
         end
-        S.open_editor(x, y, z)
+        -- Where the world runs decides: an action sign runs its action, a sign an operator is
+        -- giving an action gets it, any other sign opens the editor (it answers "signs:edit")
+        if engine.send_to_server then
+            engine.send_to_server("signs:click", string.format("%d %d %d %s", x, y, z, facing_side(x, y, z)))
+        else
+            S.open_editor(x, y, z)
+        end
         return true
     end
-    if prev_click then return prev_click(x, y, z, block, held, sneaking, repeat_, ...) end
-end
+    return false
+end)
 
 -- Styling, where the world runs: checked (next to them, a sign, not waxed), then one item used up
-local prev_msg = on_mod_message
-function on_mod_message(name, channel, data, ...)
+events.on("mod_message", function(e)
+    local name = e.player
+    local channel = e.channel
+    local data = e.data
+    if channel == "signs:click" then
+        S._click(name, tostring(data))
+        return
+    end
     if channel == "signs:style" then
         local x, y, z, side, item = tostring(data):match("^(%-?%d+) (%-?%d+) (%-?%d+) (%a+) (%S+)$")
         x, y, z = tonumber(x), tonumber(y), tonumber(z)
@@ -205,12 +244,14 @@ function on_mod_message(name, channel, data, ...)
         engine.set_block_text(x, y, z, t)
         return
     end
-    if prev_msg then return prev_msg(name, channel, data, ...) end
-end
+end)
 
 -- A sign whose support goes drops as its item
-local prev_broken = on_block_broken
-function on_block_broken(x, y, z, block, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     if is_authority() and next(S.by_block) then
         -- standing sign on top, wall signs on the sides facing away
         local checks = { { 0, 1, 0, false }, { 0, 0, -1, 0 }, { 1, 0, 0, 1 }, { 0, 0, 1, 2 }, { -1, 0, 0, 3 } }
@@ -229,5 +270,307 @@ function on_block_broken(x, y, z, block, ...)
             end
         end
     end
-    if prev_broken then return prev_broken(x, y, z, block, ...) end
+end)
+
+-- ===========================================================================
+-- Clickable signs: actions
+-- ===========================================================================
+S.actions = S.actions or {}           -- action name -> { description, usage, run(player, args, pos) }
+local placed = {}                      -- "dim|x|y|z" -> { action = name, args = text }
+local warps = {}                       -- name -> { x, y, z, dim }
+local pending = {}                     -- operator -> { op = "set" | "clear" | "info" | "edit", action, args }
+local last_click = {}                  -- player -> time of their last click (no spamming)
+local loaded = false
+local clock = 0
+
+local function dim_of_player(name)
+    local d = engine.get_player_dimension and engine.get_player_dimension(name)
+    return d or "overworld"
 end
+local function dim_here()
+    local d = dimensions and dimensions.current and dimensions.current()
+    return (type(d) == "string" and d ~= "") and d or "overworld"
+end
+local function key(dim, x, y, z) return string.format("%s|%d|%d|%d", dim, x, y, z) end
+
+-- Saved as text: one sign or warp per line, fields split by tabs (tabs and new lines in the
+-- text are turned into spaces before saving)
+local function clean(t) return (tostring(t or ""):gsub("[\t\r\n]", " ")) end
+local function save()
+    if not engine.set_storage then return end
+    local lines = {}
+    for k, a in pairs(placed) do lines[#lines + 1] = k:gsub("|", "\t") .. "\t" .. clean(a.action) .. "\t" .. clean(a.args) end
+    table.sort(lines)
+    engine.set_storage("signs:actions", table.concat(lines, "\n"))
+    local w = {}
+    for n, p in pairs(warps) do w[#w + 1] = string.format("%s\t%s\t%.2f\t%.2f\t%.2f", clean(n), p.dim, p.x, p.y, p.z) end
+    table.sort(w)
+    engine.set_storage("signs:warps", table.concat(w, "\n"))
+end
+local function load()
+    if loaded or not engine.get_storage then return end
+    loaded = true
+    for line in ((engine.get_storage("signs:actions") or "") .. "\n"):gmatch("(.-)\n") do
+        local dim, x, y, z, action, args = line:match("^([^\t]+)\t(%-?%d+)\t(%-?%d+)\t(%-?%d+)\t([^\t]*)\t?(.*)$")
+        if dim and action ~= "" then placed[key(dim, tonumber(x), tonumber(y), tonumber(z))] = { action = action, args = args or "" } end
+    end
+    for line in ((engine.get_storage("signs:warps") or "") .. "\n"):gmatch("(.-)\n") do
+        local n, dim, x, y, z = line:match("^([^\t]+)\t([^\t]+)\t(%S+)\t(%S+)\t(%S+)$")
+        if n then warps[n] = { dim = dim, x = tonumber(x), y = tonumber(y), z = tonumber(z) } end
+    end
+end
+
+local function tell(name, text, r, g, b)
+    if engine.message_player then engine.message_player(name, text, r or 0.75, g or 0.9, b or 1.0) end
+end
+
+function S.register_action(name, def)
+    assert(type(name) == "string" and name:match("^[%w_:%-]+$"), "signs.register_action: a name (letters, digits, _ : -)")
+    assert(type(def) == "table" and type(def.run) == "function", "signs.register_action(name, { run = function(player, args, pos) })")
+    S.actions[name] = def
+end
+function S.set_action(x, y, z, action, args, dim)
+    load()
+    local k = key(dim or dim_here(), x, y, z)
+    if action == nil or action == "" then placed[k] = nil
+    else placed[k] = { action = action, args = tostring(args or "") } end
+    save()
+    return true
+end
+function S.get_action(x, y, z, dim)
+    load()
+    local a = placed[key(dim or dim_here(), x, y, z)]
+    if a then return a.action, a.args end
+    return nil
+end
+function S.get_warp(name) load(); return warps[name] end
+
+local function teleport(player, x, y, z, dim)
+    if dim and dim ~= dim_of_player(player) and engine.set_player_dimension then
+        return engine.set_player_dimension(player, dim, x, y, z)
+    end
+    return engine.teleport_player and engine.teleport_player(player, x, y, z)
+end
+
+-- ---- The actions every game has
+S.register_action("message", { description = "Tell them something in chat", usage = "<text> (| = new line)",
+    run = function(player, args)
+        for raw in (args .. "|"):gmatch("(.-)|") do
+            local line = raw:match("^%s*(.-)%s*$")   -- (Lua 5.5: a for-loop variable is read-only)
+            if line ~= "" then tell(player, line) end
+        end
+    end })
+S.register_action("show", { description = "Open a window with text (rules, help)", usage = "<title> | <line> | <line>...",
+    run = function(player, args)
+        if engine.send_to_player then engine.send_to_player(player, "signs:show", args) end
+    end })
+S.register_action("teleport", { description = "Teleport them", usage = "<x> <y> <z> [dimension]",
+    run = function(player, args)
+        local x, y, z, dim = args:match("^%s*(%-?[%d%.]+)%s+(%-?[%d%.]+)%s+(%-?[%d%.]+)%s*(%S*)")
+        if not x then return "This sign's teleport is broken (it needs x y z)" end
+        if not teleport(player, tonumber(x), tonumber(y), tonumber(z), dim ~= "" and dim or nil) then
+            return "Couldn't teleport you there"
+        end
+    end })
+-- A hidden doorway: the box between two corners is opened (blocks removed) by the first click and closed again (blocks put back) by the next.
+-- Hang a 2x2 painting over the sign and the sign is the secret switch (furnishings: paintings pass the click through to the sign behind).
+local hidden = {}          -- "dim|x1|y1|z1|x2|y2|z2" -> list of { x, y, z, name, meta } while it stands open
+S.register_action("toggle", { description = "Open / close a box of blocks (a hidden doorway)", usage = "<x1> <y1> <z1> <x2> <y2> <z2>  (at most 64 blocks)",
+    run = function(player, args, pos)
+        local n = {}
+        for v in args:gmatch("%-?%d+") do n[#n + 1] = tonumber(v) end
+        if #n < 6 then return "This sign's toggle is broken (it needs x1 y1 z1 x2 y2 z2)" end
+        local x1, x2, y1, y2, z1, z2 = math.min(n[1], n[4]), math.max(n[1], n[4]), math.min(n[2], n[5]), math.max(n[2], n[5]), math.min(n[3], n[6]), math.max(n[3], n[6])
+        if (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1) > 64 then return "This sign's doorway is too big (64 blocks at most)" end
+        local k = table.concat({ pos.dimension or "overworld", x1, y1, z1, x2, y2, z2 }, "|")
+        local open = hidden[k]
+        if open then
+            for _, b in ipairs(open) do engine.set_block_meta(b.x, b.y, b.z, b.name, b.meta) end
+            hidden[k] = nil
+            return "The wall closes"
+        end
+        local saved = {}
+        for x = x1, x2 do for y = y1, y2 do for z = z1, z2 do
+            local name = engine.get_block_name(x, y, z)
+            if name ~= "air" and not S.by_block[name] then
+                saved[#saved + 1] = { x = x, y = y, z = z, name = name, meta = engine.get_metadata and engine.get_metadata(x, y, z) or 0 }
+            end
+        end end end
+        for _, b in ipairs(saved) do engine.set_block(b.x, b.y, b.z, "air") end
+        hidden[k] = saved
+        return "The wall slides open"
+    end })
+S.register_action("warp", { description = "Send them to a warp (/sign setwarp)", usage = "<warp name>",
+    run = function(player, args)
+        local w = warps[args:match("^%s*(.-)%s*$")]
+        if not w then return "That warp doesn't exist any more" end
+        if not teleport(player, w.x, w.y, w.z, w.dim) then return "Couldn't take you there" end
+        tell(player, "Warped to " .. args:match("^%s*(.-)%s*$"))
+    end })
+
+-- ---- A click, where the world runs (checked: near it, really a sign, not too often)
+function S._click(name, data)
+    load()
+    local x, y, z, side = data:match("^(%-?%d+) (%-?%d+) (%-?%d+) (%a+)$")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if not x or (side ~= "front" and side ~= "back") then return end
+    local info = engine.get_player_info and engine.get_player_info(name)
+    if info and (x + 0.5 - info.x) ^ 2 + (y + 0.5 - info.y) ^ 2 + (z + 0.5 - info.z) ^ 2 > 8 * 8 then return end
+    if not S.by_block[engine.get_block_name(x, y, z)] then return end
+    if last_click[name] and clock - last_click[name] < 0.4 then return end
+    last_click[name] = clock
+    local dim = dim_of_player(name)
+    local k = key(dim, x, y, z)
+    local reply = function(t) engine.send_to_player(name, "signs:edit", string.format("%d %d %d %s", x, y, z, side)) end
+
+    -- an operator giving this sign an action (/sign ...)
+    local p = pending[name]
+    if p then
+        pending[name] = nil
+        if p.op == "set" then
+            placed[k] = { action = p.action, args = p.args }; save()
+            tell(name, "This sign now runs: " .. p.action .. (p.args ~= "" and (" " .. p.args) or ""), 0.6, 1, 0.6)
+        elseif p.op == "clear" then
+            placed[k] = nil; save()
+            tell(name, "This sign has no action now", 0.6, 1, 0.6)
+        elseif p.op == "info" then
+            local a = placed[k]
+            tell(name, a and ("This sign runs: " .. a.action .. (a.args ~= "" and (" " .. a.args) or "")) or "This sign has no action")
+        elseif p.op == "edit" then
+            if engine.send_to_player then reply() end
+        end
+        return
+    end
+
+    local a = placed[k]
+    if not a then
+        if engine.send_to_player then reply() end       -- an ordinary sign: write on it
+        return
+    end
+    local def = S.actions[a.action]
+    if not def then tell(name, "This sign's action (" .. a.action .. ") isn't available on this server", 1, 0.6, 0.5) return end
+    local ok, msg = pcall(def.run, name, a.args, { x = x, y = y, z = z, side = side, dimension = dim })
+    if not ok then
+        print("[signs] action " .. a.action .. " failed: " .. tostring(msg))
+        tell(name, "This sign's action failed", 1, 0.6, 0.5)
+    elseif type(msg) == "string" and msg ~= "" then
+        tell(name, msg)
+    end
+end
+
+-- ---- This game's player: the answers
+events.on("server_message", function(e)
+    local channel = e.channel
+    local data = e.data
+    if channel == "signs:edit" then
+        local x, y, z, side = tostring(data):match("^(%-?%d+) (%-?%d+) (%-?%d+) (%a+)$")
+        if x then S.open_editor(tonumber(x), tonumber(y), tonumber(z), side) end
+        return
+    elseif channel == "signs:show" then
+        S.show_text(tostring(data))
+        return
+    end
+end)
+
+-- A window with a title and lines of text (the "show" action)
+local viewer
+function S.show_text(text)
+    local parts = {}
+    for piece in (text .. "|"):gmatch("(.-)|") do parts[#parts + 1] = piece:match("^%s*(.-)%s*$") end
+    local title = table.remove(parts, 1) or ""
+    while #parts > 0 and parts[#parts] == "" do parts[#parts] = nil end
+    local ok, kit = pcall(require, "ui_kit")
+    if not ok or not kit then
+        if chat and chat.send then chat.send(title) for _, l in ipairs(parts) do chat.send(l) end end
+        return
+    end
+    while #parts > 14 do parts[#parts] = nil end      -- (a sign's action is one line of text: short)
+    local h = math.max(2, #parts) * 0.6 + 1.8          -- as tall as the text
+    if viewer and viewer.close then viewer:close() end
+    viewer = kit.form{
+        width = 14, height = h, title = title ~= "" and title or "Sign",
+        draw = function(f, st)
+            for i, line in ipairs(st.lines) do f:label(0, (i - 1) * 0.6, line) end
+            if f:button("close", 10, h - 1.4, 4, 1, "Close") then f:close() end
+        end,
+    }
+    viewer:open({ lines = parts })
+end
+
+-- ---- /sign (operators, where the world runs)
+if chat and chat.register_command then
+    chat.register_command("sign", "/sign <action> [args] | clear | info | edit | setwarp <name> | warps",
+        "Give the next sign you right-click an action (operators)")
+end
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
+    local cmd, rest = tostring(text):match("^(%S+)%s*(.-)%s*$")
+    if cmd ~= "sign" then
+        return false
+    end
+    if not is_authority() then return false end       -- joined to a server: it handles /sign
+    load()
+    local say = function(t) if reply then reply(t) elseif player then tell(player, t) end end
+    if not is_operator then say("Only operators can give signs actions") return true end
+    local action, args = rest:match("^(%S*)%s*(.-)$")
+    if action == "" or action == "help" then
+        say("Right-click a sign after one of these:")
+        local names = {}
+        for n in pairs(S.actions) do names[#names + 1] = n end
+        table.sort(names)
+        for _, n in ipairs(names) do
+            local d = S.actions[n]
+            say("  /sign " .. n .. " " .. (d.usage or "") .. (d.description and ("  - " .. d.description) or ""))
+        end
+        say("  /sign clear | info | edit | cancel;  /sign setwarp <name> | delwarp <name> | warps")
+        return true
+    end
+    if action == "cancel" then pending[player] = nil; say("Cancelled") return true end
+    if action == "clear" or action == "info" or action == "edit" then
+        pending[player] = { op = action }
+        say("Right-click the sign")
+        return true
+    end
+    if action == "setwarp" or action == "delwarp" then
+        if args == "" then say("Usage: /sign " .. action .. " <name>") return true end
+        if action == "delwarp" then warps[args] = nil; save(); say("Warp " .. args .. " removed") return true end
+        local info = engine.get_player_info and engine.get_player_info(player)
+        if not info then say("Couldn't find where you are") return true end
+        warps[args] = { x = info.x, y = info.y, z = info.z, dim = dim_of_player(player) }
+        save()
+        say(string.format("Warp %s set here (%.0f, %.0f, %.0f). Use it with /sign warp %s", args, info.x, info.y, info.z, args))
+        return true
+    end
+    if action == "warps" then
+        local names = {}
+        for n in pairs(warps) do names[#names + 1] = n end
+        table.sort(names)
+        say(#names > 0 and ("Warps: " .. table.concat(names, ", ")) or "No warps yet (/sign setwarp <name>)")
+        return true
+    end
+    if not S.actions[action] then say("No sign action called " .. action .. " (/sign help lists them)") return true end
+    pending[player] = { op = "set", action = action, args = args }
+    say("Now right-click the sign to give it: " .. action .. (args ~= "" and (" " .. args) or ""))
+    return true
+end)
+
+-- An action sign that's broken loses its action
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    if is_authority() and S.by_block[block] then
+        load()
+        local k = key(dim_here(), x, y, z)
+        if placed[k] then placed[k] = nil; save() end
+    end
+end)
+
+events.on("update", function(e)
+    local dt = e.dt
+    clock = clock + (dt or 0)
+end)

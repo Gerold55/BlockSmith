@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
@@ -8,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstddef>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -58,21 +61,6 @@ void main() {
 }
 )";
 
-GLuint compileStage(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Chat] Shader error: " << log << std::endl;
-    }
-    return s;
-}
-
 std::vector<std::string> wrapText(const std::string& text, size_t maxChars) {
     std::vector<std::string> out;
     std::string rest = text;
@@ -113,10 +101,8 @@ ChatSystem::ChatSystem() {
 }
 
 ChatSystem::~ChatSystem() {
-    if (glfwGetCurrentContext() == nullptr) return;
-    if (m_rectVBO) glDeleteBuffers(1, &m_rectVBO);
-    if (m_rectVAO) glDeleteVertexArrays(1, &m_rectVAO);
-    if (m_rectProgram) glDeleteProgram(m_rectProgram);
+    // (the GPU objects free themselves - but only while the window's context still exists)
+    if (glfwGetCurrentContext() == nullptr) { m_rectProgram.abandon(); m_rect.abandon(); }
 }
 
 void ChatSystem::registerCommand(const std::string& name, const std::string& usage,
@@ -210,6 +196,7 @@ void ChatSystem::acceptSuggestion() {
 
 void ChatSystem::openChat(GLFWwindow* window, int triggerKey) {
     if (isOpen) return;
+    loadHistory();
     isOpen = true;
     currentInput.clear();
     m_cursor = 0;
@@ -359,6 +346,7 @@ void ChatSystem::handleCharInput(unsigned int codepoint) {
 }
 
 void ChatSystem::insertText(const std::string& text) {
+    m_historyIndex = -1;                  // typing leaves history browsing
     for (char ch : text) {
         if (currentInput.size() >= kMaxInputLength) break;
         currentInput.insert(currentInput.begin() + static_cast<std::ptrdiff_t>(m_cursor), ch);
@@ -372,6 +360,7 @@ void ChatSystem::insertText(const std::string& text) {
 
 void ChatSystem::deleteBack() {
     if (m_cursor == 0) return;
+    m_historyIndex = -1;
     currentInput.erase(m_cursor - 1, 1);
     --m_cursor;
     m_suggestSel = 0;
@@ -430,7 +419,7 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     case GLFW_KEY_UP:
     case GLFW_KEY_DOWN: {
         // While suggestions are showing, Up/Down move the highlight. Otherwise they browse history.
-        if (!m_sugg.empty()) {
+        if (!m_sugg.empty() && m_historyIndex < 0) {
             // every suggestion, not just the ones showing: the list scrolls to keep it in view
             const int n = static_cast<int>(m_sugg.size());
             const int step = (key == GLFW_KEY_UP) ? -1 : 1;
@@ -511,7 +500,41 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     }
 }
 
+void ChatSystem::loadHistory() {
+    if (m_historyLoaded) return;
+    m_historyLoaded = true;
+    std::ifstream in("chat_history.txt");
+    std::string line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        if (line.empty()) continue;
+        if (line.size() > kMaxInputLength) line.resize(kMaxInputLength);
+        m_sentHistory.push_back(line);
+    }
+    while (m_sentHistory.size() > kSentHistoryMax) m_sentHistory.pop_front();
+}
+
+void ChatSystem::saveHistory() const {
+    std::ofstream out("chat_history.txt", std::ios::trunc);
+    for (const std::string& l : m_sentHistory) out << l << "\n";
+}
+
+bool ChatSystem::hasHistory() {
+    loadHistory();
+    return !m_sentHistory.empty();
+}
+
+void ChatSystem::openWithLastSent(GLFWwindow* window) {
+    if (isOpen) return;
+    loadHistory();
+    if (m_sentHistory.empty()) return;
+    openChat(window, GLFW_KEY_UP);
+    suppressNextChar = false;
+    recallHistory(+1);
+}
+
 void ChatSystem::recallHistory(int direction) {
+    loadHistory();
     if (m_sentHistory.empty()) return;
 
     const int last = static_cast<int>(m_sentHistory.size()) - 1;
@@ -535,6 +558,7 @@ void ChatSystem::sendCurrentInput(GLFWwindow* window) {
         if (m_sentHistory.empty() || m_sentHistory.back() != text) {
             m_sentHistory.push_back(text);
             while (m_sentHistory.size() > kSentHistoryMax) m_sentHistory.pop_front();
+            saveHistory();
         }
 
         if (text[0] == '/') {
@@ -625,29 +649,14 @@ void ChatSystem::ensureRectGpu() {
     if (m_gpuReady) return;
     m_gpuReady = true;
 
-    GLuint vs = compileStage(GL_VERTEX_SHADER, kRectVS);
-    GLuint fs = compileStage(GL_FRAGMENT_SHADER, kRectFS);
-    m_rectProgram = glCreateProgram();
-    glAttachShader(m_rectProgram, vs);
-    glAttachShader(m_rectProgram, fs);
-    glLinkProgram(m_rectProgram);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    glGenVertexArrays(1, &m_rectVAO);
-    glGenBuffers(1, &m_rectVBO);
-    glBindVertexArray(m_rectVAO);
-    glBindBuffer(GL_ARRAY_BUFFER, m_rectVBO);
-    glBufferData(GL_ARRAY_BUFFER, 36 * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), (void*)(2 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindVertexArray(0);
+    m_rectProgram.create("Chat", kRectVS, kRectFS);
+    m_rect.setLayout(6, { {0, 2, 0}, {1, 4, 2} });
+    m_rect.allocate(36);
 }
 
 void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader, int screenWidth, int screenHeight) {
     if (!fontRenderer || fontShader == 0) return;
+    const rhi::ProgramView fontProgram(fontShader);
     ensureRectGpu();
 
     // Use the framebuffer size for text, since it may differ from the logical size.
@@ -831,26 +840,22 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     }
 
     // Save state we change so the rest of the frame is unaffected.
-    const GLboolean depthWasOn = glIsEnabled(GL_DEPTH_TEST);
-    const GLboolean cullWasOn  = glIsEnabled(GL_CULL_FACE);
+    const bool depthWasOn = rhi::depthTestEnabled();
+    const bool cullWasOn  = rhi::cullEnabled();
 
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    rhi::setDepthTest(false);
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::Alpha);
 
     const float scaleX = (W > 0.0f) ? static_cast<float>(fbWidth) / W : 1.0f;
     const float scaleY = (H > 0.0f) ? static_cast<float>(fbHeight) / H : 1.0f;
 
     // Background rectangles, then the text on them. FontRenderer takes pixel coordinates, top-left origin.
     auto drawPass = [&](const std::vector<RectTask>& rects, const std::vector<TextTask>& texts) {
-        glDisable(GL_DEPTH_TEST);                     // (drawing text turns it back on)
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glUseProgram(m_rectProgram);
-        glBindVertexArray(m_rectVAO);
-        glBindBuffer(GL_ARRAY_BUFFER, m_rectVBO);
+        rhi::setDepthTest(false);                     // (drawing text turns it back on)
+        rhi::setCull(false);
+        rhi::setBlend(rhi::Blend::Alpha);
+        m_rectProgram.use();
         for (const auto& rect : rects) {
             const float v[36] = {
                 rect.x0, rect.y0, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
@@ -860,13 +865,12 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
                 rect.x1, rect.y1, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
                 rect.x0, rect.y1, rect.color.r, rect.color.g, rect.color.b, rect.color.a,
             };
-            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(v), v);
-            glDrawArrays(GL_TRIANGLES, 0, 6);
+            m_rect.updateData(0, v, 36);
+            m_rect.drawTriangles();
         }
-        glBindVertexArray(0);
-        glUseProgram(fontShader);
+        fontProgram.use();
         for (const auto& task : texts) {
-            fontRenderer->renderText(fontShader, task.text, task.x * scaleX, task.y * scaleY,
+            fontRenderer->renderText(fontProgram, task.text, task.x * scaleX, task.y * scaleY,
                                      1.0f, 1.0f, task.color, screen);
         }
     };
@@ -911,6 +915,6 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         drawPass(rectTasks, textTasks);
     }
 
-    if (cullWasOn) glEnable(GL_CULL_FACE);
-    if (depthWasOn) glEnable(GL_DEPTH_TEST);
+    if (cullWasOn) rhi::setCull(true);
+    if (depthWasOn) rhi::setDepthTest(true);
 }

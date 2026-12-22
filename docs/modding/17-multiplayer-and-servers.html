@@ -1,0 +1,971 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>17. Multiplayer and servers - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html" class="active" aria-current="page"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="17-multiplayer-and-servers">17. Multiplayer and servers<a class="hash" href="#17-multiplayer-and-servers" aria-label="Link to this section">#</a></h2>
+<p>This chapter has two halves:</p>
+<ul>
+<li><strong>Running a server</strong> (<a href="#17a-running-a-server">17a</a> to <a href="#17f-logs-diagnostics-and-updates">17f</a>): for whoever owns a server. Setting it up, the settings, everyday moderation, reports, and keeping it healthy. No Lua needed.</li>
+<li><strong>Mods on a server</strong> (<a href="#17g-mods-on-a-server">17g</a>): for mod authors. What runs where, server events and functions, and the limits mods run under.</li>
+</ul>
+<p>A world can be played three ways, and mods run the same in all of them: <strong>singleplayer</strong>; <strong>a LAN game</strong> (open a world, press Esc, click Host Game; people on your network see it under Multiplayer &gt; Local Network); and <strong>the dedicated server</strong>, <code>BlockSmithServer</code>, a program of its own with no window, for a server that stays up.</p>
+<h3 id="17a-running-a-server">17a. Running a server<a class="hash" href="#17a-running-a-server" aria-label="Link to this section">#</a></h3>
+<p><strong>Quick start.</strong></p>
+<ol>
+<li>Put <code>BlockSmithServer</code> (<code>BlockSmithServer.exe</code> on Windows) next to the game's <code>games/</code> and <code>mods/</code> folders. It's built with the game, or on its own with <code>cmake --build build --config Release --target BlockSmithServer</code>.</li>
+<li>Run <code>BlockSmithServer --setup</code> and answer the questions (name, game, world, port, max players...). Or just start it: it writes a <code>server.conf</code> with the defaults, which you can edit.</li>
+<li>Start it: <code>BlockSmithServer</code>. It says <code>'My Server' is listening on port 30000</code>, and anything you type in its window is a <a href="#17c-server-commands">server command</a> (no <code>/</code> needed).</li>
+<li>Join from the game: Multiplayer &gt; + Add Server, with the address (<code>localhost</code> on the same PC; otherwise its IP, plus <code>:port</code> if it isn't 30000). Players outside your network need port 30000 (UDP) forwarded on the router.</li>
+<li>Make yourself the boss: type <code>op &lt;your name&gt;</code> in the server window. From then on you can use every command in chat too, with <code>/</code> in front.</li>
+</ol>
+<p><strong>Encrypted connections.</strong> Gameplay and login packets use authenticated encryption. On a player's first connection, the game shows the server's fingerprint and asks before trusting it. Compare it with the server owner through a trusted channel before accepting; after acceptance the key is pinned for that address, and a different key is rejected. The dedicated server prints its fingerprint at startup; a game hosting a LAN world shows it in the pause menu. Keep the server's <code>server_identity.key</code> (or the host's <code>host_server_identity.key</code>) private and backed up. Replacing that key changes the fingerprint, so players must verify the new one and remove the old <code>server_key.&lt;address&gt;</code> pin from their local <code>settings.txt</code> before they can accept it.</p>
+<p>Command-line options: <code>--setup</code>, <code>--config &lt;file&gt;</code> (another settings file), <code>--game &lt;folder&gt;</code>, <code>--world &lt;name&gt;</code>, <code>--port &lt;number&gt;</code> (these three override <code>server.conf</code> for one run), <code>--list-games</code>, <code>--version</code>.</p>
+<p><strong>The server's files</strong>, all next to <code>server.conf</code> unless it says otherwise. Most are plain text you can read and edit with any editor (edit lists while the server is stopped, or type <code>reload</code> after). The encryption key is private: do not share or edit it.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>file</th>
+<th>what's in it</th>
+<th>changed by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>server.conf</code></td>
+<td>all the settings (below)</td>
+<td>you; <code>motd</code>, <code>name</code>, <code>setworldspawn</code></td>
+</tr>
+<tr>
+<td><code>server_identity.key</code></td>
+<td>private signing key for encrypted multiplayer; keep it private and backed up</td>
+<td>created once by the server</td>
+</tr>
+<tr>
+<td><code>ops.txt</code></td>
+<td>operators, <code>Name | level</code></td>
+<td><code>op</code>, <code>deop</code></td>
+</tr>
+<tr>
+<td><code>whitelist.txt</code></td>
+<td>who may join while <code>whitelist = true</code></td>
+<td><code>whitelist add/remove</code></td>
+</tr>
+<tr>
+<td><code>banned.txt</code>, <code>banned-ips.txt</code></td>
+<td>banned names and addresses, with the reason</td>
+<td><code>ban</code>, <code>unban</code>, <code>ban-ip</code>, <code>pardon-ip</code></td>
+</tr>
+<tr>
+<td><code>accounts.txt</code></td>
+<td>names protected by a player's password (only a hash)</td>
+<td>players joining with a password; <code>password reset</code></td>
+</tr>
+<tr>
+<td><code>gamemodes.txt</code></td>
+<td>players given another game mode</td>
+<td><code>gamemode</code></td>
+</tr>
+<tr>
+<td><code>reports.txt</code></td>
+<td>player reports (<a href="#17d-player-reports">17d</a>)</td>
+<td><code>/report</code>, <code>reports close/reopen/delete</code></td>
+</tr>
+<tr>
+<td><code>server_icon.png</code></td>
+<td>the icon in the server list (64×64 PNG, up to 64 KB)</td>
+<td>you</td>
+</tr>
+<tr>
+<td><code>logs/latest.log</code></td>
+<td>everything the server printed, with times; older logs and <code>crash-*.txt</code> beside it</td>
+<td>the server</td>
+</tr>
+<tr>
+<td><code>saves/&lt;world&gt;/</code></td>
+<td>the world: chunks, <code>players/</code>, <code>gamerules.txt</code>, <code>spawnpoints.txt</code>, <code>mod_storage.txt</code></td>
+<td>the server</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Settings</strong> (<code>server.conf</code>, <code>key = value</code>, <code>#</code> starts a comment). Change them while it runs by editing the file and typing <code>reload</code>; <code>game</code>, <code>world</code>, <code>seed</code> and <code>port</code> need a restart.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>setting</th>
+<th>default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>In the server list</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>BlockSmith Server</td>
+<td>the server's name</td>
+</tr>
+<tr>
+<td><code>motd</code></td>
+<td>(a gold title)</td>
+<td>the description under it: <code>{gold}</code>, <code>{red}</code>, <code>{#ff8800}</code>... colours, <code>{b}bold{/b}</code>, <code>{n}</code> second line. Also the <code>motd &lt;text&gt;</code> command</td>
+</tr>
+<tr>
+<td><code>icon</code></td>
+<td>server_icon.png</td>
+<td>the icon file</td>
+</tr>
+<tr>
+<td><strong>What runs</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>game</code></td>
+<td>craft_and_ruin</td>
+<td>the game (a folder in <code>games/</code>; <code>games</code> lists them). Players need it too</td>
+</tr>
+<tr>
+<td><code>world</code></td>
+<td>world</td>
+<td>the world folder in <code>saves/</code> (made if it doesn't exist)</td>
+</tr>
+<tr>
+<td><code>seed</code></td>
+<td>(random)</td>
+<td>the seed for a new world</td>
+</tr>
+<tr>
+<td><code>port</code></td>
+<td>30000</td>
+<td>the UDP port</td>
+</tr>
+<tr>
+<td><code>disabled_mods</code></td>
+<td></td>
+<td>mods not to load (comma separated); players need the same mods as the server</td>
+</tr>
+<tr>
+<td><strong>Players</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>max_players</code></td>
+<td>50</td>
+<td>the most players at once (1 to 4000; a game hosting from its pause menu: up to 200)</td>
+</tr>
+<tr>
+<td><code>view_distance</code></td>
+<td>8</td>
+<td>how far players may see, in chunks (2 to 10); lower is less work</td>
+</tr>
+<tr>
+<td><code>spawn</code></td>
+<td>8 8</td>
+<td>where new players appear (x z)</td>
+</tr>
+<tr>
+<td><code>welcome</code></td>
+<td>(a gold welcome)</td>
+<td>said to each player who joins; <code>{player}</code> is their name</td>
+</tr>
+<tr>
+<td><code>gamemode</code></td>
+<td>survival</td>
+<td>survival or creative, for everyone not given another</td>
+</tr>
+<tr>
+<td><code>whitelist</code></td>
+<td>false</td>
+<td>only <code>whitelist.txt</code> may join</td>
+</tr>
+<tr>
+<td><code>require_password</code></td>
+<td>false</td>
+<td>players must set a password (Settings &gt; Player) to join. Recommended for public servers</td>
+</tr>
+<tr>
+<td><code>spawn_protection</code></td>
+<td>16</td>
+<td>blocks around spawn only operators may change (0 = off; off while there are no operators)</td>
+</tr>
+<tr>
+<td><code>op_level</code></td>
+<td>4</td>
+<td>the level <code>op &lt;name&gt;</code> gives when no level is said (<a href="#17c-server-commands">levels</a>)</td>
+</tr>
+<tr>
+<td><strong>Players' client mods</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>client_mods</code></td>
+<td>true</td>
+<td>may players run their own client mods here (<a href="20-client-mods.html#20-client-mods">§20</a>)</td>
+</tr>
+<tr>
+<td><code>client_mods_chat</code></td>
+<td>false</td>
+<td>may those send chat and commands for the player</td>
+</tr>
+<tr>
+<td><code>client_mods_players</code></td>
+<td>true</td>
+<td>may they see other players' names and positions</td>
+</tr>
+<tr>
+<td><code>client_mods_block_range</code></td>
+<td>64</td>
+<td>how far from the player they may read blocks (0 = any distance)</td>
+</tr>
+<tr>
+<td><strong>Performance and time</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>tick_rate</code></td>
+<td>30</td>
+<td>updates a second (20 to 60)</td>
+</tr>
+<tr>
+<td><code>generator_threads</code></td>
+<td>0</td>
+<td>threads making new terrain (0 = CPU cores - 1)</td>
+</tr>
+<tr>
+<td><code>autosave_seconds</code></td>
+<td>60</td>
+<td></td>
+</tr>
+<tr>
+<td><code>day_length</code></td>
+<td>20</td>
+<td>minutes in a whole day</td>
+</tr>
+<tr>
+<td><code>lua_time_limit</code></td>
+<td>5</td>
+<td>seconds one mod event may run before it's stopped (0 = no limit)</td>
+</tr>
+<tr>
+<td><strong>Online content and updates</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><code>remote_content</code></td>
+<td>true</td>
+<td>may mods download data (never code) (<a href="21-online-content.html#21-online-content">§21</a>)</td>
+</tr>
+<tr>
+<td><code>remote_domains</code></td>
+<td></td>
+<td>sites approved besides GitHub</td>
+</tr>
+<tr>
+<td><code>update_check</code></td>
+<td>true</td>
+<td>look for a newer BlockSmith (<a href="#17f-logs-diagnostics-and-updates">17f</a>)</td>
+</tr>
+<tr>
+<td><code>update_url</code></td>
+<td>(the BlockSmith repo)</td>
+<td>where its version file is</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="17b-everyday-moderation">17b. Everyday moderation<a class="hash" href="#17b-everyday-moderation" aria-label="Link to this section">#</a></h3>
+<p>What you'll do most, and the command for it. Type them in the server window, or in chat with <code>/</code> in front as an operator.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>to...</th>
+<th>type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>make someone an operator (or limit what they may do)</td>
+<td><code>op Alex</code>, <code>op Alex 3</code> (levels below); <code>deop Alex</code></td>
+</tr>
+<tr>
+<td>see who's online</td>
+<td><code>list</code></td>
+</tr>
+<tr>
+<td>warn someone privately</td>
+<td><code>msg Alex please stop</code></td>
+</tr>
+<tr>
+<td>send someone away / keep them away</td>
+<td><code>kick Alex spamming</code>; <code>ban Alex griefing</code>, <code>unban Alex</code>; <code>ban-ip Alex</code></td>
+</tr>
+<tr>
+<td>only let friends in</td>
+<td><code>whitelist on</code>, <code>whitelist add Alex</code>, <code>whitelist list</code></td>
+</tr>
+<tr>
+<td>read and handle player reports</td>
+<td><code>reports</code>, <code>reports show 3</code>, <code>reports close 3 warned them</code> (<a href="#17d-player-reports">17d</a>)</td>
+</tr>
+<tr>
+<td>change someone's game mode</td>
+<td><code>gamemode creative Alex</code></td>
+</tr>
+<tr>
+<td>bring someone to you, or go to them</td>
+<td><code>tp Alex @s</code>, <code>tp Alex</code></td>
+</tr>
+<tr>
+<td>fix someone's inventory or rescue them</td>
+<td><code>give Alex torch 16</code>, <code>clear Alex</code>, <code>kill Alex</code></td>
+</tr>
+<tr>
+<td>set the time or the rules</td>
+<td><code>time set day</code>, <code>gamerule keepInventory true</code></td>
+</tr>
+<tr>
+<td>move the spawn</td>
+<td><code>setworldspawn</code> (where you stand)</td>
+</tr>
+<tr>
+<td>change the description in the list</td>
+<td><code>motd {gold}Season 2 is live!</code></td>
+</tr>
+<tr>
+<td>someone forgot their password</td>
+<td><code>password reset Alex</code></td>
+</tr>
+<tr>
+<td>save, reload the lists, stop</td>
+<td><code>save</code>, <code>reload</code>, <code>stop</code></td>
+</tr>
+<tr>
+<td>is everything all right?</td>
+<td><code>tps</code>, <code>diag</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Protecting the spawn.</strong> <code>spawn_protection = 16</code> (the default): blocks within 16 of the spawn can only be changed by operators (level 1 or more). It only works once there's an operator.</p>
+<p><strong>Protecting names.</strong> A player who joins with a password (Settings &gt; Player) owns that name on your server: nobody can use it without the password. <code>require_password = true</code> makes everyone do it. Passwords never leave the player's PC: the server keeps a per-server proof, not the password.</p>
+<h3 id="17c-server-commands">17c. Server commands<a class="hash" href="#17c-server-commands" aria-label="Link to this section">#</a></h3>
+<p>Commands are typed in the server console (no slash), or in chat by players with <code>/</code> in front.</p>
+<p><strong>Who may use what: operator levels.</strong> <code>op &lt;name&gt; [1-4]</code> makes someone an operator. Without a level they get <code>op_level</code> from <code>server.conf</code> (default 4). The levels are stored in <code>ops.txt</code> and listed by <code>ops</code>. The console can do everything.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>level</th>
+<th>may</th>
+<th>commands</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>everyone</td>
+<td>talk and look</td>
+<td><code>help</code>, <code>list</code>, <code>msg</code>/<code>tell</code>, <code>me</code>, <code>report</code>, <code>version</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td>build inside spawn protection</td>
+<td></td>
+</tr>
+<tr>
+<td>2</td>
+<td>change the game</td>
+<td><code>gamemode</code>, <code>tp</code>/<code>teleport</code>, <code>give</code>, <code>clear</code>, <code>kill</code>, <code>time</code>, <code>gamerule</code>, <code>setworldspawn</code>, <code>spawnpoint</code>, <code>seed</code>, <code>say</code>, <code>tps</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>manage players</td>
+<td><code>reports</code>, <code>kick</code>, <code>ban</code>, <code>unban</code>/<code>pardon</code>, <code>ban-ip</code>, <code>pardon-ip</code>, <code>banlist [players|ips]</code>, <code>whitelist</code>, <code>op</code>, <code>deop</code>, <code>ops</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td>run the server</td>
+<td><code>stop</code>, <code>save</code>/<code>save-all</code>, <code>save-off</code>, <code>save-on</code>, <code>reload</code>, <code>games</code>, <code>mods</code>, <code>motd</code>, <code>name</code>, <code>password reset</code>, <code>diag</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>An operator can't give a higher level than their own. Mods' commands get <code>is_operator</code> (any level) and decide for themselves.</p>
+<p><strong>Choosing players.</strong> Wherever a command takes a player you can use a name or a target selector:</p>
+<ul>
+<li><code>@a</code>: everyone;</li>
+<li><code>@p</code>: the nearest player (to you; from the console, to spawn);</li>
+<li><code>@r</code>: someone at random;</li>
+<li><code>@s</code>: yourself.</li>
+</ul>
+<p><strong>Coordinates</strong> are numbers, or <code>~</code> for &quot;where the player is&quot; (<code>~5</code> is 5 more, <code>~-2</code> is 2 less). Whole numbers are block centres for x and z.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>command</th>
+<th>does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tp &lt;x y z&gt;</code>, <code>tp &lt;player&gt;</code>, <code>tp &lt;players&gt; &lt;x y z&gt;</code>, <code>tp &lt;players&gt; &lt;player&gt;</code></td>
+<td>teleports (<code>teleport</code> is the same)</td>
+</tr>
+<tr>
+<td><code>give &lt;players&gt; &lt;item&gt; [count]</code></td>
+<td>items into their hotbar (in stacks of 64; when it's full, a mod's inventory takes the rest)</td>
+</tr>
+<tr>
+<td><code>clear [players]</code></td>
+<td>empties their inventory</td>
+</tr>
+<tr>
+<td><code>kill [players]</code></td>
+<td>they die (in survival: the death screen; otherwise straight back to spawn)</td>
+</tr>
+<tr>
+<td><code>me &lt;action&gt;</code></td>
+<td><code>* Name action</code> in chat</td>
+</tr>
+<tr>
+<td><code>setworldspawn [x y z]</code></td>
+<td>moves the world's spawn point (saved in <code>server.conf</code>)</td>
+</tr>
+<tr>
+<td><code>spawnpoint [players] [x y z]</code></td>
+<td>where those players come back after dying (saved with the world in <code>spawnpoints.txt</code>)</td>
+</tr>
+<tr>
+<td><code>gamerule [rule] [true|false|default]</code></td>
+<td>lists, shows or sets a game rule (below)</td>
+</tr>
+<tr>
+<td><code>save-off</code>, <code>save-on</code></td>
+<td>autosave off and on (<code>save-all</code> saves now)</td>
+</tr>
+<tr>
+<td><code>ban-ip &lt;address|player&gt; [reason]</code>, <code>pardon-ip &lt;address&gt;</code></td>
+<td>bans an IP address, kicking anyone on it (<code>banned-ips.txt</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><a id="gamerules"></a><strong>Game rules</strong> are saved with the world (<code>gamerules.txt</code>) and sent to every player:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>rule</th>
+<th>default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>doDaylightCycle</code></td>
+<td>true</td>
+<td>the time of day moves on</td>
+</tr>
+<tr>
+<td><code>keepInventory</code></td>
+<td>the game's</td>
+<td>players keep their items when they die</td>
+</tr>
+<tr>
+<td><code>naturalRegeneration</code></td>
+<td>true</td>
+<td>health comes back when you're well fed</td>
+</tr>
+<tr>
+<td><code>fallDamage</code></td>
+<td>true</td>
+<td>falling hurts</td>
+</tr>
+<tr>
+<td><code>drowningDamage</code></td>
+<td>true</td>
+<td>running out of air underwater hurts</td>
+</tr>
+<tr>
+<td><code>fireDamage</code></td>
+<td>true</td>
+<td>lava hurts</td>
+</tr>
+<tr>
+<td><code>doMobSpawning</code></td>
+<td>true</td>
+<td>mobs appear by themselves (<a href="13a-mobs-and-other-entities.html#entity-spawning">§13a</a>)</td>
+</tr>
+<tr>
+<td><code>randomTickSpeed</code></td>
+<td>3</td>
+<td>blocks picked per 16×16×16 section per tick (<a href="4-changing-the-world.html#abm">random ticks</a>): how fast grass spreads and crops grow. 0 = never</td>
+</tr>
+</tbody>
+</table></div>
+<p>The survival mod follows them. Your mods can too: a rule's value is the shared value <code>&quot;gamerule.&lt;name&gt;&quot;</code>, so <code>engine.get_shared(&quot;gamerule.keepInventory&quot;)</code> is <code>&quot;true&quot;</code>, <code>&quot;false&quot;</code>, or <code>&quot;&quot;</code> (not set: use your own default). In singleplayer, <code>/gamerule</code> in chat does the same for your world, and <code>/give</code>, <code>/clear</code>, <code>/kill</code> and <code>/tp</code> work there too. <code>/give</code> takes a target and an item: <code>/give @s core_blocks:basalt 64</code>. Who to give to (<code>@s</code>, <code>@p</code> or your own name) can be left out, and the item is its name (<code>basalt</code>) or its full name (<code>core_blocks:basalt</code>, the grey name you see when pointing at it). Any <code>something:</code> in front works, so <code>othergame:stone</code> gives stone.</p>
+<p><a id="fn-hooks-on_server_action"></a><strong><code>give</code>, <code>clear</code> and <code>kill</code> happen in the player's game</strong>, where inventories and health live: the server asks, and the game does it. A mod can do these its own way with <code>on_server_action(action, a, b)</code>, returning <code>true</code> when it has. <code>action</code> is <code>&quot;give&quot;</code> (<code>a</code> = item, <code>b</code> = count), <code>&quot;clear&quot;</code> or <code>&quot;kill&quot;</code> (<code>a</code> = the reason shown on the death screen). The survival mod uses it to kill with its death screen and to clear its inventory too. Chain it like other hooks.</p>
+<h3 id="17d-player-reports">17d. Player reports<a class="hash" href="#17d-player-reports" aria-label="Link to this section">#</a></h3>
+<p>Anyone can type <code>/report &lt;player&gt; &lt;reason&gt;</code> in chat (or <code>report</code> in the console). The report is saved in <code>reports.txt</code> next to <code>server.conf</code>, so the owner can read it later, whether or not they were online when it happened. Each report keeps:</p>
+<ul>
+<li>who reported whom, when, and why;</li>
+<li>where both players were (or that the reported player was offline);</li>
+<li>the chat around it: everything either of them said in the 15 minutes before (up to 30 lines).</li>
+</ul>
+<p>The player who was reported has to be on the server or have played on it (any capitals). A player can send one report a minute and at most 3 open reports about the same person, and can't report themselves.</p>
+<p>Reading and handling them, in the console or as an operator (level 3) in chat:</p>
+<pre><code class="language-text">reports                       the open reports, newest first
+reports all                   the closed ones too
+reports show 2                one report in full: positions, reason, the chat
+reports close 2 warned them   dealt with (who closed it, and the note, are kept)
+reports reopen 2
+reports delete 2              (level 4 / the console)
+</code></pre>
+<p>New reports show in the console straight away and go to the operators online (level 3+). Operators who join later are told how many are open, and the console says so when the server starts. Mods get <code>on_player_report(id, reporter, reported, reason)</code>.</p>
+<h3 id="17e-game-modes-and-permissions">17e. Game modes and permissions<a class="hash" href="#17e-game-modes-and-permissions" aria-label="Link to this section">#</a></h3>
+<p>On a server, <strong>the server decides each player's game mode</strong>, and only its admins can change it. A player who joins a survival server can't put themselves in creative.</p>
+<ul>
+<li><strong>Dedicated server:</strong> <code>gamemode = survival</code> (or <code>creative</code>) in <code>server.conf</code> is the mode everyone starts in. Operators change a player's mode with <code>/gamemode survival|creative [name]</code>, and it's remembered in <code>gamemodes.txt</code>. Anyone can type <code>/gamemode</code> on its own to see their mode.</li>
+<li><strong>LAN game:</strong> players who join get the host world's mode. Only the host can change it, with <code>/gamemode survival|creative &lt;player&gt;</code>.</li>
+<li><strong>Locked in the engine:</strong> while you're on a server, <code>engine.set_creative</code> refuses anything but the mode the server gave you (it returns <code>false</code>), so no mod can switch you either.</li>
+<li><strong>Checked by the server:</strong> outside creative, the server won't let a player break blocks that can't be dug (bedrock, <code>hardness = -1</code>), even with a modified game.</li>
+</ul>
+<p>For mods:</p>
+<ul>
+<li><a id="fn-engine-get_server_game_mode"></a><code>engine.get_server_game_mode()</code> returns <code>&quot;survival&quot;</code> or <code>&quot;creative&quot;</code> (the mode the server gave you), or <code>nil</code> when you're not on a server.</li>
+<li><a id="fn-engine-is_operator"></a><code>engine.is_operator()</code> is true in singleplayer and when hosting. On a server, it says whether you're one of its operators, for example to show admin buttons.</li>
+<li><a id="fn-hooks-on_game_mode"></a><code>on_game_mode(mode, is_operator)</code> runs when the server sets your mode: when you join, and when an operator changes it. <code>mode</code> is <code>nil</code> after you leave the server. The survival mod uses this to follow the server.</li>
+<li><code>on_chat_command</code>'s <code>is_operator</code> is your real operator status on a server, so mods can keep their own commands for admins.</li>
+</ul>
+<h3 id="17f-logs-diagnostics-and-updates">17f. Logs, diagnostics and updates<a class="hash" href="#17f-logs-diagnostics-and-updates" aria-label="Link to this section">#</a></h3>
+<p><strong>The log.</strong> Everything the server prints also goes to <code>logs/latest.log</code> next to <code>server.conf</code>, with the time on every line. The previous log is kept as <code>logs/&lt;date&gt;-&lt;n&gt;.log</code>.</p>
+<p><strong>Diagnostics (the game and the server).</strong> Both write everything they print to <code>logs/latest.log</code> (next to <code>server.conf</code>, or next to the game's <code>settings.txt</code>), with the time on each line; the previous log is kept as <code>logs/&lt;date&gt;-&lt;n&gt;.log</code>. To find what went wrong:</p>
+<ul>
+<li><strong>System report</strong> at the start: version, commit, protocol, build type, compiler, architecture, OS, CPU, threads, memory, Lua version, process and folder, and for the game its graphics card and OpenGL version.</li>
+<li><strong>A trace under every warning and error</strong> (everything printed to the error stream): the build, the thread, how long it had been running, and the native call stack that printed it. A warning that repeats gets the full trace the 1st, 10th, 100th, 1000th... time, with the count.</li>
+<li><strong>Lua errors with their Lua stack</strong>: every Lua error the engine catches, and every error a mod catches with <code>pcall</code> (<code>[Lua] Error caught by pcall</code>), is printed with its Lua traceback: which file and line, called from where, through which mods. <code>pcall</code> itself works exactly as in plain Lua.</li>
+<li><strong>Crash reports</strong>: a crash (bad memory access, abort, illegal instruction...) or an uncaught C++ exception prints what happened and the call stack, to the console, the end of <code>latest.log</code>, and <code>logs/crash-&lt;date&gt;_&lt;time&gt;.txt</code>.</li>
+<li><strong><code>diag</code></strong> (server console, or operators level 4): the system report, ticks per second, chunks and players, the update check, and the warnings so far, most frequent first.</li>
+</ul>
+<pre><code class="language-text">[Lua] on_chat_command: mods/mymod/init.lua:20: command blew up
+    | trace: server BlockSmith 0.1-alpha (commit 2d5ea37fe8) | thread 1406907518 | up 7.0 s
+    |   #0 ??  (BlockSmithServer+0x8118f)
+    |   #1 main+0x533b  (BlockSmithServer+0x7a6cb)
+</code></pre>
+<p>Stack frames name the function where the platform can, with its module and offset. On Linux and macOS only <em>exported</em> functions have names there, and a function that isn't exported shows as the nearest one that is, which can mislead. So each trace ends with a ready-made command that gives the exact function, file and line of every frame in the program: copy it and run it next to the program.</p>
+<pre><code class="language-text">    |   exact names and lines: addr2line -f -C -i -e BlockSmithServer 0x1752c6 0x96ada 0x78aef
+</code></pre>
+<p>That's <code>addr2line</code> on Linux and <code>atos -o BlockSmithServer -l &lt;load address&gt; ...</code> on macOS. On Windows the traces read the <code>.pdb</code> next to the <code>.exe</code> themselves. Release builds keep the line tables this needs (<code>-DBLOCKSMITH_DEBUG_INFO=OFF</code> leaves them out). A crash from a signal lists <code>program(+offset)</code> for each frame; <code>addr2line -e &lt;program&gt; &lt;offset&gt;</code> resolves those the same way.</p>
+<p><strong>Which build.</strong> The server says which BlockSmith it is, with the git commit it was built from, when it starts (<code>BlockSmith dedicated server 0.1-alpha (commit 1a2b3c4d5e, protocol BlockSmith 0.1)</code>), as the first line of every log, in the &quot;listening on port&quot; line, and when anyone types <code>version</code>. <code>BlockSmithServer --version</code> prints it and exits. The commit is stamped in on every build from git (<code>-dirty</code> if there were uncommitted changes); without git it's <code>unknown</code>, and <code>-DBLOCKSMITH_COMMIT=&lt;hash&gt;</code> (or the <code>BLOCKSMITH_COMMIT</code> environment variable) sets it for builds from a source archive. The protocol is what games and servers compare to see if they can play together.</p>
+<p><strong>Which versions may play together.</strong> A game may join a server running the same BlockSmith release or an older one; an older game can't join a newer server: it's told to update (&quot;Your game (BlockSmith 0.1-alpha) is older than this server (BlockSmith 0.2-alpha). An update is available...&quot;). Builds of the same release play together (<code>0.2-alpha</code> counts as 0.2, so a <code>0.2-alpha</code> game and a <code>0.2-beta</code> server play together). Underneath, each game says which network protocols it can still speak (<code>net::kMinProtocolVersion</code> up to <code>net::kProtocolVersion</code>), so a newer game uses the older server's protocol; when support for an old protocol is dropped, raise <code>kMinProtocolVersion</code>. The server list marks servers you can't join and why, and older servers you can still join (&quot;Runs an older BlockSmith (0.1-alpha): you can still join&quot;).</p>
+<p><strong>New versions.</strong> The game and the server check now and then (at start, then every 6 hours) whether a newer BlockSmith is out. They read one small JSON file, <code>version.json</code>, as data, like any remote content (HTTPS, whitelisted hosts, checked to really be JSON); nothing is ever downloaded or installed for you.</p>
+<pre><code class="language-json">{
+  &quot;latest&quot;: &quot;0.2-alpha&quot;,
+  &quot;min_supported&quot;: &quot;0.1-alpha&quot;,
+  &quot;commit&quot;: &quot;1a2b3c4d5e&quot;,
+  &quot;download&quot;: &quot;https://github.com/Gerold55/BlockSmith/releases/latest&quot;,
+  &quot;notes&quot;: &quot;New biomes and menus&quot;
+}
+</code></pre>
+<ul>
+<li><code>latest</code>: the newest version. Newer than this build: <em>update available</em>.</li>
+<li><code>min_supported</code> (optional): older than this: <em>update required</em> (it can't play with up-to-date games and servers any more).</li>
+<li><code>download</code> (optional): where to get it. Only an <code>https</code> page on <code>github.com</code>, <code>*.github.io</code> or the version file's own site is used; anything else is left out.</li>
+<li><code>commit</code> and <code>notes</code> (optional): shown with it. Notes are one line, up to 300 characters.</li>
+</ul>
+<p>Where it shows: the title screen gets a gold &quot;Update available: 0.2-alpha - click to download&quot; line above the version (red &quot;Update required&quot; when it must be installed); clicking it opens the download page in your browser. The server prints it in its console (and log) when it changes, tells operators when they join, and adds it to <code>version</code>. With a warning (an update available or required, or a check that failed) the details follow on the next lines: the file that was checked, the HTTP result, this build's version and commit, the latest and minimum versions, what it decided and why, and the error if there was one:</p>
+<pre><code class="language-text">[Server] Couldn't check for updates: the site answered 404
+[Server]   version file: https://raw.githubusercontent.com/Gerold55/BlockSmith/main/version.json
+[Server]   result: HTTP 404, download failed
+[Server]   this build: 0.1-alpha (commit 2d5ea37fe8)
+[Server]   error: the site answered 404
+</code></pre>
+<p><strong>Between games and servers.</strong> Each server says which BlockSmith it runs when the server list asks it, and each game says which one it is when it joins, so:</p>
+<ul>
+<li>The Multiplayer screen shows a server's BlockSmith version in its details: gold with &quot;Update available: this server runs 0.2-alpha&quot; when it's newer than your game. A server you can't join because of the version says which way round: &quot;This server runs a newer BlockSmith (0.3-alpha): update your game to join&quot;, or &quot;...an older BlockSmith (5.1.0): it needs updating&quot;. When the game's own check found a newer version, the Multiplayer footer has an &quot;Update available: 0.2-alpha - Download&quot; link.</li>
+<li>A player whose game is older than the server (or than the newest release, from the server's own check) is told so in chat when they join, with the download link. The server's console logs which BlockSmith each player has, and notes when a player's game is newer than the server.</li>
+<li><code>engine.get_server_status(address)</code> has <code>engine_version</code>, <code>engine_commit</code> and <code>engine_compare</code> (<code>&quot;newer&quot;</code>, <code>&quot;older&quot;</code>, <code>&quot;same&quot;</code>, or <code>&quot;&quot;</code> for older servers that don't say), and <code>engine.open_update_page()</code> opens the download page from a title-screen page.</li>
+</ul>
+<p>Older games and servers that don't send their version still work together as before; they just don't get these messages.</p>
+<p>Settings: <code>update_check = false</code> turns it off, <code>update_url = &lt;address&gt;</code> reads another file (it must be allowed like any remote content: GitHub or a domain in <code>remote_domains</code>). Both go in <code>settings.txt</code> for the game and <code>server.conf</code> for a server. The default is <code>https://raw.githubusercontent.com/Gerold55/BlockSmith/main/version.json</code>: publish a new version by changing that file. Mods can read the answer with <code>engine.get_update_info()</code> -&gt; <code>{ enabled, checked, available, required, current, commit, latest, min_supported, download, notes, error }</code>.</p>
+<h3 id="17g-mods-on-a-server">17g. Mods on a server<a class="hash" href="#17g-mods-on-a-server" aria-label="Link to this section">#</a></h3>
+<p>Mods run the same way in singleplayer, when hosting a LAN game, and on the dedicated <code>BlockSmithServer</code>. Blocks are sent to players by <strong>name</strong>, so the server and its players need the same mods. The server runs world generation, fluids and block changes; players see the results.</p>
+<ul>
+<li><a id="fn-engine-is_server"></a><strong>On the server:</strong> drawing, hotbar and sky functions do nothing. <code>engine.is_server()</code> is true there. Functions about this game's own player or window return nothing there: <code>engine.get_player_position()</code> is <code>nil</code> on the server (it has no player of its own), so check what you get (<code>if type(x) == &quot;number&quot;</code>) or use the player's position from an event or <code>engine.get_player_info(name)</code>.</li>
+</ul>
+<p><strong>Shared values</strong> let a mod decide something and have every player see it, the way the weather mod does:</p>
+<ul>
+<li><a id="fn-engine-set_shared"></a><code>engine.set_shared(key, text)</code> sets a value. Only whoever runs the world can: singleplayer, the host, or the dedicated server.</li>
+<li><a id="fn-engine-get_shared"></a><code>engine.get_shared(key)</code> reads one.</li>
+<li><code>on_shared_changed(key, value)</code> runs on every player's game when a value changes, and when they join.</li>
+<li><a id="fn-engine-is_authority"></a><code>engine.is_authority()</code> tells your mod whether it's the one deciding.</li>
+</ul>
+<p>On the dedicated server, <code>on_update(dt)</code> runs every tick. <code>/commands</code> the server doesn't know go to <code>on_chat_command(text, player, is_operator, reply)</code>, and <code>reply(text)</code> answers only that player. Commands added with <code>chat.register_command</code> show up in the server's <code>help</code>. When you host a LAN game, your guests' <code>/commands</code> reach <code>on_chat_command</code> too, with <code>is_operator</code> false.</p>
+<h4 id="mod-messages-between-the-server-and-players-games">Mod messages between the server and players' games<a class="hash" href="#mod-messages-between-the-server-and-players-games" aria-label="Link to this section">#</a></h4>
+<p>Shared values are the same for everyone. To tell <strong>one player's game</strong> something, or for a player's game to tell the server's mods something, use mod messages: text on a named channel, to the same mod on the other side.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function / hook</th>
+<th>where</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-engine-send_to_player"></a><code>engine.send_to_player(name, channel, data)</code> → <code>true</code> if they're online</td>
+<td>the server (or singleplayer / the host)</td>
+<td>to one player's game</td>
+</tr>
+<tr>
+<td><a id="fn-engine-send_to_all"></a><code>engine.send_to_all(channel, data)</code> → how many got it</td>
+<td>the server (or singleplayer / the host)</td>
+<td>to every player's game (the host's own too)</td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_server_message"></a><code>on_server_message(channel, data)</code></td>
+<td>each player's game</td>
+<td>a message from the server's mods</td>
+</tr>
+<tr>
+<td><a id="fn-engine-send_to_server"></a><code>engine.send_to_server(channel, data)</code> → <code>true</code> if sent</td>
+<td>a player's game</td>
+<td>to the server's mods</td>
+</tr>
+<tr>
+<td><code>on_mod_message(name, channel, data)</code></td>
+<td>the server (or singleplayer / the host)</td>
+<td>a message from <code>name</code>'s game</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>channel:</strong> letters, digits and <code>_ : . -</code>, at most 64 long, your mod's name first (<code>&quot;ctf:flag&quot;</code>). Chain the hooks and only handle your own channels.</li>
+<li><strong>data</strong> is text (a number becomes text). For a table, use <a href="14-ui-menus-and-screens.html#fn-hud-encode"><code>hud.encode</code></a> and <code>hud.decode</code>. It's only ever data: the engine never runs it, and neither should you (no <code>load</code>).</li>
+<li><strong>Limits:</strong> at most 32 KB from the server and 4 KB from a player. A player's game may send 40 at once, then 20 a second; more are dropped. Treat what a player's game sends as a claim, not a fact: check it on the server (&quot;a death every 2 seconds at most&quot;, &quot;within reach&quot;...).</li>
+<li><strong>In singleplayer and for the host's own game</strong>, nothing goes over the network: <code>send_to_server</code> reaches this game's own <code>on_mod_message</code> (with your name), and <code>send_to_player</code> / <code>send_to_all</code> reach its own <code>on_server_message</code>, on the next frame.</li>
+<li>The <a href="14-ui-menus-and-screens.html#148-hud-pieces-from-the-server-hud"><code>hud</code></a> library uses the channel <code>&quot;hud&quot;</code>; Craft &amp; Ruin's survival mod uses <code>&quot;survival:death&quot;</code>.</li>
+</ul>
+<h4 id="server-events">Server events<a class="hash" href="#server-events" aria-label="Link to this section">#</a></h4>
+<p>These run wherever the world is: on the dedicated server, and in the game for singleplayer and when you host a LAN game. Chain them like any hook (<code>local previous = on_player_join</code>).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>event</th>
+<th>when</th>
+<th>return</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-hooks-on_player_join"></a><code>on_player_join(name, info)</code></td>
+<td>someone joined. <code>info.operator</code>, <code>info.mode</code> (<code>&quot;survival&quot;</code>/<code>&quot;creative&quot;</code>), <code>info.new_account</code> (they just protected their name with a password)</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_player_leave"></a><code>on_player_leave(name, x, y, z)</code></td>
+<td>someone left (or was kicked), and where they were</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_player_chat"></a><code>on_player_chat(name, text)</code></td>
+<td>a chat line, <strong>before</strong> anyone sees it</td>
+<td><code>false</code> drops it; a string replaces it; nothing lets it through</td>
+</tr>
+<tr>
+<td><a id="fn-hooks-can_edit_block"></a><code>can_edit_block(player, x, y, z, old_block, new_block, old_meta, new_meta)</code></td>
+<td>a player is about to change a block: break or place one, or change only its metadata (opening a door, filling a tank). It is also asked for changes a mod makes for them with <code>engine.player_set_block</code>. <code>old_meta</code> is what is stored now and <code>new_meta</code> what they ask for (0..255).</td>
+<td><code>false</code> refuses it, and <code>false, &quot;reason&quot;</code> also tells the player why. Their game gets the real block back.</td>
+</tr>
+<tr>
+<td><code>on_player_harvest(name, item, x, y, z)</code></td>
+<td>a joined player asked to use <code>item</code> on that block (<a href="6-items-that-do-things.html#fn-engine-request_harvest"><code>engine.request_harvest</code></a>; the scythe)</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_mod_message"></a><code>on_mod_message(name, channel, data)</code></td>
+<td>a player's game sent the server's mods a message (<a href="#mod-messages-between-the-server-and-players-games">below</a>)</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_player_death"></a><code>on_player_death(name, reason)</code></td>
+<td>(Craft &amp; Ruin's survival mod) a player died. Their game says so, at most once every 2 seconds.</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_server_start"></a><code>on_server_start()</code></td>
+<td>the dedicated server is ready for players (in the game: you started hosting)</td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-on_server_stop"></a><code>on_server_stop()</code></td>
+<td>the server is stopping, before the world is saved (in the game: you stopped hosting)</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p><code>on_block_broken</code> and <code>on_block_placed</code> also get the player's name, as their last argument.</p>
+<p><code>can_edit_block</code> checks players on a server and LAN guests. Your own edits in singleplayer, or as the host, aren't checked. Nothing the player's game does can skip it: the server asks it before changing anything.</p>
+<pre><code class="language-lua">-- Spawn protection: only operators may build within 24 blocks of 0, 0
+local previous = can_edit_block
+function can_edit_block(player, x, y, z, old, new)
+    if previous and previous(player, x, y, z, old, new) == false then return false end
+    if math.abs(x) &lt; 24 and math.abs(z) &lt; 24 and not engine.is_player_operator(player) then
+        return false, &quot;Spawn is protected&quot;
+    end
+end
+
+-- Welcome message and a simple word filter
+local previous_join = on_player_join
+function on_player_join(name, info)
+    if previous_join then previous_join(name, info) end
+    engine.message_player(name, &quot;Welcome, &quot; .. name .. &quot;!&quot;, 1, 0.85, 0.3)
+end
+
+local previous_chat = on_player_chat
+function on_player_chat(name, text)
+    if previous_chat then
+        local r = previous_chat(name, text)
+        if r == false then return false end
+        if type(r) == &quot;string&quot; then text = r end
+    end
+    return (text:gsub(&quot;[Bb]adword&quot;, &quot;****&quot;))
+end
+</code></pre>
+<h4 id="server-functions">Server functions<a class="hash" href="#server-functions" aria-label="Link to this section">#</a></h4>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-engine-get_online_players"></a><code>engine.get_online_players()</code></td>
+<td><code>{ { name, x, y, z, mode, operator }, ... }</code>: everyone in the world. In singleplayer that's you; as a LAN host, you and your guests.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-get_player_info"></a><code>engine.get_player_info(name)</code></td>
+<td>that table for one player, or <code>nil</code> if they're not online</td>
+</tr>
+<tr>
+<td><a id="fn-engine-message_player"></a><code>engine.message_player(name, text [, r, g, b])</code></td>
+<td>a chat line only they see (colour 0..1 or 0..255). True if they're online.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-kick_player"></a><code>engine.kick_player(name [, reason])</code></td>
+<td>disconnects them (right after the current event, never in the middle of it). True if they're online.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-teleport_player"></a><code>engine.teleport_player(name, x, y, z)</code></td>
+<td>moves them</td>
+</tr>
+<tr>
+<td><a id="fn-engine-player_set_block"></a><code>engine.player_set_block(name, x, y, z, block [, meta])</code></td>
+<td>changes a block for a joined player, with the same checks as their own edits: within reach (plus a block of slack, for a 3×3 patch), undiggable blocks only in creative, spawn protection, <code>can_edit_block</code>. Returns true if the change was made: everyone sees it, and <code>on_block_placed</code> / <code>on_block_broken</code> run. Otherwise it returns false and the refusal reason, if there is one to show (it doesn't message them itself). It also returns false, with no reason, when the block and metadata are already exactly what was asked for: nothing changed. Use it for anything a player earns from a change, and give the reward only on true.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-set_player_mode"></a><a id="fn-engine-get_player_mode"></a><code>engine.set_player_mode(name, &quot;survival&quot;|&quot;creative&quot;)</code>, <code>engine.get_player_mode(name)</code></td>
+<td>their game mode. On the dedicated server, a change is remembered in <code>gamemodes.txt</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-is_player_operator"></a><code>engine.is_player_operator(name)</code></td>
+<td>is that player an operator? (LAN guests never are; you are, in your own world)</td>
+</tr>
+<tr>
+<td><a id="fn-engine-get_server_info"></a><code>engine.get_server_info()</code></td>
+<td><code>{ dedicated, running, online, game, max_players, name, world, ... }</code></td>
+</tr>
+<tr>
+<td><code>engine.get_storage(key)</code>, <code>engine.set_storage(key, value)</code></td>
+<td>on the dedicated server too: saved in the world's <code>mod_storage.txt</code>, with the world</td>
+</tr>
+</tbody>
+</table></div>
+<h4 id="server-safety">Server safety<a class="hash" href="#server-safety" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><strong>Mods can't freeze the server.</strong> If one call into a mod (<code>on_update</code>, an event, a command) runs longer than <code>lua_time_limit</code> seconds (default 5, set in <code>server.conf</code>; 0 = no limit), it's stopped with an error and the server carries on. In the game the limit is 5 seconds for the events above.</li>
+<li><strong>Errors aren't spammed.</strong> A mod error that repeats every tick is printed once, until the message changes.</li>
+<li><strong>Chat and command flooding is limited.</strong> Each player gets a burst of 6 messages, then one every 0.75 s. More are dropped with a &quot;slow down&quot; warning, and 25 dropped in a row gets them kicked.</li>
+<li><strong>Clean chat.</strong> Control characters are removed from chat and commands, so nobody can fake extra lines.</li>
+<li><strong>What mods can read</strong> is limited to the mods, games and <code>lualib/</code> folders, and they can't load native code. See <a href="1-folders.html#lua-modules-require">Lua modules: require</a>.</li>
+</ul>
+<h4 id="functions-for-multiplayer-menus">Functions for multiplayer menus<a class="hash" href="#functions-for-multiplayer-menus" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><a id="fn-engine-host_game"></a><a id="fn-engine-join_server"></a><a id="fn-engine-stop_hosting"></a><code>engine.join_server</code>, <code>host_game</code>, <code>stop_hosting</code></li>
+<li><a id="fn-engine-get_connection_status"></a><code>engine.get_connection_status()</code> returns <code>{ state, address, error, trust_pending, identity_changed, fingerprint }</code>. <code>trust_pending</code> means a first-use server key needs player approval; <code>identity_changed</code> means the pinned key no longer matches. <code>fingerprint</code> is the server identity fingerprint to compare with the owner.</li>
+<li><a id="fn-engine-accept_server_identity"></a><code>engine.accept_server_identity()</code> saves and accepts the pending server key for that address, then allows the connection to continue. It returns <code>false</code> if no key is pending or the settings could not be saved. Call it only after the player explicitly approves the displayed fingerprint; never approve automatically.</li>
+<li><a id="fn-engine-get_network_info"></a><a id="fn-engine-get_player_list"></a><code>engine.get_network_info</code>, <code>get_player_list</code></li>
+<li><a id="fn-engine-get_lan_games"></a><a id="fn-engine-get_server_status"></a><a id="fn-engine-ping_server"></a><code>engine.ping_server</code>, <code>get_server_status</code>, <code>get_lan_games</code></li>
+<li><a id="fn-engine-list_servers"></a><a id="fn-engine-save_servers"></a><code>engine.list_servers</code>, <code>save_servers</code>: the saved server list, <code>{ { name, address, pinned }, ... }</code> (<code>servers.txt</code>). <code>pinned = true</code> keeps a server at the top of the Multiplayer list.</li>
+<li><a id="fn-engine-get_player_name"></a><a id="fn-engine-has_player_password"></a><a id="fn-engine-set_player_name"></a><a id="fn-engine-set_player_password"></a><code>engine.get_player_name</code>, <code>set_player_name</code>, <code>set_player_password</code>, <code>has_player_password</code></li>
+<li><a id="fn-engine-cancel_join"></a><a id="fn-engine-is_scanning_lan"></a><code>engine.cancel_join</code> stops connecting; <code>engine.is_scanning_lan</code> is true while looking for LAN games</li>
+<li><a id="fn-engine-get_server_settings"></a><a id="fn-engine-has_server_icon"></a><a id="fn-engine-set_server_setting"></a><code>engine.get_server_settings</code>, <code>set_server_setting</code> (Settings &gt; Network: description, max players, port), <code>has_server_icon</code></li>
+<li><a id="fn-engine-allow_firewall"></a><code>engine.allow_firewall()</code> asks Windows again to let other PCs connect (for a &quot;friends can't join&quot; button). Returns <code>ok, status</code>: <code>true, &quot;allowed&quot;</code> (always, off Windows), <code>false, &quot;failed&quot;</code>, or <code>false, &quot;pending&quot;</code> when Windows is still applying it; the game records the result itself when it finishes, and asking again meanwhile starts nothing new</li>
+</ul>
+
+<nav class="prevnext"><a class="prev" href="16-hooks-the-engine-calls.html"><small>Previous</small>16. Hooks the engine calls</a><a class="next" href="18-engine-screens-and-settings.html"><small>Next</small>18. Engine screens and settings</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

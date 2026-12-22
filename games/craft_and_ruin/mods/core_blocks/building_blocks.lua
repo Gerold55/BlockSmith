@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Building blocks: slabs and stairs of every plank and stone, and signs (the base mod's
 -- signs library). The engine does their shapes, placing, corners and waterlogging.
 
@@ -16,6 +17,10 @@ local woods = {
     { "birch", "Birch", "planks_birch.png" },
     { "spruce", "Spruce", "cw_spruce_planks.png" },
     { "jungle", "Jungle", "planks_jungle.png" },
+    { "dark_oak", "Dark Oak", "planks_dark_oak.png" },
+    { "mangrove", "Mangrove", "planks_mangrove.png" },
+    { "cherry", "Cherry", "planks_cherry.png" },
+    { "balsa", "Balsa", "planks_balsa.png" },
 }
 for _, w in ipairs(woods) do
     slab_and_stairs(w[1], w[2], w[3], { tool = "axe", hardness = 2 })
@@ -29,4 +34,4 @@ for _, w in ipairs(woods) do
 end
 slab_and_stairs("stone", "Stone", "cw_stone.png", { tool = "pickaxe", hardness = 1.5 })
 slab_and_stairs("andesite", "Andesite", "andesite.png", { tool = "pickaxe", hardness = 1.5 })
-
+slab_and_stairs("cobblestone", "Cobblestone", "cw_cobblestone.png", { tool = "pickaxe", hardness = 1.5 })

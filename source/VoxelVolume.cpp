@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "VoxelVolume.h"
 #include "Block.h"
 #include "BlockShape.h"
@@ -11,15 +13,16 @@ namespace {
 inline int floorDivV(int a, int b) { return (a >= 0) ? a / b : -((-a + b - 1) / b); }
 
 // How much light each block stops, worked out once per registry change
-uint8_t g_opacity[256];
+std::vector<uint8_t> g_opacity;   // indexed by block id
 size_t g_opacityBlocks = 0;
+int g_opacityRevision = 0;
 
 void buildOpacity() {
     auto& reg = BlockRegistry::getInstance();
     const auto& all = reg.getAllBlocks();
-    if (g_opacityBlocks == all.size()) return;
-    g_opacityBlocks = all.size();
-    for (int i = 0; i < 256; ++i) g_opacity[i] = 0;
+    if (g_opacityBlocks == all.size() && g_opacityRevision == g_blockShapeRevision) return;
+    g_opacityBlocks = all.size(); g_opacityRevision = g_blockShapeRevision;
+    g_opacity.assign(std::max<size_t>(256, all.size()), 0);
     for (const BlockProperty& p : all) {
         if (p.id == 0) continue;
         uint8_t o = 0;
@@ -34,6 +37,15 @@ void buildOpacity() {
         else if (p.pattern == "door") o = 0;                           // (a thin panel: let light past)
         else if (shape::isLayers(p)) o = 40;                           // (snow layers: the light gets nearly all the way through)
         else if (shape::isPartial(p)) o = 200;                         // slabs, stairs: mostly solid (201 waterlogged: fillColumn)
+        else if (!p.modelPath.empty() && p.hasSelectionBox && !p.isTransparent) {
+            // a model that fills only part of its cell (a wire, a pipe, a lamp on a stalk): its shadow is as big as what it fills, not
+            // a full block's. The box is the model's measured (or the mod's selection_box) size.
+            const glm::vec3 d = glm::max(p.selMax - p.selMin, glm::vec3(0.0f));
+            const float vol = std::min(1.0f, d.x * d.y * d.z);
+            o = static_cast<uint8_t>(std::clamp(vol * 380.0f, 0.0f, 255.0f));
+            if (o == VoxelVolume::kWater || o == VoxelVolume::kFoliage) ++o;          // (those values mean water and leaves)
+            if (o == VoxelVolume::kWaterlogged) --o;
+        }
         else if (p.isCutout) o = VoxelVolume::kFoliage;                          // leaves: holes the light gets through
         else if (p.isTransparent) {
             // glass: clear lets nearly everything through; coloured glass less
@@ -51,14 +63,14 @@ void buildOpacity() {
 
 void VoxelVolume::invalidateOpacity() { g_opacityBlocks = static_cast<size_t>(-1); }
 
-uint8_t VoxelVolume::opacityOf(uint8_t blockId) {
+uint8_t VoxelVolume::opacityOf(BlockId blockId) {
     buildOpacity();
-    return g_opacity[blockId];
+    return blockId < g_opacity.size() ? g_opacity[blockId] : 0;
 }
 
 // (No GL calls here: the global volume is destroyed after the window and its GL context are
 // gone, and the texture goes with the context anyway)
-VoxelVolume::~VoxelVolume() = default;
+VoxelVolume::~VoxelVolume() { m_tex.abandon(); }
 
 void VoxelVolume::clear() {
     m_haveOrigin = false;
@@ -75,18 +87,9 @@ void VoxelVolume::markAll() {
 
 void VoxelVolume::update(const World& world, const glm::vec3& camera, const std::vector<std::pair<int, int>>& changed,
                          bool extendedRange) {
-    if (!m_tex) {
+    if (!m_tex.valid()) {
         m_cells.assign(static_cast<size_t>(kSize) * kHeight * kSize, 0);
-        glGenTextures(1, &m_tex);
-        glBindTexture(GL_TEXTURE_3D, m_tex);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, kSize, kHeight, kSize, 0, GL_RED, GL_UNSIGNED_BYTE, m_cells.data());
-        glBindTexture(GL_TEXTURE_3D, 0);
+        m_tex.allocateR8(kSize, kHeight, kSize, m_cells.data());
     }
     buildOpacity();
 
@@ -162,7 +165,8 @@ void VoxelVolume::fillColumn(const World& world, int ccx, int ccz) {
             uint8_t* row = &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(wy) * kSize +
                                     static_cast<size_t>(tz0 + lz) * kSize * kHeight];
             for (int lx = 0; lx < CHUNK_WIDTH; ++lx) {
-                const uint8_t id = data->getLocalBlock(lx, wy, lz);
+                const BlockId id = data->getLocalBlock(lx, wy, lz);
+
                 uint8_t o = g_opacity[id];
                 // a waterlogged slab or stairs: the shaders treat the cell as water too
                 if (o == 200 && (data->getLocalMetadata(lx, wy, lz) & shape::kWaterlogged) &&
@@ -173,27 +177,18 @@ void VoxelVolume::fillColumn(const World& world, int ccx, int ccz) {
         }
     }
     // Upload that 16 x 256 x 16 box
-    glBindTexture(GL_TEXTURE_3D, m_tex);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, kSize);
-    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, kHeight);
-    glTexSubImage3D(GL_TEXTURE_3D, 0, tx0, 0, tz0, CHUNK_WIDTH, kHeight, CHUNK_WIDTH, GL_RED, GL_UNSIGNED_BYTE,
-                    &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(tz0) * kSize * kHeight]);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glPixelStorei(GL_UNPACK_IMAGE_HEIGHT, 0);
-    glBindTexture(GL_TEXTURE_3D, 0);
+    m_tex.updateR8(tx0, 0, tz0, CHUNK_WIDTH, kHeight, CHUNK_WIDTH,
+                   &m_cells[static_cast<size_t>(tx0) + static_cast<size_t>(tz0) * kSize * kHeight], kSize, kHeight);
 }
 
-void VoxelVolume::bind(GLuint program, int unit, bool enabled) const {
-    glActiveTexture(GL_TEXTURE0 + unit);
-    glBindTexture(GL_TEXTURE_3D, m_tex);
-    glActiveTexture(GL_TEXTURE0);
-    glUniform1i(glGetUniformLocation(program, "u_Voxels"), unit);
-    glUniform3i(glGetUniformLocation(program, "u_VoxOrigin"), m_origin.x, m_origin.y, m_origin.z);
-    glUniform1i(glGetUniformLocation(program, "u_VoxSize"), m_activeSize);
-    glUniform1i(glGetUniformLocation(program, "u_VoxEnabled"), (enabled && m_tex && m_haveOrigin) ? 1 : 0);
+void VoxelVolume::bind(const rhi::ProgramView& program, int unit, bool enabled) const {
+    m_tex.bind(unit);
+    program.setInt("u_Voxels", unit);
+    program.setIVec3("u_VoxOrigin", m_origin.x, m_origin.y, m_origin.z);
+    program.setInt("u_VoxSize", m_activeSize);
+    program.setInt("u_VoxEnabled", (enabled && m_tex.valid() && m_haveOrigin) ? 1 : 0);
     // Which chunk columns hold the blocks that are there now (not ones waiting to be filled)
-    GLint valid[256] = {};
+    int valid[256] = {};
     const int n = m_activeSize / CHUNK_WIDTH;
     const int nx0 = floorDivV(m_origin.x, CHUNK_WIDTH), nz0 = floorDivV(m_origin.z, CHUNK_WIDTH);
     for (int i = 0; i < n; ++i)
@@ -202,5 +197,5 @@ void VoxelVolume::bind(GLuint program, int unit, bool enabled) const {
             if (m_dirty.count({ cx, cz })) continue;
             valid[(cx & 15) + (cz & 15) * 16] = 1;
         }
-    glUniform1iv(glGetUniformLocation(program, "u_VoxColValid"), 256, valid);
+    program.setIntArray("u_VoxColValid", valid, 256);
 }

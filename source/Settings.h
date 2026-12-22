@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Key bindings from the Settings screen. Defined in main.cpp.
 // Use these instead of glfwGetKey(window, GLFW_KEY_W) etc. so players can rebind controls.

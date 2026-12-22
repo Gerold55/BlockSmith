@@ -1,4 +1,8 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Player.h"
+#include "GameModes.h"   // v43
+#include "CameraDirector.h"   // v43
 #include "World.h"
 #include "Block.h"
 #include "Settings.h"   // isActionDown(): controls follow the key bindings from Settings
@@ -48,8 +52,15 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     // The movement itself lives in stepMovement (PlayerMovement.cpp) so the multiplayer
     // server can run exactly the same code.
     MoveState state{position, velocity, isGrounded};
+    state.phys = g_LocalPhysics;
+    static uint32_t s_platform = 0;                // the assembly this player stands on (it carries them: PlayerMovement.cpp)
+    static glm::vec3 s_platformPos{0.0f};
+    state.platform = s_platform;
+    state.platformPos = s_platformPos;
     const MoveInput input = readMoveInput(window, yaw, pitch);
     stepMovement(state, input, deltaTime, world);
+    s_platform = state.platform;
+    s_platformPos = state.platformPos;
     position = state.position;
     velocity = state.velocity;
     isGrounded = state.grounded;
@@ -78,6 +89,8 @@ MoveInput readMoveInput(GLFWwindow* window, float yaw, float pitch) {
     if (isActionDown(window, "sprint"))  in.keys |= MoveInput::Sprint;
     in.keys &= g_MoveKeyMask;
     if (g_Flying) in.keys |= MoveInput::Fly;
+    in.noClip = gamemodes::local().no_clip;   // v43: spectator moves through blocks
+    if (camera::director().inputLocked()) in.keys &= MoveInput::Fly;   // v43: a cutscene or free camera: the player stands still
     return in;
 }
 

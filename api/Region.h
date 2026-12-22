@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A region: a box of blocks copied out of the world (their ids, metadata and block text), to
 // write back somewhere else, turn, mirror, keep for undo, or save as text (a schematic).
@@ -18,7 +20,8 @@
 
 struct Region {
     glm::ivec3 size{ 0 };
-    std::vector<uint8_t> ids, metas;
+    std::vector<BlockId> ids;
+    std::vector<uint8_t> metas;
     std::map<uint32_t, BlockText> texts;   // by cell index
 
     // The most cells a region may have (a 160 x 160 x 160 box): enough for big builds, small

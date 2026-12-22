@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- lang.lua - language support (translations)
 -- ---------------------------------------------------------------------------
 -- Everything players read can be translated: the engine's own menus (the languages that ship in
@@ -29,7 +31,7 @@ lang = lang or {}
 
 local ok_json, json = pcall(require, "json")
 if not ok_json then json = nil end
-if not engine.read_mod_file and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
+if rawget(engine, "read_mod_file") == nil and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
 
 local texts = {}            -- code -> { key = text }
 local fallback = "en_us"
@@ -196,7 +198,9 @@ end
 local original_names = {}
 local function apply_names()
     if not (engine.list_blocks and engine.override_block and engine.get_block_description) then return end
-    for _, name in ipairs(engine.list_blocks()) do
+    local blocks = engine.list_blocks()
+    if type(blocks) ~= "table" then return end    -- (a dedicated server answers every engine call, with nothing)
+    for _, name in ipairs(blocks) do
         local t = lookup("block." .. name) or lookup("item." .. name)
         if original_names[name] == nil then original_names[name] = engine.get_block_description(name) end
         local want = t or original_names[name]

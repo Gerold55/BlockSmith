@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Block text for Lua (ChunkData.h's BlockText: signs and anything else a player writes on),
 // the same in the game and on the dedicated server:
@@ -9,11 +11,16 @@
 //   engine.edit_block_text(x, y, z, side, lines) -> true if sent   ("front" / "back"; a player's
 //       own edit, checked like any player's: a block that holds text, not waxed, can_edit_text)
 //
+//   engine.set_block_skin(x, y, z, "stone" or nil) -> true   (block skin / camouflage: the block there is drawn as that plain
+//       full block while it stays itself; nil takes the skin off. Kept in the first front line of the block's text.)
+//   engine.get_block_skin(x, y, z) -> block name or nil
+//
 // Hook (where the world runs): can_edit_text(name, x, y, z, side, lines) -> false[, reason] to
 // refuse, a table of lines to write those instead, or nothing to allow it.
 
 #include "ChunkData.h"
 #include "World.h"
+#include "Block.h"
 #include <sol/sol.hpp>
 #include <cstdio>
 #include <functional>
@@ -102,6 +109,35 @@ inline void install(sol::table engine, std::function<World*()> worldNow, std::fu
         if (!w) return false;
         if (text.get_type() != sol::type::table) return w->clearBlockTextAt({x, y, z}) || true;
         return w->setBlockTextAt({x, y, z}, fromTable(text.as<sol::table>(), w->getBlockTextAt({x, y, z})));
+    };
+    engine["get_block_skin"] = [worldNow](int x, int y, int z, sol::this_state ts) -> sol::object {
+        sol::state_view lv(ts);
+        World* w = worldNow ? worldNow() : nullptr;
+        const std::string n = w ? skinName(w->getBlockTextAt({x, y, z})) : std::string();
+        if (n.empty()) return sol::make_object(lv, sol::lua_nil);
+        return sol::make_object(lv, n);
+    };
+    engine["set_block_skin"] = [worldNow, authority](int x, int y, int z, sol::object skin) {
+        if (authority && !authority()) return false;
+        World* w = worldNow ? worldNow() : nullptr;
+        if (!w || w->getBlockAt({x, y, z}) == 0) return false;
+        BlockText t = w->getBlockTextAt({x, y, z}) ? *w->getBlockTextAt({x, y, z}) : BlockText();
+        const bool had = !skinName(&t).empty();
+        if (skin.get_type() == sol::type::string) {
+            const std::string name = skin.as<std::string>();
+            // refused: unknown blocks and anything that is not a plain full block (items, glass, models, turned blocks, patterns)
+            const BlockId sid = BlockRegistry::getInstance().getBlockId(name);
+            if (sid == 0) return false;
+            const BlockProperty& sp = BlockRegistry::getInstance().getBlock(sid);
+            if (sp.isTransparent || !sp.modelPath.empty() || (!sp.pattern.empty() && sp.pattern != "cube") || sp.rotation != 0 || !sp.inventoryImage.empty()) return false;
+            if (t.front.lines.empty()) t.front.lines.emplace_back();
+            if (had || t.front.lines[0].empty()) t.front.lines[0] = "@skin=" + name;
+            else t.front.lines.insert(t.front.lines.begin(), "@skin=" + name);
+        } else if (had) {
+            t.front.lines.erase(t.front.lines.begin());
+        } else return true;
+        if (t.front.empty() && t.back.empty()) return w->clearBlockTextAt({x, y, z}) || true;
+        return w->setBlockTextAt({x, y, z}, t);
     };
     engine["edit_block_text"] = [editAsPlayer](int x, int y, int z, const std::string& side, sol::object lines) {
         if (!editAsPlayer) return false;

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- advancements.lua - the advancement (achievement) API
 -- ---------------------------------------------------------------------------
 -- An advancement is a goal with a title, an icon and one or more CRITERIA. A criterion is
@@ -32,7 +34,7 @@ advancements = advancements or {}
 
 local ok_json, json = pcall(require, "json")
 if not ok_json then json = nil end
-if not engine.read_mod_file and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
+if rawget(engine, "read_mod_file") == nil and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
 
 local defs, order = {}, {}
 local by_trigger = {}            -- trigger -> { { id =, crit =, cond = }, ... }

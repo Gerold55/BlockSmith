@@ -1,0 +1,7 @@
+{
+  "name": "craft_and_ruin:jungle_bush",
+  "trunk_provider": "log_jungle",
+  "foliage_provider": "leaves_jungle",
+  "trunk_placer": { "type": "straight", "base_height": 1 },
+  "foliage_placer": { "type": "bush", "radius": 2 }
+}

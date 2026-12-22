@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A Lua value as bytes, data only: nil, booleans, numbers, strings and tables of those. Functions and
 // other things are left out. The server records what mods register (blocks...) this way and a game

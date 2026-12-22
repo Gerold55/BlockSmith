@@ -1,0 +1,1065 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>14. UI: menus and screens - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html" class="active" aria-current="page"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="14-ui-menus-and-screens">14. UI: menus and screens<a class="hash" href="#14-ui-menus-and-screens" aria-label="Link to this section">#</a></h2>
+<p>How BlockSmith UI works, compared with Luanti's formspecs, is explained in <a href="l11-screens-and-menus-how-blocksmith-ui-works.html#l11-screens-and-menus-how-blocksmith-ui-works">L11</a>. This section is the complete reference:</p>
+<ul>
+<li>14.1 sizes and positions</li>
+<li>14.2 everything you can draw</li>
+<li>14.3 mouse and keyboard</li>
+<li>14.4 where UI goes (HUD, in-game screens, menus)</li>
+<li>14.5 the <code>ui_kit</code> library</li>
+<li>14.6 <code>ui_kit</code> windows, drag and drop, and the kit in any screen</li>
+<li>14.7 patterns and common mistakes</li>
+</ul>
+<h3 id="141-sizes-and-positions">14.1 Sizes and positions<a class="hash" href="#141-sizes-and-positions" aria-label="Link to this section">#</a></h3>
+<ul>
+<li>Everything is in <strong>pixels of the window</strong>, measured from the <strong>top-left</strong> corner. <code>x</code> goes right, <code>y</code> goes down. Your draw functions get <code>W, H</code>, the window's size, every frame: always lay out from them, never assume 1920 × 1080.</li>
+<li><strong>Text <code>y</code> is the baseline</strong>: the line the letters sit on. Letters go <em>up</em> from it (and <code>g</code>, <code>p</code>, <code>y</code> hang a little below it). To place text by its top, add the capital height: <code>ui.draw_text(t, x, top + ui.text_height(s), s, ...)</code>.</li>
+<li><strong>Text size</strong> is a scale: 1.0 makes capitals about 14 pixels tall. Measure, don't guess: <code>ui.text_width(text, scale)</code> and <code>ui.text_height(scale)</code> give the exact pixels <code>ui.draw_text</code> will use.</li>
+<li><strong>Scale with the window.</strong> The engine's menus use a whole-number GUI scale so pixel art stays crisp:<pre><code class="language-lua">local function gui_scale(W, H) return math.max(1, math.floor(math.min(W / 480, H / 360) * 2) / 2) end
+local S = gui_scale(W, H)          -- 1, 1.5, 2, 2.5 ... ; multiply your sizes by it
+</code></pre>
+<code>ui_kit</code> does this for you with units.</li>
+<li><strong>Drawing order is stacking order:</strong> what you draw later is on top. Draw backgrounds first and tooltips last.</li>
+</ul>
+<h3 id="142-drawing">14.2 Drawing<a class="hash" href="#142-drawing" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th>draws</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-ui-draw_rect"></a><code>ui.draw_rect(x, y, w, h, r, g, b [, a])</code></td>
+<td>a filled rectangle. Colours are 0..1; <code>a</code> is opacity (default 1). A border is a slightly bigger rectangle drawn first.</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_text"></a><code>ui.draw_text(text, x, y, scale, r, g, b [, a])</code></td>
+<td>text, UTF-8, with Latin-1 accents (é, ü, ñ, ©). <code>y</code> is the baseline. The older form <code>ui.draw_text(text, x, y, r, g, b)</code> (scale 1) still works. Characters the font doesn't have show as <code>?</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-ui-text_height"></a><a id="fn-ui-text_width"></a><code>ui.text_width(text [, scale])</code>, <code>ui.text_height([scale])</code></td>
+<td>exact width of <code>text</code>, and height of capital letters, in pixels</td>
+</tr>
+<tr>
+<td><a href="11-survival-health-hunger-digging.html#fn-ui-draw_image"><code>ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])</code></a></td>
+<td>a PNG/JPEG picture, stretched to <code>w × h</code>. The file is found like block textures (your mod's folder, then <code>textures/</code>), or is a path from <code>remote.fetch</code>. <code>u0, v0, u1, v1</code> (0..1) pick part of it, e.g. one icon from a sheet: <code>ui.draw_image(&quot;icons.png&quot;, x, y, 32, 32, 0.25, 0, 0.5, 0.25)</code> is the second icon of a 4 × 4 sheet. Loaded once, then cached.</td>
+</tr>
+<tr>
+<td><a href="18-engine-screens-and-settings.html#fn-ui-draw_button"><code>ui.draw_button(x, y, w, h [, state [, danger]])</code></a></td>
+<td>a button using the game's button picture (the same one as the title screen). <code>state</code>: <code>&quot;normal&quot;</code>, <code>&quot;hover&quot;</code>, <code>&quot;disabled&quot;</code> or <code>&quot;selected&quot;</code> (a lit tab). <code>danger = true</code> tints it red, for Delete. Draw the label on top yourself.</td>
+</tr>
+<tr>
+<td><a href="18-engine-screens-and-settings.html#fn-ui-get_button_text_color"><code>ui.get_button_text_color([hovered])</code></a></td>
+<td><code>r, g, b</code>: the label colour the game chose for its buttons</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_block_icon"></a><code>ui.draw_block_icon(name, x, y, size)</code></td>
+<td>a block or item as it looks in inventories: a 3D cube, a flat sprite, or the item's picture, chosen automatically</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_server_icon"></a><code>ui.draw_server_icon(address, x, y, size)</code></td>
+<td>a server's icon (after <code>engine.ping_server</code>); <code>false</code> if it has none</td>
+</tr>
+<tr>
+<td><a id="fn-engine-draw_text"></a><code>engine.draw_text(text, x, y)</code></td>
+<td>old shortcut (white, scale 1); use <code>ui.draw_text</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Shapes.</strong> Colours are 0..1 and <code>a</code> (opacity) is optional, as for <code>ui.draw_rect</code>. Thickness and radius are pixels.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th>draws</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-ui-draw_rect_outline"></a><code>ui.draw_rect_outline(x, y, w, h, thickness, r, g, b [, a])</code></td>
+<td>a rectangle's border only (the border is inside <code>x, y, w, h</code>)</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_rounded_rect"></a><code>ui.draw_rounded_rect(x, y, w, h, radius, r, g, b [, a])</code></td>
+<td>a filled rectangle with round corners</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_line"></a><code>ui.draw_line(x1, y1, x2, y2, thickness, r, g, b [, a])</code></td>
+<td>a straight line, at any angle</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_circle"></a><code>ui.draw_circle(cx, cy, radius, r, g, b [, a])</code></td>
+<td>a filled circle around <code>cx, cy</code></td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_ring"></a><code>ui.draw_ring(cx, cy, radius, thickness, r, g, b [, a])</code></td>
+<td>a circle's outline</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_pie"></a><code>ui.draw_pie(cx, cy, radius, from, to, r, g, b [, a])</code></td>
+<td>a slice of a circle, from <code>from</code> to <code>to</code> degrees (0 = right, going clockwise). A cooldown or progress dial: <code>ui.draw_pie(cx, cy, 20, -90, -90 + 360 * done, ...)</code></td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_triangle"></a><code>ui.draw_triangle(x1, y1, x2, y2, x3, y3, r, g, b [, a])</code></td>
+<td>a filled triangle (arrows, play buttons)</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_polygon"></a><code>ui.draw_polygon({ x1, y1, x2, y2, ... }, r, g, b [, a])</code></td>
+<td>a filled convex shape through the points, in order</td>
+</tr>
+<tr>
+<td><a id="fn-ui-draw_gradient"></a><code>ui.draw_gradient(x, y, w, h, top, bottom [, &quot;horizontal&quot;])</code></td>
+<td>a rectangle fading from one colour to another. <code>top</code> and <code>bottom</code> are <code>{ r, g, b [, a] }</code>; with <code>&quot;horizontal&quot;</code> they're left and right.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Shapes are collected and sent to the graphics card together, so a screen can draw thousands of them (a pixel-art canvas, a chart) without slowing down. Order is still kept: text, pictures and icons drawn after a shape appear on top of it.</p>
+<p><a id="fn-ui-push_clip"></a><a id="fn-ui-pop_clip"></a><strong>Clipping: drawing only inside a rectangle.</strong> <code>ui.push_clip(x, y, w, h)</code> hides everything drawn outside that rectangle until the matching <code>ui.pop_clip()</code>. Clips nest: inside another clip, only the overlap of the two shows. This is how a scrolling list hides the rows that have scrolled out of view, and how a window's contents stay inside the window. Always pair each <code>push_clip</code> with a <code>pop_clip</code>; anything left over is cleared when your draw function ends.</p>
+<pre><code class="language-lua">ui.push_clip(x, y, w, h)                       -- the list's box
+for i, row in ipairs(rows) do
+    ui.draw_text(row, x + 4, y + i * 20 - scroll, 1, 1, 1, 1)   -- rows above or below the box don't show
+end
+ui.pop_clip()
+</code></pre>
+<p><strong>More from <code>ui.draw_image</code>.</strong> Instead of the four numbers, the sixth argument can be a table:</p>
+<pre><code class="language-lua">ui.draw_image(&quot;compass_needle.png&quot;, x, y, 64, 64, {
+    rotation = angle,                  -- degrees, around the picture's centre
+    tint = { 1, 0.5, 0.5 },            -- multiply its colours (reddish here); { r, g, b, a }
+    alpha = 0.8,                       -- opacity
+    flip_x = true,                     -- mirror left-right (flip_y: upside down)
+    u0 = 0, v0 = 0, u1 = 0.5, v1 = 1,  -- part of the picture, as before
+})
+</code></pre>
+<p><a id="fn-ui-get_image_size"></a><code>ui.get_image_size(path)</code> returns the picture's <code>width, height</code> in pixels (or <code>nil</code> if it can't be loaded), e.g. to keep its shape when you scale it.</p>
+<p><strong>Text with a shadow</strong> (how the engine's menus make text readable over pictures):</p>
+<pre><code class="language-lua">local function text(str, x, top, s, r, g, b)
+    local y = top + ui.text_height(s)
+    ui.draw_text(str, x + 2, y + 2, s, r * 0.25, g * 0.25, b * 0.25)   -- shadow
+    ui.draw_text(str, x, y, s, r, g, b)
+end
+</code></pre>
+<p><strong>Centred in a box:</strong></p>
+<pre><code class="language-lua">local function centred(str, bx, by, bw, bh, s, r, g, b)
+    local x = bx + (bw - ui.text_width(str, s)) / 2
+    local y = by + (bh + ui.text_height(s)) / 2          -- baseline: half the box, plus half the letters
+    ui.draw_text(str, x, y, s, r, g, b)
+end
+</code></pre>
+<p><strong>Blocks and items:</strong></p>
+<ul>
+<li><a id="fn-ui-get_all_blocks"></a><code>ui.get_all_blocks()</code> returns every block and item meant for the creative inventory, as a list of names.</li>
+<li><a id="fn-ui-get_block_info"></a><code>ui.get_block_info(name)</code> returns <code>{ id, name, pattern, has_texture, in_creative, inventory_image, item, tool_type, tool, light, walkable, transparent, mod }</code>, or <code>nil</code>. <code>mod</code> is the folder name of the mod that registered it (<code>&quot;&quot;</code> for the engine's own). <code>description</code> is the name players see, and <code>full_name</code> is <code>&quot;mod:name&quot;</code>, for example <code>&quot;core_blocks:basalt&quot;</code>.</li>
+<li><a id="fn-engine-get_block_description"></a><a id="fn-engine-set_block_name_display"></a><code>engine.get_block_description(name)</code> returns the name players see (<code>&quot;Oak Log&quot;</code>, or <code>&quot;&quot;</code> for no such block). <code>engine.get_block_def(name)</code> has <code>description</code> and <code>full_name</code> too. <code>engine.set_block_name_display(false)</code> hides the held item's name above the hotbar.</li>
+</ul>
+<h3 id="143-mouse-and-keyboard">14.3 Mouse and keyboard<a class="hash" href="#143-mouse-and-keyboard" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><a id="fn-ui-get_mouse"></a><code>ui.get_mouse()</code> returns <code>x, y, left_down, right_down</code>: where the mouse is, in the same pixels as drawing and clicks. Use it for hover effects (<code>if mx &gt;= x and mx &lt; x + w and ...</code>) and dragging.</li>
+<li><a id="fn-ui-get_mouse_pos"></a><code>ui.get_mouse_pos()</code> returns only <code>x, y</code>.</li>
+<li><a id="fn-ui-get_time"></a><code>ui.get_time()</code> gives seconds since the game started, for animations and a blinking text cursor: <code>math.floor(ui.get_time() * 2) % 2 == 0</code>.</li>
+<li><a id="fn-ui-keys"></a><strong><code>ui.keys</code></strong> holds the key codes of every key on a keyboard:
+<ul>
+<li><code>A</code>–<code>Z</code> (<code>ui.keys.M</code>), and the digits as <code>ui.keys[&quot;0&quot;]</code>–<code>ui.keys[&quot;9&quot;]</code>;</li>
+<li><code>F1</code>–<code>F25</code>;</li>
+<li><code>ESCAPE</code>, <code>ENTER</code>, <code>KP_ENTER</code>, <code>BACKSPACE</code>, <code>DELETE</code>, <code>INSERT</code>, <code>TAB</code>, <code>SPACE</code>;</li>
+<li><code>UP</code>, <code>DOWN</code>, <code>LEFT</code>, <code>RIGHT</code>, <code>HOME</code>, <code>END</code>, <code>PAGE_UP</code>, <code>PAGE_DOWN</code>;</li>
+<li>punctuation: <code>MINUS</code>, <code>EQUAL</code>, <code>LEFT_BRACKET</code>, <code>RIGHT_BRACKET</code>, <code>BACKSLASH</code>, <code>SEMICOLON</code>, <code>APOSTROPHE</code>, <code>COMMA</code>, <code>PERIOD</code>, <code>SLASH</code>, <code>GRAVE_ACCENT</code> (the key left of 1);</li>
+<li>modifiers: <code>LEFT_SHIFT</code>, <code>RIGHT_SHIFT</code>, <code>LEFT_CONTROL</code>, <code>RIGHT_CONTROL</code>, <code>LEFT_ALT</code>, <code>RIGHT_ALT</code>, <code>LEFT_SUPER</code>, <code>RIGHT_SUPER</code> (the Windows / Command key);</li>
+<li>the number pad: <code>KP_0</code>–<code>KP_9</code>, <code>KP_DECIMAL</code>, <code>KP_DIVIDE</code>, <code>KP_MULTIPLY</code>, <code>KP_SUBTRACT</code>, <code>KP_ADD</code>, <code>KP_EQUAL</code>;</li>
+<li><code>CAPS_LOCK</code>, <code>NUM_LOCK</code>, <code>SCROLL_LOCK</code>, <code>PRINT_SCREEN</code>, <code>PAUSE</code>, <code>MENU</code>.</li>
+</ul>
+</li>
+<li><strong><code>ui.actions</code></strong>: <code>PRESS</code>, <code>RELEASE</code>, <code>REPEAT</code> (sent while a key is held: use it for Backspace and arrows).</li>
+<li><a id="fn-ui-mods"></a><strong><code>mods</code></strong> (in key hooks) is a sum of bits, named in <code>ui.mods</code>: <code>SHIFT</code> = 1, <code>CONTROL</code> = 2, <code>ALT</code> = 4, <code>SUPER</code> = 8. For example, <code>mods % 2 == 1</code> is &quot;Shift held&quot;.</li>
+<li><strong>Typed text</strong> arrives separately from keys, as Unicode characters: for in-game screens in <code>on_char_input(codepoint)</code>, and for menus in <code>handle_&lt;menu&gt;_char(codepoint, char)</code>. Use <code>utf8.char(codepoint)</code> to turn the code into text. <strong>Keys</strong> are for Enter, Backspace, arrows and shortcuts; <strong>characters</strong> are for what the player types (so other keyboard layouts work).</li>
+</ul>
+<h4 id="everything-that-happened-this-frame">Everything that happened this frame<a class="hash" href="#everything-that-happened-this-frame" aria-label="Link to this section">#</a></h4>
+<p>The hooks above are tied to one screen each. These functions work <strong>anywhere</strong>: in any <code>render_*</code> function, in <code>on_update</code>, on the HUD, in a menu. Each returns what happened since the last frame, so read them once per frame (every call in the same frame returns the same thing).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th>returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-ui-get_mouse_events"></a><code>ui.get_mouse_events()</code></td>
+<td>a list of <code>{ button, pressed, released, x, y, clicks, shift, ctrl, alt }</code>, oldest first. <code>button</code> is <code>&quot;left&quot;</code>, <code>&quot;right&quot;</code> or <code>&quot;middle&quot;</code>. <code>pressed</code>/<code>released</code> say which it was. <code>clicks</code> is 2 for a double-click and 3 for a triple-click (presses less than half a second apart, in the same place). <code>x, y</code> are where it happened, in drawing pixels.</td>
+</tr>
+<tr>
+<td><a id="fn-ui-get_scroll"></a><code>ui.get_scroll()</code></td>
+<td><code>dx, dy</code>: how far the wheel turned (<code>dy &gt; 0</code> is up; <code>dx</code> is sideways scrolling on a touchpad)</td>
+</tr>
+<tr>
+<td><a id="fn-ui-get_typed_text"></a><code>ui.get_typed_text()</code></td>
+<td>everything typed, as a UTF-8 string (<code>&quot;&quot;</code> if nothing)</td>
+</tr>
+<tr>
+<td><a id="fn-ui-get_key_events"></a><code>ui.get_key_events()</code></td>
+<td>a list of <code>{ key, action, shift, ctrl, alt }</code>. <code>action</code> is <code>&quot;press&quot;</code>, <code>&quot;repeat&quot;</code> or <code>&quot;release&quot;</code>; compare <code>key</code> with <code>ui.keys</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-ui-is_key_down"></a><code>ui.is_key_down(key)</code></td>
+<td>is that key held right now? (<code>ui.is_key_down(ui.keys.LEFT_SHIFT)</code>)</td>
+</tr>
+<tr>
+<td><a id="fn-ui-is_mouse_down"></a><code>ui.is_mouse_down([button])</code></td>
+<td>is that button held right now? <code>&quot;left&quot;</code> (default), <code>&quot;right&quot;</code> or <code>&quot;middle&quot;</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Nothing is recorded while chat is open, so a key you watch for (B for a backpack, say) doesn't fire while the player types it in a message.</li>
+<li><code>ctrl</code> is also true for the Command key on a Mac, so Ctrl+C shortcuts work there too.</li>
+<li>Press and release are separate events. That's what drag and drop needs: something is picked up on the press and put down on the release.</li>
+</ul>
+<pre><code class="language-lua">-- Open my map with M, from anywhere in the game
+local previous_update = on_update
+function on_update(dt, ...)
+    for _, k in ipairs(ui.get_key_events()) do
+        if k.key == ui.keys.M and k.action == &quot;press&quot; and not engine.is_inventory_open() then open_map() end
+    end
+    if previous_update then return previous_update(dt, ...) end
+end
+</code></pre>
+<h4 id="the-mouse-cursor">The mouse cursor<a class="hash" href="#the-mouse-cursor" aria-label="Link to this section">#</a></h4>
+<p><a id="fn-ui-set_cursor"></a><code>ui.set_cursor(name)</code> shows a different mouse pointer for this frame: <code>&quot;hand&quot;</code> (something clickable), <code>&quot;text&quot;</code> (a text box), <code>&quot;crosshair&quot;</code>, <code>&quot;move&quot;</code>, <code>&quot;resize_h&quot;</code> (left-right), <code>&quot;resize_v&quot;</code> (up-down), <code>&quot;resize_nwse&quot;</code> and <code>&quot;resize_nesw&quot;</code> (corners), <code>&quot;not_allowed&quot;</code>, or <code>&quot;arrow&quot;</code> (the normal one). Call it every frame you want it, usually while the mouse is over something; when nobody asks, the normal arrow comes back by itself. (<code>ui_kit</code> sets it for you: a hand over buttons, a text bar over fields, arrows on window edges.)</p>
+<h4 id="the-clipboard">The clipboard<a class="hash" href="#the-clipboard" aria-label="Link to this section">#</a></h4>
+<p><a id="fn-ui-get_clipboard"></a><a id="fn-ui-set_clipboard"></a><code>ui.get_clipboard()</code> returns the text the player copied, and <code>ui.set_clipboard(text)</code> puts text there. To protect players, a mod can only do this <strong>right after the player presses Ctrl+V</strong> (read) or <strong>Ctrl+C / Ctrl+X</strong> (write): a mod can't quietly read passwords the player copied elsewhere, or swap what they're about to paste. At any other time <code>get_clipboard</code> returns <code>nil, reason</code> and <code>set_clipboard</code> returns <code>false, reason</code>. Text is limited to 64 KB. So call them when you see the shortcut:</p>
+<pre><code class="language-lua">for _, k in ipairs(ui.get_key_events()) do
+    if k.ctrl and k.action == &quot;press&quot; and k.key == ui.keys.V then text = text .. (ui.get_clipboard() or &quot;&quot;) end
+    if k.ctrl and k.action == &quot;press&quot; and k.key == ui.keys.C then ui.set_clipboard(text) end
+end
+</code></pre>
+<p>(<code>ui_kit</code> text fields already do this.)</p>
+<h3 id="144-where-ui-goes">14.4 Where UI goes<a class="hash" href="#144-where-ui-goes" aria-label="Link to this section">#</a></h3>
+<h4 id="the-hud">The HUD<a class="hash" href="#the-hud" aria-label="Link to this section">#</a></h4>
+<p><a href="11-survival-health-hunger-digging.html#fn-hooks-render_hud"><code>render_hud(W, H)</code></a> is drawn every frame while playing, under any open screen. It's only drawn, never clicked. Chain it: the survival mod draws hearts and hunger there. See <a href="c11-a-hud-piece.html#c11-a-hud-piece">C11</a>.</p>
+<h4 id="in-game-screens">In-game screens<a class="hash" href="#in-game-screens" aria-label="Link to this section">#</a></h4>
+<p>The engine has <strong>one</strong> in-game screen slot for mods. The survival inventory uses it, and so does every mod's chest, shop or board, so they take turns: each mod chains the hooks below and only acts while its own screen is open.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>hook / function</th>
+<th>when</th>
+<th>what to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="11-survival-health-hunger-digging.html#fn-engine-set_inventory_open"><code>engine.set_inventory_open(true|false)</code></a>, <a href="11-survival-health-hunger-digging.html#fn-engine-is_inventory_open"><code>engine.is_inventory_open()</code></a></td>
+<td>you call it</td>
+<td>Opens or closes the slot. While open, the mouse is free (no looking around or walking), and the hooks below go to mods.</td>
+</tr>
+<tr>
+<td><a href="11-survival-health-hunger-digging.html#fn-hooks-render_inventory"><code>render_inventory(W, H)</code></a></td>
+<td>every frame while playing</td>
+<td>Draw your screen if it's open; otherwise call the previous one.</td>
+</tr>
+<tr>
+<td><a href="11-survival-health-hunger-digging.html#fn-hooks-handle_inventory_click"><code>handle_inventory_click(mx, my, W, H, button, shift)</code></a></td>
+<td>a click while the slot is open</td>
+<td><code>button</code> is <code>&quot;left&quot;</code> or <code>&quot;right&quot;</code>; <code>shift</code> is true with Shift held</td>
+</tr>
+<tr>
+<td><a id="fn-hooks-handle_inventory_key"></a><code>handle_inventory_key(key, action, mods)</code> → <code>true</code> to keep it</td>
+<td>every key while the slot is open, <strong>before</strong> E and Escape</td>
+<td>Return <code>true</code> to stop the engine using it, e.g. while typing in a text box, so E types an &quot;e&quot; instead of closing the screen</td>
+</tr>
+<tr>
+<td><a href="16-hooks-the-engine-calls.html#fn-hooks-on_char_input"><code>on_char_input(codepoint)</code></a></td>
+<td>a typed character</td>
+<td>for your text boxes</td>
+</tr>
+<tr>
+<td><a id="fn-hooks-handle_inventory_scroll"></a><code>handle_inventory_scroll(dy)</code></td>
+<td>the mouse wheel while the slot is open (instead of changing the hotbar slot)</td>
+<td><code>dy &gt; 0</code> is up</td>
+</tr>
+<tr>
+<td><a href="11-survival-health-hunger-digging.html#fn-hooks-toggle_main_inventory"><code>toggle_main_inventory()</code></a></td>
+<td>E (the inventory key) or Escape</td>
+<td>If your screen is open, close it and return <code>false</code>. Otherwise pass it on: in survival, the survival inventory opens and returns <code>true</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>How to open your screen:</p>
+<ul>
+<li>From a block: <code>on_right_click_block</code>, as in <a href="c12-your-own-screen.html#c12-your-own-screen">C12</a>.</li>
+<li>From an item: <code>engine.register_item_use</code>.</li>
+<li>From a chat command, or from a key you watch for in <code>on_update</code>.</li>
+</ul>
+<p>The creative inventory is drawn by <code>render_creative_inventory</code> in the game's inventory mod. Mods can add their own tabs to it without replacing it: see <a href="18-engine-screens-and-settings.html#creative-inventory-tabs-for-your-mod">Creative inventory: tabs for your mod</a>.</p>
+<h4 id="menus-replacing-the-engines-screens">Menus (replacing the engine's screens)<a class="hash" href="#menus-replacing-the-engines-screens" aria-label="Link to this section">#</a></h4>
+<p>The title screen's pages and the pause menu are drawn by Lua files in the base mod. Define the same function in your mod (loaded later), and yours is used instead:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>screen</th>
+<th>draw</th>
+<th>input</th>
+<th>opened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-hooks-render_pause_menu"></a><a id="fn-hooks-handle_pause_click"></a>Pause menu (Escape)</td>
+<td><code>render_pause_menu(W, H)</code></td>
+<td><code>handle_pause_click(mx, my, W, H)</code></td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_settings"></a>Settings</td>
+<td><code>render_settings(W, H)</code></td>
+<td><code>handle_settings_click(mx, my, W, H)</code>, <code>_key(key, action, mods)</code>, <code>_char(codepoint, char)</code>, <code>_scroll(dy)</code>, <code>_mouse(code)</code></td>
+<td><code>on_settings_opened()</code></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_world_select"></a>Singleplayer</td>
+<td><code>render_world_select(W, H)</code></td>
+<td><code>handle_world_select_click/_key/_char/_scroll</code></td>
+<td><code>on_world_select_opened()</code></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_multiplayer"></a>Multiplayer</td>
+<td><code>render_multiplayer(W, H)</code></td>
+<td><code>handle_multiplayer_click/_key/_char/_scroll</code></td>
+<td><code>on_multiplayer_opened()</code></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_mods"></a>Mods</td>
+<td><code>render_mods(W, H)</code></td>
+<td><code>handle_mods_click/_key/_scroll</code></td>
+<td><code>on_mods_opened()</code></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_texture_packs"></a>Texture packs</td>
+<td><code>render_texture_packs(W, H)</code></td>
+<td><code>handle_texture_packs_click/_key/_scroll</code></td>
+<td><code>on_texture_packs_opened()</code></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_player_list"></a>Player list (hold Tab)</td>
+<td><code>render_player_list(W, H)</code></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td><a id="fn-hooks-render_creative_inventory"></a>Creative inventory</td>
+<td><code>render_creative_inventory(W, H)</code></td>
+<td><code>handle_creative_click/_key/_char/_scroll</code></td>
+<td><code>on_creative_opened()</code>, <code>on_creative_closed()</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><code>_key</code> handlers return <code>true</code> when they used the key; Escape then doesn't go back.</li>
+<li>Menus that change the engine's state use <code>engine.*</code> functions: <code>engine.play_world</code>, <code>engine.join_server</code>, <code>engine.resume</code>, <code>engine.quit_to_menu</code> and so on.</li>
+<li><strong>A button in the pause menu</strong> doesn't need a replacement: <code>pause_menu.add_button({ label = &quot;Advancements&quot;, action = function() ... end })</code> adds one above &quot;Options...&quot; (optional <code>disabled</code>, <code>danger</code>). The list is shared, so a mod can add its button before or after the pause menu file loads. The base mod's Advancements button is added this way.</li>
+<li>The base mod's files (<code>pause_menu.lua</code>, <code>settings_menu.lua</code>, <code>world_select.lua</code>, <code>multiplayer.lua</code>, <code>mods_menu.lua</code>) are complete, working examples. Copy one to start.</li>
+</ul>
+<h3 id="145-ui_kit-forms-the-easy-way">14.5 <code>ui_kit</code>: forms the easy way<a class="hash" href="#145-ui_kit-forms-the-easy-way" aria-label="Link to this section">#</a></h3>
+<p><a id="fn-uikit-form"></a><code>local kit = require(&quot;ui_kit&quot;)</code> loads the library from <code>lualib/</code> (see <a href="1-folders.html#lua-modules-require">Lua modules</a>). Every mod shares one copy, so forms from different mods never fight over the screen slot.</p>
+<p><strong>Making a form:</strong> <code>kit.form{ ... }</code></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>field</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>a unique name, e.g. <code>&quot;mymod:shop&quot;</code></td>
+</tr>
+<tr>
+<td><code>width</code>, <code>height</code></td>
+<td>the content area, in units (the title bar and padding are added around it)</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>optional, shown at the top</td>
+</tr>
+<tr>
+<td><code>draw = function(f, state)</code></td>
+<td><strong>required.</strong> Runs every frame while open; draws the widgets.</td>
+</tr>
+<tr>
+<td><code>on_open(state)</code>, <code>on_close(state)</code></td>
+<td>optional. Close happens with E, Escape, <code>f:close()</code>, <code>form:close()</code>, or leaving the world.</td>
+</tr>
+<tr>
+<td><code>dim</code></td>
+<td>darken the world behind (default <code>true</code>)</td>
+</tr>
+<tr>
+<td><code>padding</code></td>
+<td>space around the content, in units (default 0.5)</td>
+</tr>
+<tr>
+<td><code>close_on_click_outside</code></td>
+<td><code>true</code>: a click outside the panel closes it</td>
+</tr>
+<tr>
+<td><code>fullscreen</code></td>
+<td><code>true</code>: no panel or title; the form is the whole window, for desktops and big maps. Units are then about 1/40 of the window's width (set <code>unit</code> for a fixed number of pixels per unit), and <code>f.w_units</code>, <code>f.h_units</code> tell you how many fit.</td>
+</tr>
+</tbody>
+</table></div>
+<p><a id="fn-uikit-open"></a><code>form:open(state)</code> opens it (any other kit form closes first). <code>state</code> is your table: draw gets it every frame, so keep typed text and choices in it. <code>form:close()</code> closes it, and <code>form:is_open()</code> tells you if it's open. <code>kit.current()</code> is the open form, if any.</p>
+<p><strong>Widgets</strong> (<code>f</code> is the frame; <code>x, y, w, h</code> are units from the content's top-left):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>widget</th>
+<th>returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-uikit-label"></a><code>f:label(x, y, text [, { size, color, w, align }])</code></td>
+<td>its width. <code>align</code> = <code>&quot;center&quot;</code> or <code>&quot;right&quot;</code> within <code>w</code>. <code>size</code> is the capital height in units (default 0.42).</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-text"></a><code>f:text(x, y, w, text [, opts])</code></td>
+<td>the height used: a paragraph wrapped to <code>w</code> (<code>\n</code> starts a new line)</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-button"></a><code>f:button(id, x, y, w, h, label [, { disabled, danger, selected, tooltip }])</code></td>
+<td><code>true</code> on the frame it's clicked. The label always stays inside the button: if it's too long it's drawn smaller (down to 70%), then cut short with &quot;...&quot;, and the full text goes in the tooltip</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-button_width"></a><code>f:button_width(label [, h])</code></td>
+<td>how wide a button of height <code>h</code> needs to be for <code>label</code> (units), to make buttons that fit their text</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-text_width"></a><code>f:text_width(text [, size])</code> / <code>f:fit_text(text, size, max_w)</code></td>
+<td>text width in units; text and size that fit <code>max_w</code> (smaller, then cut with &quot;...&quot;)</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-field"></a><code>f:field(id, x, y, w, h, text [, { placeholder, max_length, password, numeric }])</code></td>
+<td><code>text, submitted</code>: the current text, and <code>true</code> when Enter is pressed in it. Click it to type; Tab moves to the next field; Escape leaves it.</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-checkbox"></a><code>f:checkbox(id, x, y, label, value)</code></td>
+<td>the new value</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-slider"></a><code>f:slider(id, x, y, w, value [, { min, max, step }])</code></td>
+<td>the new value (click or drag)</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-list"></a><code>f:list(id, x, y, w, h, items, selected [, { row_height }])</code></td>
+<td><code>selected, clicked, opened</code>. <code>items</code> are strings or <code>{ text = ..., color = {r,g,b} }</code>; the wheel scrolls it; <code>opened</code> is <code>true</code> on a double-click.</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-item"></a><code>f:item(x, y, size, name [, { count, tooltip, selected, drag, drop, accept, id }])</code></td>
+<td><code>click, dropped</code>. <code>click</code> is <code>{ button = &quot;left&quot;|&quot;right&quot;, shift, clicks }</code> on the frame it's clicked, else <code>nil</code>. An inventory slot with an item. With <code>drag</code> and <code>drop</code> the slot can be dragged and dropped on: see <a href="#drag-and-drop">drag and drop</a>.</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-image"></a><code>f:image(x, y, w, h, path [, u0, v0, u1, v1 or { options }])</code></td>
+<td>(a picture; the options are those of <a href="#142-drawing"><code>ui.draw_image</code></a>)</td>
+</tr>
+<tr>
+<td><code>f:rect(x, y, w, h, {r,g,b,a})</code>, <code>f:box(x, y, w, h, fill [, border])</code></td>
+<td>(plain shapes)</td>
+</tr>
+<tr>
+<td><code>f:tooltip(x, y, w, h, text)</code></td>
+<td>shows <code>text</code> by the mouse while it's over that area</td>
+</tr>
+<tr>
+<td><code>f:hovered(x, y, w, h)</code></td>
+<td>is the mouse over it?</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-take_click"></a><code>f:take_click(x, y, w, h [, button])</code></td>
+<td>this frame's click, if it was in that area, nothing on top of it (a window, a menu) and no widget used it yet: <code>{ x, y, button, shift, ctrl, clicks }</code>. <code>button</code> is <code>&quot;left&quot;</code> (default), <code>&quot;right&quot;</code>, <code>&quot;middle&quot;</code> or <code>&quot;any&quot;</code>. For your own widgets.</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-take_scroll"></a><code>f:take_scroll(x, y, w, h)</code></td>
+<td>the wheel (<code>dy</code>, up is positive) if the mouse is over that area, else 0</td>
+</tr>
+<tr>
+<td><code>f:px(x, y)</code>, <code>f.u</code></td>
+<td>units to pixels, and pixels per unit, for drawing with <code>ui.*</code> yourself</td>
+</tr>
+<tr>
+<td><code>f:close()</code></td>
+<td>closes the form</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>id</code>s must be unique within a form: they're how a text field keeps its focus, and how a list keeps its scroll position. (Inside a window or scroll area, ids only need to be unique there.)</p>
+<p>Text fields also do <strong>Ctrl+C</strong> (copy all), <strong>Ctrl+X</strong> (cut all) and <strong>Ctrl+V</strong> (paste); <code>password</code> fields don't copy.</p>
+<p><a id="fn-uikit-theme"></a><strong>Restyling:</strong> change <code>kit.theme</code> (colours: <code>panel</code>, <code>border</code>, <code>title</code>, <code>text</code>, <code>muted</code>, <code>field</code>, <code>field_focus</code>, <code>focus_border</code>, <code>accent</code>, <code>row_hover</code>, <code>row_selected</code>, <code>slot</code>...) and <code>kit.text_size</code>. It changes every kit form, so a game can give all its mods one look.</p>
+<p><strong>A complete example: a shop.</strong></p>
+<pre><code class="language-lua">local kit = require(&quot;ui_kit&quot;)
+local goods = { { item = &quot;torch&quot;, price = 1 }, { item = &quot;planks&quot;, price = 2 }, { item = &quot;glass&quot;, price = 4 } }
+
+local shop = kit.form{
+    id = &quot;shop:main&quot;, width = 12, height = 7, title = &quot;General store&quot;,
+    draw = function(f, state)
+        f:label(0, 0, &quot;Coins: &quot; .. state.coins, { color = { 1, 0.85, 0.3 } })
+        local names = {}
+        for i, g in ipairs(goods) do names[i] = g.item .. &quot;  (&quot; .. g.price .. &quot; coins)&quot; end
+        state.pick = f:list(&quot;goods&quot;, 0, 1, 7, 4.5, names, state.pick)
+        state.amount = math.floor(f:slider(&quot;amount&quot;, 0, 6, 5, state.amount or 1, { min = 1, max = 16, step = 1 }))
+        f:label(5.4, 6.1, &quot;x&quot; .. state.amount)
+
+        local g = goods[state.pick or 0]
+        if g then
+            f:item(8.5, 1, 2.5, g.item, { count = state.amount })
+            local cost = g.price * state.amount
+            if f:button(&quot;buy&quot;, 8, 4.5, 4, 1, &quot;Buy (&quot; .. cost .. &quot;)&quot;, { disabled = cost &gt; state.coins }) then
+                state.coins = state.coins - cost
+                engine.give_item(g.item, state.amount)
+            end
+        end
+        if f:button(&quot;close&quot;, 8, 6, 4, 1, &quot;Close&quot;) then f:close() end
+    end,
+}
+-- open it: shop:open({ coins = 20 })
+</code></pre>
+<h3 id="146-ui_kit-windows-drag-and-drop-and-the-kit-in-any-screen">14.6 <code>ui_kit</code> windows, drag and drop, and the kit in any screen<a class="hash" href="#146-ui_kit-windows-drag-and-drop-and-the-kit-in-any-screen" aria-label="Link to this section">#</a></h3>
+<p>These turn a form into a small desktop: windows you can move, resize, stack, minimize and close; things you can drag from one place to another; areas that scroll; icons; menus. They're built from the same input as everything else, so they work together: a slot inside a window can be dragged to a slot outside it, a click on a window never reaches the button underneath, a menu sits on top of everything.</p>
+<h4 id="windows">Windows<a class="hash" href="#windows" aria-label="Link to this section">#</a></h4>
+<p><a id="fn-uikit-window"></a><code>f:window(id, opts, draw)</code> → <code>still_open</code></p>
+<pre><code class="language-lua">if s.notes_open then
+    s.notes_open = f:window(&quot;notes&quot;, { title = &quot;Notes&quot;, x = 4, y = 2, w = 10, h = 7 }, function(wf, win)
+        -- wf is a frame inside the window: (0, 0) is the window's top-left, under the title bar.
+        -- win.w, win.h: the window's current size (it can be resized); win.focused
+        s.text = wf:field(&quot;text&quot;, 0.3, 0.3, win.w - 0.6, 1, s.text)
+        if wf:button(&quot;save&quot;, 0.3, win.h - 1.3, 3, 1, &quot;Save&quot;) then save(s.text) end
+    end)
+end
+</code></pre>
+<ul>
+<li>Call it every frame for as long as the window should exist, like any widget. It returns <code>false</code> on the frame its close button is clicked: stop calling it then (above, <code>s.notes_open</code> becomes <code>false</code>). A window that isn't called for a frame is gone; call it again and it opens fresh.</li>
+<li><code>x, y, w, h</code> (units) are where it <em>starts</em>; after that, the player moves and resizes it, and the kit remembers. <code>w, h</code> are the content's size, without the title bar.</li>
+<li>The player can:
+<ul>
+<li><strong>move</strong> it by its title bar;</li>
+<li><strong>resize</strong> it from the right edge, bottom edge or bottom-right corner;</li>
+<li><strong>bring it to the front</strong> by clicking anywhere in it (the front window has a coloured title bar);</li>
+<li><strong>maximize</strong> it with the □ button or a double-click on the title, <strong>minimize</strong> it with the _ button, <strong>close</strong> it with ×.</li>
+</ul>
+</li>
+<li>Anything a widget inside does (a click, typing, the wheel) only happens when that window is the one on top at the mouse.</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>option</th>
+<th>default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>title</code></td>
+<td>none</td>
+<td>the text in the title bar</td>
+</tr>
+<tr>
+<td><code>x</code>, <code>y</code>, <code>w</code>, <code>h</code></td>
+<td>1, 1, 8, 6</td>
+<td>where it starts, in units of the form</td>
+</tr>
+<tr>
+<td><code>min_w</code>, <code>min_h</code></td>
+<td>4, 2</td>
+<td>the smallest size it can be resized to</td>
+</tr>
+<tr>
+<td><code>resizable</code>, <code>movable</code></td>
+<td><code>true</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>closable</code>, <code>minimizable</code>, <code>maximizable</code></td>
+<td><code>true</code></td>
+<td>which title bar buttons it has</td>
+</tr>
+<tr>
+<td><code>frame</code></td>
+<td><code>true</code></td>
+<td><code>false</code>: no title bar or border, can't be moved or resized by the player, and doesn't take the focus. For taskbars, docks and panels.</td>
+</tr>
+<tr>
+<td><code>topmost</code></td>
+<td><code>false</code></td>
+<td><code>true</code>: always above normal windows (taskbars, notifications)</td>
+</tr>
+<tr>
+<td><code>background</code></td>
+<td><code>kit.theme.window</code></td>
+<td><code>{ r, g, b, a }</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Managing windows from your code (for a taskbar, a &quot;Window&quot; menu, keyboard shortcuts):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-uikit-window_list"></a><code>f:window_list()</code></td>
+<td>the open windows (not frameless ones), each <code>{ id, title, minimized, focused }</code>, in a steady order: one button per window in a taskbar</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-focus_window"></a><code>f:focus_window(id)</code></td>
+<td>brings it to the front (and back from minimized)</td>
+</tr>
+<tr>
+<td><code>f:minimize_window(id)</code></td>
+<td>minimizes it</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-window_state"></a><code>f:window_state(id)</code></td>
+<td><code>{ x, y, w, h, maximized, minimized, focused }</code>, or <code>nil</code> if it isn't open: to save a layout, or to notice what the player did with a window</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-maximize_window"></a><code>f:maximize_window(id [, false])</code></td>
+<td>maximizes it (<code>false</code>: back to its normal size); works on the frame you open it, too</td>
+</tr>
+<tr>
+<td><code>f:move_window(id, x, y [, w, h])</code></td>
+<td>moves (and resizes) it</td>
+</tr>
+<tr>
+<td><a id="fn-uikit-set_work_area"></a><code>f:set_work_area(x, y, w, h)</code></td>
+<td>where a maximized window goes, e.g. the screen minus the taskbar</td>
+</tr>
+</tbody>
+</table></div>
+<p>Windows don't go inside windows; inside a window, use a <a href="#scroll-areas-icons-and-menus">scroll area</a> for a part that scrolls.</p>
+<h4 id="drag-and-drop">Drag and drop<a class="hash" href="#drag-and-drop" aria-label="Link to this section">#</a></h4>
+<p>Two pieces: something you can pick up, and somewhere you can put it down.</p>
+<p><a id="fn-uikit-draggable"></a><code>f:draggable(id, x, y, w, h, payload [, { ghost, button }])</code> makes an area draggable. <code>payload</code> is anything you want to hand over (usually a small table saying <em>what</em> is dragged and <em>where from</em>). It returns <code>true</code> while this thing is being dragged, so you can draw it faded where it was. The drag starts once the mouse has moved a few pixels with the button held, so a plain click is still a click. While dragging, a faded box follows the mouse; <code>ghost = function(px, py, u) ... end</code> draws your own instead (pixels; <code>u</code> is the unit size).</p>
+<p><a id="fn-uikit-drop_target"></a><code>f:drop_target(id, x, y, w, h [, accept])</code> returns the payload on the frame something is dropped on it, else <code>nil</code>. While something is dragged over it, it lights up. <code>accept(payload)</code> returning <code>false</code> refuses it (a slot that only takes armour, a trash can that takes anything).</p>
+<p><a id="fn-uikit-dragging"></a><code>f:dragging()</code> is the payload being dragged right now, or <code>nil</code>: to highlight every place it could go, or to show a trash can only during a drag.</p>
+<p><strong>Inventory slots do both.</strong> <code>f:item</code> takes <code>drag = payload</code> (the slot can be picked up when it has an item) and <code>drop = true</code> (things can be dropped on it), and returns <code>click, dropped</code>. A rearrangeable grid is then:</p>
+<pre><code class="language-lua">for i = 1, 27 do
+    local slot = { i = i }                                  -- &quot;the thing dragged is slot i&quot;
+    local click, dropped = f:item((i - 1) % 9 * 1.1, (i - 1) // 9 * 1.1, 1, items[i] and items[i].name,
+                                  { count = items[i] and items[i].count, drag = slot, drop = true, id = &quot;slot&quot; .. i })
+    if dropped then items[i], items[dropped.i] = items[dropped.i], items[i] end   -- swap the two slots
+end
+</code></pre>
+<p>Dropping on the slot it came from gives back its own payload: swapping a slot with itself changes nothing, so the code above needs no special case. Give each slot an <code>id</code> when slots can move around on screen. <a href="c20-a-rearrangeable-inventory-drag-and-drop.html#c20-a-rearrangeable-inventory-drag-and-drop">C20</a> is a complete backpack with stacking and Shift+click.</p>
+<p>Drag and drop isn't only for items: payloads can be anything. Reorder a list (drop row 5 on row 2), drag files onto a folder icon, drag a card onto a pile, a quest onto a player's name.</p>
+<h4 id="scroll-areas-icons-and-menus">Scroll areas, icons and menus<a class="hash" href="#scroll-areas-icons-and-menus" aria-label="Link to this section">#</a></h4>
+<p><a id="fn-uikit-scroll_area"></a><code>f:scroll_area(id, x, y, w, h, content_h, function(sf, offset) ... end)</code> shows a <code>w × h</code> window onto something <code>content_h</code> units tall. Draw the whole content with <code>sf</code>, from <code>(0, 0)</code> at its top; the kit scrolls it (wheel, or dragging the bar on the right), hides what's outside, and only lets clicks reach what's visible. Any widget works inside: buttons, fields, item slots, even drag and drop. Lists and scroll areas inside it get the wheel first when the mouse is over them; the area itself scrolls only when it has more than fits. To make a window's contents scroll when the player makes the window smaller, put them in a scroll area as tall as they need (the <code>ui_showcase</code> mod does this for every app).</p>
+<pre><code class="language-lua">f:scroll_area(&quot;recipes&quot;, 0, 1, 8, 5, #recipes * 1.2, function(sf)
+    for i, rec in ipairs(recipes) do
+        if sf:button(&quot;r&quot; .. i, 0, (i - 1) * 1.2, 7, 1, rec.name) then show(rec) end
+    end
+end)
+</code></pre>
+<p><a id="fn-uikit-icon"></a><code>f:icon(id, x, y, size, picture, label [, { selected, item, draw, tooltip, movable }])</code> is a desktop-style icon: a picture with a label under it (<code>draw = function(px, py, size_px)</code> draws your own picture with shapes instead; with <code>item = true</code>, <code>picture</code> is a block or item name, drawn as in inventories). It returns what the player did, and second, <code>{ ctrl, shift }</code>:</p>
+<ul>
+<li><code>&quot;select&quot;</code>: pressed on it;</li>
+<li><code>&quot;open&quot;</code>: a double-click;</li>
+<li><code>&quot;menu&quot;</code>: a right-click.</li>
+</ul>
+<p>With <code>movable = true</code> it can also be dragged; its position is yours, so keep <code>x, y</code> in your state:</p>
+<ul>
+<li><code>&quot;drag&quot;, dx, dy, mods</code>: move it (and the other selected icons) by <code>dx, dy</code> units this frame;</li>
+<li><code>&quot;drop&quot;</code>: let go after a drag (snap to a grid, save positions);</li>
+<li><code>&quot;click&quot;</code>: let go <em>without</em> dragging (usually: now select only this one).</li>
+</ul>
+<h4 id="selecting-several-things-and-moving-them-together">Selecting several things, and moving them together<a class="hash" href="#selecting-several-things-and-moving-them-together" aria-label="Link to this section">#</a></h4>
+<p><a id="fn-uikit-marquee"></a><code>f:marquee(id, x, y, w, h [, { windows = true }])</code> is the box you drag on an empty desktop to select things. Call it <strong>after</strong> the things in that area (icons, buttons…), so a press on one of them goes to it rather than starting a box. While the player drags from empty space, a highlighted box follows the mouse, drawn over everything. It returns <code>box, done, mods</code> every frame of the drag:</p>
+<ul>
+<li><code>box</code> is <code>{ x, y, w, h }</code> in units, or <code>nil</code> when nothing is being selected;</li>
+<li><code>done</code> is <code>true</code> on the frame the mouse is let go;</li>
+<li>a press that isn't dragged gives a box of size 0 with <code>done = true</code>: &quot;clicked on nothing&quot;, usually <em>clear the selection</em>.</li>
+</ul>
+<p><a id="fn-uikit-overlaps"></a><code>kit.overlaps(box, x, y, w, h)</code> tells you whether something is inside the box. With <code>windows = true</code>, the windows the box touches are selected too.</p>
+<p><a id="fn-uikit-selection"></a><code>kit.selection()</code> is a set to keep your selection in: <code>sel:has(id)</code>, <code>sel:set(id, on)</code>, <code>sel:toggle(id)</code>, <code>sel:only(id)</code>, <code>sel:clear()</code>, <code>sel:count()</code>, <code>sel:list()</code>.</p>
+<p><a id="fn-uikit-icon_grid"></a><strong>Icons that never overlap.</strong> Like a real desktop, <code>kit.icon_grid</code> gives every icon a cell of its own. Icons are dragged freely, and when they're let go each one snaps to the nearest <em>free</em> cell. Drop an icon on another and it goes to the nearest empty cell instead.</p>
+<pre><code class="language-lua">local grid = state.grid or kit.icon_grid{ cell_w = 3, cell_h = 3 }; state.grid = grid
+grid:set_area(0, 0, f.w_units, f.h_units - 2)          -- every frame: where icons may go
+for _, id in ipairs(my_apps) do
+    if not state.icons[id] then grid:add(state.icons, id) end   -- new: first free cell, down then across
+end
+grid:keep_in(state.icons, dragging and sel:list())    -- the screen got smaller: move them back in
+if dragging then                                       -- outlines where the dragged ones will land
+    for id, p in pairs(grid:preview(state.icons, sel:list())) do
+        f:rect(p.x - 0.2, p.y - 0.1, 2, 2.5, { 1, 1, 1, 0.08 })
+    end
+end
+-- ...f:icon as below; on &quot;drag&quot; set dragging = true, and on &quot;drop&quot;:
+grid:arrange(state.icons, sel:list())                  -- each to the nearest free cell
+</code></pre>
+<p>The showcase's desktop (<code>mods/ui_showcase</code>) works this way.</p>
+<p><a id="fn-uikit-selected_windows"></a><strong>Windows</strong> can be selected too: with the box above, or by <strong>Ctrl+click on a title bar</strong> (again to unselect). Selected windows get a bright edge. Dragging the title bar of any selected window <strong>moves them all together</strong>; dragging an unselected window moves it alone and lets the selection go. From code: <code>f:selected_windows()</code>, <code>f:select_window(id [, false])</code>, <code>f:clear_window_selection()</code>.</p>
+<p>A desktop where icons can be box-selected, Ctrl+clicked and dragged as a group:</p>
+<pre><code class="language-lua">local sel = state.sel or kit.selection(); state.sel = sel
+for id, p in pairs(state.icons) do                        -- state.icons[id] = { x =, y = }
+    local what, a, b = f:icon(id, p.x, p.y, 1.6, p.picture, p.label, { selected = sel:has(id), movable = true })
+    if what == &quot;select&quot; then
+        if a.ctrl then sel:toggle(id) elseif not sel:has(id) then sel:only(id) end
+    elseif what == &quot;click&quot; and not a.ctrl then sel:only(id)
+    elseif what == &quot;drag&quot; then
+        if not sel:has(id) then sel:only(id) end
+        for _, other in ipairs(sel:list()) do state.icons[other].x = state.icons[other].x + a; state.icons[other].y = state.icons[other].y + b end
+    end
+end
+local box, done, mods = f:marquee(&quot;select&quot;, 0, 0, f.w_units, f.h_units, { windows = true })
+if box then
+    if box.w == 0 then if done and not mods.ctrl then sel:clear() end
+    else
+        if not mods.ctrl then sel:clear() end
+        for id, p in pairs(state.icons) do if kit.overlaps(box, p.x, p.y, 1.6, 2.5) then sel:set(id, true) end end
+    end
+end
+</code></pre>
+<p>The <code>ui_showcase</code> mod does exactly this, with Ctrl+A to select every icon.</p>
+<p><a id="fn-uikit-popup"></a><strong>Menus:</strong> <code>f:open_popup(id, x, y)</code> opens a menu at <code>x, y</code>; then, every frame, <code>f:popup(id, entries [, { width }])</code> draws it while it's open and returns the number of the chosen entry (once, and then it closes). <code>&quot;-&quot;</code> in <code>entries</code> is a separator line. A click anywhere else closes it. Menus are drawn above everything, windows included.</p>
+<pre><code class="language-lua">local what = f:icon(&quot;file1&quot;, 2, 2, 1.5, &quot;doc.png&quot;, &quot;letter.txt&quot;)
+if what == &quot;menu&quot; then f:open_popup(&quot;file_menu&quot;, 3.5, 2.5) end            -- right-click: a context menu
+local choice = f:popup(&quot;file_menu&quot;, { &quot;Open&quot;, &quot;Rename&quot;, &quot;-&quot;, &quot;Delete&quot; })
+if choice == 4 then delete_file(&quot;letter.txt&quot;) end
+</code></pre>
+<h4 id="the-kit-in-any-screen-kitembed">The kit in any screen: <code>kit.embed</code><a class="hash" href="#the-kit-in-any-screen-kitembed" aria-label="Link to this section">#</a></h4>
+<p>Forms use the in-game screen slot. <a id="fn-uikit-embed"></a><code>kit.embed{ id, draw [, width, height, unit, state, input] }</code> puts the same widgets anywhere you draw: the HUD, the creative inventory, the pause menu, the title screen's menus.</p>
+<pre><code class="language-lua">local panel = kit.embed{ id = &quot;mymod:quick_bar&quot;, width = 10, height = 1.2, draw = function(f, state)
+    for i = 1, 8 do
+        local click, dropped = f:item((i - 1) * 1.25, 0, 1.2, favourites[i], { drag = { i = i }, drop = true, id = &quot;fav&quot; .. i })
+        if dropped then favourites[i], favourites[dropped.i] = favourites[dropped.i], favourites[i] end
+        if click then hotbar.set_slot(hotbar.get_active_slot(), favourites[i]) end
+    end
+end }
+
+local previous = render_creative_inventory
+function render_creative_inventory(W, H, ...)
+    if previous then previous(W, H, ...) end
+    panel:draw(W / 2 - 300, H - 90, 600, 72)     -- pixels: where it goes in this screen
+end
+</code></pre>
+<ul>
+<li><code>embed:draw(x, y, w, h)</code> draws it in that pixel rectangle. With <code>width</code> and <code>height</code> (units), the unit size is fitted to the rectangle; without them, <code>unit</code> is the pixels per unit (default 32).</li>
+<li>It reads the mouse and keyboard itself (the new <a href="#everything-that-happened-this-frame">frame input</a>), so it needs no click hooks. The screen's own <code>handle_*_click</code> still gets the click too, so don't put your panel over its buttons.</li>
+<li>While a kit form is open, embeds ignore input (the form is on top).</li>
+<li><code>input = false</code> makes it draw-only: use that on the HUD while the mouse is captured for looking around.</li>
+<li>Windows, drag and drop, scroll areas and menus all work inside embeds.</li>
+<li><code>embed:is_typing()</code> says whether one of its text fields has focus; the screen around it should then leave keys alone (return <code>true</code> from its key handler). <code>embed:stop_typing()</code> leaves the field.</li>
+</ul>
+<h4 id="on-older-engines">On older engines<a class="hash" href="#on-older-engines" aria-label="Link to this section">#</a></h4>
+<p>The shapes, clipping, cursors and frame input in §14.2 and §14.3 need an engine built with this version's <code>Inventory.cpp</code>, <code>main.cpp</code> and <code>UiDraw.h</code>. On an older build, <code>ui_kit</code> fills in what's missing so mods still run: shapes are drawn from rectangles (blockier), there's no clipping, and kit pages in other screens get their clicks from <code>ui.get_mouse</code>. The console then says <em>&quot;This engine is older than ui_kit&quot;</em>. <code>kit.full_engine</code> is <code>true</code> when the engine has everything. If you see <code>attempt to call a nil value (field 'draw_gradient')</code> or similar from a mod that doesn't use <code>ui_kit</code>, rebuild the engine.</p>
+<h4 id="see-it-all-working">See it all working<a class="hash" href="#see-it-all-working" aria-label="Link to this section">#</a></h4>
+<p>The <strong><code>ui_showcase</code></strong> mod (<code>mods/ui_showcase/init.lua</code>) uses every part of the kit, and is written to be read and copied from. To open it in game:</p>
+<ul>
+<li>type <code>/uikit</code>, or press <strong>F7</strong> (anywhere, even with the creative inventory open);</li>
+<li>hold the <strong>UI Kit Remote</strong> item and right-click;</li>
+<li>right-click a <strong>Showcase Laptop</strong> block;</li>
+<li>or use the buttons on the <strong>UI Kit</strong> tab of the creative inventory, which also hands out the remote and the laptop.</li>
+</ul>
+<p>It opens a desktop with a <strong>Tour</strong> window: a checklist of everything to try with the windows (move, resize, maximize, minimize and restore from the taskbar, bring to front, close), the desktop icons and menus, drag and drop, scrolling and typing. Each item ticks itself off as you do it, and <strong>Open every app</strong> lays all the apps out side by side. The apps:</p>
+<ul>
+<li><strong>Widgets</strong>: buttons, checkboxes, sliders, text and password fields, lists, tooltips, text that wraps as you resize the window;</li>
+<li><strong>Inventory</strong>: drag and drop between a chest and your real hotbar, with stacking, splitting, Shift+click and a trash can;</li>
+<li><strong>Shapes</strong>: the engine's drawing, animated: circles, pies, lines, polygons, gradients, rotating and tinted pictures, clipping;</li>
+<li><strong>Scrolling</strong>: a scroll area of widgets;</li>
+<li><strong>Notes</strong>: copy and paste.</li>
+</ul>
+<p>F7 or Escape closes it. It also adds two tabs to the creative inventory (<a href="18-engine-screens-and-settings.html#creative-inventory-tabs-for-your-mod">how</a>).</p>
+<h3 id="147-patterns-and-mistakes">14.7 Patterns and mistakes<a class="hash" href="#147-patterns-and-mistakes" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><strong>One layout function for drawing and clicks.</strong> Compute every rectangle in one function of <code>(W, H)</code>, and call it from <code>render_*</code> and <code>handle_*_click</code>. Duplicated numbers drift apart, and buttons stop working where they're drawn. (<code>ui_kit</code> avoids this: each widget draws and checks clicks in the same call.)</li>
+<li><strong>Text too high or too low?</strong> <code>ui.draw_text</code>'s <code>y</code> is the baseline. Add <code>ui.text_height(scale)</code> to a top position.</li>
+<li><strong>Hover:</strong> <code>local mx, my = ui.get_mouse()</code>, then <code>mx &gt;= x and mx &lt; x + w and my &gt;= y and my &lt; y + h</code>. Draw the hover look in the same frame.</li>
+<li><strong>Scrolling a list by hand:</strong> keep <code>first</code> (the top row). <code>handle_inventory_scroll(dy)</code> does <code>first = first - dy</code>, clamped to <code>0 .. #items - visible</code>; draw rows <code>first + 1</code> to <code>first + visible</code>. A click on row <code>r</code> (counting from the top) is item <code>first + r</code>.</li>
+<li><a id="fn-textedit"></a><strong>Typing by hand:</strong> use <code>lualib/textedit.lua</code> for the caret, as the game's own menus do. <code>local te = require(&quot;textedit&quot;)</code>, give each box an id, and:
+<ul>
+<li><code>te.focus(id, text, click_x, scale)</code>: on a click (the caret goes where you click; <code>click_x</code> is pixels from where the text starts), or <code>te.focus(id, text)</code> for the end.</li>
+<li><code>text = te.insert(id, text, utf8.char(cp), max_chars)</code> in <code>on_char_input</code>.</li>
+<li><code>text = te.key(id, text, key, action, mods)</code> in your key hook. It handles Left/Right, Home/End, Backspace/Delete, and with Ctrl whole words. Return <code>true</code> from the hook while the box has focus, so E and other letters don't close the screen.</li>
+<li><code>shown, caret_x = te.view(id, text, box_width, scale [, &quot;*&quot;])</code> when drawing: the part of the text that fits, scrolled to keep the caret in view (<code>&quot;*&quot;</code> for passwords). Draw <code>shown</code>, then <code>te.draw_caret(id, text_x + caret_x, top, height, r, g, b)</code>.</li>
+<li><code>te.reset(id)</code> when the box is opened for new text.
+<code>ui_kit</code> fields do all of this already.</li>
+</ul>
+</li>
+<li><strong>Tabs:</strong> keep <code>state.tab</code>, draw tab buttons with <code>ui.draw_button(..., state.tab == &quot;x&quot; and &quot;selected&quot; or &quot;normal&quot;)</code>, and draw only the chosen tab's content.</li>
+<li><strong>Don't do slow work while drawing.</strong> Draw functions run 60 times a second. Build lists (sorting, filtering, reading storage) when something changes, not every frame.</li>
+<li><strong>Close your screen when it no longer applies:</strong> for example, when the player walks away from the block (check the distance in <code>on_update</code>), or dies.</li>
+<li><strong>Screens are your player's own.</strong> Drawing happens in each player's game; on a server, a shop must ask the server to do the actual change (give items, take coins) through server-side code such as a chat command or block events, or players could cheat.</li>
+</ul>
+<h3 id="148-hud-pieces-from-the-server-hud">14.8 HUD pieces from the server (<code>hud</code>)<a class="hash" href="#148-hud-pieces-from-the-server-hud" aria-label="Link to this section">#</a></h3>
+<p><a id="fn-hud"></a>The <code>hud</code> library (<code>mods/base/hud.lua</code>, part of every game) shows <strong>pieces</strong> on players' screens: timers, scoreboards, titles, boss bars, a line above the hotbar, text and pictures. The server (or your game, in singleplayer and when hosting) decides; each player's game draws. Players don't need a mod of their own. Only data travels (text, numbers, colours, picture names); nothing a server sends is ever run. A recipe: <a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html#c22-a-minigame-hud-timers-scoreboards-and-titles">C22</a>.</p>
+<p><strong>Showing pieces</strong> (where the world is: the server, singleplayer, the host). <code>who</code> is a player's name, a list of names, or <code>&quot;*&quot;</code> (everyone, now and players who join later). Each returns <code>true</code> when shown; on a player's game joined to someone else's server they return <code>false</code> (that server decides).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th>shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-hud-timer"></a><code>hud.timer(who, id, seconds [, opts])</code></td>
+<td>a countdown (<code>opts.direction = &quot;up&quot;</code> counts up). <code>opts</code>: <code>label</code>, <code>position</code> (<code>&quot;top&quot;</code>), <code>color</code>, <code>warn_at</code> (10: red and blinking from then), <code>format</code> (<code>&quot;clock&quot;</code> 1:05, <code>&quot;seconds&quot;</code> 65s), <code>hide_when_done</code> (seconds to stay at 0:00 before going), <code>on_done(id)</code> (runs on the server at 0)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-sidebar"></a><code>hud.sidebar(who, title, lines [, opts])</code></td>
+<td>a scoreboard. <code>lines</code>: <code>{ &quot;text&quot;, ... }</code> or <code>{ { &quot;Alex&quot;, 3 }, ... }</code> (the value on the right; a third entry is that row's colour). <code>opts</code>: <code>sort</code> (<code>&quot;desc&quot;</code> / <code>&quot;asc&quot;</code> by the value), <code>max_lines</code> (15), <code>id</code> (<code>&quot;sidebar&quot;</code>), <code>position</code> (<code>&quot;right&quot;</code>)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-title"></a><code>hud.title(who, text [, subtitle [, opts]])</code></td>
+<td>a big title in the middle that fades in and out. <code>opts</code>: <code>duration</code> (3 s), <code>fade_in</code> (0.25), <code>fade_out</code> (0.6), <code>color</code>, <code>sub_color</code>, <code>id</code> (<code>&quot;title&quot;</code>)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-bossbar"></a><code>hud.bossbar(who, id, text, progress [, color [, opts]])</code></td>
+<td>a bar across the top; <code>progress</code> 0..1. Change it with <code>hud.update(who, id, { progress = 0.4 })</code></td>
+</tr>
+<tr>
+<td><a id="fn-hud-actionbar"></a><code>hud.actionbar(who, text [, seconds [, opts]])</code></td>
+<td>one line above the hotbar for a moment (2.5 s)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-text"></a><code>hud.text(who, id, text [, opts])</code></td>
+<td>text, <code>\n</code> for more lines. <code>opts</code>: <code>position</code> (<code>&quot;top_left&quot;</code>), <code>color</code>, <code>scale</code>, <code>background</code> (<code>false</code>: none)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-image"></a><code>hud.image(who, id, picture [, opts])</code></td>
+<td>a picture players' games have (from a mod they also have). <code>opts</code>: <code>width</code>, <code>height</code> (48), <code>position</code></td>
+</tr>
+<tr>
+<td><a id="fn-hud-show"></a><code>hud.show(who, id, piece)</code></td>
+<td>any piece: <code>piece.type</code> is a kind above (<code>&quot;timer&quot;</code>, <code>&quot;sidebar&quot;</code>, <code>&quot;title&quot;</code>, <code>&quot;bar&quot;</code>, <code>&quot;actionbar&quot;</code>, <code>&quot;text&quot;</code>, <code>&quot;image&quot;</code>) or one a mod registered, with that kind's fields</td>
+</tr>
+<tr>
+<td><a id="fn-hud-update"></a><code>hud.update(who, id, changes)</code></td>
+<td>changes only those fields of a piece already shown</td>
+</tr>
+<tr>
+<td><a id="fn-hud-hide"></a><code>hud.hide(who, id)</code>, <code>hud.clear(who)</code></td>
+<td>removes one piece, or every piece shown to them</td>
+</tr>
+<tr>
+<td><a id="fn-hud-shown"></a><code>hud.shown(who, id)</code></td>
+<td>a copy of a piece the server is showing (for <code>&quot;*&quot;</code> or one player), or <code>nil</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Every piece also takes:</strong> <code>position</code>, <code>order</code> (a number: pieces at one position stack in this order), <code>duration</code> (seconds, then it goes), <code>fade_in</code> / <code>fade_out</code>, <code>scale</code>, <code>color</code>.</p>
+<p><a id="fn-hud-positions"></a><strong>Positions:</strong> <code>&quot;top&quot;</code>, <code>&quot;top_left&quot;</code>, <code>&quot;top_right&quot;</code>, <code>&quot;left&quot;</code>, <code>&quot;right&quot;</code>, <code>&quot;center&quot;</code>, <code>&quot;bottom&quot;</code> (above the hotbar), <code>&quot;bottom_left&quot;</code>, <code>&quot;bottom_right&quot;</code>, or <code>{ x = 0..1, y = 0..1 }</code>, a point on the window the piece is centred on. Pieces at the same position stack instead of overlapping. <strong>Colours</strong> are <code>&quot;#rrggbb&quot;</code> or <code>{ r, g, b }</code> (0..1 or 0..255).</p>
+<p><strong>In a player's own game</strong> (client mods, or a mod's own HUD in singleplayer):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a id="fn-hud-show_here"></a><code>hud.show_here(id, piece)</code>, <code>hud.update_here(id, changes)</code>, <code>hud.hide_here(id)</code></td>
+<td>pieces only in this game. They stay when you leave a server; the server's go.</td>
+</tr>
+<tr>
+<td><a id="fn-hud-get"></a><code>hud.get(id)</code>, <code>hud.list()</code></td>
+<td>what's on screen now (pieces from the server and your own)</td>
+</tr>
+<tr>
+<td><a id="fn-hud-set_visible"></a><code>hud.set_visible(on)</code>, <code>hud.is_visible()</code></td>
+<td>hide every piece in this game, e.g. for a screenshot mode. F1 hides them too, with the rest of the HUD.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Making it your own.</strong> Each kind of piece is drawn by two functions: <code>size(piece, ctx)</code> returns its width and height in pixels, and <code>draw(piece, x, y, w, h, ctx)</code> draws it. <code>ctx</code> has <code>W</code>, <code>H</code> (the window), <code>time</code>, <code>alpha</code> (0..1 while fading) and <code>align</code> (<code>&quot;left&quot;</code>, <code>&quot;center&quot;</code> or <code>&quot;right&quot;</code>, from its position). <a id="fn-hud-register_type"></a><code>hud.register_type(name, { size = ..., draw = ... })</code> adds a kind, or replaces how a built-in one looks:</p>
+<pre><code class="language-lua">-- a client mod (or a game's mod): timers as a ring that empties
+hud.register_type(&quot;timer&quot;, {
+    size = function(p, ctx) return 64, 64 end,
+    draw = function(p, x, y, w, h, ctx)
+        local left = p.seconds - (ctx.time - p._got)            -- (p._got: when it arrived)
+        local done = math.max(0, math.min(1, left / (p.total or p.seconds)))
+        ui.draw_circle(x + 32, y + 32, 30, 0, 0, 0, 0.5 * ctx.alpha)
+        ui.draw_pie(x + 32, y + 32, 28, -90, -90 + 360 * done, 1, 0.8, 0.3, ctx.alpha)
+        hud.draw_text(hud.format_time(math.max(0, left)), x + 14, y + 26, 0.4, 1, 1, 1, ctx.alpha)
+    end,
+})
+</code></pre>
+<p>A new kind travels the same way: the server shows <code>hud.show(&quot;*&quot;, &quot;flag&quot;, { type = &quot;ctf_flag&quot;, team = &quot;red&quot;, carried = true })</code>, and a mod both the server and its players have registers <code>&quot;ctf_flag&quot;</code>. A player's game that doesn't know a kind draws nothing for it.</p>
+<ul>
+<li><a id="fn-hud-style"></a><code>hud.style</code>: colours and sizes every built-in piece uses: <code>scale</code>, <code>padding</code>, <code>gap</code>, <code>margin</code>, <code>radius</code>, <code>background</code>, <code>text</code>, <code>dim</code>, <code>accent</code>, <code>warning</code>, <code>bar</code>, <code>bar_back</code>. Change them from any mod: <code>hud.style.accent = { 0.4, 0.8, 1 }</code>.</li>
+<li>Helpers for your own kinds: <code>hud.draw_text(text, x, top, scale, r, g, b, a)</code> (by its top, not its baseline), <code>hud.panel(x, y, w, h, alpha)</code> (the usual dark box), <code>hud.color(c [, fallback])</code> (<code>r, g, b, a</code>), <code>hud.format_time(seconds [, format])</code>.</li>
+<li><a id="fn-hud-encode"></a><code>hud.encode(value)</code> / <code>hud.decode(text)</code>: the text format pieces travel in (strings, numbers, booleans and tables of them). Useful for your own <a href="17-multiplayer-and-servers.html#mod-messages-between-the-server-and-players-games">mod messages</a>. <code>decode</code> returns <code>nil</code> for anything damaged or too big, and never runs anything.</li>
+</ul>
+
+<nav class="prevnext"><a class="prev" href="13a-mobs-and-other-entities.html"><small>Previous</small>13a. Mobs and other entities</a><a class="next" href="15-hotbar.html"><small>Next</small>15. Hotbar</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

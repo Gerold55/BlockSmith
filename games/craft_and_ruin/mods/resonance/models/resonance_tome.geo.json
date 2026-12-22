@@ -1,0 +1,227 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.resonance_tome",
+    "texture_width": 64,
+    "texture_height": 48,
+    "visible_bounds_width": 2,
+    "visible_bounds_height": 2,
+    "visible_bounds_offset": [
+     0,
+     0,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "book",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "root"
+    },
+    {
+     "name": "spine",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "book",
+     "cubes": [
+      {
+       "origin": [
+        -0.5,
+        -0.8,
+        -3.5
+       ],
+       "size": [
+        1,
+        2,
+        7
+       ],
+       "uv": [
+        0,
+        32
+       ]
+      }
+     ]
+    },
+    {
+     "name": "cover_r",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "book",
+     "cubes": [
+      {
+       "origin": [
+        0,
+        -1.0,
+        -3.5
+       ],
+       "size": [
+        5,
+        1,
+        7
+       ],
+       "uv": [
+        0,
+        8
+       ]
+      }
+     ]
+    },
+    {
+     "name": "cover_l",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "book",
+     "cubes": [
+      {
+       "origin": [
+        -5,
+        -1.0,
+        -3.5
+       ],
+       "size": [
+        5,
+        1,
+        7
+       ],
+       "uv": [
+        0,
+        16
+       ]
+      }
+     ]
+    },
+    {
+     "name": "pages_r",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "cover_r",
+     "cubes": [
+      {
+       "origin": [
+        0.2,
+        0,
+        -3.0
+       ],
+       "size": [
+        4,
+        1,
+        6
+       ],
+       "uv": [
+        24,
+        8
+       ]
+      }
+     ]
+    },
+    {
+     "name": "pages_l",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "cover_l",
+     "cubes": [
+      {
+       "origin": [
+        -4.2,
+        0,
+        -3.0
+       ],
+       "size": [
+        4,
+        1,
+        6
+       ],
+       "uv": [
+        24,
+        16
+       ]
+      }
+     ]
+    },
+    {
+     "name": "flip_a",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "book",
+     "cubes": [
+      {
+       "origin": [
+        0.2,
+        1.0,
+        -3.0
+       ],
+       "size": [
+        4,
+        0.4,
+        6
+       ],
+       "uv": [
+        44,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "flip_b",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "book",
+     "cubes": [
+      {
+       "origin": [
+        0.2,
+        0.6000000000000001,
+        -3.0
+       ],
+       "size": [
+        4,
+        0.4,
+        6
+       ],
+       "uv": [
+        44,
+        8
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

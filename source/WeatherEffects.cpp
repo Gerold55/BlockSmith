@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "WeatherEffects.h"
 #include "World.h"
 #include "Types.h"
+#include "Block.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -70,49 +74,15 @@ uniform vec4 u_Color;
 void main() { FragColor = u_Color; }
 )";
 
-GLuint compile(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Weather] Shader error: " << log << std::endl;
-    }
-    return s;
-}
-
-GLuint link(const char* vs, const char* fs) {
-    GLuint p = glCreateProgram();
-    GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
-    glAttachShader(p, v);
-    glAttachShader(p, f);
-    glLinkProgram(p);
-    glDeleteShader(v);
-    glDeleteShader(f);
-    return p;
-}
-
 int64_t columnKey(int x, int z) { return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z); }
 
 } // namespace
 
 bool WeatherEffects::init() {
-    m_particleProgram = link(kParticleVS, kParticleFS);
-    m_overlayProgram = link(kOverlayVS, kOverlayFS);
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(0));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glGenVertexArrays(1, &m_emptyVao);
-    glBindVertexArray(0);
-    return m_particleProgram != 0 && m_overlayProgram != 0;
+    const bool a = m_particleProgram.create("Weather", kParticleVS, kParticleFS);
+    const bool b = m_overlayProgram.create("Weather", kOverlayVS, kOverlayFS);
+    m_buffer.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
+    return a && b;
 }
 
 PrecipitationSettings WeatherEffects::preset(const std::string& type) {
@@ -154,7 +124,8 @@ int WeatherEffects::surfaceY(int x, int z, const glm::vec3& camera, const World&
     const int bottom = std::max(0, static_cast<int>(camera.y) - 48);
     int y = -1000;   // nothing below: falls out of view
     for (int by = top; by >= bottom; --by) {
-        if (world.getBlockAt(glm::ivec3(x, by, z)) != 0) { y = by + 1; break; }
+        const BlockId id = world.getBlockAt(glm::ivec3(x, by, z));
+        if (id != 0 && !BlockRegistry::getInstance().getBlock(id).weatherPass) { y = by + 1; break; }   // (weather = "pass": falls through)
     }
     m_surface[key] = y;
     return y;
@@ -184,7 +155,8 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
     m_surfaceAge += dt;
     if (m_surfaceAge > 0.5f) { m_surface.clear(); m_surfaceAge = 0.0f; }
 
-    const size_t want = static_cast<size_t>(m_precip.intensity * static_cast<float>(m_precip.maxParticles));
+    // (Settings > Video > Particles also thins out rain and snow)
+    const size_t want = static_cast<size_t>(m_precip.intensity * static_cast<float>(m_precip.maxParticles) * g_WeatherKeep);
     if (m_particles.size() > want) m_particles.resize(want);
     while (m_particles.size() < want) {
         Particle p{};
@@ -208,7 +180,7 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
 
 void WeatherEffects::drawPrecipitation(const glm::mat4& view, const glm::mat4& proj,
                                        const glm::vec3& camera, float daylight) {
-    if (m_particles.empty() || m_particleProgram == 0) return;
+    if (m_particles.empty() || !m_particleProgram.valid()) return;
 
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);
     const glm::vec3 camUp(view[0][1], view[1][1], view[2][1]);
@@ -237,47 +209,41 @@ void WeatherEffects::drawPrecipitation(const glm::mat4& view, const glm::mat4& p
         vtx(p00, 0, 0); vtx(p11, 1, 1); vtx(p01, 0, 1);
     }
 
-    glUseProgram(m_particleProgram);
+    m_particleProgram.use();
     const glm::mat4 vp = proj * view;
-    glUniformMatrix4fv(glGetUniformLocation(m_particleProgram, "u_ViewProj"), 1, GL_FALSE, glm::value_ptr(vp));
-    glUniform4fv(glGetUniformLocation(m_particleProgram, "u_Color"), 1, glm::value_ptr(m_precip.color));
-    glUniform1i(glGetUniformLocation(m_particleProgram, "u_HasTexture"), m_precip.texture != 0 ? 1 : 0);
-    glUniform1i(glGetUniformLocation(m_particleProgram, "u_Streaks"), m_precip.streaks ? 1 : 0);
-    glUniform1f(glGetUniformLocation(m_particleProgram, "u_Daylight"), glm::clamp(daylight, 0.0f, 1.0f));
+    m_particleProgram.setMat4("u_ViewProj", glm::value_ptr(vp));
+    m_particleProgram.setVec4("u_Color", m_precip.color.r, m_precip.color.g, m_precip.color.b, m_precip.color.a);
+    m_particleProgram.setInt("u_HasTexture", m_precip.texture != 0 ? 1 : 0);
+    m_particleProgram.setInt("u_Streaks", m_precip.streaks ? 1 : 0);
+    m_particleProgram.setFloat("u_Daylight", glm::clamp(daylight, 0.0f, 1.0f));
     if (m_precip.texture != 0) {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, m_precip.texture);
-        glUniform1i(glGetUniformLocation(m_particleProgram, "u_Texture"), 0);
+        rhi::bindNativeTexture(0, m_precip.texture);
+        m_particleProgram.setInt("u_Texture", 0);
     }
 
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_CULL_FACE);
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Alpha);
+    rhi::setCull(false);
 
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_verts.size() * sizeof(float)), m_verts.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_verts.size() / 5));
-    glBindVertexArray(0);
-    glDepthMask(GL_TRUE);
+    m_buffer.setData(m_verts.data(), m_verts.size(), true);
+    m_buffer.drawTriangles();
+    rhi::setDepthWrite(true);
 }
 
 void WeatherEffects::drawSkyTint() {
-    if (m_skyTint.a <= 0.001f || m_overlayProgram == 0) return;
-    glUseProgram(m_overlayProgram);
+    if (m_skyTint.a <= 0.001f || !m_overlayProgram.valid()) return;
+    m_overlayProgram.use();
     const glm::vec4 tint = drawnSkyTint();
-    glUniform4fv(glGetUniformLocation(m_overlayProgram, "u_Color"), 1, glm::value_ptr(tint));
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glBindVertexArray(m_emptyVao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    glBindVertexArray(0);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_DEPTH_TEST);
+    m_overlayProgram.setVec4("u_Color", tint.r, tint.g, tint.b, tint.a);
+    rhi::setDepthTest(false);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::Alpha);
+    m_fullscreen.begin();
+    m_fullscreen.draw();
+    m_fullscreen.end();
+    rhi::setDepthWrite(true);
+    rhi::setDepthTest(true);
 }
 
 void WeatherEffects::strike(const glm::vec3& top, const glm::vec3& ground, float seconds) {
@@ -324,7 +290,7 @@ void WeatherEffects::strike(const glm::vec3& top, const glm::vec3& ground, float
 }
 
 void WeatherEffects::drawBolts(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& camera) {
-    if (m_bolts.empty() || m_particleProgram == 0) return;
+    if (m_bolts.empty() || !m_particleProgram.valid()) return;
     m_verts.clear();
     auto vtx = [this](const glm::vec3& p, float u, float v) { m_verts.insert(m_verts.end(), { p.x, p.y, p.z, u, v }); };
     float brightest = 0.0f;
@@ -347,39 +313,33 @@ void WeatherEffects::drawBolts(const glm::mat4& view, const glm::mat4& proj, con
         }
     }
     if (m_verts.empty()) return;
-    glUseProgram(m_particleProgram);
+    m_particleProgram.use();
     const glm::mat4 vp = proj * view;
-    glUniformMatrix4fv(glGetUniformLocation(m_particleProgram, "u_ViewProj"), 1, GL_FALSE, glm::value_ptr(vp));
+    m_particleProgram.setMat4("u_ViewProj", glm::value_ptr(vp));
     const glm::vec4 color(0.62f, 0.72f, 1.0f, glm::clamp(brightest, 0.0f, 1.0f));
-    glUniform4fv(glGetUniformLocation(m_particleProgram, "u_Color"), 1, glm::value_ptr(color));
-    glUniform1i(glGetUniformLocation(m_particleProgram, "u_HasTexture"), 0);
-    glUniform1i(glGetUniformLocation(m_particleProgram, "u_Streaks"), 2);
-    glUniform1f(glGetUniformLocation(m_particleProgram, "u_Daylight"), 1.0f);
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);         // light adds up
-    glDisable(GL_CULL_FACE);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_verts.size() * sizeof(float)), m_verts.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_verts.size() / 5));
-    glBindVertexArray(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask(GL_TRUE);
+    m_particleProgram.setVec4("u_Color", color.r, color.g, color.b, color.a);
+    m_particleProgram.setInt("u_HasTexture", 0);
+    m_particleProgram.setInt("u_Streaks", 2);
+    m_particleProgram.setFloat("u_Daylight", 1.0f);
+    rhi::setDepthTest(true);
+    rhi::setDepthWrite(false);
+    rhi::setBlend(rhi::Blend::AlphaAdd);       // light adds up
+    rhi::setCull(false);
+    m_buffer.setData(m_verts.data(), m_verts.size(), true);
+    m_buffer.drawTriangles();
+    rhi::setBlend(rhi::Blend::Alpha);
+    rhi::setDepthWrite(true);
 }
 
 void WeatherEffects::drawFlash() {
-    if (m_flash <= 0.001f || m_overlayProgram == 0) return;
-    glUseProgram(m_overlayProgram);
-    const glm::vec4 c(0.85f, 0.9f, 1.0f, m_flash * 0.55f);
-    glUniform4fv(glGetUniformLocation(m_overlayProgram, "u_Color"), 1, glm::value_ptr(c));
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);   // adds light
-    glBindVertexArray(m_emptyVao);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    glBindVertexArray(0);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glEnable(GL_DEPTH_TEST);
+    if (m_flash <= 0.001f || !m_overlayProgram.valid()) return;
+    m_overlayProgram.use();
+    m_overlayProgram.setVec4("u_Color", 0.85f, 0.9f, 1.0f, m_flash * 0.55f);
+    rhi::setDepthTest(false);
+    rhi::setBlend(rhi::Blend::AlphaAdd);   // adds light
+    m_fullscreen.begin();
+    m_fullscreen.draw();
+    m_fullscreen.end();
+    rhi::setBlend(rhi::Blend::Alpha);
+    rhi::setDepthTest(true);
 }

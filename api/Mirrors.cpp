@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Mirrors.h"
 #include "MirrorShape.h"
+#include "../source/rhi/Rhi.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -58,22 +61,6 @@ void main() {
     FragColor = vec4(c * vec3(0.92, 0.95, 0.96) * TintClarity.rgb, 1.0);
 }
 )";
-
-GLuint compile(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Mirrors] shader: " << log << std::endl;
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
 
 // The screen rectangle (pixels) a polygon (world points in order) covers; false when it's off
 // screen (all of it beyond one edge of the view, or behind the camera).
@@ -270,29 +257,24 @@ glm::vec4 Mirrors::clipPlane() const {
     return p;
 }
 
+// The GPU objects of the mirror pass. Heap-allocated and freed by release() (never by a static destructor: the game's graphics
+// context is gone by the time statics are destroyed).
+struct Mirrors::Gpu {
+    rhi::Texture2D color, depth;
+    rhi::RenderTarget target;
+    rhi::Program program;
+    rhi::VertexBuffer vb;
+};
+
 bool Mirrors::ensureTarget(int w, int h) {
-    if (m_fbo && w == m_w && h == m_h) return true;
+    if (m_gpu && m_w == w && m_h == h) return true;
     m_w = w; m_h = h;
-    if (!m_fbo) glGenFramebuffers(1, &m_fbo);
-    if (!m_color) glGenTextures(1, &m_color);
-    if (!m_depth) glGenRenderbuffers(1, &m_depth);
-    glBindTexture(GL_TEXTURE_2D, m_color);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glBindRenderbuffer(GL_RENDERBUFFER, m_depth);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    GLint prev = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prev);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_color, 0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_depth);
-    const bool ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prev));
+    if (!m_gpu) m_gpu = new Gpu();
+    m_gpu->color.allocate(w, h, rhi::Format::RGBA8, rhi::Filter::Linear);
+    m_gpu->depth.allocate(w, h, rhi::Format::Depth24, rhi::Filter::Nearest);
+    m_gpu->target.setColor(m_gpu->color);
+    m_gpu->target.setDepth(m_gpu->depth);
+    const bool ok = m_gpu->target.complete();
     if (!ok) {
         std::cerr << "[Mirrors] this graphics card can't draw into a picture: mirrors show plain glass" << std::endl;
         m_failed = true;
@@ -302,69 +284,33 @@ bool Mirrors::ensureTarget(int w, int h) {
 }
 
 bool Mirrors::ensureProgram() {
-    if (m_program) return true;
-    const GLuint vs = compile(GL_VERTEX_SHADER, kVert), fs = compile(GL_FRAGMENT_SHADER, kFrag);
-    if (!vs || !fs) { m_failed = true; return false; }
-    m_program = glCreateProgram();
-    glAttachShader(m_program, vs);
-    glAttachShader(m_program, fs);
-    glLinkProgram(m_program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(m_program, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        std::cerr << "[Mirrors] shader didn't link" << std::endl;
-        glDeleteProgram(m_program);
-        m_program = 0;
-        m_failed = true;
-        return false;
-    }
-    // (each sampler type on its own unit, set once: strict drivers refuse two types on one unit)
-    glUseProgram(m_program);
-    glUniform1i(glGetUniformLocation(m_program, "u_Frame"), 0);
-    glUniform1i(glGetUniformLocation(m_program, "u_Reflection"), 7);
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    const GLsizei stride = 14 * sizeof(float);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, (void*)(7 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride, (void*)(11 * sizeof(float)));
-    glEnableVertexAttribArray(3);
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    if (!m_gpu) m_gpu = new Gpu();
+    if (m_gpu->program.valid()) return true;
+    if (!m_gpu->program.create("mirrors", kVert, kFrag)) { m_failed = true; return false; }
+    m_gpu->vb.setLayout(14, { { 0, 3, 0 }, { 1, 4, 3 }, { 2, 4, 7 }, { 3, 3, 11 } });
     return true;
 }
 
 void Mirrors::begin(const glm::vec3& clearColor) {
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &m_prevFbo);
-    glGetIntegerv(GL_VIEWPORT, m_prevViewport);
-    glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
-    glViewport(0, 0, m_w, m_h);
-    glEnable(GL_SCISSOR_TEST);
-    glScissor(m_rect[0], m_rect[1], m_rect[2], m_rect[3]);
-    glClearColor(clearColor.r, clearColor.g, clearColor.b, 1.0f);
-    glDepthMask(GL_TRUE);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    rhi::getViewport(m_prevViewport);
+    m_gpu->target.bind();                      // (also sets the viewport to cover the picture)
+    rhi::setScissor(true);
+    rhi::setScissorRect(m_rect[0], m_rect[1], m_rect[2], m_rect[3]);
+    rhi::setDepthWrite(true);
+    rhi::clear(true, true, clearColor.r, clearColor.g, clearColor.b, 1.0f);
     // (a reflection turns every triangle the other way round)
-    glFrontFace(GL_CW);
+    rhi::setFrontFaceClockwise(true);
 }
 
 void Mirrors::end() {
-    glFrontFace(GL_CCW);
-    glDisable(GL_SCISSOR_TEST);
-    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(m_prevFbo));
-    glViewport(m_prevViewport[0], m_prevViewport[1], m_prevViewport[2], m_prevViewport[3]);
+    rhi::setFrontFaceClockwise(false);
+    rhi::setScissor(false);
+    rhi::RenderTarget::bindScreen();
+    rhi::setViewportRect(m_prevViewport[0], m_prevViewport[1], m_prevViewport[2], m_prevViewport[3]);
 }
 
-void Mirrors::composite(const glm::mat4& viewProj, GLuint textureArray) {
-    if (m_chosen.empty() || !m_program) return;
+void Mirrors::composite(const glm::mat4& viewProj, unsigned int textureArray) {
+    if (m_chosen.empty() || !m_gpu || !m_gpu->program.valid()) return;
     std::vector<float> v;
     v.reserve(m_chosen.size() * 6 * 14);
     const float uv[4][2] = { { 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 0 } };
@@ -381,46 +327,28 @@ void Mirrors::composite(const glm::mat4& viewProj, GLuint textureArray) {
                                 c.glass.r, c.glass.g, c.glass.b });
         }
     }
-    const GLboolean blendWas = glIsEnabled(GL_BLEND), cullWas = glIsEnabled(GL_CULL_FACE);
-    GLboolean depthMaskWas = GL_TRUE;
-    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthMaskWas);
-    GLint depthFunc = GL_LESS;
-    glGetIntegerv(GL_DEPTH_FUNC, &depthFunc);
-    glUseProgram(m_program);
-    glUniformMatrix4fv(glGetUniformLocation(m_program, "u_ViewProj"), 1, GL_FALSE, glm::value_ptr(viewProj));
-    glUniform2f(glGetUniformLocation(m_program, "u_ScreenSize"), static_cast<float>(m_w), static_cast<float>(m_h));
-    glActiveTexture(GL_TEXTURE7);
-    glBindTexture(GL_TEXTURE_2D, m_color);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
-    glDisable(GL_BLEND);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LEQUAL);
-    glDepthMask(GL_TRUE);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(v.size() / 14));
-    glBindVertexArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glDepthMask(depthMaskWas);
-    glDepthFunc(static_cast<GLenum>(depthFunc));
-    if (blendWas) glEnable(GL_BLEND);
-    if (cullWas) glEnable(GL_CULL_FACE);
-    glActiveTexture(GL_TEXTURE7);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    rhi::FullStateGuard guard;   // (puts the program, textures, blend, cull and depth state back when this returns)
+    m_gpu->program.use();
+    rhi::Program& p = m_gpu->program;
+    p.setInt("u_Frame", 0);               // (each sampler type on its own unit: strict drivers refuse two types on one unit)
+    p.setInt("u_Reflection", 7);
+    p.setMat4("u_ViewProj", glm::value_ptr(viewProj));
+    p.setVec2("u_ScreenSize", static_cast<float>(m_w), static_cast<float>(m_h));
+    rhi::bindNativeTexture(7, m_gpu->color.nativeGL());
+    rhi::bindNativeTextureArray(0, textureArray);
+    rhi::setBlend(rhi::Blend::None);
+    rhi::setCull(false);
+    rhi::setDepthTest(true);
+    rhi::setDepthFuncLessEqual(true);
+    rhi::setDepthWrite(true);
+    m_gpu->vb.setData(v.data(), v.size(), true);
+    m_gpu->vb.drawTriangles();
+    rhi::bindNativeTexture(7, 0);
 }
 
 void Mirrors::release() {
-    if (m_fbo) glDeleteFramebuffers(1, &m_fbo);
-    if (m_color) glDeleteTextures(1, &m_color);
-    if (m_depth) glDeleteRenderbuffers(1, &m_depth);
-    if (m_program) glDeleteProgram(m_program);
-    if (m_vao) glDeleteVertexArrays(1, &m_vao);
-    if (m_vbo) glDeleteBuffers(1, &m_vbo);
-    m_fbo = m_color = m_depth = m_program = m_vao = m_vbo = 0;
+    delete m_gpu;
+    m_gpu = nullptr;
     m_w = m_h = 0;
     m_chosen.clear();
 }

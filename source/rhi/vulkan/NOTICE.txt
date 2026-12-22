@@ -1,0 +1,4 @@
+These headers (vulkan_core.h, vk_platform.h, vk_video/*) are the Khronos Vulkan headers, version 1.3.275,
+copied unchanged. Copyright 2015-2024 The Khronos Group Inc. License: Apache-2.0 (SPDX-License-Identifier: Apache-2.0)
+or MIT, as stated in each file. They are vendored so the Vulkan backend builds without the Vulkan SDK installed:
+the engine finds the Vulkan loader at run time (glfwGetInstanceProcAddress) and links nothing.

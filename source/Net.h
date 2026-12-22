@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 #include "Dimensions.h"
 #include "ModSync.h"
@@ -19,6 +21,7 @@
 #include <deque>
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <unordered_map>
@@ -35,7 +38,8 @@ typedef struct _ENetPacket ENetPacket;
 namespace net {
 
 constexpr uint16_t kDefaultPort      = 30000;
-constexpr uint32_t kProtocolVersion  = 11;   // 7: the server decides each player's game mode
+constexpr uint32_t kProtocolVersion  = 15;   // 15: entities carry a model and texture override;  14: the position ack carries physics multipliers (speed, jump, gravity); 13: entities carry scale, pitch and roll; 12: block ids are 16 bits (region palettes)
+                                            // 7: the server decides each player's game mode
                                             // 8: passwords by per-server challenge-response (Auth.h)
                                             // 9: dimensions (S_DIMENSION, S_PLAYER_DIM), mod messages
                                             // 10: block text (signs: C/S_BLOCK_TEXT, chunks' TEXT section)
@@ -86,6 +90,8 @@ struct PlayerView {
     bool hasPosition = false;
     int ping = -1;                // ms, from the server every couple of seconds (-1 = not known yet)
     std::string skin;             // their skin (PNG bytes), "" = the game's own
+    std::map<std::string, std::string> equip;   // what they wear: slot -> picture (Equipment.h)
+    uint32_t equipVersion = 0;
     uint32_t skinVersion = 0;     // goes up each time `skin` changes (the game makes a new picture of it)
 };
 using PlayerMap = std::unordered_map<uint16_t, PlayerView>;
@@ -165,6 +171,8 @@ public:
     void setModManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_modManifest = std::move(manifest); }
     // The same without the scripts, plus the server's definitions: for games that ask for only that
     void setThinManifest(std::shared_ptr<const modsync::Manifest> manifest) { m_thinManifest = std::move(manifest); }
+    // A protected game: every joiner is offered only the thin set (media + definitions), kept in memory on their side
+    void setProtectedMods(bool on) { m_protectedMods = on; }
     // The bytes of one file of the offered mods (source "game" / "global", the manifest's path)
     std::function<bool(const std::string& source, const std::string& path, std::string& bytes)> modFileReader;
     int playerCount() const;   // including the host
@@ -188,6 +196,8 @@ public:
     void setIcon(std::vector<uint8_t> png);
     // What the host looks like to the joined players (a hosted game; PNG bytes, "" = the game's own)
     void setHostSkin(std::string png);
+    // What the host wears (a hosted game): everyone sees it
+    void setHostEquip(const std::map<std::string, std::string>& eq);
     const std::string& motd() const { return m_motd; }
     int maxPlayers() const { return m_maxPlayers; }
 
@@ -200,6 +210,8 @@ public:
     std::vector<std::string> playerNames() const;                              // joined players
     // Moves a player (respawn, /tp). Their game follows on the next position update.
     bool teleportPlayer(const std::string& name, const glm::vec3& pos);
+    // The keys a player holds right now (MoveInput::Key bits) and where they look - what riding a mob steers with. False if not here.
+    bool playerInput(const std::string& name, uint8_t& keys, float& yaw, float& pitch) const;
     std::vector<std::pair<std::string, glm::vec3>> playerPositions() const;   // for saving
     bool kickPlayer(const std::string& name, const std::string& reason);
     // A joined player's IP address ("" if they aren't here) - for ban-ip
@@ -236,14 +248,17 @@ public:
     // Called once someone has joined (e.g. to send them a welcome message). Optional.
     std::function<void(const std::string& name)> onJoin;
     // A player changed a block (and the server accepted it): for break/place sounds and mods
-    std::function<void(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId)> onPlayerEdit;
+    std::function<void(const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId)> onPlayerEdit;
+
     // Before a player's block change is applied: "" = allowed, anything else = refused (the
     // player's game is sent the real block back). The text is shown to the player, except
     // kSilentRefusal. Optional. (Mods: can_edit_block)
     // Asked for every real change: a different block, or the same block with different metadata
     // (a door opening, a tank filling), with what's stored now and what's asked for.
-    std::function<std::string(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                              uint8_t newId, uint8_t newMeta)> canEdit;
+    std::function<std::string(const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+
+                              BlockId newId, uint8_t newMeta)> canEdit;
+
     static constexpr const char* kSilentRefusal = "\x01";
     // A player's chat line, before everyone sees it: return false to drop it; `text` may be
     // changed. Optional. (Mods: on_player_chat)
@@ -291,11 +306,25 @@ public:
     // A player hit (kind 0) or right-clicked (kind 1) an entity, holding `item`. Already checked:
     // it exists and is within their reach, and they aren't clicking faster than 10 times a second.
     std::function<void(const std::string& name, uint32_t id, int kind, const std::string& item, const glm::vec3& playerPos)> onEntityAct;
+    // A player hit another player (left click; or the host: hostHitPlayer). Already checked: both online in the same
+    // dimension, the victim within reach (pvpReach + a little), and not faster than one hit per pvpMinInterval seconds.
+    // The game decides what a hit does (Lua: on_player_hit); with nothing hooked here, a hit does nothing.
+    std::function<void(const std::string& attacker, const std::string& victim, const std::string& item,
+                       const glm::vec3& attackerPos, const glm::vec3& victimPos, const std::string& dimension)> onPlayerHit;
+    float pvpReach = 4.5f;            // blocks (engine.set_pvp{ reach = })
+    double pvpMinInterval = 0.25;     // seconds between one player's hits (engine.set_pvp{ min_interval = })
+    bool hostHitPlayer(const std::string& victim, const std::string& item);
+
     // A player's game dropped items (a block they dug, or thrown out): checked to be next to them
     // How it was dropped: `returned` = it didn't fit in their inventory (picked up again a little
     // later); hasVelocity = thrown (Q, a death scatter) with `velocity`; pickupDelay < 0 = usual.
     struct DropInfo { bool returned = false; bool hasVelocity = false; glm::vec3 velocity{0.0f}; float pickupDelay = -1.0f; };
     std::function<void(const std::string& name, const std::string& item, int count, const glm::vec3& pos, const DropInfo& how)> onDropItem;
+    // pinv (lualib/pinv.lua): the server decides for players whose inventory it keeps.
+    //   actionHook(name, "give"|"clear", a, b): 1 done on the server, 0 managed but nothing fit, -1 not managed (send the action as before)
+    //   dropGate(name, item, count, returned): false = a game says it dropped something that is not theirs: nothing is spawned
+    std::function<int(const std::string& name, const std::string& action, const std::string& a, const std::string& b)> actionHook;
+    std::function<bool(const std::string& name, const std::string& item, int count, bool returned)> dropGate;
     // A player used the tool in their hand on a block (the scythe on a crop). Already checked:
     // the block is loaded and within their reach, at most 10 a second (with entity hits). The
     // server works out what happens from its own world (Lua: on_player_harvest).
@@ -321,6 +350,7 @@ public:
     std::function<void(uint16_t id, uint8_t flags)> onHostVoiceState;
     // Gives a player's movement a push (explosions, knockback): their next ACK carries the new speed
     bool pushPlayer(const std::string& name, const glm::vec3& velocity);
+    bool setPlayerPhysics(const std::string& name, float speed, float jump, float gravity);
 
     // Dimensions (Dimensions.h). The world's dimensions are shared by everyone on it; each
     // player is in one of them. The owner gives the world of a dimension ("" = the overworld;
@@ -348,7 +378,7 @@ public:
     bool setPlayerDimension(const std::string& name, const std::string& dimension, const glm::vec3& pos);
     // The host's own player (hosting from the game) is in this dimension
     void setHostDimension(const std::string& dimension);
-    struct Place { std::string name, dimension; glm::vec3 pos; };
+    struct Place { std::string name, dimension; glm::vec3 pos; float yaw = 0.0f, pitch = 0.0f; };   // yaw / pitch: where they look (degrees)
     std::vector<Place> playerPlaces() const;
     // Changes a block for a joined player with the same checks as their own edits: loaded,
     // within reach (+ slack, at most 4), undiggable blocks only in creative, then canEdit (spawn
@@ -388,12 +418,17 @@ private:
         bool op = false;
         std::string name;
         std::string skin;             // their skin (PNG), as they sent it
+        std::map<std::string, std::string> equip;   // what they wear (Equipment.h)
+        double equipAt = -100.0;
         double skinAt = -100.0;       // when (a new skin at most every 3 seconds)
         int viewDistance = 8;
         glm::vec3 position{0.0f};     // = sim.position (kept for reach checks, chunk loading...)
         float yaw = 0.0f, pitch = 0.0f;
+        uint8_t lastKeys = 0;          // movement keys in their newest input (MoveInput::Key bits): riding reads them
         bool hasPosition = false;
         MoveState sim;                // the server's own copy of this player's movement
+        std::unordered_map<uint32_t, uint32_t> asmSeen;   // assemblies this player has been sent (id -> revision)
+        std::string asmDim;           // ...in this dimension
         uint32_t lastSeq = 0;         // last input applied (sent back so the client can reconcile)
         float moveBudget = 0.2f;      // seconds of movement they may still send (stops speed hacks)
         // Timeline of their movement: each input moves simClock on by its dt. simOffset turns
@@ -418,6 +453,7 @@ private:
         std::unordered_map<uint32_t, KnownEntity> knownEntities;
         double entityActWindow = 0.0;     // (hits / right-clicks / drops: at most 10 / 30 a second)
         int entityActs = 0, drops = 0;
+        double pvpLast = 0.0;             // (when this player last hit another: at most one every pvpMinInterval)
         double modTokens = net::kModMessageBurst, modRefillAt = 0.0;   // (mod messages: flood limit)
         std::string dimension;            // which dimension they're in ("" = the overworld)
         bool hasSpawnHint = false;        // where they will appear (once they have said hello): its chunks load early
@@ -444,6 +480,7 @@ private:
     void pumpMods(Client& c);
     std::shared_ptr<const modsync::Manifest> m_modManifest;
     std::shared_ptr<const modsync::Manifest> m_thinManifest;
+    bool m_protectedMods = false;
     const modsync::Manifest* offeredManifest(const Client& c) const { return (c.offerThin && m_thinManifest) ? m_thinManifest.get() : m_modManifest.get(); }
     World& worldOf(const Client& c) const;
     World& worldByDim(const std::string& dimension) const;
@@ -459,7 +496,8 @@ private:
     void handleAuth(Client& c, const uint8_t* data, size_t size);
     void finishJoin(Client& c, const std::string& name, int view);
     void handleBlocks(Client& c, const uint8_t* data, size_t size);
-    std::string editRefusal(const Client& c, const glm::ivec3& pos, uint8_t id, uint8_t meta, float slack);
+    std::string editRefusal(const Client& c, const glm::ivec3& pos, BlockId id, uint8_t meta, float slack);
+
     void handleInputs(Client& c, const uint8_t* data, size_t size);
     void kick(Client& c, const std::string& reason);
     void sendMessageTo(Client& c, const std::string& text, const glm::vec3& color);
@@ -474,6 +512,7 @@ private:
     void sendFallingStarts(const std::vector<World::FallingStart>& starts, const std::string& dimension);
     void sendMoveStarts(const std::vector<World::MoveStart>& starts, const std::string& dimension);
     void sendMoveEnds(const std::vector<uint32_t>& ends, const std::string& dimension);
+    void sendAssemblies(World& world, const std::string& dimension, float dt);   // steps them, tells everyone in that dimension (Assembly.h)
     void sendPositions();
     void broadcastChat(const std::string& text, const glm::vec3& color);
 
@@ -505,7 +544,11 @@ private:
     std::string m_signSecretKey;
 
     std::string m_hostSkin;
+    std::map<std::string, std::string> m_hostEquip;
     glm::vec3 m_hostPos{0.0f};
+    double m_hostPvpLast = 0.0;
+    bool playerHit(const std::string& attacker, const glm::vec3& aPos, const std::string& aDim, double& last,
+                   const std::string& victim, const std::string& item);
     float m_hostYaw = 0.0f, m_hostPitch = 0.0f;
     float m_posTimer = 0.0f;
     float m_pingTimer = 0.0f;
@@ -534,7 +577,8 @@ public:
     const std::string& modGameTitle() const { return m_modGameTitle; }
     // Ask for the server's definitions and files only (no scripts) - set before connect()
     void setWantsThin(bool on) { m_wantsThin = on; }
-    bool modThin() const { return m_modThin; }      // the server's offer is that
+    bool modThin() const { return m_modThin; }
+    bool modMemOnly() const { return m_modMemOnly; }   // ... and its files go to memory only, never to disk      // the server's offer is that
     void setClientModsMirror(const std::string& root) { m_modMirror[3] = root; }
     // Asks for these files (mod index, file index in the offer); an empty list asks for nothing
     void requestMods(const std::vector<std::pair<uint16_t, uint32_t>>& wanted);
@@ -573,6 +617,13 @@ public:
     bool serverIdentityPending() const { return m_serverIdentityPending; }
     bool serverIdentityChanged() const { return m_serverIdentityChanged; }
     bool acceptServerIdentity();
+    // Older servers that predate the encrypted handshake speak plaintext (protocol 10 and below). The game never uses
+    // them silently: when a server does not answer the handshake the player is asked (legacyPending), and may remember it.
+    bool legacyPending() const { return m_legacyPending; }
+    bool legacyActive() const { return m_legacy; }
+    bool acceptLegacy();                                   // the player agreed: reconnect without encryption
+    void setLegacyLookup(std::function<bool(const std::string&)> f) { m_legacyLookup = std::move(f); }   // "was this server allowed before?"
+    uint32_t serverProtocol() const { return m_serverProtocol; }
     // Leaves the server (no-op when not connected).
     void disconnect();
 
@@ -600,6 +651,8 @@ public:
 
     // Tells the server what you look like (PNG bytes); it passes it on to everyone
     bool sendSkin(const std::string& png);
+    // What you wear (Equipment.h): the server tells everyone
+    bool sendEquipment(const std::map<std::string, std::string>& eq);
 
     // Your ping to the server in ms (-1 when not connected), and your player id there.
     int ping() const;
@@ -645,6 +698,8 @@ public:
     const std::unordered_map<uint32_t, EntityView>& entities() const { return m_entityViews; }
     // Hit (kind 0) or right-click (kind 1) an entity, holding `item`; the server decides what happens
     void sendEntityAct(uint32_t id, int kind, const std::string& item);
+    // A left click on another player: the server checks it and the game's on_player_hit decides what it does
+    void sendPlayerHit(const std::string& victim, const std::string& item);
     // Drop items into the world next to us (what we dug, or threw out); the server makes them
     // returned = it was given to us but didn't fit; velocity (thrown) and pickupDelay (< 0 = usual)
     void sendDropItem(const std::string& item, int count, const glm::vec3& pos, bool returned = false,
@@ -678,7 +733,8 @@ public:
     }
 
     // A block changed by the server (another player, water...): for break/place sounds
-    std::function<void(const glm::ivec3& pos, uint8_t oldId, uint8_t newId)> onBlockChanged;
+    std::function<void(const glm::ivec3& pos, BlockId oldId, BlockId newId)> onBlockChanged;
+
 
 private:
     void handlePacket(const uint8_t* data, size_t size);
@@ -714,24 +770,29 @@ private:
     uint32_t m_modExpectMods = 0, m_modExpectFiles = 0;
     std::string m_modMirror[4];                    // 0 game mods, 1 global mods, 2 the game's own files, 3 the server's client mods
     std::string m_modGame, m_modGameTitle;
-    bool m_wantsThin = false, m_modThin = false;
+    bool m_wantsThin = false, m_modThin = false, m_modMemOnly = false;
     std::unordered_set<uint64_t> m_modWanted;      // (mod << 32 | file) still to arrive
     std::unordered_map<uint64_t, std::string> m_modPartial;
     uint64_t m_modBytesNeeded = 0, m_modBytesGot = 0;
     void failMods(const std::string& why);
-    void resetMods() { m_modPhase = ModPhase::None; m_modOffer = modsync::Manifest(); m_modPartial.clear(); m_modWanted.clear(); m_modBytesNeeded = m_modBytesGot = 0; m_modThin = false; }
+    void resetMods() { m_modPhase = ModPhase::None; m_modOffer = modsync::Manifest(); m_modPartial.clear(); m_modWanted.clear(); m_modBytesNeeded = m_modBytesGot = 0; m_modThin = false; m_modMemOnly = false; }
     std::string m_addressText;
     std::string m_name;
     std::string m_password;   // token, not the password (never sent)
     std::string m_knownServerId, m_serverId;
     std::string m_knownServerKey, m_serverKeyHex, m_serverFingerprint;
     bool m_serverIdentityPending = false, m_serverIdentityChanged = false;
+    bool m_legacyAllowed = false, m_legacyPending = false, m_legacy = false, m_legacyNext = false;
+    bool m_enetConnected = false, m_gotKeyHello = false;
+    double m_keyHelloAt = 0.0;
+    uint32_t m_serverProtocol = 11;
+    std::function<bool(const std::string&)> m_legacyLookup;
+    struct ConnectArgs { std::string address, name, game, passwordToken, knownServerId, knownServerKey; int view = 8; World* world = nullptr; } m_last;
+    void reconnectLegacy();
     std::string m_game;
     int m_viewDistance = 8;
     double m_connectStarted = 0.0;
 
-    uint8_t m_fromServer[256] = {};   // server block id -> our id
-    uint8_t m_toServer[256] = {};     // our block id -> server block id
     bool m_haveWelcome = false;
     Welcome m_welcome;
     bool m_ended = false;

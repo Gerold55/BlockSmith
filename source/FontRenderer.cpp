@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "FontRenderer.h"
 #include <iostream>
 #include <fstream>
@@ -43,11 +45,7 @@ FontRenderer::FontRenderer(Dimensions2D resolution)
 {
 }
 
-FontRenderer::~FontRenderer() {
-    if (vao != 0) glDeleteVertexArrays(1, &vao);
-    if (vbo != 0) glDeleteBuffers(1, &vbo);
-    if (fontTextureID != 0) glDeleteTextures(1, &fontTextureID);
-}
+FontRenderer::~FontRenderer() = default;
 
 std::vector<std::string> FontRenderer::systemFonts() {
 #if defined(_WIN32)
@@ -145,9 +143,7 @@ bool fontBufferLooksValid(const std::vector<unsigned char>& d) {
 
 bool FontRenderer::init(const std::vector<std::string>& fonts) {
     // The largest atlas the GPU accepts (every OpenGL 3.3 GPU takes at least 1024; capped at 4096)
-    GLint maxTex = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTex);
-    const int maxSize = std::clamp(static_cast<int>(maxTex), 1024, 4096);
+    const int maxSize = std::clamp(rhi::maxTextureSize(), 1024, 4096);
 
     std::vector<std::string> tried;
     // Every place each font may be: as given, then from one or two folders up (running from a
@@ -199,33 +195,20 @@ bool FontRenderer::init(const std::vector<std::string>& fonts) {
         }
 
         // Upload. Only now is the old atlas (from an earlier init) replaced.
-        while (glGetError() != GL_NO_ERROR) {}
-        GLuint tex = 0;
-        glGenTextures(1, &tex);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);             // one byte per pixel
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, bitmap.data());
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        if (tex == 0 || glGetError() != GL_NO_ERROR) {
-            if (tex != 0) glDeleteTextures(1, &tex);
+        rhi::Texture2D tex;
+        if (!tex.uploadR8(w, h, bitmap.data(), rhi::Filter::Linear, rhi::Wrap::Clamp)) {
             std::cout << "[Font] The graphics card wouldn't take the " << w << "x" << h
                       << " font atlas for '" << path << "' - skipping it" << std::endl;
             tried.push_back(path + " (atlas upload failed)");
             continue;
         }
 
-        if (fontTextureID != 0) glDeleteTextures(1, &fontTextureID);
-        fontTextureID = tex;
+        m_atlas = std::move(tex);
         atlasWidth = w;
         atlasHeight = h;
         std::copy(std::begin(baked), std::end(baked), std::begin(cdata));
         loadedFont = path;
-        if (vao == 0) glGenVertexArrays(1, &vao);
-        if (vbo == 0) glGenBuffers(1, &vbo);
+        m_quads.setLayout(4, { {0, 2, 0}, {1, 2, 2} });
         std::cout << "[Font] Loaded " << path << " (" << kNumChars << " characters in a "
                   << w << "x" << h << " atlas)" << std::endl;
         return true;
@@ -238,10 +221,10 @@ bool FontRenderer::init(const std::vector<std::string>& fonts) {
     return false;
 }
 
-void FontRenderer::renderText(GLuint fontShader, const std::string& text,
+void FontRenderer::renderText(const rhi::ProgramView& fontShader, const std::string& text,
         float x, float y, float scaleX, float scaleY, glm::vec4 color,
         Dimensions2D resolution) {
-    if (text.empty() || fontTextureID == 0) return;
+    if (text.empty() || !m_atlas.valid()) return;
 
     std::vector<float> vertices = this->generateFontVertices(x, y, scaleX,
             scaleY, resolution, text);
@@ -253,7 +236,7 @@ void FontRenderer::renderText(GLuint fontShader, const std::string& text,
 
 // Same scaling as generateFontVertices, so the numbers match what is drawn.
 float FontRenderer::textWidth(std::string_view text, float scaleX, Dimensions2D resolution) const {
-    if (this->baseResolution.width <= 0 || fontTextureID == 0) return 0.0f;
+    if (this->baseResolution.width <= 0 || !m_atlas.valid()) return 0.0f;
     const float scaleWidth = scaleX * static_cast<float>(resolution.width)
                            / static_cast<float>(this->baseResolution.width);
     float rx = 0.0f, ry = 0.0f;
@@ -268,7 +251,7 @@ float FontRenderer::textWidth(std::string_view text, float scaleX, Dimensions2D 
 
 float FontRenderer::layout(std::string_view text, std::vector<GlyphQuad>& out) const {
     out.clear();
-    if (fontTextureID == 0) return 0.0f;
+    if (!m_atlas.valid()) return 0.0f;
     float rx = 0.0f, ry = 0.0f;
     for (size_t i = 0; i < text.size();) {
         const int glyph = nextGlyph(text, i);
@@ -281,7 +264,7 @@ float FontRenderer::layout(std::string_view text, std::vector<GlyphQuad>& out) c
 }
 
 float FontRenderer::capHeight(float scaleY, Dimensions2D resolution) const {
-    if (this->baseResolution.height <= 0 || fontTextureID == 0) return 0.0f;
+    if (this->baseResolution.height <= 0 || !m_atlas.valid()) return 0.0f;
     const float scaleHeight = scaleY * static_cast<float>(resolution.height)
                             / static_cast<float>(this->baseResolution.height);
     float rx = 0.0f, ry = 0.0f;
@@ -330,35 +313,22 @@ std::vector<float> FontRenderer::generateFontVertices(float x, float y,
     return vertices;
 }
 
-void FontRenderer::drawGLFontQuads(GLuint fontShader, glm::vec4 color,
+void FontRenderer::drawGLFontQuads(const rhi::ProgramView& fontShader, glm::vec4 color,
         Dimensions2D resolution, const std::vector<float>& vertices)
 {
-    glDisable(GL_DEPTH_TEST);
-    glUseProgram(fontShader);
-
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, fontTextureID);
-    glUniform1i(glGetUniformLocation(fontShader, "fontTexture"), 0);
-    glUniform4f(glGetUniformLocation(fontShader, "textColor"), color.r, color.g, color.b, color.a);
+    rhi::setDepthTest(false);
+    // (the shader is the caller's: made current by name through the view)
+    fontShader.use();
+    m_atlas.bind(0);
+    fontShader.setInt("fontTexture", 0);
+    fontShader.setVec4("textColor", color.r, color.g, color.b, color.a);
 
     glm::mat4 projection = glm::ortho(0.0f,
             static_cast<float>(resolution.width),
             static_cast<float>(resolution.height), 0.0f);
-    glUniformMatrix4fv(glGetUniformLocation(fontShader, "projection"), 1,
-            GL_FALSE, glm::value_ptr(projection));
+    fontShader.setMat4("projection", glm::value_ptr(projection));
 
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
-
-    GLsizei stride = 4 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 4));
-
-    glBindVertexArray(0);
-    glEnable(GL_DEPTH_TEST);
+    m_quads.setData(vertices.data(), vertices.size(), true);
+    m_quads.drawTriangles();
+    rhi::setDepthTest(true);
 }

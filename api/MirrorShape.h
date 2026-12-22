@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Mirrors (blocks registered with mirror = true, which gives them pattern = "mirror"): a thin
 // panel against the back of its block, like a picture on a wall. Its front shows the room

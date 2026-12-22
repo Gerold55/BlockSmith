@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Clouds.h"
+#include "GraphicsOptions.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -9,9 +13,9 @@
 
 namespace {
 
-constexpr int kTile = 128;   // cells per tile edge; the pattern repeats every tile
-
-int wrapCell(int v) { return ((v % kTile) + kTile) % kTile; }
+int tileOf(const CloudShape& sh) { return std::clamp(static_cast<int>(std::lround(sh.tileCells)), 16, 256); }
+int wrapCell(int v, int tile) { return ((v % tile) + tile) % tile; }
+int groupOf(float g) { return std::max(1, static_cast<int>(std::lround(g))); }
 
 float hash01(int x, int z, int salt) {
     uint32_t h = static_cast<uint32_t>(x) * 374761393u
@@ -29,21 +33,24 @@ float blockNoise(int x, int z, int cellsPerGroup, int salt) {
 // How "cloudy" a cell is (0..1); it's filled when this is above the threshold, so as the
 // threshold moves, cells appear or vanish one by one in a fixed random order (clouds forming
 // and dissolving). `clump` weights the big blobs: 1 = clouds bunch into large masses.
-float cellValue(int x, int z, float clump) {
-    x = wrapCell(x);
-    z = wrapCell(z);
+// Every number comes from the CloudShape (Lua: clouds.set_shape); the defaults are the classic pattern.
+float cellValue(int x, int z, float clump, const CloudShape& sh) {
+    const int tile = tileOf(sh);
+    x = wrapCell(x, tile);
+    z = wrapCell(z, tile);
+    const int seedSalt = static_cast<int>(std::lround(sh.seed)) * 101;
     // Classic Minecraft anisotropic scaling: stretch the noise horizontally along X
     // using block noise for sharp, crisp voxel edges instead of smooth interpolation.
-    const float large = blockNoise(x * 2, z, 24, 1);
-    const float medium = blockNoise(x, z, 16, 3);
-    const float small = blockNoise(x, z, 8, 2);
-    const float scattered = 0.45f * large + 0.55f * small;
-    const float bunched = 0.6f * large + 0.3f * medium + 0.1f * small;
+    const float large = blockNoise(x * std::max(1, static_cast<int>(std::lround(sh.stretchX))), z, groupOf(sh.largeGroup), 1 + seedSalt);
+    const float medium = blockNoise(x, z, groupOf(sh.mediumGroup), 3 + seedSalt);
+    const float small = blockNoise(x, z, groupOf(sh.smallGroup), 2 + seedSalt);
+    const float scattered = sh.scatterLarge * large + sh.scatterSmall * small;
+    const float bunched = sh.bunchLarge * large + sh.bunchMedium * medium + sh.bunchSmall * small;
     return scattered + (bunched - scattered) * clump;
 }
 
-bool isFilled(int x, int z, float threshold, float clump) {
-    return cellValue(x, z, clump) > threshold;
+bool isFilled(int x, int z, float threshold, float clump, const CloudShape& sh) {
+    return cellValue(x, z, clump, sh) > threshold;
 }
 
 void addQuad(std::vector<float>& out,
@@ -58,27 +65,28 @@ void addQuad(std::vector<float>& out,
     }
 }
 
-// Builds one tile. Geometry depends on height, thickness, cell size, and threshold.
-std::vector<float> buildTileVertices(float cellBlocks, float baseY, float thickness, float threshold, float clump) {
+// Builds one tile. Geometry depends on height, thickness, cell size, threshold and the shape.
+std::vector<float> buildTileVertices(float cellBlocks, float baseY, float thickness, float threshold, float clump, const CloudShape& sh) {
     std::vector<float> out;
     const float T  = cellBlocks;
     const float y0 = baseY;
     const float y1 = baseY + thickness;
+    const int tile = tileOf(sh);
 
-    for (int i = 0; i < kTile; ++i) {
-        for (int k = 0; k < kTile; ++k) {
-            if (!isFilled(i, k, threshold, clump)) continue;
+    for (int i = 0; i < tile; ++i) {
+        for (int k = 0; k < tile; ++k) {
+            if (!isFilled(i, k, threshold, clump, sh)) continue;
 
             const float x0 = i * T,  x1 = (i + 1) * T;
             const float z0 = k * T,  z1 = (k + 1) * T;
 
-            addQuad(out, {x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1}, 1.00f);
-            addQuad(out, {x0, y0, z0}, {x0, y0, z1}, {x1, y0, z1}, {x1, y0, z0}, 0.65f);
+            addQuad(out, {x0, y1, z0}, {x1, y1, z0}, {x1, y1, z1}, {x0, y1, z1}, sh.shadeTop);
+            addQuad(out, {x0, y0, z0}, {x0, y0, z1}, {x1, y0, z1}, {x1, y0, z0}, sh.shadeBottom);
 
-            if (!isFilled(i + 1, k, threshold, clump)) addQuad(out, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}, 0.85f);
-            if (!isFilled(i - 1, k, threshold, clump)) addQuad(out, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {x0, y0, z0}, 0.85f);
-            if (!isFilled(i, k + 1, threshold, clump)) addQuad(out, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, 0.75f);
-            if (!isFilled(i, k - 1, threshold, clump)) addQuad(out, {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, 0.75f);
+            if (!isFilled(i + 1, k, threshold, clump, sh)) addQuad(out, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}, sh.shadeEastWest);
+            if (!isFilled(i - 1, k, threshold, clump, sh)) addQuad(out, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, {x0, y0, z0}, sh.shadeEastWest);
+            if (!isFilled(i, k + 1, threshold, clump, sh)) addQuad(out, {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, sh.shadeNorthSouth);
+            if (!isFilled(i, k - 1, threshold, clump, sh)) addQuad(out, {x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, sh.shadeNorthSouth);
         }
     }
     return out;
@@ -90,7 +98,7 @@ CloudSettings lerpSettings(const CloudSettings& a, const CloudSettings& b, float
     r.color      = glm::mix(a.color, b.color, t);
     r.nightColor = glm::mix(a.nightColor, b.nightColor, t);
     r.opacity    = glm::mix(a.opacity, b.opacity, t);
-    r.scrollSpeed= glm::mix(a.scrollSpeed, b.scrollSpeed, t);
+    r.speedScale = glm::mix(a.speedScale, b.speedScale, t);   // (scrollSpeed, the base, is the game's and stays as it is)
     r.darken     = glm::mix(a.darken, b.darken, t);
     r.fadeStart  = glm::mix(a.fadeStart, b.fadeStart, t);
     r.fadeEnd    = glm::mix(a.fadeEnd, b.fadeEnd, t);
@@ -101,13 +109,6 @@ CloudSettings lerpSettings(const CloudSettings& a, const CloudSettings& b, float
     r.clump     = glm::mix(a.clump, b.clump, t);
     r.cellSize  = t >= 0.5f ? b.cellSize : a.cellSize;   // (a different grid can't blend)
     return r;
-}
-
-GLuint compileShader(GLenum type, const char* src) {
-    GLuint s = glCreateShader(type);
-    glShaderSource(s, 1, &src, nullptr);
-    glCompileShader(s);
-    return s;
 }
 
 const char* kCloudVS = R"(
@@ -170,53 +171,17 @@ void main() {
 
 } // namespace
 
-Clouds::~Clouds() {
-    if (m_vbo) glDeleteBuffers(1, &m_vbo);
-    if (m_vao) glDeleteVertexArrays(1, &m_vao);
-    if (m_program) glDeleteProgram(m_program);
-    if (m_texture) glDeleteTextures(1, &m_texture);
-}
+Clouds::~Clouds() = default;
 
 void Clouds::init() {
-    GLuint vs = compileShader(GL_VERTEX_SHADER, kCloudVS);
-    GLuint fs = compileShader(GL_FRAGMENT_SHADER, kCloudFS);
-    m_program = glCreateProgram();
-    glAttachShader(m_program, vs);
-    glAttachShader(m_program, fs);
-    glLinkProgram(m_program);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    m_locModel     = glGetUniformLocation(m_program, "model");
-    m_locView      = glGetUniformLocation(m_program, "view");
-    m_locProj      = glGetUniformLocation(m_program, "projection");
-    m_locScroll    = glGetUniformLocation(m_program, "u_Scroll");
-    m_locCam       = glGetUniformLocation(m_program, "u_CamPos");
-    m_locColor     = glGetUniformLocation(m_program, "u_Color");
-    m_locNightColor= glGetUniformLocation(m_program, "u_NightColor");
-    m_locFog       = glGetUniformLocation(m_program, "u_Fog");
-    m_locDayAmount = glGetUniformLocation(m_program, "u_DayAmount");
-    m_locFadeS     = glGetUniformLocation(m_program, "u_FadeStart");
-    m_locFadeE     = glGetUniformLocation(m_program, "u_FadeEnd");
-    m_locTex       = glGetUniformLocation(m_program, "u_Tex");
-    m_locUseTex    = glGetUniformLocation(m_program, "u_UseTex");
-    m_locTexScale  = glGetUniformLocation(m_program, "u_TexScale");
-
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(1, 1, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(3 * sizeof(float)));
-    glEnableVertexAttribArray(1);
-    glBindVertexArray(0);
-
+    if (!m_program.create("Clouds", kCloudVS, kCloudFS)) std::cerr << "[Clouds] shader failed: no clouds" << std::endl;
+    m_mesh.setLayout(4, { {0, 3, 0}, {1, 1, 3} });   // position (xyz) + face shade
+    m_ready = true;
     m_meshDirty = true;
 }
 
 bool Clouds::loadTexture(const std::string& path) {
-    if (m_texture) { glDeleteTextures(1, &m_texture); m_texture = 0; }
+    m_texture.release();
     if (path.empty()) return false;
 
     int w, h, n;
@@ -226,27 +191,15 @@ bool Clouds::loadTexture(const std::string& path) {
         std::cerr << "[Clouds] Could not load texture: " << path << std::endl;
         return false;
     }
-    glGenTextures(1, &m_texture);
-    glBindTexture(GL_TEXTURE_2D, m_texture);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    m_texture.uploadRGBA8(w, h, data, rhi::Filter::Nearest, rhi::Wrap::Repeat);
     stbi_image_free(data);
-    glBindTexture(GL_TEXTURE_2D, 0);
     return true;
 }
 
 void Clouds::rebuildMesh() {
     const auto verts = buildTileVertices(m_settings.cellSize, m_settings.height,
-                                         m_settings.thickness, m_settings.threshold, m_settings.clump);
-    m_vertexCount = static_cast<GLsizei>(verts.size() / 4);
-
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+                                         m_settings.thickness, m_settings.threshold, m_settings.clump, m_shape);
+    m_mesh.setData(verts.data(), verts.size());
     m_meshDirty = false;
 }
 
@@ -263,50 +216,14 @@ void Clouds::setSettings(const CloudSettings& s) {
 }
 
 bool Clouds::setWeather(const std::string& name, float transitionSeconds) {
-    CloudSettings target = m_settings;
-    // (threshold: higher = fewer clouds, above 1 = none; clump: bunched together)
-    if (name == "clear") {
-        target.threshold = 1.05f; target.clump = 0.0f; target.darken = 0.0f;
-        target.thickness = 2.0f; target.height = 150.0f;
-        target.color = glm::vec3(1.0f);
-        target.nightColor = glm::vec3(0.15f, 0.18f, 0.28f);
-        target.scrollSpeed = 1.0f;
-    } else if (name == "cloudy") {
-        target.threshold = 0.5f; target.clump = 0.3f; target.darken = 0.1f;
-        target.thickness = 3.0f; target.height = 150.0f;
-        target.color = glm::vec3(0.92f);
-        target.nightColor = glm::vec3(0.12f, 0.14f, 0.22f);
-        target.scrollSpeed = 2.0f;
-    } else if (name == "rain") {
-        target.threshold = 0.36f; target.clump = 0.6f; target.darken = 0.35f;
-        target.thickness = 4.0f; target.height = 145.0f;
-        target.color = glm::vec3(0.62f);
-        target.nightColor = glm::vec3(0.08f, 0.09f, 0.15f);
-        target.scrollSpeed = 3.0f;
-    } else if (name == "thunder" || name == "storm") {
-        // One huge, dark, low, thick storm cloud over everything
-        target.threshold = -0.01f; target.clump = 1.0f; target.darken = 0.7f;   // (below 0: every cell, one solid mass)
-        target.thickness = 9.0f; target.height = 128.0f;
-        target.color = glm::vec3(0.3f, 0.31f, 0.34f);
-        target.nightColor = glm::vec3(0.04f, 0.04f, 0.07f);
-        target.scrollSpeed = 5.0f;
-    } else if (name == "snow") {
-        // Snow clouds bunch together into big soft-grey masses
-        target.threshold = 0.4f; target.clump = 1.0f; target.darken = 0.15f;
-        target.thickness = 5.0f; target.height = 140.0f;
-        target.color = glm::vec3(0.86f, 0.87f, 0.9f);
-        target.nightColor = glm::vec3(0.14f, 0.15f, 0.2f);
-        target.scrollSpeed = 1.5f;
-    } else if (name == "blizzard") {
-        target.threshold = 0.2f; target.clump = 1.0f; target.darken = 0.3f;
-        target.thickness = 7.0f; target.height = 135.0f;
-        target.color = glm::vec3(0.75f, 0.77f, 0.8f);
-        target.nightColor = glm::vec3(0.1f, 0.11f, 0.15f);
-        target.scrollSpeed = 6.0f;
-    } else {
-        std::cerr << "[Clouds] Unknown weather: " << name << std::endl;
+    const auto it = m_looks.find(name);
+    if (it == m_looks.end()) {
+        std::cerr << "[Clouds] Unknown weather: " << name << " (register it with clouds.register_look)" << std::endl;
         return false;
     }
+    CloudSettings target = m_settings;
+    it->second.applyTo(target);
+    target.scrollSpeed = m_settings.scrollSpeed;   // weather changes the look, not the base speed the game chose
 
     m_from = m_settings;
     m_to = target;
@@ -317,11 +234,25 @@ bool Clouds::setWeather(const std::string& name, float transitionSeconds) {
 }
 
 void Clouds::update(float dt) {
+    // Drift: add up speed * time (the old code multiplied the clock by the speed, so every speed change - a weather
+    // look, or a mod calling set_scroll_speed - moved the whole sky by (new - old) * time: a jump)
+    if (std::isfinite(dt) && dt > 0.0f) {
+        const float wind = std::sqrt(m_shape.windX * m_shape.windX + m_shape.windZ * m_shape.windZ);
+        const float tileWorld = static_cast<float>(tileOf(m_shape)) * m_settings.cellSize;
+        const float step = dt * m_settings.scrollSpeed * m_settings.speedScale;
+        if (wind > 1e-6f) {   // (each axis wraps by itself: a diagonal drift never jumps when the pattern repeats)
+            m_scrollX = std::fmod(m_scrollX + step * m_shape.windX / wind, tileWorld);
+            m_scrollZ = std::fmod(m_scrollZ + step * m_shape.windZ / wind, tileWorld);
+        }
+    }
     if (m_transition >= 1.0f) return;
     m_transitionTime += dt;
     m_transition = glm::clamp(m_transitionTime / m_transitionDuration, 0.0f, 1.0f);
 
-    CloudSettings blended = lerpSettings(m_from, m_to, m_transition);
+    // eased (slow start, slow end): a straight blend made the clouds pop in and out within a few seconds
+    const float eased = m_transition * m_transition * (3.0f - 2.0f * m_transition);
+    CloudSettings blended = lerpSettings(m_from, m_to, eased);
+    blended.scrollSpeed = m_settings.scrollSpeed;   // (a mod may change the base during a fade: its value wins at once)
     // The shape: rebuilt only when it has changed enough to show (a few times a second during
     // a change, not every frame); exactly the target at the end
     if (m_transition < 1.0f &&
@@ -340,59 +271,58 @@ void Clouds::update(float dt) {
 void Clouds::render(const glm::mat4& view, const glm::mat4& proj,
                     const glm::vec3& camPos, float timeSeconds,
                     float sunDirY, const glm::vec3& fogColor) {
+    if (g_CloudsMode <= 0) return;           // Settings > Video > Clouds: Off
+    if (!m_ready || !m_program.valid()) return;
     if (m_meshDirty) rebuildMesh();
-    if (m_vertexCount == 0) return;
+    if (m_mesh.vertexCount() == 0) return;
 
-    // Calculate day amount factor from sun direction Y (-1.0 to 1.0)
-    const float dayAmount = glm::clamp(sunDirY * 2.0f + 0.5f, 0.0f, 1.0f);
+    // How much it's day (1) or night (0): from the sun's height (the curve is the shape's: Lua clouds.set_shape)
+    const float dayAmount = glm::clamp(sunDirY * m_shape.daySlope + m_shape.dayOffset, 0.0f, 1.0f);
 
-    const float kTileWorld = kTile * m_settings.cellSize;
-    const float scrollX = std::fmod(timeSeconds * m_settings.scrollSpeed, kTileWorld);
+    const float kTileWorld = static_cast<float>(tileOf(m_shape)) * m_settings.cellSize;
 
-    const GLboolean wasCull = glIsEnabled(GL_CULL_FACE);
+    const bool wasCull = rhi::cullEnabled();
 
-    glUseProgram(m_program);
-    glUniformMatrix4fv(m_locView, 1, GL_FALSE, glm::value_ptr(view));
-    glUniformMatrix4fv(m_locProj, 1, GL_FALSE, glm::value_ptr(proj));
-    glUniform2f(m_locScroll, scrollX, 0.0f);
-    glUniform3f(m_locCam, camPos.x, camPos.y, camPos.z);
-    
+    m_program.use();
+    m_program.setMat4("view", glm::value_ptr(view));
+    m_program.setMat4("projection", glm::value_ptr(proj));
+    m_program.setVec2("u_Scroll", m_scrollX, m_scrollZ);
+    m_program.setVec3("u_CamPos", camPos.x, camPos.y, camPos.z);
+
     // Pass colors and night reflection weights to the shader
-    glUniform3f(m_locColor, m_settings.color.r, m_settings.color.g, m_settings.color.b);
-    glUniform3f(m_locNightColor, m_settings.nightColor.r, m_settings.nightColor.g, m_settings.nightColor.b);
-    glUniform3f(m_locFog, fogColor.r, fogColor.g, fogColor.b);
-    glUniform1f(m_locDayAmount, dayAmount);
+    m_program.setVec3("u_Color", m_settings.color.r, m_settings.color.g, m_settings.color.b);
+    m_program.setVec3("u_NightColor", m_settings.nightColor.r, m_settings.nightColor.g, m_settings.nightColor.b);
+    m_program.setVec3("u_Fog", fogColor.r, fogColor.g, fogColor.b);
+    m_program.setFloat("u_DayAmount", dayAmount);
 
-    glUniform1f(m_locFadeS, m_settings.fadeStart);
-    glUniform1f(m_locFadeE, m_settings.fadeEnd);
-    glUniform1f(m_locTexScale, 16.0f);
+    m_program.setFloat("u_FadeStart", m_settings.fadeStart);
+    m_program.setFloat("u_FadeEnd", m_settings.fadeEnd);
+    m_program.setFloat("u_TexScale", m_shape.textureScale);
 
-    const bool useTex = m_texture != 0;
-    glUniform1i(m_locUseTex, useTex ? 1 : 0);
+    const bool useTex = m_texture.valid();
+    m_program.setInt("u_UseTex", useTex ? 1 : 0);
     if (useTex) {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, m_texture);
-        glUniform1i(m_locTex, 0);
+        m_texture.bind(0);
+        m_program.setInt("u_Tex", 0);
     }
 
-    glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
+    rhi::setDepthWrite(true);
+    rhi::setCull(false);
 
     const int tx = static_cast<int>(std::floor(camPos.x / kTileWorld));
     const int tz = static_cast<int>(std::floor(camPos.z / kTileWorld));
 
-    const int renderRadius = 3;
+    // Fancy draws the tiles around you out to fancy_radius, Fast only out to fast_radius (the engine's 7x7 / 3x3)
+    const int renderRadius = std::clamp(static_cast<int>(std::lround(g_CloudsMode == 1 ? m_shape.fastRadius : m_shape.fancyRadius)), 1, 6);
 
-    glBindVertexArray(m_vao);
     for (int dz = -renderRadius; dz <= renderRadius; ++dz) {
         for (int dx = -renderRadius; dx <= renderRadius; ++dx) {
             glm::mat4 model = glm::translate(glm::mat4(1.0f),
                 glm::vec3((tx + dx) * kTileWorld, 0.0f, (tz + dz) * kTileWorld));
-            glUniformMatrix4fv(m_locModel, 1, GL_FALSE, glm::value_ptr(model));
-            glDrawArrays(GL_TRIANGLES, 0, m_vertexCount);
+            m_program.setMat4("model", glm::value_ptr(model));
+            m_mesh.drawTriangles();
         }
     }
-    glBindVertexArray(0);
 
-    if (wasCull) glEnable(GL_CULL_FACE);
+    if (wasCull) rhi::setCull(true);
 }

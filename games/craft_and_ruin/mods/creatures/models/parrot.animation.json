@@ -1,0 +1,79 @@
+{
+ "format_version": "1.8.0",
+ "animations": {
+  "animation.parrot.fly": {
+   "animation_length": 0.2,
+   "loop": true,
+   "bones": {
+    "wing_l": {
+     "rotation": {
+      "0.00": [
+       0,
+       0,
+       50
+      ],
+      "0.10": [
+       0,
+       0,
+       -50
+      ],
+      "0.20": [
+       0,
+       0,
+       50
+      ]
+     }
+    },
+    "wing_r": {
+     "rotation": {
+      "0.00": [
+       0,
+       0,
+       -50
+      ],
+      "0.10": [
+       0,
+       0,
+       50
+      ],
+      "0.20": [
+       0,
+       0,
+       -50
+      ]
+     }
+    }
+   }
+  },
+  "animation.parrot.idle": {
+   "animation_length": 3.0,
+   "loop": true,
+   "bones": {
+    "head": {
+     "rotation": {
+      "0.00": [
+       0,
+       0,
+       0
+      ],
+      "1.00": [
+       0,
+       0,
+       12
+      ],
+      "2.00": [
+       0,
+       0,
+       -12
+      ],
+      "3.00": [
+       0,
+       0,
+       0
+      ]
+     }
+    }
+   }
+  }
+ }
+}

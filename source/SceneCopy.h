@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A copy of the frame as it is after the solid world is drawn (colour and depth), for water
 // reflections: the water's shader follows a reflected ray across this picture until it meets
 // something drawn there (screen-space reflections, lighting quality High). Header only.
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <iostream>
 
 class SceneCopy {
@@ -14,29 +16,10 @@ public:
         if (w <= 0 || h <= 0 || m_failed) return false;
         if (w != m_w || h != m_h) {
             m_w = w; m_h = h;
-            if (!m_color) glGenTextures(1, &m_color);
-            glBindTexture(GL_TEXTURE_2D, m_color);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            if (!m_depth) glGenTextures(1, &m_depth);
-            glBindTexture(GL_TEXTURE_2D, m_depth);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+            m_color.allocate(w, h, rhi::Format::RGBA8, rhi::Filter::Linear);
+            m_depth.allocate(w, h, rhi::Format::Depth24, rhi::Filter::Nearest);
         }
-        while (glGetError() != GL_NO_ERROR) {}
-        glBindTexture(GL_TEXTURE_2D, m_color);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-        glBindTexture(GL_TEXTURE_2D, m_depth);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        if (glGetError() != GL_NO_ERROR) {
+        if (!m_color.copyFromTarget(w, h) || !m_depth.copyFromTarget(w, h)) {
             m_failed = true;
             std::cerr << "[SceneCopy] can't copy the frame here: water reflects only the sky" << std::endl;
             return false;
@@ -45,15 +28,13 @@ public:
     }
     // Binds the copy to texture units `colorUnit` and `depthUnit` (leaves unit 0 active)
     void bind(int colorUnit, int depthUnit) const {
-        glActiveTexture(GL_TEXTURE0 + colorUnit);
-        glBindTexture(GL_TEXTURE_2D, m_color);
-        glActiveTexture(GL_TEXTURE0 + depthUnit);
-        glBindTexture(GL_TEXTURE_2D, m_depth);
-        glActiveTexture(GL_TEXTURE0);
+        m_color.bind(colorUnit);
+        m_depth.bind(depthUnit);
+        rhi::selectTextureUnit(0);
     }
 
 private:
-    GLuint m_color = 0, m_depth = 0;
+    rhi::Texture2D m_color, m_depth;
     int m_w = 0, m_h = 0;
     bool m_failed = false;
 };

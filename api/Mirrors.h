@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Mirror reflections (blocks with mirror = true, MirrorShape.h).
 //
@@ -10,7 +12,6 @@
 // Other mirrors in view show plain silvered glass that frame (the shader's fallback). Nothing is
 // drawn twice when no mirror is near and in view.
 
-#include <glad/glad.h>
 #include <glm/glm.hpp>
 #include <utility>
 #include <vector>
@@ -46,7 +47,7 @@ public:
     void end();
 
     // Lays the reflection on the chosen mirror's glass (after the solid blocks are drawn)
-    void composite(const glm::mat4& viewProj, GLuint textureArray);
+    void composite(const glm::mat4& viewProj, unsigned int textureArray);
 
     void release();
 
@@ -60,11 +61,10 @@ private:
     glm::vec4 m_plane{ 0.0f };
     int m_w = 0, m_h = 0;
     int m_rect[4] = { 0, 0, 0, 0 };      // x, y, w, h on the screen
-    GLuint m_fbo = 0, m_color = 0, m_depth = 0;
-    GLuint m_program = 0, m_vao = 0, m_vbo = 0;
+    struct Gpu;                           // (the target, its pictures, the program: Mirrors.cpp)
+    Gpu* m_gpu = nullptr;
     bool m_failed = false;
-    GLint m_prevFbo = 0;
-    GLint m_prevViewport[4] = { 0, 0, 0, 0 };
+    int m_prevViewport[4] = { 0, 0, 0, 0 };
 };
 
 extern Mirrors g_Mirrors;

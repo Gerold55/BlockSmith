@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // enet includes <windows.h> on Windows; keep it from defining min/max/near/far macros.
 #ifdef _WIN32
 #  ifndef NOMINMAX
@@ -11,6 +13,9 @@
 #include <sodium.h>
 
 #include "Net.h"
+#include "../api/ChunkTickets.h"   // v66
+#include "Assembly.h"
+#include "GameModes.h"   // v43
 #include "Version.h"
 #include "UpdateCheck.h"
 #include "Sha256.h"
@@ -22,11 +27,13 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <unordered_set>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
+#include "SafeSpawn.h"   // v64
 #include <limits>
 #include <memory>
 
@@ -108,13 +115,18 @@ enum Msg : uint8_t {
                       // a box of blocks started moving (World::startMove): the game animates it;
                       // the blocks leaving and arriving are ordinary S_BLOCKS changes
     S_MOVE_END = 91,  // u32 id   that move has been placed (its blocks were sent just before)
+    S_ASM_CREATE = 100, // u32 id, u32 revision, f32 x y z (position), f32 vx vy vz, i32 turns, str tag, i32 sx sy sz,
+                      // u16 palette count, { str block }, u32 runs, { u16 palette, u8 meta, u32 count }
+                      // an assembly (Assembly.h) is here (or its blocks changed): your game keeps and draws it
+    S_ASM_POSE = 101, // u32 id, f32 x y z, f32 vx vy vz, u8 snap   where it is now (snap: it was placed, do not ease)
+    S_ASM_REMOVE = 102, // u32 id   it is gone
     S_BLOCK_TEXT = 89,// i32 x y z, u8 has (0: none now), then BlockText (writeText)   a block's text changed
     S_VOICE   = 92,   // u16 speaker, u8 codec, u16 seq, u8 gain, u8 flags, rest = the voice data (unreliable)
     S_VOICE_STATE = 93, // u16 id, u8 flags (speaking, muted, deafened, server-muted, enabled)
     S_SKIN    = 94,   // u16 id, u16 length, PNG bytes   what that player looks like
     S_MOD_MSG = 86,   // str channel, str data   a server mod's message to this game's mods (Lua:
                       // engine.send_to_player -> on_server_message). Text only, never run.
-    S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded  (your real position)
+    S_ACK     = 75,   // u32 lastInputSeq, f32 x y z, f32 vx vy vz, u8 grounded, f32 speed jump gravity  (your real position)
 };
 
 constexpr int   kChunksPerUpdate     = 4;            // per client per frame
@@ -180,6 +192,9 @@ World::ChunkCoord chunkOf(const glm::vec3& p) {
 enum ModPacket : uint8_t {
     C_MODS_NEED  = 16,  // u32 count, { u16 mod, u32 file }   the files this game lacks (maybe none)
     C_MODS_READY = 17,  // (nothing)   this game runs the server's mods now
+    C_EQUIP = 19,       // u8 count, { str slot, str picture }   what you wear (the server passes it on)
+    S_EQUIP = 99,       // u16 id, u8 count, { str slot, str picture }   what that player wears
+    C_PLAYER_HIT = 18,  // str victim, str item in hand   a left click on another player (the server checks it)
     S_MODS_BEGIN = 95,  // u16 mods, u32 files, u32 bytes, 32 bytes digest   the server's mods follow
     S_MOD_INFO   = 96,  // str id, u8 source (0 game, 1 global), u32 files, { str path, u32 size, 32 bytes hash }
     S_MOD_DATA   = 97,  // u16 mod, u32 file, u32 offset, bytes   a piece of a requested file
@@ -230,6 +245,36 @@ struct Reader {
     glm::vec3 vec3f() { const float x = f32(); const float y = f32(); const float z = f32(); return {x, y, z}; }
     glm::ivec3 ivec3() { const int x = i32(); const int y = i32(); const int z = i32(); return {x, y, z}; }
 };
+
+// What a player wears (Equipment.h): slot -> picture name, checked the same on every side
+static bool validEquipSlot(const std::string& s) {
+    if (s.compare(0, 4, "acc.") == 0) {                                   // an accessory slot (Accessories.h)
+        if (s.size() < 5 || s.size() > 28) return false;
+        for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
+        return true;
+    }
+    return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+}
+static bool validEquipTexture(const std::string& t) {
+    if (t.empty() || t.size() > 64 || t.find("..") != std::string::npos) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-')) return false;
+    return true;
+}
+static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) {
+    w.u8(static_cast<uint8_t>(eq.size()));
+    for (const auto& [slot, tex] : eq) { w.str(slot); w.str(tex); }
+}
+static bool readEquip(Reader& r, std::map<std::string, std::string>& out) {
+    const uint8_t n = r.u8();
+    if (!r.ok || n > 16) return false;
+    for (int i = 0; i < n; ++i) {
+        const std::string slot = r.str();
+        const std::string tex = r.str();
+        if (!r.ok) return false;
+        if (validEquipSlot(slot) && validEquipTexture(tex)) out[slot] = tex;
+    }
+    return true;
+}
 
 constexpr uint8_t kEncryptedPacket = 0xFF;
 constexpr uint8_t kEncryptedPacketVersion = 1;
@@ -284,10 +329,18 @@ std::unordered_map<ENetPeer*, SecurePeer>& securePeers()
     return *peers;
 }
 
+std::unordered_set<ENetPeer*>& legacyPeers()    // peers that were allowed to talk plaintext (older servers, the player agreed)
+{
+    static auto* peers = new std::unordered_set<ENetPeer*>();
+    return *peers;
+}
+
 void eraseSecurePeer(ENetPeer* peer)
 {
     if (!peer)
         return;
+
+    legacyPeers().erase(peer);
 
     auto& peers = securePeers();
 
@@ -488,6 +541,7 @@ bool handleClientHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
 
 void sendTo(ENetPeer* peer, const Writer& w, bool reliable = true) {
     if (!peer || w.d.empty()) return;
+    if (legacyPeers().count(peer)) { sendRawTo(peer, w, reliable); return; }      // an older server, agreed by the player
     const auto it = securePeers().find(peer);
     if (it != securePeers().end() && it->second.established) {
         std::vector<uint8_t> frame;
@@ -506,12 +560,14 @@ void sendTo(ENetPeer* peer, const Writer& w, bool reliable = true) {
     }
 }
 
-std::string blockName(uint8_t id) {
+std::string blockName(BlockId id) {
+
     return id == 0 ? std::string() : BlockRegistry::getInstance().getBlock(id).name;
 }
 
 // "" = air. Returns false for a block this game doesn't have.
-bool blockIdFromName(const std::string& name, uint8_t& id) {
+bool blockIdFromName(const std::string& name, BlockId& id) {
+
     // "" and "air" are air (id 0 - which getBlockId also returns for unknown names)
     if (name.empty() || name == "air") { id = 0; return true; }
     id = BlockRegistry::getInstance().getBlockId(name);
@@ -930,9 +986,15 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
         else if (!c.joined && c.hasSpawnHint) centers[std::string()].push_back({c.spawnHint, 4});   // (about to join)
     }
     if (forEachWorld) {
-        forEachWorld([&](const std::string& dim, World& w) { w.setExtraLoadCenters(centers[dim]); });
+        forEachWorld([&](const std::string& dim, World& w) {
+            auto& list = centers[dim];
+            chunktickets::Registry::get().appendCenters(dim, list);   // v66: chunks a mod keeps loaded
+            w.setExtraLoadCenters(list);
+        });
     } else {
-        m_world->setExtraLoadCenters(centers[std::string()]);
+        auto& list = centers[std::string()];
+        chunktickets::Registry::get().appendCenters(std::string(), list);
+        m_world->setExtraLoadCenters(list);
     }
 
     // 3. Blocks that started falling (sand, gravel), then block changes (player edits, water,
@@ -946,6 +1008,7 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
             sendBlockChanges(w.takeBlockChanges(), dim);
             sendTextChanges(w, w.takeTextChanges(), dim);
             sendMoveEnds(w.takeMoveEnds(), dim);          // (after they arrived: it settles in)
+            sendAssemblies(w, dim, dt);
         });
     } else {
         sendMoveStarts(m_world->takeMoveStarts(), std::string());
@@ -953,6 +1016,7 @@ void GameServer::update(const glm::vec3& hostPos, float hostYaw, float hostPitch
         sendBlockChanges(m_world->takeBlockChanges(), std::string());
         sendTextChanges(*m_world, m_world->takeTextChanges(), std::string());
         sendMoveEnds(m_world->takeMoveEnds(), std::string());
+        sendAssemblies(*m_world, std::string(), dt);
     }
 
     // 4. Chunks
@@ -1035,7 +1099,9 @@ void GameServer::handleInputs(Client& c, const uint8_t* data, size_t size) {
     for (uint16_t i = 0; i < count; ++i) {
         MoveInput in;
         in.keys = r.u8();
-        if (c.mode != "creative") in.keys &= static_cast<uint8_t>(~MoveInput::Fly);   // flying: creative only
+        c.lastKeys = in.keys;
+        if (!gamemodes::get(c.mode).can_fly) in.keys &= static_cast<uint8_t>(~MoveInput::Fly);   // flying: only the modes that allow it (v43)
+        in.noClip = gamemodes::get(c.mode).no_clip;   // spectator: through blocks
         in.yaw = r.f32();
         in.pitch = std::clamp(r.f32(), -90.0f, 90.0f);
         float dt = r.f32();
@@ -1166,6 +1232,14 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         { dims::InDimension here(c.dimension); onEntityAct(name, id, kind, item, where); }
         break;
     }
+    case C_PLAYER_HIT: {
+        Reader r(data, size);
+        const std::string victim = r.str();
+        const std::string item = r.str();
+        if (!r.ok || !c.joined) return;
+        playerHit(c.name, c.position, c.dimension, c.pvpLast, victim, item);
+        break;
+    }
     case C_DROP: {
         Reader r(data, size);
         const std::string item = r.str();
@@ -1188,6 +1262,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (++c.drops > 30) return;
         if (glm::distance(p, c.position + glm::vec3(0.0f, 1.0f, 0.0f)) > 8.0f) return;
         const std::string name = c.name;
+        if (dropGate && !dropGate(name, item, std::min(count, 64 * 64), how.returned)) break;
         { dims::InDimension here(c.dimension); onDropItem(name, item, std::min(count, 64 * 64), p, how); }
         break;
     }
@@ -1201,7 +1276,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (++c.entityActs > 10) return;
         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach) return;
-        if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || worldOf(c).chunkData(chunkOf(glm::vec3(pos))) == nullptr) return;
+        if (worldOf(c).chunkData(chunkOf(glm::vec3(pos))) == nullptr) return;
         const std::string name = c.name;
         dims::InDimension here(c.dimension);   // (the mod's world functions act in their dimension)
         onHarvest(name, item, pos);
@@ -1238,6 +1313,23 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         Writer w(S_SKIN);
         w.u16(c.id); w.u16(n);
         w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
+        for (auto& [oid, other] : m_clients) {
+            if (!other.joined || oid == c.id) continue;
+            sendTo(other.peer, w);
+        }
+        break;
+    }
+    case C_EQUIP: {
+        Reader r(data, size);
+        std::map<std::string, std::string> eq;
+        if (!c.joined || !readEquip(r, eq) || eq == c.equip) return;
+        const double now = net::clockSeconds();
+        if (now - c.equipAt < 0.2) return;                        // (a change at most 5 times a second)
+        c.equipAt = now;
+        c.equip = eq;
+        Writer w(S_EQUIP);
+        w.u16(c.id);
+        writeEquip(w, eq);
         for (auto& [oid, other] : m_clients) {
             if (!other.joined || oid == c.id) continue;
             sendTo(other.peer, w);
@@ -1412,6 +1504,7 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
         return;
     }
     // Server-provided mods: a game that can take them gets the server's mods before it is let in
+    if (m_protectedMods && !c.modsDone && !c.modsCapable) { kick(c, "This server's game is protected: update BlockSmith to join"); return; }
     if (!c.modsDone && c.modsCapable && m_modManifest && !m_modManifest->mods.empty()) {
         beginModOffer(c);
         return;
@@ -1428,7 +1521,10 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     glm::vec3 spawn = m_hostPos + glm::vec3(1.0f, 0.0f, 1.0f);
     World& over = worldByDim(std::string());
     const int ground = over.groundHeightAt(8, 8);
-    if (ground >= 0) spawn = glm::vec3(8.5f, static_cast<float>(ground), 8.5f);
+    if (ground >= 0) {
+        spawn = glm::vec3(8.5f, static_cast<float>(ground), 8.5f);
+        if (safespawn::enabled()) { const safespawn::Result r = safespawn::find(over, 8, 8, 64); if (r.found) spawn = glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f); }
+    }
     else if (!m_hasHost) spawn = glm::vec3(8.5f, 100.0f, 8.5f);
     glm::vec3 saved;
     if (spawnFor && spawnFor(name, saved)) spawn = saved;
@@ -1449,6 +1545,7 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
     w.u32(over.seed());
     w.f32(spawn.x); w.f32(spawn.y); w.f32(spawn.z);
     w.str(m_hostName);
+    w.u32(net::kProtocolVersion);   // (newer clients read it; older ones ignore the end of the packet)
     sendTo(c.peer, w);
 
     // Tell the newcomer who's here, and everyone else about the newcomer
@@ -1476,6 +1573,12 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
         if (!other.joined || id == c.id || other.skin.empty()) continue;
         Writer s(S_SKIN); s.u16(id); s.u16(static_cast<uint16_t>(other.skin.size()));
         s.bytes(std::vector<uint8_t>(other.skin.begin(), other.skin.end())); sendTo(c.peer, s);
+    }
+    // What the others wear (the host, then each player): the newcomer's own goes out when it sends it
+    if (m_hasHost && !m_hostEquip.empty()) { Writer e(S_EQUIP); e.u16(0); writeEquip(e, m_hostEquip); sendTo(c.peer, e); }
+    for (const auto& [id, other] : m_clients) {
+        if (!other.joined || id == c.id || other.equip.empty()) continue;
+        Writer e(S_EQUIP); e.u16(id); writeEquip(e, other.equip); sendTo(c.peer, e);
     }
     // Not in the overworld: their game switches to that dimension before any chunk arrives
     if (!c.dimension.empty()) sendDimension(c);
@@ -1512,7 +1615,8 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
 }
 
 void GameServer::beginModOffer(Client& c) {
-    c.offerThin = c.wantsThin && m_thinManifest && !m_thinManifest->mods.empty();
+    c.offerThin = (c.wantsThin || m_protectedMods) && m_thinManifest && !m_thinManifest->mods.empty();
+    if (m_protectedMods && !c.offerThin) { kick(c, "This server's game is protected and its files are not available right now"); return; }
     const modsync::Manifest& m = c.offerThin ? *m_thinManifest : *m_modManifest;
     c.modStage = 1;
     c.modOfferAt = nowSeconds();
@@ -1524,7 +1628,7 @@ void GameServer::beginModOffer(Client& c) {
     b.bytes(std::vector<uint8_t>(digest.begin(), digest.end()));
     b.str(m_game);
     b.str(m_gameTitle.empty() ? m_game : m_gameTitle);
-    b.u8(c.offerThin ? 1 : 0);
+    b.u8(c.offerThin ? (m_protectedMods ? 2 : 1) : 0);   // 2: thin, and kept in memory only
     sendTo(c.peer, b);
     for (const auto& mod : m.mods) {
         Writer w(S_MOD_INFO);
@@ -1615,6 +1719,7 @@ void GameServer::sendMode(Client& c) {
 }
 
 bool GameServer::setPlayerMode(const std::string& name, const std::string& mode) {
+    if (!gamemodes::exists(mode)) return false;   // v43: any registered mode
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         c.mode = mode;
@@ -1634,6 +1739,15 @@ bool GameServer::setPlayerOperator(const std::string& name, bool op) {
         if (!c.joined || c.name != name) continue;
         c.op = op;
         sendMode(c);
+        return true;
+    }
+    return false;
+}
+
+bool GameServer::playerInput(const std::string& name, uint8_t& keys, float& yaw, float& pitch) const {
+    for (const auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        keys = c.lastKeys; yaw = c.yaw; pitch = c.pitch;
         return true;
     }
     return false;
@@ -1676,8 +1790,9 @@ bool GameServer::editBlockText(const std::string& name, const glm::ivec3& pos, i
         World& world = worldOf(c);
         const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
         if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + 1.0f) return false;
-        if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || !world.chunkData(chunkOf(glm::vec3(pos)))) return false;
-        const uint8_t id = world.getBlockAt(pos);
+        if (!world.chunkData(chunkOf(glm::vec3(pos)))) return false;
+        const BlockId id = world.getBlockAt(pos);
+
         if (id == 0 || !BlockRegistry::getInstance().getBlock(id).holdsText) return false;
         const BlockText* old = world.getBlockTextAt(pos);
         if (old && old->waxed) { if (why) *why = "It's waxed: it can't be changed"; return false; }
@@ -1736,7 +1851,7 @@ std::string GameServer::playerDimension(const std::string& name) const {
 
 std::vector<GameServer::Place> GameServer::playerPlaces() const {
     std::vector<Place> out;
-    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position});
+    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch});
     return out;
 }
 
@@ -1942,6 +2057,15 @@ bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) 
     return false;
 }
 
+bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity) {
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        c.sim.phys = PhysicsMul{speed, jump, gravity};
+        return true;
+    }
+    return false;
+}
+
 bool GameServer::messagePlayer(const std::string& name, const std::string& text, const glm::vec3& color) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
@@ -1958,17 +2082,28 @@ bool GameServer::messagePlayer(const std::string& name, const std::string& text,
 // slack from their eyes) or not loaded, an undiggable block outside creative (silently), then
 // spawn protection and mods (canEdit: their reason, shown to them). `id` and `meta` are what the
 // player asks for; canEdit runs when either differs from what's stored.
-std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, uint8_t id, uint8_t meta, float slack) {
+std::string GameServer::editRefusal(const Client& c, const glm::ivec3& pos, BlockId id, uint8_t meta, float slack) {
+
     const glm::vec3 eye = c.position + glm::vec3(0.0f, 1.62f, 0.0f);
     if (glm::distance(eye, glm::vec3(pos) + glm::vec3(0.5f)) > kMaxReach + slack) return kSilentRefusal;
     const World& world = worldOf(c);
-    if (pos.y < 0 || pos.y >= CHUNK_HEIGHT || world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
-    const uint8_t was = world.getBlockAt(pos);
+    if (world.chunkData(chunkOf(glm::vec3(pos))) == nullptr) return kSilentRefusal;
+    const BlockId was = world.getBlockAt(pos);
+
     const uint8_t wasMeta = world.getMetadataAt(pos);
     // Outside creative, blocks that can't be dug (bedrock...) can't be broken, whatever the
     // player's game says
-    if (c.mode != "creative" && id == 0 && was != 0 &&
+    if (!gamemodes::get(c.mode).creative && id == 0 && was != 0 &&
         blockHardness(BlockRegistry::getInstance().getBlock(was)) < 0.0f) return kSilentRefusal;
+    // v43: what the player's game mode allows (adventure: no breaking or placing unless the game listed the block; spectator: nothing)
+    {
+        const gamemodes::Edit kind = gamemodes::classify(was, id, wasMeta != meta);
+        if (kind != gamemodes::Edit::None) {
+            const BlockRegistry& reg = BlockRegistry::getInstance();
+            if (!gamemodes::mayEdit(c.mode, kind, was ? reg.getBlock(was).name : std::string(), id ? reg.getBlock(id).name : std::string()))
+                return "You can't do that in " + gamemodes::get(c.mode).title;
+        }
+    }
     // Mods may refuse it (spawn protection, claims...): checked last, for real changes only - a
     // different block, or new metadata on the same one (opening a door, filling a tank...)
     if (canEdit && (was != id || wasMeta != meta)) {
@@ -1992,12 +2127,13 @@ void GameServer::handleBlocks(Client& c, const uint8_t* data, size_t size) {
         const uint8_t meta = r.u8();
         if (!r.ok) break;
 
-        uint8_t id = 0;
-        const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr &&
-                            pos.y >= 0 && pos.y < CHUNK_HEIGHT;
+        BlockId id = 0;
+
+        const bool loaded = world.chunkData(chunkOf(glm::vec3(pos))) != nullptr;
         const std::string why = blockIdFromName(name, id) ? editRefusal(c, pos, id, meta, 0.0f) : std::string(kSilentRefusal);
         if (why.empty()) {
-            const uint8_t oldId = world.getBlockAt(pos);
+            const BlockId oldId = world.getBlockAt(pos);
+
             world.setBlockWithMetaAt(pos, id, meta);
             if (onPlayerEdit && oldId != id) onPlayerEdit(c.name, pos, oldId, id);
             continue;
@@ -2025,7 +2161,8 @@ void GameServer::handleBlocks(Client& c, const uint8_t* data, size_t size) {
 bool GameServer::playerSetBlock(const std::string& name, const glm::ivec3& pos, const std::string& block,
                                 std::string* why, float slack, uint8_t meta) {
     if (why) why->clear();
-    uint8_t id = 0;
+    BlockId id = 0;
+
     if (!blockIdFromName(block, id)) return false;
     for (auto& [cid, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
@@ -2037,7 +2174,8 @@ bool GameServer::playerSetBlock(const std::string& name, const glm::ivec3& pos, 
         // (unloaded or out of reach was refused above.) Already exactly this block and metadata:
         // nothing changes, so it's no change to report - false, with no reason to show
         World& world = worldOf(c);
-        const uint8_t oldId = world.getBlockAt(pos);
+        const BlockId oldId = world.getBlockAt(pos);
+
         const uint8_t oldMeta = world.getMetadataAt(pos);
         if (oldId == id && oldMeta == meta) return false;
         world.setBlockWithMetaAt(pos, id, meta);
@@ -2163,20 +2301,23 @@ void GameServer::sendMoveStarts(const std::vector<World::MoveStart>& starts, con
         w.f32(m.seconds);
         w.i32(m.region.size.x); w.i32(m.region.size.y); w.i32(m.region.size.z);
         // the blocks by name (ids differ between games), the cells as runs
-        std::vector<int> pal(256, -1);
-        std::vector<uint8_t> names;
-        for (uint8_t id : m.region.ids) if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+        std::vector<int> pal(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), -1);
+        std::vector<BlockId> names;
+        for (BlockId id : m.region.ids) {
+            if (id >= pal.size()) pal.resize(static_cast<size_t>(id) + 1, -1);
+            if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+        }
         w.u16(static_cast<uint16_t>(names.size()));
-        for (uint8_t id : names) w.str(blockName(id));
-        std::vector<std::tuple<uint8_t, uint8_t, uint32_t>> runs;
+        for (BlockId id : names) w.str(blockName(id));
+        std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> runs;
         for (size_t i = 0; i < m.region.ids.size();) {
             size_t j = i + 1;
             while (j < m.region.ids.size() && m.region.ids[j] == m.region.ids[i] && m.region.metas[j] == m.region.metas[i]) ++j;
-            runs.emplace_back(static_cast<uint8_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
+            runs.emplace_back(static_cast<uint16_t>(pal[m.region.ids[i]]), m.region.metas[i], static_cast<uint32_t>(j - i));
             i = j;
         }
         w.u32(static_cast<uint32_t>(runs.size()));
-        for (const auto& [p, meta, count] : runs) { w.u8(p); w.u8(meta); w.u32(count); }
+        for (const auto& [p, meta, count] : runs) { w.u16(p); w.u8(meta); w.u32(count); }
         for (auto& [id, c] : m_clients) {
             if (c.joined && c.dimension == dimension) sendTo(c.peer, w);
         }
@@ -2191,6 +2332,87 @@ void GameServer::sendMoveEnds(const std::vector<uint32_t>& ends, const std::stri
             if (c.joined && c.dimension == dimension) sendTo(c.peer, w);
         }
     }
+}
+
+void GameServer::sendAssemblies(World& world, const std::string& dimension, float dt) {
+    assembly::Set& set = assembly::of(&world);
+    set.step(world, dt);
+    set.takeCreated(); set.takeChanged(); set.takeRemoved();   // (each player is brought up to date below from what they have been sent)
+    static std::map<const World*, std::set<uint32_t>> pendingPoses, pendingSnaps;
+    static std::map<const World*, float> clock;
+    auto& poses = pendingPoses[&world];
+    auto& snaps = pendingSnaps[&world];
+    for (uint32_t id : set.takePosed()) poses.insert(id);
+    for (uint32_t id : set.takeSnaps()) snaps.insert(id);
+    float& t = clock[&world];
+    t += dt;
+    const bool sendPoses = t >= 0.05f;                         // twenty a second
+    if (sendPoses) t = 0.0f;
+    for (auto& [cid, c] : m_clients) {
+        if (!c.joined || c.dimension != dimension) continue;
+        if (c.asmDim != dimension) { c.asmSeen.clear(); c.asmDim = dimension; }
+        for (auto it = c.asmSeen.begin(); it != c.asmSeen.end();) {
+            if (!set.get(it->first)) {
+                Writer w(S_ASM_REMOVE);
+                w.u32(it->first);
+                sendTo(c.peer, w);
+                it = c.asmSeen.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        for (const auto& bp : set.all()) {
+            const assembly::Body& b = *bp;
+            const auto seen = c.asmSeen.find(b.id);
+            if (seen != c.asmSeen.end() && seen->second == b.revision) continue;
+            Writer w(S_ASM_CREATE);
+            w.u32(b.id); w.u32(b.revision);
+            w.f32(b.pos.x); w.f32(b.pos.y); w.f32(b.pos.z);
+            w.f32(b.vel.x); w.f32(b.vel.y); w.f32(b.vel.z);
+            w.i32(b.turns);
+            w.str(b.tag);
+            const Region& reg = b.region;
+            w.i32(reg.size.x); w.i32(reg.size.y); w.i32(reg.size.z);
+            std::vector<int> pal(std::max<size_t>(256, BlockRegistry::getInstance().getAllBlocks().size()), -1);
+            std::vector<BlockId> names;
+            for (BlockId id : reg.ids) {
+                if (id >= pal.size()) pal.resize(static_cast<size_t>(id) + 1, -1);
+                if (pal[id] < 0) { pal[id] = static_cast<int>(names.size()); names.push_back(id); }
+            }
+            w.u16(static_cast<uint16_t>(names.size()));
+            for (BlockId id : names) w.str(blockName(id));
+            std::vector<std::tuple<uint16_t, uint8_t, uint32_t>> runs;
+            for (size_t i = 0; i < reg.ids.size();) {
+                size_t j = i + 1;
+                while (j < reg.ids.size() && reg.ids[j] == reg.ids[i] && reg.metas[j] == reg.metas[i]) ++j;
+                runs.emplace_back(static_cast<uint16_t>(pal[reg.ids[i]]), reg.metas[i], static_cast<uint32_t>(j - i));
+                i = j;
+            }
+            w.u32(static_cast<uint32_t>(runs.size()));
+            for (const auto& [p, meta, count] : runs) { w.u16(p); w.u8(meta); w.u32(count); }
+            w.u8(static_cast<uint8_t>((b.rules.solid ? 1 : 0) | (b.rules.carries ? 2 : 0) | (b.rules.collides ? 4 : 0) | (b.rules.pushes ? 8 : 0)));   // what it does here
+            w.f32(b.pitch); w.f32(b.roll);
+            { float tw[assembly::kTurnFloats]; assembly::turnToWire(b, tw); for (float f : tw) w.f32(f); }     // free rotation (v60)
+            sendTo(c.peer, w);
+            c.asmSeen[b.id] = b.revision;
+        }
+        if (sendPoses) {
+            for (uint32_t id : poses) {
+                const assembly::Body* b = set.get(id);
+                if (!b || c.asmSeen.find(id) == c.asmSeen.end()) continue;
+                const bool snap = snaps.count(id) > 0;
+                Writer w(S_ASM_POSE);
+                w.u32(id);
+                w.f32(b->pos.x); w.f32(b->pos.y); w.f32(b->pos.z);
+                w.f32(b->vel.x); w.f32(b->vel.y); w.f32(b->vel.z);
+                w.u8(snap ? 1 : 0);
+                w.f32(b->pitch); w.f32(b->roll);
+                { float tw[assembly::kTurnFloats]; assembly::turnToWire(*b, tw); for (float f : tw) w.f32(f); }     // free rotation (v60)
+                sendTo(c.peer, w, snap);                         // a poor connection loses a few poses: the next one fixes it
+            }
+        }
+    }
+    if (sendPoses) { poses.clear(); snaps.clear(); }
 }
 
 void GameServer::sendFallingStarts(const std::vector<World::FallingStart>& starts, const std::string& dimension) {
@@ -2216,13 +2438,13 @@ void GameServer::sendFallingStarts(const std::vector<World::FallingStart>& start
 }
 
 void GameServer::sendPositions() {
-    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; };
+    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; bool hidden = false; };   // (hidden: v43, an invisible game mode)
     const float serverTime = net::clockSeconds();
     std::vector<Entry> all;
     if (m_hasHost) all.push_back({0, serverTime, m_hostPos, m_hostYaw, m_hostPitch, m_hostDimension});
     for (const auto& [id, c] : m_clients) {
         if (c.joined && c.hasPosition) {
-            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension});
+            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension, gamemodes::get(c.mode).invisible});
         }
     }
 
@@ -2235,6 +2457,7 @@ void GameServer::sendPositions() {
         ack.f32(c.sim.position.x); ack.f32(c.sim.position.y); ack.f32(c.sim.position.z);
         ack.f32(c.sim.velocity.x); ack.f32(c.sim.velocity.y); ack.f32(c.sim.velocity.z);
         ack.u8(c.sim.grounded ? 1 : 0);
+        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2245,7 +2468,7 @@ void GameServer::sendPositions() {
         w.u16(0);   // count, filled in below
         uint16_t n = 0;
         for (const Entry& e : all) {
-            if (e.id == id || e.dim != c.dimension) continue;   // (other dimensions: not seen)
+            if (e.id == id || e.dim != c.dimension || e.hidden) continue;   // (other dimensions, and spectators: not seen)
             const glm::vec2 d(e.p.x - c.position.x, e.p.z - c.position.z);
             if (glm::length(d) > range) continue;   // too far to see
             w.u16(e.id);
@@ -2307,6 +2530,8 @@ void GameServer::sendEntities() {
                 info.u8(v.hurtCount);
                 info.f32(v.width); info.f32(v.height);
                 info.f32(v.health); info.f32(v.maxHealth);
+                info.f32(v.scale); info.f32(v.pitch); info.f32(v.roll);
+                info.str(v.model); info.str(v.texture);
                 ++nInfo;
                 c.knownEntities[id] = {e.version, e.pos, e.yaw};
             } else if (glm::distance(known->second.pos, e.pos) > 0.002f || std::fabs(known->second.yaw - e.yaw) > 0.1f) {
@@ -2435,6 +2660,10 @@ std::string GameServer::playerAddress(const std::string& name) const {
 }
 
 bool GameServer::sendAction(const std::string& name, const std::string& action, const std::string& a, const std::string& b) {
+    if (actionHook && (action == "give" || action == "clear" || action == "damage")) {
+        const int handled = actionHook(name, action, a, b);
+        if (handled >= 0) return handled > 0;
+    }
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         Writer w(S_ACTION);
@@ -2533,6 +2762,11 @@ bool GameClient::connect(World& world, const std::string& address, const std::st
     m_viewDistance = std::clamp(viewDistance, 2, net::kMaxViewDistance);
     m_connectStarted = nowSeconds();
     m_state = State::Connecting;
+    m_last = { address, playerName, gameFolder, passwordToken, knownServerId, knownServerKey, viewDistance, &world };
+    m_legacy = m_legacyNext; m_legacyNext = false;
+    m_legacyPending = false; m_enetConnected = false; m_gotKeyHello = false;
+    m_serverProtocol = m_legacy ? 10 : 11;
+    if (!m_legacy) m_legacyAllowed = m_legacyLookup && m_legacyLookup(m_addressText);
     m_views.clear();
     m_chat.clear();
     m_shared.clear();
@@ -2547,6 +2781,7 @@ void GameClient::disconnect() {
         m_peer = nullptr;
         m_state = State::Idle;
         m_serverIdentityPending = false;
+        m_legacyPending = false;
         return;
     }
     if (m_peer) {
@@ -2567,6 +2802,7 @@ void GameClient::disconnect() {
     m_state = State::Idle;
     resetMods();   // (disconnect)
     m_serverIdentityPending = false;
+    m_legacyPending = false;
     m_views.clear();
     m_entityViews.clear();
     m_entitySnaps.clear();
@@ -2589,6 +2825,7 @@ void GameClient::finish(const std::string& reason) {
     m_state = State::Idle;
     resetMods();   // (finish)
     m_serverIdentityPending = false;
+    m_legacyPending = false;
     m_views.clear();
     m_entityViews.clear();
     m_entitySnaps.clear();
@@ -2603,6 +2840,7 @@ void GameClient::finish(const std::string& reason) {
 }
 
 void GameClient::update(const MoveState& local, float yaw, float pitch, float dt) {
+    if (m_world && m_state == State::Joined) assembly::of(m_world).smooth(dt);   // assemblies ease to where the server says they are
     (void)yaw; (void)pitch;
     if (!m_host) return;
     m_local = local;
@@ -2612,6 +2850,12 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
         switch (ev.type) {
         case ENET_EVENT_TYPE_CONNECT: {
             disableThrottle(m_peer);
+            m_enetConnected = true;
+            if (m_legacy) {                    // an older server, and the player agreed: plaintext
+                legacyPeers().insert(m_peer);
+                sendHello();
+                break;
+            }
             if (!ensureSodium()) {
                 m_kickReason = "Secure networking could not be started";
                 finish(m_kickReason);
@@ -2629,14 +2873,21 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
             w.bytes(std::vector<uint8_t>(securePeers()[m_peer].localPublic.begin(),
                                          securePeers()[m_peer].localPublic.end()));
             sendRawTo(m_peer, w);
+            m_keyHelloAt = nowSeconds();
             break;
         }
         case ENET_EVENT_TYPE_RECEIVE: {
+            if (m_legacy) {
+                handlePacket(ev.packet->data, ev.packet->dataLength);
+                enet_packet_destroy(ev.packet);
+                break;
+            }
             std::string handshakeError;
             if (handleClientHandshake(m_peer, ev.packet->data, ev.packet->dataLength,
                                       m_knownServerKey, m_serverKeyHex,
                                       m_serverFingerprint, m_serverIdentityChanged, handshakeError)) {
                 enet_packet_destroy(ev.packet);
+                m_gotKeyHello = true;
                 if (!handshakeError.empty()) {
                     m_kickReason = handshakeError;
                     finish(handshakeError);
@@ -2661,6 +2912,14 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
             break;
         }
         case ENET_EVENT_TYPE_DISCONNECT:
+            if (m_state == State::Connecting && !m_legacy && m_enetConnected && !m_gotKeyHello) {
+                // dropped before the encrypted handshake got an answer: probably an older server without encryption
+                eraseSecurePeer(m_peer);
+                m_peer = nullptr;
+                if (m_legacyAllowed) { reconnectLegacy(); return; }
+                m_legacyPending = true;
+                break;
+            }
             finish("Lost connection to the server");
             return;
         default:
@@ -2669,7 +2928,14 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
     }
     if (!m_host) return;
 
-    if (m_state == State::Connecting && !m_serverIdentityPending &&
+    if (m_state == State::Connecting && !m_legacy && !m_legacyPending && m_enetConnected && !m_gotKeyHello &&
+        nowSeconds() - m_keyHelloAt > 3.0) {
+        // the server heard us (ENet connected) but never answered the encrypted handshake: an older server
+        if (m_legacyAllowed) { reconnectLegacy(); return; }
+        if (m_peer) { eraseSecurePeer(m_peer); enet_peer_reset(m_peer); m_peer = nullptr; }
+        m_legacyPending = true;
+    }
+    if (m_state == State::Connecting && !m_serverIdentityPending && !m_legacyPending &&
         nowSeconds() - m_connectStarted > kConnectTimeoutSec) {
         finish("Timed out");
         return;
@@ -2748,9 +3014,27 @@ void GameClient::sendHello() {
     w.u8(static_cast<uint8_t>(m_viewDistance));
     w.u8(m_password.empty() ? 0 : 1);
     w.str(BLOCKSMITH_VERSION);
-    w.u32(net::kMinProtocolVersion);
+    w.u32(m_legacy ? 1u : net::kMinProtocolVersion);   // (an older server: the player agreed to its older protocol)
     w.u8(m_wantsThin ? 7 : 3);     // bit 0: the server's mods (ModSync.h), bit 1: its game too, bit 2: only its definitions and files
     sendTo(m_peer, w);
+}
+
+void GameClient::reconnectLegacy() {
+    const ConnectArgs a = m_last;
+    if (!a.world) { m_kickReason = "Lost connection to the server"; finish(m_kickReason); return; }
+    std::string error;
+    m_legacyNext = true;
+    if (!connect(*a.world, a.address, a.name, a.game, a.view, error, a.passwordToken, a.knownServerId, a.knownServerKey)) {
+        m_kickReason = error;
+        finish(error);
+    }
+}
+
+bool GameClient::acceptLegacy() {
+    if (!m_legacyPending) return false;
+    m_legacyAllowed = true;
+    reconnectLegacy();
+    return true;
 }
 
 bool GameClient::acceptServerIdentity() {
@@ -2792,6 +3076,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         wel.spawn = r.vec3f();
         wel.hostName = r.str();
         if (!r.ok) return;
+        if (!m_legacy) m_serverProtocol = (r.p + 4 <= r.n) ? r.u32() : 11;   // (a server before 12 does not say: 8-bit region palettes)
         // Fresh world that only holds what the server sends
         m_world->reset();
         m_world->setSaveDirectory("");
@@ -2824,7 +3109,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modGameTitle = r.str();
         if (r.ok && !modsync::validModId(m_modGame)) { failMods("the game has a bad name"); return; }
         if (m_modGameTitle.size() > 60) m_modGameTitle.resize(60);
-        m_modThin = r.u8() != 0;
+        { const uint8_t t = r.u8(); m_modThin = t != 0; m_modMemOnly = t == 2; }
         if (!r.ok || mods == 0 || mods > modsync::kMaxMods || files > modsync::kMaxFiles) { failMods("the offer is not valid"); return; }
         m_modOffer = modsync::Manifest();
         m_modDigest = digest;
@@ -2856,6 +3141,10 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
                 failMods(why.empty() ? "the offer is not valid" : why);
                 return;
             }
+            if (m_modThin) for (const auto& mm : m_modOffer.mods) {     // (a thin offer never carries scripts, except the host's own client mods)
+                if (mm.source == "clientmods") continue;
+                for (const auto& ff : mm.files) if (modsync::lowerExt(ff.path) == "lua") { failMods("the offer carries scripts"); return; }
+            }
             m_modPhase = ModPhase::Offered;
         }
         break;
@@ -2878,7 +3167,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modBytesGot += chunk.size();
         if (buf.size() == f.size) {
             const std::string& root = m_modMirror[mod.source == "game" ? 0 : mod.source == "gamefiles" ? 2 : mod.source == "clientmods" ? 3 : mod.source == "defs" ? 2 : 1];
-            if (root.empty() || !modsync::store(std::filesystem::path(root), f, buf)) { failMods("a file did not match what the server promised (" + f.path + ")"); return; }
+            if (root.empty() || !((m_modMemOnly && mod.source != "clientmods") ? modsync::storeMemory(std::filesystem::path(root), f, buf) : modsync::store(std::filesystem::path(root), f, buf))) { failMods("a file did not match what the server promised (" + f.path + ")"); return; }
             m_modPartial.erase(key);
             m_modWanted.erase(key);
         }
@@ -2890,6 +3179,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         m_modPhase = ModPhase::Downloaded;
         break;
     case S_DIMENSION: {
+        if (m_world) { assembly::Set& asmSet = assembly::of(m_world); asmSet.clear(); asmSet.takeRemoved(); }   // (the server sends this dimension's again)
         // The server put us in another dimension (or this is where we were last time): a fresh
         // world for its chunks, with its rules (sunlight, sky...)
         if (m_state != State::Joined) return;
@@ -2952,9 +3242,11 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (!r.ok || !Region::validSize(size) ||
             static_cast<size_t>(size.x) * static_cast<size_t>(size.y) * static_cast<size_t>(size.z) > World::kMaxMoveCells) break;
         const uint16_t n = r.u16();
-        std::vector<uint8_t> pal;
+        std::vector<BlockId> pal;
+
         for (uint16_t i = 0; i < n && r.ok; ++i) {
-            uint8_t id = 0;
+            BlockId id = 0;
+
             const std::string name = r.str();
             if (!blockIdFromName(name, id)) id = 0;     // (a block this game lacks: not drawn)
             pal.push_back(id);
@@ -2964,7 +3256,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         const uint32_t runs = r.u32();
         size_t at = 0;
         for (uint32_t i = 0; i < runs && r.ok; ++i) {
-            const uint8_t p = r.u8(), meta = r.u8();
+            const uint16_t p = m_serverProtocol >= 12 ? r.u16() : r.u8();     // (protocol 12: 16-bit palette indices)
+            const uint8_t meta = r.u8();
             const uint32_t count = r.u32();
             if (!r.ok || p >= pal.size() || count > region.cells() - at) { r.ok = false; break; }
             for (uint32_t k = 0; k < count; ++k, ++at) { region.ids[at] = pal[p]; region.metas[at] = pal[p] ? meta : 0; }
@@ -2977,6 +3270,77 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (m_state != State::Joined) return;
         const uint32_t moveId = r.u32();
         if (r.ok) m_world->endMoveVisual(moveId);
+        break;
+    }
+    case S_ASM_CREATE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32(), revision = r.u32();
+        const glm::vec3 pos = r.vec3f(), vel = r.vec3f();
+        const int32_t turns = r.i32();
+        const std::string tag = r.str();
+        const glm::ivec3 size = r.ivec3();
+        if (!r.ok || !Region::validSize(size) || static_cast<size_t>(size.x) * size.y * size.z > assembly::kMaxCells) break;
+        const uint16_t n = r.u16();
+        std::vector<BlockId> pal;
+        for (uint16_t i = 0; i < n && r.ok; ++i) {
+            BlockId bid = 0;
+            if (!blockIdFromName(r.str(), bid)) bid = 0;
+            pal.push_back(bid);
+        }
+        Region region;
+        region.resize(size);
+        const uint32_t runs = r.u32();
+        size_t at = 0;
+        for (uint32_t i = 0; i < runs && r.ok; ++i) {
+            const uint16_t p = r.u16();
+            const uint8_t meta = r.u8();
+            const uint32_t count = r.u32();
+            if (!r.ok || p >= pal.size() || count > region.cells() - at) { r.ok = false; break; }
+            for (uint32_t k = 0; k < count; ++k, ++at) { region.ids[at] = pal[p]; region.metas[at] = pal[p] ? meta : 0; }
+        }
+        const uint8_t asmFlags = r.u8();
+        const float asmPitch = r.f32(), asmRoll = r.f32();
+        float asmTurn[assembly::kTurnFloats] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };   // free rotation (v60); a server without it sends none
+        if (r.ok && r.p + 4 * assembly::kTurnFloats <= r.n) for (int ti = 0; ti < assembly::kTurnFloats; ++ti) asmTurn[ti] = r.f32();
+        if (!r.ok || at != region.cells()) break;
+        assembly::Set& set = assembly::of(m_world);
+        set.remote = true;
+        if (assembly::Body* old = set.get(id)) {
+            old->region = std::move(region);
+            old->revision = revision;
+            old->tag = tag;
+            old->rebuild();
+        } else {
+            std::string why;
+            if (assembly::Body* b = set.create(std::move(region), pos, why, id)) { b->revision = revision; b->turns = turns; b->tag = tag; }
+        }
+        if (assembly::Body* b = set.get(id)) { b->target = pos; b->vel = vel; b->rules.solid = (asmFlags & 1) != 0; b->rules.carries = (asmFlags & 2) != 0; b->rules.collides = (asmFlags & 4) != 0; b->rules.pushes = (asmFlags & 8) != 0; b->pitch = b->tPitch = asmPitch; b->roll = b->tRoll = asmRoll; assembly::turnFromWire(*b, asmTurn, true); }
+        set.takeCreated(); set.takeChanged(); set.takeRemoved(); set.takePosed(); set.takeSnaps();
+        break;
+    }
+    case S_ASM_POSE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32();
+        const glm::vec3 pos = r.vec3f(), vel = r.vec3f();
+        const bool snap = r.u8() != 0;
+        const float poseP = r.f32(), poseR = r.f32();
+        float poseTurn[assembly::kTurnFloats] = { 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 };   // free rotation (v60)
+        const bool poseHasTurn = r.ok && r.p + 4 * assembly::kTurnFloats <= r.n;
+        if (poseHasTurn) for (int ti = 0; ti < assembly::kTurnFloats; ++ti) poseTurn[ti] = r.f32();
+        if (!r.ok || !std::isfinite(pos.x + pos.y + pos.z + vel.x + vel.y + vel.z)) break;
+        if (assembly::Body* b = assembly::of(m_world).get(id)) {
+            b->target = pos;
+            b->vel = vel;
+            b->tPitch = poseP; b->tRoll = poseR;
+            if (poseHasTurn) assembly::turnFromWire(*b, poseTurn, snap);
+            if (snap) { b->pos = pos; b->pitch = poseP; b->roll = poseR; }
+        }
+        break;
+    }
+    case S_ASM_REMOVE: {
+        if (m_state != State::Joined || !m_world) return;
+        const uint32_t id = r.u32();
+        if (r.ok) { assembly::Set& set = assembly::of(m_world); set.remove(id); set.takeRemoved(); }
         break;
     }
     case S_BLOCK_TEXT: {
@@ -3071,7 +3435,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             const std::string name = r.str();
             const uint8_t meta = r.u8();
             if (!r.ok) break;
-            uint8_t id = 0;
+            BlockId id = 0;
+
             if (blockIdFromName(name, id) && id != 0) m_world->addFallingVisual(pos, id, meta);
         }
         break;
@@ -3152,9 +3517,11 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             const std::string name = r.str();
             const uint8_t meta = r.u8();
             if (!r.ok) break;
-            uint8_t id = 0;
+            BlockId id = 0;
+
             if (!blockIdFromName(name, id)) id = 0;   // block we don't have -> air
-            const uint8_t oldId = m_world->getBlockAt(pos);
+            const BlockId oldId = m_world->getBlockAt(pos);
+
             m_world->applyNetworkBlock(pos, id, meta);
             if (effects && onBlockChanged && oldId != id && !m_world->isInMove(pos)) onBlockChanged(pos, oldId, id);
         }
@@ -3184,6 +3551,17 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (it == m_views.end()) return;                           // (not here: S_ADD comes first)
         it->second.skin = std::move(png);
         ++it->second.skinVersion;
+        break;
+    }
+    case S_EQUIP: {
+        const uint16_t id = r.u16();
+        std::map<std::string, std::string> eq;
+        if (!r.ok || !readEquip(r, eq)) return;
+        const auto it = m_views.find(id);
+        if (it == m_views.end()) return;
+        if (it->second.equip == eq) return;
+        it->second.equip = std::move(eq);
+        ++it->second.equipVersion;
         break;
     }
     case S_PLAYERS: {
@@ -3225,6 +3603,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             v.height = r.f32();
             v.health = r.f32();
             v.maxHealth = r.f32();
+            v.scale = r.f32(); v.pitch = r.f32(); v.roll = r.f32();
+            v.model = r.str(); v.texture = r.str();
             if (!r.ok) break;
             auto& snaps = m_entitySnaps[v.id];
             auto it = m_entityViews.find(v.id);
@@ -3277,6 +3657,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.position = r.vec3f();
         server.velocity = r.vec3f();
         server.grounded = r.u8() != 0;
+        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32();
+        if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;
     }
@@ -3395,6 +3777,41 @@ void GameClient::syncClock(float serverTime) {
     m_clockSynced = true;
 }
 
+// A player hit another player (or the host did): both must be online in the same dimension, the victim within reach, and
+// the attacker not faster than pvpMinInterval. Then the game decides (onPlayerHit -> on_player_hit in Lua).
+bool GameServer::playerHit(const std::string& attacker, const glm::vec3& aPos, const std::string& aDim, double& last,
+                           const std::string& victim, const std::string& item) {
+    if (!onPlayerHit || victim.empty() || victim == attacker || victim.size() > 64 || item.size() > 64) return false;
+    glm::vec3 vPos(0.0f);
+    std::string vDim;
+    bool found = false;
+    if (m_hasHost && victim == m_hostName) { vPos = m_hostPos; vDim = m_hostDimension; found = true; }
+    else for (const auto& [id, other] : m_clients) {
+        if (other.joined && other.name == victim) { vPos = other.position; vDim = other.dimension; found = true; break; }
+    }
+    if (!found || vDim != aDim) return false;
+    const glm::vec3 eye = aPos + glm::vec3(0.0f, 1.62f, 0.0f);
+    if (glm::distance(eye, vPos + glm::vec3(0.0f, 0.9f, 0.0f)) > pvpReach + 1.5f) return false;   // too far (or cheating)
+    const double now = net::clockSeconds();
+    if (now - last < pvpMinInterval) return false;
+    last = now;
+    { dims::InDimension here(aDim); onPlayerHit(attacker, victim, item, aPos, vPos, aDim); }
+    return true;
+}
+
+bool GameServer::hostHitPlayer(const std::string& victim, const std::string& item) {
+    if (!m_hasHost) return false;
+    return playerHit(m_hostName, m_hostPos, m_hostDimension, m_hostPvpLast, victim, item);
+}
+
+void GameClient::sendPlayerHit(const std::string& victim, const std::string& item) {
+    if (m_state != State::Joined) return;
+    Writer w(C_PLAYER_HIT);
+    w.str(victim);
+    w.str(item);
+    sendTo(m_peer, w);
+}
+
 void GameClient::sendEntityAct(uint32_t id, int kind, const std::string& item) {
     if (m_state != State::Joined) return;
     Writer w(C_ENTITY_ACT);
@@ -3510,6 +3927,24 @@ bool GameClient::sendSkin(const std::string& png) {
     w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
     sendTo(m_peer, w);
     return true;
+}
+
+bool GameClient::sendEquipment(const std::map<std::string, std::string>& eq) {
+    if (m_state != State::Joined) return false;
+    Writer w(C_EQUIP);
+    writeEquip(w, eq);
+    sendTo(m_peer, w);
+    return true;
+}
+
+void GameServer::setHostEquip(const std::map<std::string, std::string>& eq) {
+    if (eq == m_hostEquip) return;
+    m_hostEquip = eq;
+    if (!m_hasHost) return;
+    Writer e(S_EQUIP);
+    e.u16(0);
+    writeEquip(e, m_hostEquip);
+    for (auto& [id, other] : m_clients) if (other.joined) sendTo(other.peer, e);
 }
 
 void GameServer::setHostSkin(std::string png) {

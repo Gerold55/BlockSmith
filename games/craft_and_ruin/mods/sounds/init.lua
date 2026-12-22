@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Default sounds: footsteps, digging, breaking and placing for every block, by material.
 --
 -- Blocks registered with their own `sounds = {...}` keep them. Everything else gets a set
@@ -72,13 +73,63 @@ local function apply()
     print("[Sounds] Gave " .. given .. " blocks their default sounds")
 end
 
--- Water: a splash when you fall or jump in
+-- Water: a splash when you fall or jump in.
+-- In your own game the engine tells us how fast you fell. For players who joined a server the server works it out from how
+-- their position changes, and plays the "sounds:water_splash" event to them (and to anyone near), so they hear it too.
+if sounds and sounds.register and not sounds.has("sounds:water_splash") then
+    sounds.register("sounds:water_splash", { file = "default_water_splash", gain = 1, pitch = { 0.9, 1.1 },
+                                             group = "effects", max_distance = 24, subtitle = "Splash" })
+end
+
+-- Creatures: a sound when one is hurt or dies, played by the world (server side) for everyone near, singleplayer included.
+-- These use the digging sounds as stand-ins; give the events your own recordings with
+--   sounds.override("sounds:creature_hurt", { files = { "my_hurt" } })      (or per kind: event_sounds.bind(...) with kind = "cow")
+if sounds and sounds.register then
+    local ok, ev = pcall(require, "event_sounds")
+    if ok and ev then
+        if not sounds.has("sounds:creature_hurt") then
+            sounds.register("sounds:creature_hurt", { file = "default_dig_snappy", gain = 0.7, pitch = { 1.2, 1.5 }, group = "effects",
+                                                      max_distance = 20, subtitle = "Creature hurt" })
+        end
+        if not sounds.has("sounds:creature_die") then
+            sounds.register("sounds:creature_die", { file = "default_dig_snappy", gain = 0.9, pitch = { 0.7, 0.9 }, group = "effects",
+                                                     max_distance = 24, subtitle = "Creature dies" })
+        end
+        ev.bind("sounds:hurt", { event = "entity_hurt", sound = "sounds:creature_hurt", cooldown = 0.15 })
+        ev.bind("sounds:die", { event = "entity_died", sound = "sounds:creature_die" })
+    end
+end
+
 local was_in_fluid, applied = true, false
-local previous_update = on_update
-function on_update(dt)
-    if previous_update then previous_update(dt) end
-    if engine.is_server and engine.is_server() then return end
+local others = {}           -- name -> { y, wet }  (players of other games, seen from the one that runs the rules)
+
+local function splash_for_others(dt)
+    if not (engine.is_authority and engine.is_authority()) or not (sounds and sounds.play) or not engine.get_online_players then return end
+    local me = nil      -- the player of this game is handled here too (one path for singleplayer and multiplayer)
+    local seen = {}
+    for _, p in ipairs(engine.get_online_players()) do
+        if p.name ~= me and p.x and (not p.dimension or p.dimension == "overworld") then
+            seen[p.name] = true
+            local st = others[p.name]
+            local wet = engine.get_block_name(math.floor(p.x), math.floor(p.y + 0.2), math.floor(p.z)) == "water"
+            if st and wet and not st.wet and dt > 0 then
+                local vy = (p.y - st.y) / dt
+                if vy < -2 then
+                    sounds.play("sounds:water_splash", { pos = { p.x, p.y, p.z }, gain = math.min(1, -vy / 12) })
+                end
+            end
+            others[p.name] = { y = p.y, wet = wet }
+        end
+    end
+    for name in pairs(others) do if not seen[name] then others[name] = nil end end
+end
+
+events.on("update", function(e)
+    local dt = e.dt
+    if engine.is_server and engine.is_server() then splash_for_others(dt); return end
     if not applied then applied = true; apply() end
+    splash_for_others(dt)
+    if sounds and sounds.play and engine.get_online_players then return end    -- splash_for_others already did it
     local p = engine.get_player_state and engine.get_player_state()
     if not p then return end
     local in_fluid = p.feet_fluid == "water"
@@ -87,4 +138,4 @@ function on_update(dt)
                                              gain = math.min(1, -p.vy / 12), pitch = 0.9 + math.random() * 0.2 })
     end
     was_in_fluid = in_fluid
-end
+end)

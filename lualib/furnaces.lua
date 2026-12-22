@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- furnaces.lua - furnace definitions: what cooks into what, what burns, and furnace blocks that do it.
 --
 --   local furnaces = require("furnaces")
@@ -25,8 +27,17 @@
 local containers = require("containers")
 local furnaces = {}
 
-furnaces.recipes = {}      -- input item -> { output, count, time }
-furnaces.fuels = {}        -- item -> seconds
+-- What cooks and what burns is kept by the base recipes module (lualib/recipes.lua), so every mod, a crafting screen and
+-- this furnace agree. furnaces.recipes / furnaces.fuels stay as read-only views of it (furnaces.recipes[item]).
+local recipes = rawget(_G, "recipes") or require("recipes")
+furnaces.recipes = setmetatable({}, { __index = function(_, item)
+    local r = recipes.cooking_for(item)
+    return r and { output = r.output.item, count = r.output.count, time = r.time } or nil
+end })
+furnaces.fuels = setmetatable({}, { __index = function(_, item)
+    local t = recipes.fuel_time(item)
+    return t > 0 and t or nil
+end })
 furnaces.defs = {}         -- furnace block -> its definition (and its lit variant)
 local smelt_listeners = {}
 local last_step = {}        -- "x,y,z" -> when it last worked
@@ -34,11 +45,11 @@ local last_step = {}        -- "x,y,z" -> when it last worked
 function furnaces.register_recipe(def, output, time)
     if type(def) == "string" then def = { input = def, output = output, time = time } end
     if not def.input or not def.output then error("furnaces.register_recipe: input and output are needed") end
-    furnaces.recipes[def.input] = { output = def.output, count = def.count or 1, time = def.time or 10 }
+    recipes.register_craft{ type = "cooking", recipe = def.input, output = def.output, count = def.count or 1, cooktime = def.time or 10 }
 end
-function furnaces.register_fuel(item, seconds) furnaces.fuels[item] = seconds end
+function furnaces.register_fuel(item, seconds) recipes.register_craft{ type = "fuel", recipe = item, burntime = seconds } end
 function furnaces.recipe_for(item) return furnaces.recipes[item] end
-function furnaces.fuel_time(item) return furnaces.fuels[item] or 0 end
+function furnaces.fuel_time(item) return recipes.fuel_time(item) end
 function furnaces.on_smelt(fn) smelt_listeners[#smelt_listeners + 1] = fn end
 
 local function def_of(name) return furnaces.defs[name] end

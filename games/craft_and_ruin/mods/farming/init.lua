@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Craft & Ruin farming: Minecraft's farming, plus a scythe that replants.
 --
 --   Hoes (wooden, stone): right-click grass or dirt with air above it -> farmland
@@ -243,46 +244,51 @@ engine.register_random_tick({
 
 -- The farmland under a crop broken: the crop pops off (where the world is decided; a joined
 -- player's game leaves it to the server)
-local previous_broken = on_block_broken
-function on_block_broken(x, y, z, block, ...)
+events.on("block_broken", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
     if is_farmland(block) and authority() then
         local above = engine.get_block_name(x, y + 1, z)
         if crops[above] then pop_crop(x, y + 1, z, above) end
     end
-    if previous_broken then return previous_broken(x, y, z, block, ...) end
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Hoes: till grass and dirt (air above it, like Minecraft)
 -- ---------------------------------------------------------------------------
-local previous_hoe = on_use_hoe
-function on_use_hoe(x, y, z, block_name, ...)
+events.on("use_hoe", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block_name = e.block
     if (block_name == "grass" or block_name == "dirt") and engine.get_block_name(x, y + 1, z) == "air" then
         engine.set_block(x, y, z, "farmland_dry")
         return true
     end
-    if previous_hoe then return previous_hoe(x, y, z, block_name, ...) end
     return false
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Harvesting by breaking (survival), and seeds from tall grass
 -- ---------------------------------------------------------------------------
-local previous_dig = on_dig_block
-function on_dig_block(x, y, z, block, item, ...)
+events.on("dig_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local item = e.item
     if crops[block] then
         for _, d in ipairs(crop_drops(block, false)) do drop(d[1], d[2], x, y, z) end
-        if previous_dig then previous_dig(x, y, z, block, item, ...) end
         return true                                                         -- (we dropped them)
     end
     if block == "short_grass" then
         if math.random(1, 8) == 1 then drop("wheat_seeds", 1, x, y, z) end   -- Minecraft: 1 in 8
-        if previous_dig then previous_dig(x, y, z, block, item, ...) end
         return true
     end
-    if previous_dig then return previous_dig(x, y, z, block, item, ...) end
     return false
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- The scythe: reaps every ripe crop in the 3x3 patch and replants each (the seed for it is
@@ -330,8 +336,11 @@ local function reap(x, y, z, player)
     return reaped
 end
 
-local previous_scythe = on_use_scythe
-function on_use_scythe(x, y, z, block_name, ...)
+events.on("use_scythe", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block_name = e.block
     if reapable(block_name) then
         if authority() then return reap(x, y, z) > 0 end
         -- joined to a server: it decides (and the crops and items come from it). This press
@@ -339,29 +348,31 @@ function on_use_scythe(x, y, z, block_name, ...)
         if engine.request_harvest then engine.request_harvest("scythe", x, y, z) end
         return true
     end
-    if previous_scythe then return previous_scythe(x, y, z, block_name, ...) end
     return false
-end
+end)
 
 -- The server: a joined player's scythe (engine.request_harvest on their side)
-local previous_harvest = on_player_harvest
-function on_player_harvest(name, item, x, y, z, ...)
+events.on("player_harvest", function(e)
+    local name = e.player
+    local item = e.item
+    local x = e.x
+    local y = e.y
+    local z = e.z
     if engine.player_set_block and type(item) == "string" and item:find("scythe", 1, true)
        and reapable(engine.get_block_name(x, y, z)) then
         reap(x, y, z, name)
         return
     end
-    if previous_harvest then return previous_harvest(name, item, x, y, z, ...) end
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Trampling: landing on farmland after a fall (or a jump onto it) turns it back to dirt, and
 -- the crop on it pops off (Minecraft). The game watches its own player.
 -- ---------------------------------------------------------------------------
 local falling_speed = 0
-local previous_update = on_update
 local retry_timer = 0
-function on_update(dt, ...)
+events.on("update", function(e)
+    local dt = e.dt
     -- harvest rewards the world couldn't take yet (full of entities...): try again every second
     retry_timer = retry_timer + (tonumber(dt) or 0)
     if retry_timer >= 1 then
@@ -387,18 +398,17 @@ function on_update(dt, ...)
             end
         end
     end
-    if previous_update then return previous_update(dt, ...) end
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Food, recipes, the creative inventory
 -- ---------------------------------------------------------------------------
 if survival and survival.register_food then survival.register_food("bread", 5, 6) end
 if survival and survival.register_craft then
-    survival.register_craft({ output = "wooden_hoe", recipe = { { "planks_oak", "planks_oak" }, { "", "stick" }, { "", "stick" } } })
-    survival.register_craft({ output = "stone_hoe", recipe = { { "stone", "stone" }, { "", "stick" }, { "", "stick" } } })
-    survival.register_craft({ output = "scythe", recipe = { { "stone", "stone", "stone" }, { "", "", "stick" }, { "", "stick", "" } } })
-    survival.register_craft({ output = "bread", recipe = { { "wheat", "wheat", "wheat" } } })
+    survival.register_craft({ id = "farming:wooden_hoe", output = "wooden_hoe", recipe = { { "planks_oak", "planks_oak" }, { "", "stick" }, { "", "stick" } } })
+    survival.register_craft({ id = "farming:stone_hoe", output = "stone_hoe", recipe = { { "stone", "stone" }, { "", "stick" }, { "", "stick" } } })
+    survival.register_craft({ id = "farming:scythe", output = "scythe", recipe = { { "stone", "stone", "stone" }, { "", "", "stick" }, { "", "stick", "" } } })
+    survival.register_craft({ id = "farming:bread", output = "bread", recipe = { { "wheat", "wheat", "wheat" } } })
 end
 if creative and creative.register_tab then
     creative.register_tab({ name = "Farming", icon = "wooden_hoe",

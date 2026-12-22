@@ -16,39 +16,23 @@
 //   BlockSmithServer --list-games
 
 #include "World.h"
-#include "BasicMapgen.h"
 #include "Version.h"
 #include "UpdateCheck.h"
 #include "Diagnostics.h"
+#include "Vfs.h"   // the game pack / memory layer (bsvfs::)
+#include "GameModes.h"   // v43
 #include "ChunkData.h"
 #include "CaveGenerator.h"
 #include "CaveLua.h"
-#include "Block.h"
 #include "BlockDefs.h"
-#include "DimensionsLua.h"
-#include "BlockTextLua.h"
-#include "BlockDataLua.h"
-#include "BlockStateLua.h"
-#include "StructureAPI.h"
-#include "VoiceChat.h"    // voice chat (routing only: a server has no microphone)
-#include "VoiceNet.h"
-#include "DimensionWorlds.h"
-#include "Net.h"
-#include "Sha256.h"
-#include "ChunkGenerator.h"
-#include "Fluids.h"
 #include "ModOrder.h"
-#include "ModSync.h"
 #include "LuaValueCodec.h"
-#include "SafeReplace.h"
-#include "ClientModRules.h"
 #include "Auth.h"
-#include "LuaSandbox.h"
-#include "ServerLuaApi.h"
 #include "EntityLua.h"
 #include "GroupsLua.h"  // groups.* and hardness.*
 #include "ToolsLua.h"   // the tools API (tools.*)
 #include "BlockModifiers.h"
+#include "BlockUpdates.h"
 #include "Light.h"
 #include "RemoteLua.h"
 #include "ConsoleInput.h"
@@ -84,7 +68,11 @@
 #include <thread>
 #include <vector>
 
+#include "ServerShared.h"
+#include "SafeSpawn.h"   // v64: a spawn in water or lava moves to the nearest safe land
+
 namespace fs = std::filesystem;
+using namespace bssrv;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -156,14 +144,6 @@ void updateConfValue(const fs::path& file, const std::string& key, const std::st
     for (const auto& l : lines) out << l << "\n";
 }
 
-fs::path findFolder(const std::string& rel) {
-    for (const std::string& p : {rel, "../" + rel, "../../" + rel}) {
-        std::error_code ec;
-        if (fs::is_directory(p, ec)) return fs::path(p);
-    }
-    return fs::path(rel);
-}
-
 std::string safeName(const std::string& raw) {
     std::string out;
     for (unsigned char c : raw) {
@@ -173,15 +153,6 @@ std::string safeName(const std::string& raw) {
     if (out.size() > 32) out.resize(32);
     return out;
 }
-
-// ===========================================================================
-// Games (any game made with the engine: games/<folder>/game.conf)
-// ===========================================================================
-struct GameInfo {
-    std::string folder;
-    std::string title;
-    std::string description;
-};
 
 GameInfo readGameInfo(const fs::path& dir) {
     GameInfo g;
@@ -196,13 +167,21 @@ GameInfo readGameInfo(const fs::path& dir) {
     return g;
 }
 
+// A folder of games/ that is a game: not an internal one (games/_servers holds server profiles) and with a game.conf, a mod.conf or a mods/ folder
+bool isGameFolder(const fs::path& dir) {
+    const std::string name = dir.filename().string();
+    if (name.empty() || name[0] == '_' || name[0] == '.') return false;
+    std::error_code ec;
+    return fs::exists(dir / "game.conf", ec) || fs::exists(dir / "mod.conf", ec) || fs::is_directory(dir / "mods", ec);
+}
+
 std::vector<GameInfo> listGames() {
     std::vector<GameInfo> games;
     const fs::path root = findFolder("games");
     std::error_code ec;
     if (!fs::is_directory(root, ec)) return games;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
-        if (entry.is_directory()) games.push_back(readGameInfo(entry.path()));
+        if (entry.is_directory() && isGameFolder(entry.path())) games.push_back(readGameInfo(entry.path()));
     }
     std::sort(games.begin(), games.end(), [](const GameInfo& a, const GameInfo& b) { return a.folder < b.folder; });
     return games;
@@ -220,42 +199,6 @@ void printGames() {
                   << (g.description.empty() ? "" : "  (" + g.description + ")") << std::endl;
     }
 }
-
-// ===========================================================================
-// Settings (server.conf)
-// ===========================================================================
-struct ServerConfig {
-    std::string name = "BlockSmith Server";
-    std::string motd = "{gold}{b}A BlockSmith server{/b}{n}{gray}Running on a dedicated server";
-    std::string icon = "server_icon.png";
-    std::string game = "craft_and_ruin";
-    std::string world = "world";
-    std::string seed;
-    int port = 30000;
-    int maxPlayers = 50;
-    int viewDistance = 8;
-    int spawnX = 8, spawnZ = 8;
-    std::string welcome = "{gold}Welcome to the server, {player}!";
-    bool whitelist = false;
-    bool requirePassword = false;
-    std::string gameMode = "survival";   // mode for players who haven't been given another
-    int generatorThreads = 0;   // 0 = automatic (CPU cores - 1)
-    int spawnRadius = 6;        // chunks kept loaded around the world spawn for good (1..12)
-    std::set<std::string> disabledMods;
-    int tickRate = 30;
-    int autosaveSeconds = 60;
-    double dayLengthMinutes = 20.0;   // one whole day (DayTime.h); 'time' in the console
-    int spawnProtection = 16;         // blocks around spawn only operators may change (0 = off)
-    int opLevel = 4;                  // the level 'op <name>' gives when no level is said (1-4)
-    double luaTimeLimit = 5.0;   // seconds one mod event may run before it's stopped (0 = no limit)
-    bool remoteContent = true;   // mods may download data (JSON, text, pictures, sounds) - never code
-    bool sendMods = true;        // players' games take the mods this server runs (ModSync.h)
-    bool thinClients = true;     // ... and a game that asks may take just the definitions and files, no scripts
-    std::vector<std::string> remoteDomains;   // approved besides GitHub
-    bool updateCheck = true;                  // look for a newer BlockSmith now and then (data only)
-    std::string updateUrl = update::kDefaultUrl;
-    ClientModRules clientMods;   // what players' own client mods may do here
-};
 
 void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
     std::ofstream out(file);
@@ -303,7 +246,8 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# --- Mods ---\n"
         << "# The server loads the game's mods and everything in mods/, except these\n"
         << "# (comma separated mod folder names). Players need the same mods.\n"
-        << "disabled_mods = \n"
+        << "# luanti_compat is an optional import aid for ported Luanti mods: remove it from this list only if you run one.\n"
+        << "disabled_mods = luanti_compat\n"
         << "# Players' games take the mods this server runs: the ones they lack are downloaded from the\n"
         << "# server (after the player says yes), and their own mods are set aside while they play here,\n"
         << "# so everyone plays with the same mods. false: players must install the same mods themselves.\n"
@@ -311,6 +255,9 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# A game that asks may take only what the server's mods define (blocks) and their pictures, sounds and\n"
         << "# models - never the scripts - and so runs none of the server's code. (Needs send_mods.)\n"
         << "thin_clients = " << (c.thinClients ? "true" : "false") << "\n"
+        << "# A protected game (auto: when it runs from a game pack) keeps its scripts and data on this PC: joining\n"
+        << "# players get only block definitions, pictures, sounds and models, kept in memory. true / false / auto.\n"
+        << "protect_game = " << c.protectGame << "\n"
         << "\n"
         << "# --- Players' client mods ---\n"
         << "# Players can run their own scripts in their game (clientmods/ folder: minimaps, HUDs,\n"
@@ -384,6 +331,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
         const std::string m = lower(trim(kv["gamemode"]));
         if (m == "creative" || m == "1" || m == "c") c.gameMode = "creative";
         else if (m == "survival" || m == "0" || m == "s") c.gameMode = "survival";
+        else if (gamemodes::exists(m)) c.gameMode = m;   // v43: adventure, spectator, or a mode a game registered
     }
     c.generatorThreads = std::clamp(toInt(kv["generator_threads"], 0), 0, 32);
     c.spawnRadius = std::clamp(toInt(kv["spawn_radius"], c.spawnRadius), 1, 12);
@@ -417,6 +365,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
     if (kv.count("remote_content")) c.remoteContent = toBool(kv["remote_content"], c.remoteContent);
     if (kv.count("send_mods")) c.sendMods = toBool(kv["send_mods"], c.sendMods);
     if (kv.count("thin_clients")) c.thinClients = toBool(kv["thin_clients"], c.thinClients);
+    if (kv.count("protect_game")) c.protectGame = kv["protect_game"];
     if (kv.count("update_check")) c.updateCheck = toBool(kv["update_check"], c.updateCheck);
     if (kv.count("update_url") && !kv["update_url"].empty()) c.updateUrl = kv["update_url"];
     {
@@ -898,6 +847,7 @@ std::vector<fs::path> findModFiles(const std::string& game, const std::set<std::
         modorder::sortRoot(modFiles, rootStart);   // alphabetical, the same as the game
     }
     modorder::applyDepends(modFiles);              // mod.conf depends = ... loads after those mods
+    modorder::dropUnmet(modFiles);                 // strict_depends = true: not loaded when something it needs is missing
 
     auto insideInitFolder = [&initFolders](const fs::path& file) {
         for (fs::path p = file.parent_path(); ; p = p.parent_path()) {
@@ -1012,7 +962,7 @@ std::vector<std::string> completeConsole(const std::vector<std::string>& before,
         if (cmd == "deop") return d.ops;
         if (cmd == "unban" || cmd == "pardon") return d.banned;
         if (cmd == "whitelist") return {"on", "off", "add", "remove", "list"};
-        if (cmd == "gamemode" || cmd == "gm") return {"survival", "creative"};
+        if (cmd == "gamemode" || cmd == "gm") return gamemodes::names();   // v43
         if (cmd == "password") return {"reset"};
         if (cmd == "mods") return {"list", "enable", "disable"};
         if (cmd == "time") return {"set", "add", "speed", "query"};
@@ -1049,53 +999,6 @@ std::string stripTags(const std::string& s) {
     }
     return out;
 }
-
-// ===========================================================================
-// Lua for mods, without the parts that only make sense in a game window
-// ===========================================================================
-const char* kNoopLua = R"(
-local function noop_table()
-    local t = {}
-    return setmetatable(t, {
-        __index = function(_, _) return noop_table() end,
-        __call = function() return nil end,
-    })
-end
-_server_noop = noop_table
-for _, name in ipairs({ "ui", "hotbar", "sky", "clouds", "fog", "underwater", "menu", "sound", "remote" }) do
-    _G[name] = noop_table()
-end
-local function fallback(t)
-    return setmetatable(t, { __index = function(_, _) return function() return nil end end })
-end
-fallback(engine)
-fallback(world)
-fallback(chat)
-)";
-
-struct ServerContext {
-    World* world = nullptr;                   // the overworld
-    DimensionWorlds* dims = nullptr;          // the other dimensions' worlds
-    // The world of the dimension code is running in now (Dimensions.h: dims::current())
-    World* here() const {
-        const std::string& d = dims::current();
-        if (d.empty() || !dims) return world;
-        World* w = dims->get(d);
-        return w ? w : world;
-    }
-    GameServer* server = nullptr;
-    ServerConfig* config = nullptr;
-    DayClock* clock = nullptr;                // the time of day (sky.get_time / set_time)
-    GameInfo game;
-    std::vector<std::string> sharedChanged;   // for on_shared_changed
-    struct ModCommand { std::string name, usage, description; };
-    std::vector<ModCommand> modCommands;      // chat.register_command (listed by help)
-    // engine.get_storage / set_storage: the world's mod_storage.txt (same file as in the game)
-    std::map<std::string, std::string> storage;
-    std::map<std::string, std::string> generatorStorage;
-    bool storageDirty = false;
-    ServerLuaApi api;
-};
 
 // mod_storage.txt: "key<TAB>value" lines, \\ \\n \\t escaped (the same as the game's)
 std::string escapeStorage(const std::string& v) {
@@ -1246,246 +1149,6 @@ std::string dateText(long long when) {
     char buf[32];
     std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &tmv);
     return buf;
-}
-
-// The folders a mod's Lua may read (LuaSandbox): the game's folder, the global mods folder(s)
-// and the shared module folders (lualib/ next to mods/, and games/<game>/lualib/)
-std::vector<fs::path> serverModRoots(const std::string& game) {
-    std::vector<fs::path> modRoots;
-    for (const std::string& p : {std::string("mods"), std::string("../mods"), std::string("../../mods"),
-                                 "games/" + game + "/mods", "../../games/" + game + "/mods"}) {
-        std::error_code ec;
-        if (fs::is_directory(p, ec)) modRoots.push_back(p);
-    }
-    return modRoots;
-}
-
-void installSandbox(sol::state& lua, const std::string& game) {
-    std::vector<fs::path> modRoots = serverModRoots(game), libs;
-    for (const std::string& p : {std::string("lualib"), std::string("../lualib"), std::string("../../lualib"),
-                                 "games/" + game + "/lualib", "../../games/" + game + "/lualib"}) {
-        std::error_code ec;
-        if (fs::is_directory(p, ec)) libs.push_back(p);
-    }
-    luasandbox::install(lua, { findFolder("games/" + game) }, modRoots, libs);
-}
-
-// worker = true: a Lua state for a world generator thread. Same mods, but nothing in it
-// may touch the world or the block list (the main thread owns those), and it stays quiet.
-void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
-    lua.open_libraries(sol::lib::base, sol::lib::package, sol::lib::math, sol::lib::string, sol::lib::table,
-                       sol::lib::coroutine, sol::lib::utf8);
-    // every Lua error the server catches: with its Lua stack (world-generator threads: once their
-    // mods have loaded - see the generator below)
-    if (!worker) diag::installLuaTraceback(lua.lua_state());
-    installSandbox(lua, ctx.config->game);        // require / dofile only inside mods and lualib
-    luasandbox::installTimeLimitHook(lua);
-    if (worker) lua["print"] = [](sol::variadic_args) {};
-    else {
-        // print() through std::cout, so it shows above the console prompt instead of through it
-        lua["print"] = [](sol::variadic_args va, sol::this_state ts) {
-            sol::state_view lv(ts);
-            sol::protected_function tostr = lv["tostring"];
-            std::string line;
-            for (auto v : va) {
-                if (!line.empty()) line += "\t";
-                auto r = tostr(v.get<sol::object>());
-                line += r.valid() ? r.get<std::string>() : std::string("?");
-            }
-            std::cout << line << std::endl;
-        };
-    }
-
-    lua.new_usertype<ChunkData>("Chunk",
-        "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
-        "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta,
-        "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
-            // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
-            "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
-                const bool bytes = r > 1.0f || g > 1.0f || b > 1.0f;
-                auto to8 = [bytes](float v) { return static_cast<uint32_t>(std::clamp(bytes ? v : v * 255.0f, 0.0f, 255.0f)); };
-                c.setColumnTint(x, z, (to8(r) << 16) | (to8(g) << 8) | to8(b), channel && *channel == "foliage" ? 1 : 0);
-            }
-    );
-
-    auto engine = lua.create_named_table("engine");
-    if (worker) {
-        engine["register_block"] = [](sol::variadic_args) {};   // already registered by the main thread
-    } else {
-        engine["register_block"] = [](const std::string& name, float r, float g, float b, sol::object tex,
-                                      sol::object overlay, sol::optional<sol::table> props) {
-            registerBlockDefinition(name, r, g, b, tex, overlay, props, [](const std::string&) { return -1; });
-        };
-    }
-    engine["get_block_id"] = [](const std::string& name) { return BlockRegistry::getInstance().getBlockId(name); };
-    if (worker) {
-        engine["set_block"] = [](sol::variadic_args) {};
-        engine["get_block_name"] = [](sol::variadic_args) { return std::string("air"); };
-        engine["get_metadata"] = [](sol::variadic_args) { return 0; };
-        engine["set_block_meta"] = [](sol::variadic_args) {};
-    } else {
-        engine["get_metadata"] = [&ctx](int x, int y, int z) -> int {
-            return ctx.here()->getMetadataAt(glm::ivec3(x, y, z));
-        };
-        engine["set_block_meta"] = [&ctx](int x, int y, int z, const std::string& name, int meta) {
-            ctx.here()->setBlockWithMetaAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name),
-                                          static_cast<uint8_t>(meta & 0xFF));
-        };
-        engine["is_opaque"] = [&ctx](int x, int y, int z) {      // (see the game's engine.is_opaque)
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
-            if (id == 0 || FluidRegistry::get().forBlock(id)) return false;
-            const auto& b = BlockRegistry::getInstance().getBlock(id);
-            return b.isWalkable && !b.isTransparent && !b.isCutout;
-        };
-        engine["is_replaceable"] = [&ctx](int x, int y, int z) {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
-            if (id == 0) return true;
-            const auto& prop = BlockRegistry::getInstance().getBlock(id);
-            return FluidRegistry::get().forBlock(id) != nullptr || prop.pattern == "plantlike";
-        };
-        engine["set_block"] = [&ctx](int x, int y, int z, const std::string& name) {
-            ctx.here()->setBlockAt(glm::ivec3(x, y, z), BlockRegistry::getInstance().getBlockId(name));
-        };
-        engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
-            const uint8_t id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
-            return id == 0 ? std::string("air") : BlockRegistry::getInstance().getBlock(id).name;
-        };
-    }
-    engine["is_server"] = []() { return true; };
-    if (!worker) {
-        // Mod storage, saved with the world (like engine.get_storage in singleplayer)
-        engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
-            const auto it = ctx.storage.find(key);
-            if (it == ctx.storage.end()) return sol::make_object(ts, sol::lua_nil);
-            return sol::make_object(ts, it->second);
-        };
-        engine["set_storage"] = [&ctx](const std::string& key, sol::optional<std::string> value) {
-            if (value) ctx.storage[key] = *value; else ctx.storage.erase(key);
-            ctx.storageDirty = true;
-        };
-        ctx.api.addFunctions(engine);             // players: get_online_players, kick_player...
-        // block text (signs): get / set where the world runs; the server has no player of its own
-        blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
-        blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h
-        blockdata::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; });   // BlockDataLua.h
-    } else {
-        engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
-            const auto it = ctx.generatorStorage.find(key);
-            if (it == ctx.generatorStorage.end()) return sol::make_object(ts, sol::lua_nil);
-            return sol::make_object(ts, it->second);
-        };
-        engine["set_storage"] = [](sol::variadic_args) {};
-    }
-    engine["get_player_name"] = [&ctx]() { return ctx.config->name; };
-    engine["send_chat"] = [&ctx](const std::string& text) {
-        ctx.server->broadcastMessage("[Server] " + text, glm::vec3(1.0f));
-        return true;
-    };
-    engine["get_game_info"] = [&ctx, &lua]() {
-        sol::table t = lua.create_table();
-        t["selected"] = ctx.game.folder;
-        t["loaded"] = ctx.game.folder;
-        t["title"] = ctx.game.title;
-        t["can_play"] = true;
-        return t;
-    };
-
-    auto world = lua.create_named_table("world");
-    // Editing in boxes: copying, filling, moving builds (StructureAPI.h)
-    structure::install(lua, [&ctx]() { return ctx.here(); }, []() { return true; },
-                       [&ctx]() { return fs::path("schematics") / ctx.game.folder; });   // (every world of this game)
-    world["get_falling_blocks"] = [&ctx](sol::this_state ts) {
-        // world.get_falling_blocks() -> { { name, x, y, z }, ... }: sand, gravel... in the air now.
-        // x, y, z: the block's bottom corner (y has a fraction while it falls)
-        sol::state_view lv(ts);
-        sol::table out = lv.create_table();
-        if (ctx.world) {
-            int i = 1;
-            for (const auto& f : ctx.here()->fallingBlocks()) {
-                sol::table t = lv.create_table();
-                t["name"] = BlockRegistry::getInstance().getBlock(f.id).name;
-                t["x"] = f.pos.x; t["y"] = f.pos.y; t["z"] = f.pos.z;
-                out[i++] = t;
-            }
-        }
-        return out;
-    };
-    world["set_render_distance"] = [](int) {};
-    world["get_render_distance"] = [&ctx]() { return ctx.config->viewDistance; };
-    world["set_load_budget"] = [&ctx](float ms) { ctx.world->setLoadBudgetMs(ms); };
-    world["set_mesh_budget"] = [](float) {};
-    world["get_loaded_chunks"] = [&ctx]() { return static_cast<int>(ctx.world->loadedChunkCount()); };
-    world["get_pending_chunks"] = [&ctx]() { return static_cast<int>(ctx.world->pendingLoadCount()); };
-    world["get_caves_enabled"] = []() { return CaveGenerator::isEnabled(); };
-    world["set_caves_enabled"] = [](bool on) { CaveGenerator::setEnabled(on); };
-    // Mods also run on the world generator threads: only the main copy changes the settings
-    if (worker) world["set_cave_settings"] = [](sol::variadic_args) {};
-    else world["set_cave_settings"] = [](sol::table t) { applyCaveSettings(t); };
-    world["get_cave_settings"] = [](sol::this_state ts) { return caveSettingsTable(ts); };
-
-    auto chat = lua.create_named_table("chat");
-    chat["register_command"] = [&ctx](const std::string& name, sol::optional<std::string> usage,
-                                      sol::optional<std::string> description) {
-        for (const auto& c : ctx.modCommands) if (c.name == name) return;
-        ctx.modCommands.push_back({name, usage.value_or("/" + name), description.value_or("")});
-    };
-    chat["send"] = [&ctx](const std::string& text, sol::optional<float> r, sol::optional<float> g,
-                          sol::optional<float> b) {
-        ctx.server->broadcastMessage(text, glm::vec3(r.value_or(1.0f), g.value_or(1.0f), b.value_or(0.6f)));
-    };
-
-    // Fluids: engine.register_fluid etc. Not on generator threads: the fluid registry is
-    // shared, and the main state already registered everything.
-    if (!worker) addFluidLuaApi(lua, engine, [&ctx]() { return ctx.here(); });
-
-    // Shared values: the server decides (e.g. the weather) and every player gets them
-    engine["is_authority"] = []() { return true; };
-    engine["set_shared"] = [&ctx](const std::string& key, const std::string& value) {
-        if (key.empty() || !ctx.server) return false;
-        const auto& now = ctx.server->shared();
-        const auto it = now.find(key);
-        if (it != now.end() && it->second == value) return true;
-        ctx.server->setShared(key, value);
-        ctx.sharedChanged.push_back(key);
-        return true;
-    };
-    engine["get_shared"] = [&ctx](const std::string& key) -> std::string {
-        if (!ctx.server) return "";
-        const auto it = ctx.server->shared().find(key);
-        return it == ctx.server->shared().end() ? std::string() : it->second;
-    };
-    engine["is_outdoors"] = [&ctx](int x, int y, int z) {
-        return ctx.world && ctx.here()->hasSkyAbove(glm::ivec3(x, y, z));
-    };
-
-    if (worker) {
-        // Generator threads must not touch the network either (only the main thread may)
-        engine["send_chat"] = [](sol::variadic_args) { return false; };
-        chat["send"] = [](sol::variadic_args) {};
-        world["get_falling_blocks"] = [](sol::this_state ts) { return sol::state_view(ts).create_table(); };
-    }
-    dims::installLua(lua);   // dimensions.register / get / list (before the noop fallbacks)
-    lua.script(kNoopLua);
-    if (!worker) {
-        // The time of day is the server's: sky.get_time / set_time and friends work here (the
-        // rest of sky.* is the game's drawing, and does nothing on a server)
-        sol::table sky = lua["sky"];
-        sky["get_time"] = [&ctx]() { return ctx.clock ? ctx.clock->time() : 0.75; };
-        sky["set_time"] = [&ctx](double t, sol::optional<bool> forward) {
-            if (ctx.clock && std::isfinite(t)) ctx.clock->setTimeOfDay(t, forward.value_or(false));
-        };
-        sky["add_time"] = [&ctx](double hours) {
-            if (ctx.clock && std::isfinite(hours)) ctx.clock->total = std::max(0.0, ctx.clock->total + hours / 24.0);
-        };
-        sky["get_day"] = [&ctx]() { return ctx.clock ? static_cast<double>(ctx.clock->day()) : 0.0; };
-        sky["get_clock"] = [&ctx]() { return ctx.clock ? ctx.clock->clock() : std::string("12:00"); };
-        sky["set_time_speed"] = [&ctx](double v) { if (ctx.clock && std::isfinite(v)) ctx.clock->speed = std::clamp(v, 0.0, 1000.0); };
-        sky["get_time_speed"] = [&ctx]() { return ctx.clock ? ctx.clock->speed : 1.0; };
-        sky["set_day_length"] = [&ctx](double sec) { if (ctx.clock && std::isfinite(sec)) ctx.clock->secondsPerDay = std::clamp(sec, 10.0, 1.0e7); };
-        sky["get_day_length"] = [&ctx]() { return ctx.clock ? ctx.clock->secondsPerDay : 1200.0; };
-    }
-    basic_mapgen::installLuaApi(lua);
 }
 
 void printUsage() {
@@ -1724,7 +1387,10 @@ int main(int argc, char** argv) {
     } else if (!fs::exists(configFile, ec)) {
         ServerConfig first;
         const auto installed = listGames();                  // (nothing of a game is built into the server: it plays what is in games/)
-        if (!installed.empty()) first.game = installed.front().folder;
+        if (!installed.empty()) {
+            first.game = installed.front().folder;
+            for (const auto& g : installed) if (g.folder == "craft_and_ruin") first.game = g.folder;   // (the engine's own game, when it is there)
+        }
         writeDefaultConfig(configFile, first);
         std::cout << "[Server] Created " << configFile.string() << " with default settings. Edit it, or run "
                   << "BlockSmithServer --setup to answer a few questions instead." << std::endl;
@@ -1747,7 +1413,7 @@ int main(int argc, char** argv) {
 
     // ---- Game ----
     const fs::path gameDir = findFolder("games/" + config.game);
-    if (!fs::is_directory(gameDir, ec)) {
+    if (!fs::is_directory(gameDir, ec) || !isGameFolder(gameDir)) {
         std::cerr << "[Server] There's no game called '" << config.game << "'." << std::endl;
         printGames();
         if (listGames().empty()) {
@@ -1766,7 +1432,8 @@ int main(int argc, char** argv) {
     // ---- World ----
     World world;
     GameServer server;
-    voice::Server voiceServer;           // who hears whom (VoiceChat.h)
+    const std::shared_ptr<voice::Server> voiceServerHolder = makeVoiceServer();   // who hears whom (VoiceChat.h)
+    voice::Server& voiceServer = *voiceServerHolder;
     std::set<uint16_t> voiceKnown;
     ctx.world = &world;
     // The world's other dimensions (Dimensions.h): loaded while someone's in them, each saved in
@@ -1779,6 +1446,7 @@ int main(int argc, char** argv) {
 
     const fs::path worldDir = findFolder("saves") / safeName(config.world);
     dimWorlds.worldDir = worldDir.string();   // (dimensions/<name>/ inside it)
+    chunktickets::Registry::get().setFile((worldDir / "chunk_tickets.txt").string());   // v66: chunks mods keep loaded
     fs::create_directories(worldDir / "chunks", ec);
     WorldMeta meta = readWorldMeta(worldDir / "world.dat");
     if (meta.exists && !meta.game.empty() && meta.game != config.game) {
@@ -1830,9 +1498,8 @@ int main(int argc, char** argv) {
     ctx.api.dedicated = true;
     ctx.api.timeLimit = config.luaTimeLimit;
     setupLua(lua, ctx);
-    voice::installServer(lua, voiceServer);          // the server's `voice` table: modes, mutes, groups, routers
-    voice::bindServerHooks(lua, voiceServer, [&lua]() { return &lua; });
-    voice::installPush(lua, server);                 // engine.push_player (explosions' knockback)
+    installVoiceLua(lua, voiceServer, server);   //          // the server's `voice` table: modes, mutes, groups, routers
+    //                // engine.push_player (explosions' knockback)
     // Entities (mobs, dropped items): run here; players' games get them as data (Entities.h)
     // The server's light query. It keeps no light data (no lighting), so: under open sky, the
     // sunlight for the time of day; under anything solid that light can't get through, dark.
@@ -1852,7 +1519,8 @@ int main(int argc, char** argv) {
             return { std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l)))), light::sky(l) >= 15 };
         }
         for (int yy = y + 1; yy < CHUNK_HEIGHT; ++yy) {
-            const uint8_t id = world.getBlockAt(glm::ivec3(x, yy, z));
+            const BlockId id = world.getBlockAt(glm::ivec3(x, yy, z));
+
             const auto& bp = BlockRegistry::getInstance().getBlock(id);
             if (id != 0 && !bp.isTransparent && !bp.isCutout && bp.isWalkable) return { 0, false };   // (leaves, glass, plants let light through)
         }
@@ -1877,6 +1545,7 @@ int main(int argc, char** argv) {
             std::snprintf(buf, sizeof(buf), "%g", amount);
             server.sendAction(name, "damage", buf, reason);
         };
+        ctx.api.damagePlayer = host.damagePlayer;
         host.giveItem = [&server](const std::string& name, const std::string& item, int count) {
             return server.sendAction(name, "give", item, std::to_string(count));
         };
@@ -1905,6 +1574,10 @@ int main(int argc, char** argv) {
         if (kind == 0) entityLua.punch(id, name, at, item);
         else entityLua.rightClick(id, name, item);
     };
+    server.onPlayerHit = [&ctx](const std::string& attacker, const std::string& victim, const std::string& item,
+                                const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dim) {
+        ctx.api.playerHit(attacker, victim, item, aPos, vPos, dim);
+    };
     server.canEditText = [&ctx](const std::string& name, const glm::ivec3& pos, int side, std::vector<std::string>& lines,
                                 std::string& refusal) {
         return ctx.api.canEditText(name, pos, side, lines, refusal);
@@ -1922,6 +1595,25 @@ int main(int argc, char** argv) {
         if (!e) return;
         if (how.returned) { e->vel = glm::vec3(0.0f); e->pickupDelay = 3.0f; }
         else if (how.pickupDelay >= 0.0f) e->pickupDelay = how.pickupDelay;
+    };
+    // pinv (lualib/pinv.lua): gives, clears and drops of a player whose inventory this server keeps are decided here
+    server.actionHook = [&lua](const std::string& name, const std::string& action, const std::string& a, const std::string& b) -> int {
+        sol::object po = lua["pinv"];
+        if (!po.is<sol::table>()) return -1;
+        sol::protected_function f = po.as<sol::table>()["_action"];
+        if (!f.valid()) return -1;
+        auto r = f(name, action, a, b);
+        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] pinv: " << err.what() << std::endl; return -1; }
+        return r.get_type() == sol::type::number ? r.get<int>() : -1;
+    };
+    server.dropGate = [&lua](const std::string& name, const std::string& item, int count, bool returned) -> bool {
+        sol::object po = lua["pinv"];
+        if (!po.is<sol::table>()) return true;
+        sol::protected_function f = po.as<sol::table>()["_drop"];
+        if (!f.valid()) return true;
+        auto r = f(name, item, count, returned);
+        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] pinv: " << err.what() << std::endl; return true; }
+        return !(r.get_type() == sol::type::boolean && !r.get<bool>());
     };
     // Online content for mods (remote.*): data only, from GitHub and the approved sites
     remote::Policy remotePolicy;
@@ -1968,7 +1660,9 @@ int main(int argc, char** argv) {
             return f->second;
         };
     }
-    for (const auto& file : findModFiles(config.game, config.disabledMods)) {
+    const auto serverModFiles = findModFiles(config.game, config.disabledMods);
+    installModInfo(lua, serverModFiles, false);          // engine._mod_info(): names, versions, layers
+    for (const auto& file : serverModFiles) {
         lua["g_CurrentModPath"] = file.parent_path().string();
         try {
             lua.script_file(file.string());
@@ -1977,8 +1671,9 @@ int main(int argc, char** argv) {
             std::cerr << "[Mod] Failed to load " << file.string() << ": " << e.what() << std::endl;
         }
     }
+    modInfoNotifyLoaded(lua);                 // every mod has run: overrides can be applied
     if (failed) std::cerr << "[Mod] " << failed << " mod file(s) failed to load (see above)" << std::endl;
-    basic_mapgen::installSimpleMapgen(lua, true);
+    installSimpleMapgenFor(lua, true);
     ctx.generatorStorage = ctx.storage;
     // The world's entities, now that the mods have registered their kinds
     {
@@ -2000,11 +1695,13 @@ int main(int argc, char** argv) {
         // Each thread runs its own copy of the mods (for generate_chunk). Their load errors are
         // the main thread's to report (it loads the same files, with the whole engine there);
         // here, where only world generation works, they'd be noise - kept quiet
+        installModInfo(*workerLua, modFiles, true);
         for (const auto& file : modFiles) {
             (*workerLua)["g_CurrentModPath"] = file.parent_path().string();
             try { workerLua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
         }
-        basic_mapgen::installSimpleMapgen(*workerLua, false);
+        modInfoNotifyLoaded(*workerLua);
+        installSimpleMapgenFor(*workerLua, false);
         diag::installLuaTraceback(workerLua->lua_state());   // from now on (generating chunks): with the Lua stack
         return workerLua;
     }, meta.seed);
@@ -2065,6 +1762,8 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
+    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g) { return server.setPlayerPhysics(n, s, j, g); };
+    ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
         return server.setPlayerDimension(name, d, pos);
     };
@@ -2097,7 +1796,16 @@ int main(int argc, char** argv) {
         t["whitelist"] = config.whitelist;
     };
 
+    auto ensureChunkAt = [&](int x, int z) {          // (the safe-spawn search asks for the chunks it reaches)
+        const int cx = static_cast<int>(std::floor(x / static_cast<float>(CHUNK_WIDTH)));
+        const int cz = static_cast<int>(std::floor(z / static_cast<float>(CHUNK_WIDTH)));
+        if (!world.chunkData({cx, cz})) world.loadChunk(cx, cz, lua);
+    };
     auto spawnPoint = [&]() {
+        if (safespawn::enabled()) {
+            const safespawn::Result r = safespawn::find(world, config.spawnX, config.spawnZ, 96, ensureChunkAt);
+            if (r.found) return glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f);
+        }
         const int ground = world.groundHeightAt(config.spawnX, config.spawnZ);
         return glm::vec3(config.spawnX + 0.5f, ground >= 0 ? static_cast<float>(ground) : 100.0f, config.spawnZ + 0.5f);
     };
@@ -2128,14 +1836,14 @@ int main(int argc, char** argv) {
     // A player broke or placed a block: on_block_broken(x, y, z, block, meta, player) /
     // on_block_placed(x, y, z, block, player) - the same hooks as in singleplayer, so mods like
     // leaf decay work on servers (the server is the one that decides)
-    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId) {
+    server.onPlayerEdit = [&ctx](const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId) {
         if (FluidRegistry::get().forBlock(oldId) || FluidRegistry::get().forBlock(newId)) return;
         ctx.api.edited(name, pos, oldId, newId);
     };
     // Spawn protection (server.conf spawn_protection), then mods: can_edit_block may refuse an
     // edit. As in Minecraft it only applies once there are operators, and operators may build.
-    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                         uint8_t newId, uint8_t newMeta) -> std::string {
+    server.canEdit = [&](const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+                         BlockId newId, uint8_t newMeta) -> std::string {
         const int r = config.spawnProtection;
         if (r > 0 && !ops.entries.empty() && !ops.has(name) &&
             std::abs(pos.x - config.spawnX) <= r && std::abs(pos.z - config.spawnZ) <= r) {
@@ -2265,7 +1973,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     // ---- Server-provided mods (ModSync.h): joining games take the mods this server runs ----
-    if (config.sendMods) {
+    const bool protectedGame = config.protectGame == "true" || (config.protectGame != "false" && bsvfs::active() && bsvfs::packedGameId() == config.game);
+    if (protectedGame) {
+        server.setProtectedMods(true);
+        std::cout << "[Server] Protected game: players get media and block definitions only - no scripts, no data tables" << std::endl;
+    }
+    if (config.sendMods || protectedGame) {
         namespace ms = modsync;
         std::vector<std::pair<fs::path, std::string>> rootList;               // the mods folders, with "global" / "game"
         std::map<std::string, std::vector<fs::path>> rootsBySource;
@@ -2329,12 +2042,12 @@ int main(int argc, char** argv) {
         }
         auto manifest = std::make_shared<ms::Manifest>();
         std::string why;
-        if (ms::build(sources, *manifest, why)) {
+        if (ms::build(sources, *manifest, why, protectedGame, protectedGame)) {
             server.setModManifest(manifest);
             // What the mods registered, as data, plus every mod's files without the scripts: for games that
             // take the server's definitions instead of running its mods
             auto defsBytes = std::make_shared<std::string>();
-            if (config.thinClients) {
+            if (config.thinClients || protectedGame) {
                 std::string blob = "BSD1";
                 std::string records;
                 uint32_t count = 0;
@@ -2358,7 +2071,7 @@ int main(int argc, char** argv) {
                 blob += records;
                 auto thin = std::make_shared<ms::Manifest>();
                 std::string whyThin;
-                if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true)) {
+                if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true, protectedGame)) {
                     ms::addDefs(*thin, blob);
                     *defsBytes = blob;
                     server.setThinManifest(thin);
@@ -2368,14 +2081,14 @@ int main(int argc, char** argv) {
                     std::cerr << "[Server] No definitions-only offer: " << whyThin << std::endl;
                 }
             }
-            server.modFileReader = [rootsBySource, defsBytes](const std::string& source, const std::string& rel, std::string& bytes) {
+            server.modFileReader = [rootsBySource, defsBytes, protectedGame](const std::string& source, const std::string& rel, std::string& bytes) {
                 if (source == "defs") {
                     if (rel != ms::kDefsPath || defsBytes->empty()) return false;
                     bytes = *defsBytes;
                     return true;
                 }
                 const auto it = rootsBySource.find(source);
-                if (it == rootsBySource.end() || !ms::validRelPath(rel) || !ms::allowedFile(rel)) return false;
+                if (it == rootsBySource.end() || !ms::validRelPath(rel) || !ms::allowedFile(rel) || (protectedGame && !ms::protectedFileOk(source, rel))) return false;
                 for (const auto& root : it->second) if (ms::readFile(root / fs::path(rel), bytes)) return true;
                 return false;
             };
@@ -2403,7 +2116,7 @@ int main(int argc, char** argv) {
         std::cout << "[Server] No operators yet: join, then type 'op <your name>' here to manage the server "
                   << "from inside the game" << std::endl;
     }
-    voice::attachServer(server, voiceServer);     // voice packets: unreliable datagrams, passed on by the router
+    voiceAttach(server, voiceServer);     // voice packets: unreliable datagrams, passed on by the router
     ctx.api.serverStarted();   // on_server_start()
 
     std::signal(SIGINT, onSignal);
@@ -2535,6 +2248,10 @@ int main(int argc, char** argv) {
             // the dimension they died in decides (its `respawn`: the overworld by default)
             const std::string target = dims::respawnDimension(server.playerDimension(from));
             if (!target.empty()) { moveTo(target, dims::Registry::get().type(target).spawn); return; }
+            if (safespawn::enabled()) {
+                const safespawn::Result r = safespawn::find(world, config.spawnX, config.spawnZ, 96, ensureChunkAt);
+                if (r.found) { moveTo(std::string(), glm::vec3(r.x + 0.5f, static_cast<float>(r.y), r.z + 0.5f)); return; }
+            }
             const int sx = config.spawnX, sz = config.spawnZ;
             int ground = world.groundHeightAt(sx, sz);
             if (ground < 0) ground = 80;
@@ -2941,20 +2658,21 @@ int main(int argc, char** argv) {
             static const std::map<std::string, std::string> modes = {
                 {"survival", "survival"}, {"s", "survival"}, {"0", "survival"},
                 {"creative", "creative"}, {"c", "creative"}, {"1", "creative"}};
-            const auto m = modes.find(word);
-            if (m == modes.end()) { reply("Usage: /gamemode survival|creative [name]"); return; }
+            const auto mit = modes.find(word);   // v43: any registered mode, by its name
+            const std::string modeName = mit != modes.end() ? mit->second : (gamemodes::exists(word) ? word : std::string());
+            if (modeName.empty()) { reply("Usage: /gamemode survival|creative|adventure|spectator [name]"); return; }
             if (who.empty()) who = from;
             if (who.empty()) { reply("Usage (console): gamemode survival|creative <name>"); return; }
             // Use the player's real spelling if they're online
             for (const auto& n : server.playerNames()) if (lower(n) == lower(who)) who = n;
-            if (m->second == config.gameMode) playerModes.remove(who);   // back to the default
-            else playerModes.add(who, m->second);
-            const bool online = server.setPlayerMode(who, m->second);
-            reply(who + "'s game mode is now " + m->second + (online ? "" : " (from when they next join)"));
+            if (modeName == config.gameMode) playerModes.remove(who);   // back to the default
+            else playerModes.add(who, modeName);
+            const bool online = server.setPlayerMode(who, modeName);
+            reply(who + "'s game mode is now " + modeName + (online ? "" : " (from when they next join)"));
             if (online && who != from) {
-                server.messagePlayer(who, "Your game mode is now " + m->second + by, glm::vec3(0.6f, 0.9f, 1.0f));
+                server.messagePlayer(who, "Your game mode is now " + modeName + by, glm::vec3(0.6f, 0.9f, 1.0f));
             }
-            std::cout << "[Server] " << who << " -> " << m->second << by << std::endl;
+            std::cout << "[Server] " << who << " -> " << modeName << by << std::endl;
         } else if (cmd == "me") {
             if (rest.empty()) { reply("Usage: me <action>"); return; }
             server.broadcastMessage("* " + who + " " + rest, glm::vec3(1.0f, 1.0f, 1.0f));   // (the console shows it: [Chat])
@@ -3278,7 +2996,7 @@ int main(int argc, char** argv) {
             break;
         }
         server.update(spawnCenter, 0.0f, 0.0f, tickDt);
-        voice::tickServer(server, voiceServer, voiceKnown);   // joins and leaves, who is speaking
+        voiceTick(server, voiceServer, voiceKnown);   // joins and leaves, who is speaking
         world.updateFluids(tickDt);   // each fluid at its own speed (Fluids.h)
         structure::runMoveCallbacks(lua, world);   // (moves placed: mods' on_done)
         // The other dimensions with players in them: loading around those players, fluids...
@@ -3299,14 +3017,17 @@ int main(int argc, char** argv) {
             }
         }
         ctx.api.call("on_update", [](sol::protected_function_result&) {}, tickDt);
-        entityLua.step(tickDt);   // mobs move and think, items get picked up, new mobs spawn
         {                         // ABMs near players, LBMs on chunks that just loaded (each dimension's own)
             blockMods.update(tickDt, world, playersByDim[std::string()]);
+            blockupdates::update(tickDt, world);
             dimWorlds.forEach([&](const std::string& d, World& w) {
                 dims::InDimension here(d);
                 blockMods.update(tickDt, w, playersByDim[d]);
+                blockupdates::update(tickDt, w);
             });
         }
+        // (Luanti's order in a step: global steps above, then ABMs, then block updates, then mobs)
+        entityLua.step(tickDt);   // mobs move and think, items get picked up, new mobs spawn
         remoteContent.update();   // finished downloads -> mods' callbacks
         updates.update(std::chrono::duration<double>(Clock::now() - serverStart).count());
         if (updates.takeNews()) {
@@ -3350,7 +3071,7 @@ int main(int argc, char** argv) {
             static std::vector<std::string> items;
             if (items.empty()) {
                 for (int id = 1; id < 256; ++id) {
-                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<uint8_t>(id)).name;
+                    const std::string& n = BlockRegistry::getInstance().getBlock(static_cast<BlockId>(id)).name;
                     if (!n.empty() && n != "air") items.push_back(n);
                 }
             }

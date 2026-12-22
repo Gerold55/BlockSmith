@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Survival inventory, drawn on the game's inventory picture (textures/survival_inventory.png):
 --   8 equipment slots   pet, head, left glove, chest, right glove, feet, legs, backpack
 --   2x2 crafting grid   with its output slot (recipes from survival.register_craft)
@@ -75,21 +76,35 @@ local SCREENS = {
         output = { x = 124, y = 32, size = 24 },
         title = "Crafting",
     },
+    -- the blacksmith's anvil (mods/blacksmith): the same 3x3 grid, recipes with station = "anvil" work only here
+    anvil = {
+        pictures = { "workbench_gui.png", "survival_workbench.png", "inventory_workbench.png" },
+        grid_w = 3, grid_x = 30, grid_y = 17,
+        output = { x = 124, y = 32, size = 24 },
+        title = "Forging",
+    },
 }
+-- A chest (or any container block): 9 columns of slots the block owns, above your storage and hotbar. It has no picture,
+-- the plain panel is drawn. inv.open_container(spec) fills `container`; see there.
+SCREENS.container = { grid_w = 0, title = "Container" }
+local container = nil      -- { title, size, get(i) -> stack|nil, set(i, stack|nil), on_close() }
 local screen = "inventory"
 local STORAGE = { x = 9, y = 81 }      -- 9 x 3, 18 pixels apart
 local HOTBAR = { x = 9, y = 142 }
 local STEP = 18
+-- An offhand slot on this screen (above the right glove). Off: the offhand is filled and emptied with the Swap Hands key (F) only,
+-- like picking a torch up into the other hand; the slot and its code stay here for games that want the screen slot.
+local SHOW_OFFHAND_SLOT = false
 local SLOT_FILL = { 87 / 255, 87 / 255, 85 / 255 }   -- covers the outline icons when a slot is filled
 
 do
     local resolve = survival.resolve_texture or function(n) return n end
     for id, sc in pairs(SCREENS) do
-        for _, name in ipairs(sc.pictures) do
+        for _, name in ipairs(sc.pictures or {}) do
             local found = engine.find_texture and engine.find_texture(name)
             if found then sc.picture = resolve(name); break end
         end
-        if not sc.picture then print("[Survival] No " .. id .. " picture found (" .. table.concat(sc.pictures, ", ") .. "): drawing a plain one") end
+        if not sc.picture and sc.pictures then print("[Survival] No " .. id .. " picture found (" .. table.concat(sc.pictures, ", ") .. "): drawing a plain one") end
     end
 end
 local function grid_w() return SCREENS[screen].grid_w end
@@ -108,7 +123,8 @@ local equip_callbacks = {}
 
 function survival.register_equipment(item, slot, def)
     def = def or {}
-    equip_defs[item] = { slot = slot, armor = def.armor or 0 }
+    local slots = type(slot) == "table" and slot or nil          -- { "glove_left", "glove_right" }: fits either
+    equip_defs[item] = { slot = slots and slots[1] or slot, slots = slots, armor = def.armor or 0 }
 end
 function survival.on_equip(fn) equip_callbacks[#equip_callbacks + 1] = fn end
 function inv.get_equipment(slot) local e = equipment[slot] return e and e.name or nil end
@@ -124,36 +140,34 @@ end
 
 local function fits_equipment(slot, item)
     local d = equip_defs[item]
-    return d ~= nil and d.slot == slot
+    if d == nil then return false end
+    if d.slots then
+        for _, s in ipairs(d.slots) do if s == slot then return true end end
+        return false
+    end
+    return d.slot == slot
+end
+
+-- What an item is worn as: { slot, slots, armor } or nil (for tooltips and other mods)
+function survival.get_equipment_def(item)
+    local d = equip_defs[item]
+    return d and { slot = d.slot, slots = d.slots, armor = d.armor } or nil
 end
 
 -- ---------------------------------------------------------------------------
 -- Crafting
 -- ---------------------------------------------------------------------------
-local recipes = {}
-
--- recipe = rows of item names ("" or nil = empty), up to 2x2 here; or a list for shapeless
+-- Recipes live in the base API (lualib/recipes.lua): any mod can add them, with or without this mod. This screen only asks
+-- the base what the grid makes. survival.register_craft stays as the name this game's mods already use.
+-- Give every recipe an id ("mymod:name"): that is what lets other mods remove or change it (recipes.remove / recipes.override).
+-- Craft & Ruin's own recipes all have ids: see docs/guides/recipes.md.
+--   survival.register_craft({ output = "planks", count = 4, recipe = { { "log_oak" } } })
+--   survival.register_craft({ type = "shapeless", output = "x", recipe = { "a", "b" } })
+--   survival.register_craft({ output = "x", station = "workbench", recipe = ... })       -- ingredient names may be "#tag" or "group:name"
 function survival.register_craft(def)
     if not def or not def.output or not def.recipe then return end
-    local r = { output = def.output, count = def.count or 1, shapeless = def.type == "shapeless" }
-    if r.shapeless then
-        r.items = {}
-        for _, it in ipairs(def.recipe) do r.items[#r.items + 1] = it end
-        table.sort(r.items)
-        r.width, r.height = math.min(#r.items, 3), math.ceil(#r.items / 3)
-    else
-        r.rows = def.recipe
-        r.height, r.width = #r.rows, 0
-        for _, row in ipairs(r.rows) do r.width = math.max(r.width, #row) end
-    end
-    -- station = "workbench" | { "workbench", "forge" }: only there (nil: anywhere the recipe fits)
-    local st = def.station or def.stations
-    if type(st) == "string" then st = { st } end
-    if st then
-        r.stations = {}
-        for _, id in ipairs(st) do r.stations[id] = true end
-    end
-    recipes[#recipes + 1] = r
+    return recipes.register_craft{ output = def.output, count = def.count, recipe = def.recipe, type = def.type,
+                                   station = def.station or def.stations, replacements = def.replacements, id = def.id }
 end
 
 -- The grid trimmed to its filled part: rows of names, and the sorted list of names
@@ -197,23 +211,22 @@ local function shaped_match(rows, want, mirror)
     return true
 end
 
--- The first recipe that `rows` / `list` (a trimmed grid, see grid_shape) makes at `station`. A recipe that names stations is
--- only made at those; the grid itself decides what fits (the inventory's is 2x2, the workbench's 3x3).
+-- The first recipe that `rows` (a trimmed grid, see grid_shape) makes at `station`: { output = name, count, replacements, id }.
+-- The same table comes back for the same recipe, so "is it still the same recipe" can be tested with ~=.
+local adapted = {}
 local function match_recipe(rows, list, station)
-    for _, r in ipairs(recipes) do
-        if not r.stations or r.stations[station] then
-            if r.shapeless then
-                if #r.items == #list then
-                    local same = true
-                    for i = 1, #list do if list[i] ~= r.items[i] then same = false break end end
-                    if same then return r end
-                end
-            elseif shaped_match(rows, r.rows, false) or shaped_match(rows, r.rows, true) then
-                return r
-            end
-        end
+    local w, h, cells = 0, #rows, {}
+    for _, row in ipairs(rows) do w = math.max(w, #row) end
+    for y, row in ipairs(rows) do for x = 1, w do cells[(y - 1) * w + x] = row[x] or "" end end
+    local r = recipes.match({ w = w, h = h, cells = cells, station = station })
+    if not r then return nil end
+    local a = adapted[r.id]
+    if not a or a.output ~= r.output.item or a.count ~= r.output.count then
+        a = { output = r.output.item, count = r.output.count, id = r.id }
+        adapted[r.id] = a
     end
-    return nil
+    a.replacements = r.replacements
+    return a
 end
 
 local function current_recipe()
@@ -260,25 +273,36 @@ end
 function survival.list_recipes(station)
     local out = {}
     local gw = station and SCREENS[station] and SCREENS[station].grid_w
-    for _, r in ipairs(recipes) do
-        if not station or ((not r.stations or r.stations[station]) and (not gw or (r.width <= gw and r.height <= gw))) then
-            local stations
-            if r.stations then stations = {}; for id in pairs(r.stations) do stations[#stations + 1] = id end; table.sort(stations) end
-            out[#out + 1] = { output = r.output, count = r.count, shapeless = r.shapeless, rows = r.rows, items = r.items,
-                              width = r.width, height = r.height, stations = stations }
+    for _, r in ipairs(recipes.list()) do
+        if (r.type == "shaped" or r.type == "shapeless") and (not station or recipes.accepts_station(r, station)) and (not gw or not (r.w and (r.w > gw or r.h > gw))) then
+            local rows
+            if r.type == "shaped" then
+                rows = {}
+                for y = 1, r.h do
+                    local row = {}
+                    for x = 1, r.w do row[x] = r.cells[(y - 1) * r.w + x] end
+                    rows[y] = row
+                end
+            end
+            out[#out + 1] = { output = r.output.item, count = r.output.count, shapeless = r.type == "shapeless", rows = rows,
+                              items = r.ingredients, width = r.w, height = r.h, stations = r.stations, id = r.id }
         end
     end
     return out
 end
 
-local function use_up_grid()
+local function use_up_grid(r)
+    local back = {}
     for i = 1, 9 do
         local s = grid[i]
         if s then
+            local leaves = r and r.replacements and r.replacements[s.name]
+            if leaves then back[#back + 1] = leaves end
             s.count = s.count - 1
             if s.count <= 0 then grid[i] = nil end
         end
     end
+    return back
 end
 
 -- ---------------------------------------------------------------------------
@@ -319,6 +343,74 @@ function inv.load()
     ready = true
 end
 
+-- ---------------------------------------------------------------------------
+-- Keeping it on a server (lualib/playerdata.lua): everything the player carries as one piece of text. A joined game sends it to the
+-- server when it changes and loads it back on the next visit. (Singleplayer and the host's own game keep theirs in the world's storage.)
+-- ---------------------------------------------------------------------------
+function inv.export()
+    local pd = rawget(_G, "playerdata")
+    if not pd then return nil end
+    local t, parts = {}, {}
+    for i = 1, SIZE do parts[i] = pd.stack(slots[i]) end
+    t.storage = table.concat(parts, ";")
+    local eq = {}
+    for _, e in ipairs(EQUIPMENT_SLOTS) do if equipment[e[1]] then eq[#eq + 1] = pd.esc(e[1]) .. ":" .. pd.stack(equipment[e[1]]) end end
+    t.equipment = table.concat(eq, ";")
+    if hotbar and hotbar.get_slot_count then
+        local hb = {}
+        for i = 1, hotbar.get_slot_count() do
+            local name, count, meta = hotbar.get_slot(i)
+            hb[i] = (name and name ~= "" and (count or 0) > 0) and pd.stack({ name = name, count = count, meta = (meta and meta ~= "") and meta or nil }) or ""
+        end
+        t.hotbar = table.concat(hb, ";")
+        if hotbar.get_offhand then
+            local name, count, meta = hotbar.get_offhand()
+            if name and name ~= "" and (count or 0) > 0 then t.offhand = pd.stack({ name = name, count = count, meta = (meta and meta ~= "") and meta or nil }) end
+        end
+        if hotbar.get_active_slot then t.active = tostring(hotbar.get_active_slot()) end
+    end
+    return pd.encode(t)
+end
+
+function inv.import(text)
+    local pd = rawget(_G, "playerdata")
+    if not pd or not text or text == "" then return end
+    local t = pd.decode(text)
+    local list = {}
+    for part in ((t.storage or "") .. ";"):gmatch("([^;]*);") do list[#list + 1] = part end
+    for i = 1, SIZE do slots[i] = pd.unstack(list[i]) end
+    equipment = {}
+    for part in ((t.equipment or "") .. ";"):gmatch("([^;]*);") do
+        local slot, stack = part:match("^([^:]+):(.*)$")
+        local s = stack and pd.unstack(stack)
+        if slot and s then equipment[pd.unesc(slot)] = { name = s.name, count = 1 } end
+    end
+    update_armor()
+    if hotbar and hotbar.set_slot and t.hotbar then
+        local hl = {}
+        for part in (t.hotbar .. ";"):gmatch("([^;]*);") do hl[#hl + 1] = part end
+        for i = 1, hotbar.get_slot_count() do
+            local s = pd.unstack(hl[i])
+            if s then hotbar.set_slot(i, s.name, s.count, s.meta or "") else hotbar.set_slot(i, "", 0) end
+        end
+        if hotbar.set_offhand then
+            local o = pd.unstack(t.offhand)
+            if o then hotbar.set_offhand(o.name, o.count, o.meta or "") else hotbar.set_offhand("") end
+        end
+        if hotbar.set_active_slot and tonumber(t.active) then pcall(hotbar.set_active_slot, tonumber(t.active)) end
+    end
+    save()
+    for slot, e in pairs(equipment) do for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, e.name) end end   -- armour models and the like follow
+end
+
+do
+    local pd = rawget(_G, "playerdata")
+    if not pd then local ok, lib = pcall(require, "playerdata"); pd = ok and lib or nil end
+    if pd and pd.register then
+        pd.register("survival:inventory", { save = inv.export, load = inv.import, ready = function() return ready end })
+    end
+end
+
 function inv.size() return SIZE end
 function inv.get(i) local s = slots[i] if s then return s.name, s.count, s.meta end return "", 0 end
 function inv.set(i, name, count, meta)
@@ -326,7 +418,14 @@ function inv.set(i, name, count, meta)
     slots[i] = (name and name ~= "" and (count or 0) > 0) and { name = name, count = count, meta = (meta and meta ~= "") and meta or nil } or nil
     save()
 end
-function inv.clear() slots = {}; equipment = {}; grid = {}; held = nil; update_armor(); save() end
+local stack_sources = {}   -- { stacks = fn() -> list of { name, count, meta }, clear = fn() }
+-- survival.inventory.add_stack_source{ stacks = fn, clear = fn }: items you keep somewhere else (the backpack mod's contents).
+-- They are listed by all_stacks() (so they fall when you die) and emptied by clear().
+function inv.add_stack_source(src) if type(src) == "table" and type(src.stacks) == "function" then stack_sources[#stack_sources + 1] = src end end
+function inv.clear()
+    slots = {}; equipment = {}; grid = {}; held = nil; update_armor(); save()
+    for _, src in ipairs(stack_sources) do if src.clear then pcall(src.clear) end end
+end
 -- Everything in the inventory (storage, armour, the crafting grid, the cursor) as a list of
 -- { name, count } - e.g. to drop it all when you die
 function inv.all_stacks()
@@ -336,6 +435,10 @@ function inv.all_stacks()
     for _, s in pairs(equipment) do add(s) end
     for _, s in pairs(grid) do add(s) end
     add(held)
+    for _, src in ipairs(stack_sources) do                -- things kept elsewhere that belong to the player (a backpack's contents)
+        local ok, list = pcall(src.stacks)
+        if ok and type(list) == "table" then for _, s in ipairs(list) do add(s) end end
+    end
     return out
 end
 function inv.is_open() return open end
@@ -392,6 +495,16 @@ local function get_slot(id)
     if type(id) == "number" then return slots[id] end
     if id:sub(1, 2) == "e:" then return equipment[id:sub(3)] end
     if id:sub(1, 1) == "g" then return grid[tonumber(id:sub(2))] end
+    if id:sub(1, 1) == "c" then   -- a slot of the open container
+        local s = container and container.get(tonumber(id:sub(2)))
+        if s and (s.count or 0) > 0 then return { name = s.name, count = s.count, meta = s.meta } end
+        return nil
+    end
+    if id == "o" then                                  -- the offhand (engine: hotbar.get_offhand)
+        local oname, ocount, ometa = hotbar.get_offhand()
+        if oname == "" or ocount <= 0 then return nil end
+        return { name = oname, count = ocount, meta = (ometa and ometa ~= "") and ometa or nil }
+    end
     local name, count, meta = hotbar.get_slot(tonumber(id:sub(2)))
     if name == "" or count <= 0 then return nil end
     return { name = name, count = count, meta = (meta and meta ~= "") and meta or nil }
@@ -407,6 +520,8 @@ local function set_slot(id, s)
         save()
         for _, fn in ipairs(equip_callbacks) do pcall(fn, slot, s and s.name or nil) end
     elseif id:sub(1, 1) == "g" then grid[tonumber(id:sub(2))] = s
+    elseif id:sub(1, 1) == "c" then if container then container.set(tonumber(id:sub(2)), s) end
+    elseif id == "o" then hotbar.set_offhand(s and s.name or "", s and s.count or 0, s and s.meta or "")
     else hotbar.set_slot(tonumber(id:sub(2)), s and s.name or "", s and s.count or 0, s and s.meta or "") end
 end
 
@@ -428,11 +543,43 @@ end
 local function accepts(id, s)
     if not s then return true end
     if type(id) == "string" and id:sub(1, 2) == "e:" then return fits_equipment(id:sub(3), s.name) end
+    if type(id) == "string" and id:sub(1, 1) == "c" and container and container.accepts then
+        local ok, yes = pcall(container.accepts, s)
+        return not ok or yes ~= false
+    end
     return true
 end
 
 local function click_slot(id, button, shift)
     local s = get_slot(id)
+    if shift and button == "left" and container and s and id ~= "output" and container.accepts and (type(id) == "number" or id:sub(1, 1) == "h")
+       and not accepts("c1", s) then return end        -- the container refuses this item
+    if shift and button == "left" and container and s and id ~= "output" then
+        -- a container is open: your slots send the stack into it, its slots send it to you
+        if type(id) == "string" and id:sub(1, 1) == "c" then
+            local left = inv.add(s.name, s.count, s.meta)
+            set_slot(id, left > 0 and { name = s.name, count = left, meta = s.meta } or nil)
+        elseif type(id) == "number" or id:sub(1, 1) == "h" then
+            local max = stack_max(s.name)
+            for pass = 1, 2 do   -- matching stacks first, then empty slots
+                for i = 1, container.size do
+                    if s.count <= 0 then break end
+                    local c = get_slot("c" .. i)
+                    if pass == 1 and c and c.name == s.name and (c.meta or "") == (s.meta or "") and c.count < max then
+                        local n = math.min(s.count, max - c.count)
+                        c.count, s.count = c.count + n, s.count - n
+                        set_slot("c" .. i, c)
+                    elseif pass == 2 and not c then
+                        local n = math.min(s.count, max)
+                        set_slot("c" .. i, { name = s.name, count = n, meta = s.meta })
+                        s.count = s.count - n
+                    end
+                end
+            end
+            set_slot(id, s.count > 0 and s or nil)
+        end
+        return
+    end
     if shift and button == "left" then
         if not s then return end
         if type(id) == "number" then
@@ -503,6 +650,14 @@ local function click_slot(id, button, shift)
     end
 end
 
+-- event item_crafted (lualib/events.lua): somebody took a crafting result
+local function crafted(r, count)
+    if events and events.emit then
+        local who = engine.get_player_name and engine.get_player_name() or ""
+        events.emit("item_crafted", { player = who, item = r.output, count = count or r.count, recipe = r.id })
+    end
+end
+
 -- The output slot: take what the grid makes
 local function click_output(button, shift)
     local r = current_recipe()
@@ -512,14 +667,16 @@ local function click_output(button, shift)
         for _ = 1, 64 do
             if current_recipe() ~= r then break end
             local left = give(r.output, r.count)
-            use_up_grid()
+            for _, item in ipairs(use_up_grid(r)) do give(item, 1) end
+            crafted(r)
             if left > 0 then held = { name = r.output, count = left }; break end
         end
         return
     end
     if held and (held.name ~= r.output or held.count + r.count > stack_max(r.output)) then return end
     held = { name = r.output, count = (held and held.count or 0) + r.count }
-    use_up_grid()
+    for _, item in ipairs(use_up_grid(r)) do give(item, 1) end
+    crafted(r)
 end
 
 -- The bin: left click throws away what you hold, right click one of it
@@ -555,6 +712,11 @@ function inv.set_open(want)
         put_back()
         drag = nil
         screen = "inventory"
+        if container then
+            local c = container
+            container = nil
+            if c.on_close then pcall(c.on_close) end
+        end
     end
     return open
 end
@@ -581,14 +743,31 @@ local function creative_button(L)
 end
 
 -- The workbench screen (3x3 crafting). Called when a workbench block is right-clicked.
-function inv.open_workbench()
+function inv.open_workbench(which)
     if open then inv.set_open(false) end
-    screen = "workbench"
+    screen = SCREENS[which or "workbench"] and (which or "workbench") or "workbench"
     open = true
     if engine.set_inventory_open then engine.set_inventory_open(true) end
     return true
 end
 function inv.get_screen() return open and screen or nil end
+
+-- survival.inventory.open_container{ title = "Chest", size = 27 | 54, get = function(i) -> {name,count,meta}|nil end,
+--                                    set = function(i, stack|nil) end, on_close = function() end,
+--                                    accepts = function(stack) -> false to refuse an item (optional) }
+-- Opens the container screen: `size` slots (a multiple of 9) in rows above your storage and hotbar. The screen only calls
+-- get / set; where the items live is the caller's business (mods/chests keeps them in block data). All the usual mouse
+-- moves work, and shift-click sends a stack across.
+function inv.open_container(spec)
+    if open then inv.set_open(false) end
+    container = { title = spec.title or "Container", size = math.max(9, math.floor((spec.size or 27) / 9) * 9),
+                  get = spec.get, set = spec.set, on_close = spec.on_close, accepts = spec.accepts }
+    SCREENS.container.title = container.title
+    screen = "container"
+    open = true
+    if engine.set_inventory_open then engine.set_inventory_open(true) end
+    return true
+end
 
 -- ---------------------------------------------------------------------------
 -- Dragging a stack across slots
@@ -654,8 +833,14 @@ end
 -- ---------------------------------------------------------------------------
 -- The picture at a whole-number scale (crisp pixels), centred
 local function layout(W, H)
-    local s = math.max(1, math.floor(math.min(W * 0.9 / PIC_W, H * 0.85 / PIC_H)))
-    local L = { s = s, w = PIC_W * s, h = PIC_H * s, rects = {} }
+    local ph, sy, hy = PIC_H, STORAGE.y, HOTBAR.y
+    if screen == "container" and container then
+        sy = 18 + (container.size / 9) * STEP + 14
+        hy = sy + 3 * STEP + 4
+        ph = hy + SLOT + 8
+    end
+    local s = math.max(1, math.floor(math.min(W * 0.9 / PIC_W, H * 0.85 / ph)))
+    local L = { s = s, w = PIC_W * s, h = ph * s, rects = {} }
     L.x = math.floor((W - L.w) / 2)
     L.y = math.floor((H - L.h) / 2)
     local function add(id, px, py, size, kind)
@@ -664,18 +849,25 @@ local function layout(W, H)
     local sc = SCREENS[screen]
     if sc.equipment then
         for _, e in ipairs(EQUIPMENT_SLOTS) do add("e:" .. e[1], e[2], e[3], SLOT, "equipment") end
+        -- the offhand: the free corner above the right glove. The picture has no frame there, so it is drawn (see render_inventory)
+        if SHOW_OFFHAND_SLOT and hotbar.get_offhand then add("o", 45, 17, SLOT, "slot") end
+    end
+    if screen == "container" and container then
+        for i = 0, container.size - 1 do add("c" .. (i + 1), 9 + (i % 9) * STEP, 18 + math.floor(i / 9) * STEP) end
     end
     for r = 0, sc.grid_w - 1 do
         for c = 0, sc.grid_w - 1 do add("g" .. (r * sc.grid_w + c + 1), sc.grid_x + c * STEP, sc.grid_y + r * STEP) end
     end
-    add("output", sc.output.x, sc.output.y, sc.output.size, "output")
+    if sc.output then add("output", sc.output.x, sc.output.y, sc.output.size, "output") end
     if sc.bin then add("bin", BIN.x, BIN.y, SLOT, "bin") end
     for r = 0, 2 do
-        for c = 0, 8 do add(r * 9 + c + 1, STORAGE.x + c * STEP, STORAGE.y + r * STEP) end
+        for c = 0, 8 do add(r * 9 + c + 1, STORAGE.x + c * STEP, sy + r * STEP) end
     end
-    for c = 0, math.min(9, hotbar.get_slot_count()) - 1 do add("h" .. (c + 1), HOTBAR.x + c * STEP, HOTBAR.y) end
+    for c = 0, math.min(9, hotbar.get_slot_count()) - 1 do add("h" .. (c + 1), HOTBAR.x + c * STEP, hy) end
     return L
 end
+
+function inv.get_rect(W, H) local L = layout(W, H); return L.x, L.y, L.w, L.h end
 
 local function draw_stack(s, x, y, size)
     if not s then return end
@@ -692,7 +884,7 @@ end
 local function draw_plain_panel(L)
     -- No picture: a plain panel with the same slots
     ui.draw_rect(L.x, L.y, L.w, L.h, 0.45, 0.44, 0.44, 0.97)
-    ui.draw_text("Inventory", L.x + 70 * L.s, L.y + 3 * L.s, L.s * 0.45, 0.1, 0.1, 0.1)
+    if screen ~= "container" then ui.draw_text("Inventory", L.x + 70 * L.s, L.y + 3 * L.s, L.s * 0.45, 0.1, 0.1, 0.1) end
     for _, r in ipairs(L.rects) do
         ui.draw_rect(r.x - L.s, r.y - L.s, r.size + 2 * L.s, r.size + 2 * L.s, 0.6, 0.58, 0.58, 1)
         ui.draw_rect(r.x, r.y, r.size, r.size, SLOT_FILL[1], SLOT_FILL[2], SLOT_FILL[3], 1)
@@ -712,6 +904,10 @@ function render_inventory(W, H)
     if sc.title then ui.draw_text(sc.title, L.x + 8 * L.s, L.y + 5 * L.s, L.s * 0.3, 0.25, 0.25, 0.25) end
 
     local mx, my, left_down, right_down = ui.get_mouse()
+    if survival.effects_ui then   -- status effects: a panel beside the window, like Minecraft
+        local ok, err = pcall(survival.effects_ui.draw_panel, L.x, L.y, L.w, L.h, L.s, mx, my, W, H)
+        if not ok and not survival.effects_ui._warned then survival.effects_ui._warned = true; print("[Survival] effects panel: " .. tostring(err)) end
+    end
     do  -- creative mode: a button back to the creative inventory
         local bx, by, bw, bh = creative_button(L)
         if bx then
@@ -748,6 +944,18 @@ function render_inventory(W, H)
     for _, r in ipairs(L.rects) do
         local over = mx >= r.x and mx < r.x + r.size and my >= r.y and my < r.y + r.size
         if over then hover = r end
+        if r.id == "o" then   -- the offhand slot's frame (the picture has none): dark edge, light edge, the slot fill
+            local e = L.s
+            ui.draw_rect(r.x - e, r.y - e, r.size + 2 * e, r.size + 2 * e, 0.22, 0.22, 0.24, 1)
+            ui.draw_rect(r.x, r.y, r.size + e, r.size + e, 0.78, 0.78, 0.80, 1)
+            ui.draw_rect(r.x, r.y, r.size, r.size, SLOT_FILL[1], SLOT_FILL[2], SLOT_FILL[3], 1)
+            if not get_slot("o") then   -- empty: a faint shield, the thing that goes here
+                local u = r.size / 16
+                ui.draw_rect(r.x + 4 * u, r.y + 3 * u, 8 * u, 6 * u, 0.30, 0.30, 0.33, 1)
+                ui.draw_rect(r.x + 5 * u, r.y + 9 * u, 6 * u, 2 * u, 0.30, 0.30, 0.33, 1)
+                ui.draw_rect(r.x + 6.5 * u, r.y + 11 * u, 3 * u, 2 * u, 0.30, 0.30, 0.33, 1)
+            end
+        end
         local s
         if r.kind == "output" then
             s = result and { name = result.output, count = result.count } or nil
@@ -767,22 +975,19 @@ function render_inventory(W, H)
         elseif over then ui.draw_rect(r.x, r.y, r.size, r.size, 1, 1, 1, 0.25) end   -- highlight
     end
 
-    -- Name of what's under the pointer (or what the slot is for)
+    -- What is under the pointer: a Minecraft-style tooltip (survival/tooltip.lua): name, enchantments, what it does
     if hover and not held then
-        local label
-        if hover.kind == "output" then label = result and result.output
-        elseif hover.kind == "bin" then label = nil
-        else
+        local stack
+        if hover.kind == "output" then stack = result and { name = result.output, count = result.count }
+        elseif hover.kind ~= "bin" then
             local s = get_slot(hover.id)
-            label = s and s.name or (hover.kind == "equipment" and hover.id:sub(3))
+            stack = s and { name = s.name, count = s.count, slot = hover.id }
         end
-        if label then
-            label = label:gsub("_", " ")
-            local scale = L.s * 0.3
-            local w = ui.text_width(label, scale) + 12
-            ui.draw_rect(mx + 14, my - 8, w, ui.text_height(scale) + 12, 0.1, 0.05, 0.15, 0.92)
-            ui.draw_text(label, mx + 20, my - 2, scale, 1, 1, 1)
-        end
+        local lines
+        if stack then lines = survival.get_tooltip(stack)
+        elseif hover.kind == "equipment" then lines = { { text = survival.slot_label(hover.id:sub(3)), color = { 1, 1, 1 } } }
+        elseif hover.id == "o" then lines = { { text = "Offhand", color = { 1, 1, 1 } }, { text = "Press F to swap with your hand", color = { 0.6, 0.6, 0.6 } } } end
+        if lines then survival.draw_tooltip(lines, mx, my, W, H, L.s) end
     end
     if held then
         local left = held.count
@@ -839,7 +1044,7 @@ function toggle_main_inventory()
     -- E or Esc with a screen of ours open (the inventory or a workbench, in any mode): close it
     if open then return inv.set_open(false) end
     if survival.is_dead() then return false end
-    if survival.get_mode() ~= "survival" then
+    if not survival.uses_survival_rules() then   -- v43
         if previous_toggle then return previous_toggle() end
         return false
     end
@@ -851,21 +1056,29 @@ end
 -- hand places it against the workbench instead, like Minecraft)
 -- ---------------------------------------------------------------------------
 local workbenches = {}
-function survival.register_workbench(block) workbenches[block] = true end
+-- survival.register_workbench("my_table")            opens the 3x3 crafting screen
+-- survival.register_workbench("anvil", "anvil")       opens a station screen of its own (SCREENS: "workbench", "anvil"); recipes
+--                                                       registered with station = "anvil" are craftable only there
+function survival.register_workbench(block, screen_id) workbenches[block] = screen_id or true end
 survival.register_workbench("workbench")
 
-local previous_right_click = on_right_click_block
-function on_right_click_block(x, y, z, block, held, sneaking, repeat_click, ...)
+events.on("right_click_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local block = e.block
+    local held = e.item
+    local sneaking = e.sneaking
+    local repeat_click = e.repeating
     if workbenches[block] and not survival.is_dead() then
         local holding_something = held and held ~= "" and held ~= "air"
         if not (sneaking and holding_something) then
-            if not repeat_click then inv.open_workbench() end
+            if not repeat_click then inv.open_workbench(workbenches[block] ~= true and workbenches[block] or nil) end
             return true
         end
     end
-    if previous_right_click then return previous_right_click(x, y, z, block, held, sneaking, repeat_click, ...) end
     return false
-end
+end)
 
 -- Pick block (middle mouse) in survival, like Minecraft: select the block if it's in the
 -- hotbar; otherwise move it from storage into the hotbar (the selected slot if empty, else the
@@ -899,52 +1112,57 @@ function inv.pick(name)
     return true
 end
 
-local previous_pick = on_pick_block
-function on_pick_block(x, y, z, item, meta, ...)
-    if survival.get_mode() == "survival" then
+events.on("pick_block", function(e)
+    local x = e.x
+    local y = e.y
+    local z = e.z
+    local item = e.item
+    local meta = e.meta
+    if survival.uses_survival_rules() then   -- v43
         if not survival.is_dead() and not open then inv.pick(item) end
         return true                -- survival never conjures blocks, found or not
     end
-    if previous_pick then return previous_pick(x, y, z, item, meta, ...) end
     return false
-end
+end)
 
 -- Dug items that don't fit in the hotbar
-local previous_full = on_hotbar_full
-function on_hotbar_full(name, count)
+events.on("hotbar_full", function(e)
+    local name = e.item
+    local count = e.count
     -- a dropped tool comes as "name|data"
     local bar = name:find("|", 1, true)
     local item, data = name, nil
     if bar then item, data = name:sub(1, bar - 1), name:sub(bar + 1) end
-    if survival.get_mode() == "survival" then
+    if survival.uses_survival_rules() then   -- v43
         local left = inv.add(item, count, data)
         if left < count then return true end
     end
-    if previous_full then return previous_full(name, count) end
     return false
-end
+end)
 
 -- ---------------------------------------------------------------------------
 -- Starting recipes, only for items this game has (games add their own with register_craft)
 -- ---------------------------------------------------------------------------
 local function has(name) return engine.get_block_id and engine.get_block_id(name) ~= 0 end
-local woods = { "oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "cherry" }
+local woods = { "oak", "birch", "spruce", "jungle", "acacia", "dark_oak", "cherry", "mangrove", "balsa" }
 local planks_any = nil
 for _, wood in ipairs(woods) do
     -- 1 log -> 4 planks of the same wood ("log_oak" or "oak_log" -> "planks_oak" or "oak_planks")
     local log = has("log_" .. wood) and ("log_" .. wood) or (has(wood .. "_log") and (wood .. "_log"))
     local planks = has("planks_" .. wood) and ("planks_" .. wood) or (has(wood .. "_planks") and (wood .. "_planks"))
     if log and planks then
-        survival.register_craft({ output = planks, count = 4, recipe = { { log } } })
+        survival.register_craft({ id = "survival:" .. planks, output = planks, count = 4, recipe = { { log } } })
     end
     planks_any = planks_any or planks
     -- 4 planks in a square -> a workbench (fits the inventory's 2x2 grid, like Minecraft)
     if planks and has("workbench") then
-        survival.register_craft({ output = "workbench", count = 1, recipe = { { planks, planks }, { planks, planks } } })
+        survival.register_craft({ id = "survival:workbench_from_" .. planks, output = "workbench", count = 1,
+            recipe = { { planks, planks }, { planks, planks } } })
     end
     -- 2 planks stacked -> 4 sticks
     if planks and has("stick") then
-        survival.register_craft({ output = "stick", count = 4, recipe = { { planks }, { planks } } })
+        survival.register_craft({ id = "survival:sticks_from_" .. planks, output = "stick", count = 4,
+            recipe = { { planks }, { planks } } })
     end
 end
 
@@ -953,23 +1171,23 @@ end
 for _, wood in ipairs(woods) do
     local planks = has("planks_" .. wood) and ("planks_" .. wood) or (has(wood .. "_planks") and (wood .. "_planks"))
     if planks and has("slab_" .. wood) then
-        survival.register_craft({ output = "slab_" .. wood, count = 6, recipe = { { planks, planks, planks } } })
+        survival.register_craft({ id = "survival:slab_" .. wood, output = "slab_" .. wood, count = 6, recipe = { { planks, planks, planks } } })
     end
     if planks and has("stairs_" .. wood) then
-        survival.register_craft({ output = "stairs_" .. wood, count = 4,
+        survival.register_craft({ id = "survival:stairs_" .. wood, output = "stairs_" .. wood, count = 4,
             recipe = { { planks, "", "" }, { planks, planks, "" }, { planks, planks, planks } } })
     end
     if planks and has("sign_" .. wood) and has("stick") then
-        survival.register_craft({ output = "sign_" .. wood, count = 3,
+        survival.register_craft({ id = "survival:sign_" .. wood, output = "sign_" .. wood, count = 3,
             recipe = { { planks, planks, planks }, { planks, planks, planks }, { "", "stick", "" } } })
     end
 end
 for _, stone in ipairs({ "stone", "andesite" }) do
     if has(stone) and has("slab_" .. stone) then
-        survival.register_craft({ output = "slab_" .. stone, count = 6, recipe = { { stone, stone, stone } } })
+        survival.register_craft({ id = "survival:slab_" .. stone, output = "slab_" .. stone, count = 6, recipe = { { stone, stone, stone } } })
     end
     if has(stone) and has("stairs_" .. stone) then
-        survival.register_craft({ output = "stairs_" .. stone, count = 4,
+        survival.register_craft({ id = "survival:stairs_" .. stone, output = "stairs_" .. stone, count = 4,
             recipe = { { stone, "", "" }, { stone, stone, "" }, { stone, stone, stone } } })
     end
 end

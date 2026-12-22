@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Load the .b3d cow model
 g_CowModel = engine.load_model("mods/mobs/models/mobs_mc_cow.b3d")
 

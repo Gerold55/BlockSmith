@@ -1,11 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "PauseMenu.h"
 #include <iostream>
 
 PauseMenu::PauseMenu() {}
 
 PauseMenu::~PauseMenu() {
-    if (vao != 0) glDeleteVertexArrays(1, &vao);
-    if (vbo != 0) glDeleteBuffers(1, &vbo);
+    if (glfwGetCurrentContext() == nullptr) m_quads.abandon();   // (the window and its GL context are gone: nothing to free)
 }
 
 void PauseMenu::updateAndBuildBuffers(sol::state& lua, double mouseX, double mouseY, int screenWidth, int screenHeight) {
@@ -81,20 +82,8 @@ void PauseMenu::updateAndBuildBuffers(sol::state& lua, double mouseX, double mou
         }
     }
 
-    if (vao == 0) glGenVertexArrays(1, &vao);
-    if (vbo == 0) glGenBuffers(1, &vbo);
-
-    glBindVertexArray(vao);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_DYNAMIC_DRAW);
-
-    GLsizei stride = 6 * sizeof(float);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, (void*)0);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, stride, (void*)(2 * sizeof(float)));
-
-    glBindVertexArray(0);
+    m_quads.setLayout(6, { { 0, 2, 0 }, { 1, 4, 2 } });
+    m_quads.setData(vertices.data(), vertices.size(), true);
 }
 
 void PauseMenu::handleMouseClick(sol::state& lua, double mouseX, double mouseY, int screenWidth, int screenHeight) {
@@ -118,22 +107,20 @@ void PauseMenu::handleMouseClick(sol::state& lua, double mouseX, double mouseY, 
 }
 
 void PauseMenu::render(GLuint uiShader, GLuint fontShader, FontRenderer& fontRenderer, int screenWidth, int screenHeight) {
-    if (vao == 0) return;
+    if (m_quads.vertexCount() <= 0) return;
 
     float aspect = (screenHeight > 0) ? static_cast<float>(screenWidth) / static_cast<float>(screenHeight) : 1.0f;
 
     // 1. Draw Quads and Dark Backdrop
-    glDisable(GL_DEPTH_TEST);
-    glUseProgram(uiShader);
-    glBindVertexArray(vao);
+    rhi::setDepthTest(false);
+    rhi::ProgramView(uiShader).use();
 
     GLsizei totalVertices = 6;
     for (const auto& el : activeElements) {
         if (el.type == "button") totalVertices += 12;
     }
 
-    glDrawArrays(GL_TRIANGLES, 0, totalVertices);
-    glBindVertexArray(0);
+    m_quads.drawTriangles(0, totalVertices);
 
     // 2. Render Text Glyphs for Labels and Buttons
     for (const auto& el : activeElements) {
@@ -156,5 +143,5 @@ void PauseMenu::render(GLuint uiShader, GLuint fontShader, FontRenderer& fontRen
         }
     }
 
-    glEnable(GL_DEPTH_TEST);
+    rhi::setDepthTest(true);
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Doors (blocks registered with pattern = "door"): a thin panel along one side of the block.
 // Where it sits comes from the block's metadata, which the doors mod (Lua) sets:

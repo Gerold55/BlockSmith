@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- trees.lua - the tree and sapling API
 -- ---------------------------------------------------------------------------
 -- A tree is DATA: a table, or a .json file in your mod, that says what the trunk and the leaves
@@ -44,7 +46,7 @@
 
 trees = trees or {}
 -- the engine's file reader for a mod's own data files lives in the structure table; also as engine.read_mod_file
-if not engine.read_mod_file and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
+if rawget(engine, "read_mod_file") == nil and structure and structure.read_mod_file then engine.read_mod_file = structure.read_mod_file end
 
 local ok_json, json = pcall(require, "json")
 if not ok_json then json = nil end
@@ -490,11 +492,21 @@ local function soft_id(id)
     return soft_ids[id] == true
 end
 
+local warned_missing = {}
 function trees.place_in_chunk(chunk, cx, cz, name, x, y, z, seed)
     local x0, z0 = cx * 16, cz * 16
     -- a quick look: can the tree reach this chunk at all (its widest is about 12 blocks)?
     if x < x0 - 12 or x > x0 + 27 or z < z0 - 12 or z > z0 + 27 then return 0 end
     local n = 0
+    if not defs[name] then
+        -- not an error that should repeat for every tree: say it once
+        if not warned_missing[name] then
+            warned_missing[name] = true
+            print("[Trees] no tree called " .. tostring(name) .. " on the world generator (" .. #order .. " known)"
+                .. (#order == 0 and ": the generator threads could not read the tree files - rebuild the game" or ""))
+        end
+        return 0
+    end
     soft_id(0)
     for _, b in ipairs(trees.build(name, x, y, z, seed)) do
         local lx, lz = b.x - x0, b.z - z0

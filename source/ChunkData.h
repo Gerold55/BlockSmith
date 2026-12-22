@@ -1,8 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // A chunk's blocks and metadata - no graphics. Used by the world, saving, world generation
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.
 
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -32,6 +36,14 @@ struct BlockDataSlot {
     std::string meta;                 // the stack's own metadata (tool wear...)
     bool empty() const { return item.empty() || count <= 0; }
 };
+// Block skins ("camouflage"): a block whose text starts with "@skin=<block name>" on the first front line is drawn as that
+// block (a plain full block) while it stays what it is, so a lamp or sensor can look like the wall around it.
+inline std::string skinName(const BlockText* t) {
+    static const std::string kTag = "@skin=";
+    if (!t || t->front.lines.empty() || t->front.lines[0].compare(0, kTag.size(), kTag) != 0) return std::string();
+    return t->front.lines[0].substr(kTag.size());
+}
+
 struct BlockData {
     std::map<std::string, std::string> values;
     std::map<std::string, std::vector<BlockDataSlot>> lists;
@@ -40,9 +52,42 @@ struct BlockData {
     bool empty() const { return values.empty() && lists.empty(); }
 };
 
+// Infinite height (v65): the chunk's own 256 cells (y 0..255) are "band 0" and stay exactly as they were. Any other y lives in a band of 256 cells
+// (band 1 = y 256..511, band -1 = y -256..-1, ...) that is only allocated when something non-air is put there. Reading where no band exists gives air.
+struct ChunkBand {
+    BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    ChunkBand() { std::memset(blocks, 0, sizeof(blocks)); std::memset(metadata, 0, sizeof(metadata)); }
+};
+// The bands other than band 0, by band index. Copies are deep (a chunk can be copied for a worker thread).
+struct ChunkBandMap {
+    std::map<int, std::unique_ptr<ChunkBand>> m;
+    ChunkBandMap() = default;
+    ChunkBandMap(const ChunkBandMap& o) { for (const auto& [k, v] : o.m) m[k] = std::make_unique<ChunkBand>(*v); }
+    ChunkBandMap& operator=(const ChunkBandMap& o) { if (this != &o) { m.clear(); for (const auto& [k, v] : o.m) m[k] = std::make_unique<ChunkBand>(*v); } return *this; }
+    ChunkBandMap(ChunkBandMap&&) = default;
+    ChunkBandMap& operator=(ChunkBandMap&&) = default;
+};
+
 class ChunkData {
 public:
     ChunkData();
+
+    // Which band a world y is in (floor division), and its y inside that band (0..255)
+    static int bandOf(int y) { return y >= 0 ? y / CHUNK_HEIGHT : -((-(y + 1)) / CHUNK_HEIGHT) - 1; }
+    static int bandY(int y) { return y - bandOf(y) * CHUNK_HEIGHT; }
+    // The bands other than 0 that hold something (for saving and sending); nullptr data never appears
+    const std::map<int, std::unique_ptr<ChunkBand>>& extraBands() const { return bands.m; }
+    bool hasExtraBands() const { return !bands.m.empty(); }
+    // Direct band access for the loader: creates the band
+    void clearExtraBands() { bands.m.clear(); }   // (band views for the mesher: api/BandView.h)
+    void exportOwnBand(BlockId (&b)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH], uint8_t (&m)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH]) const {
+        std::memcpy(b, blocks, sizeof(b)); std::memcpy(m, metadata, sizeof(m));
+    }
+    void importOwnBand(const BlockId (&b)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH], const uint8_t (&m)[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH]) {
+        std::memcpy(blocks, b, sizeof(blocks)); std::memcpy(metadata, m, sizeof(metadata));
+    }
+    ChunkBand& bandForWrite(int band) { auto& p = bands.m[band]; if (!p) p = std::make_unique<ChunkBand>(); return *p; }
 
     // Terrain versions (World.h): the world generator's terrain_version this chunk was made with,
     // and whether anything but nature changed it since (a player, a bucket, a mod's structure...).
@@ -53,18 +98,22 @@ public:
     bool built = false;
 
     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
-    void setBlock(int x, int y, int z, uint8_t blockId);
-    void setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta);
+    void setBlock(int x, int y, int z, BlockId blockId);
+
+    void setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta);
+
     void setMetadata(int x, int y, int z, uint8_t meta);
 
     // getBlock / getMetadata also look into neighbouring chunks when x or z is just outside
     // this chunk (returns 0 if that neighbour isn't loaded). getLocal* never does.
-    uint8_t getBlock(int x, int y, int z) const;
+    BlockId getBlock(int x, int y, int z) const;
+
     // Whether (x, z) - possibly in a neighbouring chunk - is loaded, i.e. getBlock there
     // means something (an unloaded chunk reads as air)
     bool hasColumn(int x, int z) const { return resolve(x, z) != nullptr; }
     uint8_t getMetadata(int x, int y, int z) const;
-    uint8_t getLocalBlock(int x, int y, int z) const;
+    BlockId getLocalBlock(int x, int y, int z) const;
+
     uint8_t getLocalMetadata(int x, int y, int z) const;
 
     // Biome colours per column (0xRRGGBB), for blocks with biome_tint (Minecraft's grass and
@@ -92,26 +141,45 @@ public:
     uint16_t getLight(int x, int y, int z) const;
 
     // ---- Block text (BlockText above), by local position ----
-    static uint32_t textKey(int x, int y, int z) { return (static_cast<uint32_t>(y) << 8) | (static_cast<uint32_t>(z) << 4) | static_cast<uint32_t>(x); }
-    static void textPos(uint32_t key, int& x, int& y, int& z) { x = key & 15; z = (key >> 4) & 15; y = static_cast<int>(key >> 8); }
+    // Keys: y 0..255 as always; any other height sets bit 31 and carries the band (15 bits) above the local y.
+    static uint32_t textKey(int x, int y, int z) {
+        const uint32_t xz = (static_cast<uint32_t>(z) << 4) | static_cast<uint32_t>(x);
+        if (y >= 0 && y < CHUNK_HEIGHT) return (static_cast<uint32_t>(y) << 8) | xz;
+        return 0x80000000u | ((static_cast<uint32_t>(bandOf(y)) & 0x7FFFu) << 16) | (static_cast<uint32_t>(bandY(y)) << 8) | xz;
+    }
+    static int textBand(uint32_t key) {   // 0 for the normal height
+        if (!(key & 0x80000000u)) return 0;
+        int b = static_cast<int>((key >> 16) & 0x7FFFu);
+        return (b & 0x4000) ? b - 0x8000 : b;
+    }
+    // y is the full world height (band * 256 + local)
+    static void textPos(uint32_t key, int& x, int& y, int& z) {
+        x = key & 15; z = (key >> 4) & 15;
+        y = static_cast<int>((key >> 8) & 0xFFu) + textBand(key) * CHUNK_HEIGHT;
+    }
     const BlockText* getText(int x, int y, int z) const {
-        if (!inside(x, y, z) || texts.empty()) return nullptr;
+        if (!insideXZ(x, z) || texts.empty()) return nullptr;
         const auto it = texts.find(textKey(x, y, z));
         return it == texts.end() ? nullptr : &it->second;
     }
-    void setText(int x, int y, int z, const BlockText& t) { if (inside(x, y, z)) texts[textKey(x, y, z)] = t; }
-    void clearText(int x, int y, int z) { if (inside(x, y, z) && !texts.empty()) texts.erase(textKey(x, y, z)); }
+    void setText(int x, int y, int z, const BlockText& t) { if (insideXZ(x, z)) texts[textKey(x, y, z)] = t; }
+    void clearText(int x, int y, int z) { if (insideXZ(x, z) && !texts.empty()) texts.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockText>& allTexts() const { return texts; }
 
     // ---- Block data (BlockData above), by local position; goes when the block there changes ----
     const BlockData* getData(int x, int y, int z) const {
-        if (!inside(x, y, z) || datas.empty()) return nullptr;
+        if (!insideXZ(x, z) || datas.empty()) return nullptr;
         const auto it = datas.find(textKey(x, y, z));
         return it == datas.end() ? nullptr : &it->second;
     }
-    void setData(int x, int y, int z, const BlockData& d) { if (inside(x, y, z)) datas[textKey(x, y, z)] = d; }
-    void clearData(int x, int y, int z) { if (inside(x, y, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
+    void setData(int x, int y, int z, const BlockData& d) { if (insideXZ(x, z)) datas[textKey(x, y, z)] = d; }
+    void clearData(int x, int y, int z) { if (insideXZ(x, z) && !datas.empty()) datas.erase(textKey(x, y, z)); }
     const std::map<uint32_t, BlockData>& allData() const { return datas; }
+
+    // Scheduled block ticks that wait in this chunk (BlockUpdates.h). Only filled while the chunk is being written (World::saveChunkToDisk
+    // asks BlockUpdates) and just after it was read (BlockUpdates takes them); the live ticks are kept by BlockUpdates itself.
+    struct PendingTick { int x = 0, y = 0, z = 0; uint32_t remaining = 0; int priority = 0; std::string block; };
+    mutable std::vector<PendingTick> pendingTicks;
 
     // Neighbour slots: 0 = +X, 1 = -X, 4 = +Z, 5 = -Z (2/3 unused). Managed by World.
     ChunkData* neighbors[6];
@@ -119,13 +187,16 @@ public:
     int chunkX = 0, chunkZ = 0;
 
 private:
+    ChunkBandMap bands;
+    static bool insideXZ(int x, int z) { return x >= 0 && x < CHUNK_WIDTH && z >= 0 && z < CHUNK_WIDTH; }
     static bool inside(int x, int y, int z) {
         return x >= 0 && x < CHUNK_WIDTH && y >= 0 && y < CHUNK_HEIGHT && z >= 0 && z < CHUNK_WIDTH;
     }
     // Resolves an out-of-range x/z to (chunk, local x, local z). Returns nullptr if not loaded.
     const ChunkData* resolve(int& x, int& z) const;
 
-    uint8_t blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+
     uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
     uint32_t tint[kTintChannels][CHUNK_WIDTH][CHUNK_WIDTH] = {};
     bool tintSet[kTintChannels] = {};

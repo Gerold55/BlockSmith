@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // WebLink.cpp: see WebLink.h. Kept apart from the rest of the game because opening a browser
 // needs <windows.h> on Windows, whose macros (near, far, min, max...) clash with game code.
 #include "WebLink.h"

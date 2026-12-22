@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #ifndef RAYCAST_H
 #define RAYCAST_H
 
@@ -9,6 +11,7 @@
 #include "SignShape.h"
 #include "MirrorShape.h"
 #include "BlockShape.h"
+#include "ModelBlockBox.h"
 #include <algorithm>
 
 // Does the ray hit this box (world coordinates)? Slab test.
@@ -80,7 +83,8 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
     glm::ivec3 normal(0);
 
     while (distance <= maxDistance) {
-        uint8_t blockId = world.getBlockAt({x, y, z});
+        BlockId blockId = world.getBlockAt({x, y, z});
+
         if (blockId != 0) {
             const auto& prop = BlockRegistry::getInstance().getBlock(blockId);
             
@@ -89,10 +93,28 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
             bool hitShape = true;
             glm::ivec3 shapeNormal = normal;
             float shapeT = distance;
-            if (prop.isSelectable && shape::isPartial(prop)) {
+            if (prop.isSelectable && prop.pattern == "chisel") {
+                // chiseled blocks: you can aim through the holes; the face is the one of the bit that was hit
+                shape::Box bs[shape::kMaxBoxes];
+                const int nb = chisel::cellBoxes(world.getBlockTextAt({x, y, z}), bs, shape::kMaxBoxes);
+                const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+                hitShape = false;
+                float best = 1e30f;
+                for (int i = 0; i < nb; ++i) {
+                    float t; glm::ivec3 n;
+                    if (rayEntersBox(rayOrigin, rayDir, cell + bs[i].mn, cell + bs[i].mx, t, n) && t < best && t <= maxDistance) {
+                        best = t; shapeNormal = n; hitShape = true;
+                    }
+                }
+                if (hitShape) {
+                    shapeT = best;
+                    if (shapeNormal == glm::ivec3(0)) shapeNormal = normal;
+                }
+            } else if (prop.isSelectable && shape::isPartial(prop)) {
                 // Slabs and stairs: the nearest of their boxes, and the face of it the ray met
                 shape::Box bs[shape::kMaxBoxes];
-                auto get = [&](int dx, int dy, int dz, uint8_t& id, uint8_t& m) {
+                auto get = [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+
                     id = world.getBlockAt({x + dx, y + dy, z + dz});
                     m = world.getMetadataAt({x + dx, y + dy, z + dz});
                     return true;
@@ -111,6 +133,15 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
                     shapeT = best;
                     if (shapeNormal == glm::ivec3(0)) shapeNormal = normal;   // (started inside it)
                 }
+            } else if (prop.isSelectable && prop.hasSelectionBox && prop.pattern != "door" && prop.pattern != "mirror" &&
+                       prop.pattern != "sign" && prop.pattern != "wall_sign") {
+                // selection_box (SelectionBox.h): only that part of the cell can be aimed at
+                const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+                float t; glm::ivec3 n;
+                glm::vec3 bmn = prop.selMin, bmx = prop.selMax;
+                if (!prop.modelPath.empty()) modelblock::box(prop, world.getMetadataAt({x, y, z}), bmn, bmx);
+                hitShape = rayEntersBox(rayOrigin, rayDir, cell + bmn, cell + bmx, t, n) && t <= maxDistance;
+                if (hitShape) { shapeT = t; shapeNormal = n == glm::ivec3(0) ? normal : n; }
             } else if (prop.isSelectable && prop.pattern == "door") {
                 glm::vec3 mn, mx;
                 door::box(world.getMetadataAt({x, y, z}), mn, mx);

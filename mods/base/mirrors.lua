@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- mirrors.lua: mirrors any game can have - hung on a wall (or stood on the floor), showing the
 -- room reflected, the player too. Part of the base mod. The engine does the reflecting (blocks
 -- registered with `mirror`); this file adds ready-made frames, the item and placing.

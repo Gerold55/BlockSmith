@@ -1,0 +1,104 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.ranged_arrow",
+    "texture_width": 32,
+    "texture_height": 24,
+    "visible_bounds_width": 4,
+    "visible_bounds_height": 3,
+    "visible_bounds_offset": [
+     0,
+     1,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "name": "body",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        -0.5,
+        -0.5,
+        -6
+       ],
+       "size": [
+        1,
+        1,
+        12
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -1,
+        -1,
+        -8
+       ],
+       "size": [
+        2,
+        2,
+        2
+       ],
+       "uv": [
+        0,
+        13
+       ]
+      },
+      {
+       "origin": [
+        -1.5,
+        -0.2,
+        4
+       ],
+       "size": [
+        3,
+        0.4,
+        3
+       ],
+       "uv": [
+        8,
+        13
+       ]
+      },
+      {
+       "origin": [
+        -0.2,
+        -1.5,
+        4
+       ],
+       "size": [
+        0.4,
+        3,
+        3
+       ],
+       "uv": [
+        20,
+        13
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

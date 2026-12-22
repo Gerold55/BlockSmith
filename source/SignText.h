@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Text on signs (and any block with text whose pattern is "sign" / "wall_sign"), drawn in the
 // world with the game's font: each side's lines centred on that face of the board (SignShape.h),
@@ -11,7 +13,7 @@
 #include "SignShape.h"
 #include "World.h"
 #include "Block.h"
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -22,12 +24,13 @@
 class SignTextRenderer {
 public:
     static constexpr int kSlots = 4;          // a board holds 4 lines comfortably (more get smaller)
+    ~SignTextRenderer() { m_program.abandon(); m_buffer.abandon(); }   // (a static: it dies after the GL context)
     static constexpr float kDrawDistance = 48.0f;
 
     void draw(const World& world, const FontRenderer& font, const glm::mat4& viewProj, const glm::vec3& eye,
               float daylight) {
         if (!font.ready()) return;
-        if (!m_program && !init()) return;
+        if (!m_program.valid() && !init()) return;
         m_verts.clear();
         auto& reg = BlockRegistry::getInstance();
         const int r = static_cast<int>(std::ceil(kDrawDistance / CHUNK_WIDTH));
@@ -39,7 +42,8 @@ public:
                 for (const auto& [key, text] : c->allTexts()) {
                     int lx, ly, lz;
                     ChunkData::textPos(key, lx, ly, lz);
-                    const uint8_t id = c->getLocalBlock(lx, ly, lz);
+                    const BlockId id = c->getLocalBlock(lx, ly, lz);
+
                     const BlockProperty& p = reg.getBlock(id);
                     if (p.pattern != "sign" && p.pattern != "wall_sign") continue;
                     const glm::vec3 cell(cx * CHUNK_WIDTH + lx, ly, cz * CHUNK_WIDTH + lz);
@@ -59,25 +63,21 @@ public:
             }
         }
         if (m_verts.empty()) return;
-        glUseProgram(m_program);
-        glUniformMatrix4fv(glGetUniformLocation(m_program, "viewProj"), 1, GL_FALSE, glm::value_ptr(viewProj));
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, font.atlasTexture());
-        glUniform1i(glGetUniformLocation(m_program, "atlas"), 0);
-        glBindVertexArray(m_vao);
-        glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_verts.size() * sizeof(float)), m_verts.data(), GL_STREAM_DRAW);
-        glEnable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(-1.0f, -2.0f);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(m_verts.size() / 9));
-        glDisable(GL_POLYGON_OFFSET_FILL);
-        glBindVertexArray(0);
+        m_program.use();
+        m_program.setMat4("viewProj", glm::value_ptr(viewProj));
+        rhi::bindNativeTexture(0, font.atlasTexture());
+        m_program.setInt("atlas", 0);
+        m_buffer.setData(m_verts.data(), m_verts.size(), true);
+        rhi::setDepthTest(true);
+        rhi::setCull(false);
+        rhi::setPolygonOffset(true, -1.0f, -2.0f);
+        m_buffer.drawTriangles();
+        rhi::setPolygonOffset(false);
     }
 
 private:
-    GLuint m_program = 0, m_vao = 0, m_vbo = 0;
+    rhi::Program m_program;
+    rhi::VertexBuffer m_buffer;              // 9 floats a vertex
     std::vector<float> m_verts;              // x y z, u v, r g b a
     std::vector<FontRenderer::GlyphQuad> m_glyphs;
 
@@ -103,33 +103,8 @@ void main() {
     FragColor = color;
 }
 )";
-        auto compile = [](GLenum type, const char* src) {
-            GLuint s = glCreateShader(type);
-            glShaderSource(s, 1, &src, nullptr);
-            glCompileShader(s);
-            GLint ok = 0;
-            glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-            return ok ? s : 0u;
-        };
-        const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
-        if (!v || !f) return false;
-        m_program = glCreateProgram();
-        glAttachShader(m_program, v);
-        glAttachShader(m_program, f);
-        glLinkProgram(m_program);
-        glDeleteShader(v);
-        glDeleteShader(f);
-        glGenVertexArrays(1, &m_vao);
-        glGenBuffers(1, &m_vbo);
-        glBindVertexArray(m_vao);
-        glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), reinterpret_cast<void*>(0));
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 9 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 9 * sizeof(float), reinterpret_cast<void*>(5 * sizeof(float)));
-        glEnableVertexAttribArray(2);
-        glBindVertexArray(0);
+        if (!m_program.create("Sign text", vs, fs)) return false;
+        m_buffer.setLayout(9, { { 0, 3, 0 }, { 1, 2, 3 }, { 2, 4, 5 } });
         return true;
     }
 

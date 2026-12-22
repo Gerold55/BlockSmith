@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- json.lua - reads and writes JSON (data only: it never runs anything).
 --   local json = require("json")
 --   local t, err = json.decode(text)     -- a table / string / number / boolean, or nil + why

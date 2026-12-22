@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Dimensions.h"
 // Entities.cpp: see Entities.h
 #include "Entities.h"
@@ -25,7 +27,8 @@ namespace {
 // doors are their parts (BlockShape.h), the same as for players.
 int solidBoxes(const World& world, int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
     if (y < 0 || y >= CHUNK_HEIGHT) return 0;
-    return shape::worldBoxes(world, x, y, z, [](uint8_t id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
+    return shape::worldBoxes(world, x, y, z, [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
+
 }
 
 // How far the box [mn, mx] can move along `axis` by `d` before touching a block. Boxes it
@@ -80,7 +83,8 @@ bool boxFree(const World& world, const glm::vec3& mn, const glm::vec3& mx) {
 // ---- Finding the way: what a body can be in, and stand on ----
 int bodyCells(float height) { return std::max(1, static_cast<int>(std::ceil(height - 0.01f))); }
 
-bool dangerousBlock(uint8_t id) {
+bool dangerousBlock(BlockId id) {
+
     if (id == 0) return false;
     if (const FluidDef* f = FluidRegistry::get().forBlock(id)) {
         return f->name.find("lava") != std::string::npos || !f->swimmable;
@@ -94,7 +98,8 @@ bool dangerousBlock(uint8_t id) {
 bool passable(const World& world, int x, int y, int z) {
     if (y < 0 || y >= CHUNK_HEIGHT) return false;
     if (!world.isLoaded({x, y, z})) return false;
-    const uint8_t id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
+
     if (id == 0) return true;
     if (dangerousBlock(id)) return false;
     if (FluidRegistry::get().forBlock(id)) return true;
@@ -107,7 +112,8 @@ bool columnClear(const World& world, int x, int y, int z, int cells) {
 }
 
 bool isWaterAt(const World& world, int x, int y, int z) {
-    const uint8_t id = world.getBlockAt({x, y, z});
+    const BlockId id = world.getBlockAt({x, y, z});
+
     const FluidDef* f = FluidRegistry::get().forBlock(id);
     return f && !dangerousBlock(id);
 }
@@ -215,6 +221,32 @@ uint32_t EntityManager::dropItem(const std::string& item, int count, const glm::
         e->pickupDelay = 0.5f;
     }
     return id;
+}
+
+const EntityType& EntityManager::effective(const Entity& e, const EntityType& base, EntityType& tmp) const {
+    if (e.hitScale == 1.0f) return base;
+    tmp = base;
+    tmp.width = std::max(0.05f, base.width * e.hitScale);
+    tmp.height = std::max(0.05f, base.height * e.hitScale);
+    tmp.stepHeight = base.stepHeight * e.hitScale;
+    return tmp;
+}
+
+bool EntityManager::attach(uint32_t child, uint32_t parent, const glm::vec3& offset, bool followYaw) {
+    Entity* c = get(child);
+    const Entity* p = get(parent);
+    if (!c || !p || c->removed || p->removed || child == parent) return false;
+    for (const Entity* q = p; q; q = q->attachedTo ? get(q->attachedTo) : nullptr)    // no loops
+        if (q->id == child) return false;
+    c->attachedTo = parent; c->attachOffset = offset; c->attachFollowYaw = followYaw;
+    c->pathing = false; c->path.clear(); c->walking = false; c->walk = glm::vec2(0.0f);
+    c->touch();
+    return true;
+}
+
+void EntityManager::detach(uint32_t child) {
+    Entity* c = get(child);
+    if (c && c->attachedTo) { c->attachedTo = 0; c->touch(); }
 }
 
 bool EntityManager::damage(Entity& e, float amount, const glm::vec3* from, float knockback) {
@@ -395,10 +427,32 @@ void EntityManager::step(float dt, const World& world, const std::vector<glm::ve
         const glm::ivec3 cell(glm::floor(e.pos));
         if (nearest > kActiveRange || !world.isLoaded(cell)) continue;
 
+        if (e.attachedTo) continue;      // carried by its parent (below), not walking by itself
         if (e.repathCooldown > 0.0f) e.repathCooldown -= dt;
-        followPath(e, *t, dt, world);
-        moveAndCollide(e, *t, dt, world);
+        EntityType scaledType;
+        const EntityType& et = effective(e, *t, scaledType);
+        followPath(e, et, dt, world);
+        moveAndCollide(e, et, dt, world);
         active.push_back(&e);
+    }
+    // Attached entities ride along with their parents (parents first: a chain of any length settles within a few passes)
+    for (int pass = 0; pass < 4; ++pass) {
+        bool any = false;
+        for (auto& [id, e] : m_entities) {
+            if (e.removed || !e.attachedTo || !here(e)) continue;
+            const Entity* par = get(e.attachedTo);
+            if (!par || par->removed) { e.attachedTo = 0; e.touch(); continue; }   // the parent is gone: free again
+            any = true;
+            const float a = glm::radians(par->yaw);
+            const glm::vec3 o = e.attachOffset;
+            // offset x = forwards (the parent's facing: yaw 0 = +x), z = to its right, y = up
+            const glm::vec3 np = par->pos + (e.attachFollowYaw
+                ? glm::vec3(o.x * std::cos(a) - o.z * std::sin(a), o.y, o.x * std::sin(a) + o.z * std::cos(a)) : o);
+            if (glm::distance(np, e.pos) > 0.001f) { e.pos = np; }
+            e.vel = glm::vec3(0.0f); e.onGround = par->onGround; e.dimension = par->dimension;
+            if (e.attachFollowYaw) e.yaw = par->yaw;
+        }
+        if (!any) break;
     }
     pushApart(dt, world, players, active);
 
@@ -442,10 +496,12 @@ void EntityManager::pushApart(float dt, const World& world, const std::vector<gl
     struct Body { Entity* e; const EntityType* t; glm::vec3 pos; float hw, h, weight; bool movable; glm::vec2 push{0.0f}; };
     std::vector<Body> bodies;
     bodies.reserve(active.size() + players.size());
+    const float hs = 1.0f;
     for (Entity* e : active) {
         const EntityType* t = type(e->type);
         if (!t || t->isItem || !t->solid || !t->collides || e->removed) continue;
-        bodies.push_back(Body{e, t, e->pos, t->width * 0.5f, t->height, t->width * t->width * t->height, t->pushable});
+        const float k = e->hitScale * hs;
+        bodies.push_back(Body{e, t, e->pos, t->width * k * 0.5f, t->height * k, t->width * t->width * t->height * k * k * k, t->pushable});
     }
     if (bodies.empty()) return;
     for (const auto& p : players) bodies.push_back(Body{nullptr, nullptr, p, 0.3f, 1.8f, 1.0f, false});
@@ -511,8 +567,8 @@ uint32_t EntityManager::raycast(const glm::vec3& o, const glm::vec3& d, float ma
         if (e.removed || e.dimension != dims::current()) continue;   // (only this dimension's)
         const EntityType* t = type(e.type);
         if (!t || t->isItem) continue;       // items can't be hit (walk over them)
-        const float hw = t->width * 0.5f + 0.05f;
-        const glm::vec3 mn(e.pos.x - hw, e.pos.y, e.pos.z - hw), mx(e.pos.x + hw, e.pos.y + t->height + 0.05f, e.pos.z + hw);
+        const float hw = t->width * e.hitScale * 0.5f + 0.05f;
+        const glm::vec3 mn(e.pos.x - hw, e.pos.y, e.pos.z - hw), mx(e.pos.x + hw, e.pos.y + t->height * e.hitScale + 0.05f, e.pos.z + hw);
         float t0 = 0.0f, t1 = bestT;
         bool hit = true;
         for (int a = 0; a < 3 && hit; ++a) {
@@ -535,7 +591,8 @@ bool EntityManager::standable(const World& world, const EntityType& t, int x, in
     // over the water isn't somewhere to stand - that was mobs walking on lakes.
     if (isWaterAt(world, x, y, z)) return !isWaterAt(world, x, y + 1, z);
     if (!world.isLoaded({x, y - 1, z})) return false;
-    const uint8_t below = world.getBlockAt({x, y - 1, z});
+    const BlockId below = world.getBlockAt({x, y - 1, z});
+
     if (below == 0 || dangerousBlock(below) || FluidRegistry::get().forBlock(below)) return false;
     return BlockRegistry::getInstance().getBlock(below).isWalkable;
 }
@@ -677,7 +734,8 @@ bool EntityManager::goTo(Entity& e, const World& world, const glm::vec3& goal, f
     }
     if (e.pathing && e.repathCooldown > 0.0f) return true;     // (chasing: not every tick)
     bool reached = false;
-    std::vector<glm::vec3> path = findPath(world, *t, e.pos, goal, &reached);
+    EntityType scaledT;
+    std::vector<glm::vec3> path = findPath(world, effective(e, *t, scaledT), e.pos, goal, &reached);
     e.repathCooldown = 0.35f;
     if (path.empty()) { stopPath(e); e.walking = false; e.walk = glm::vec2(0.0f); return false; }
     e.path = std::move(path);
@@ -773,6 +831,7 @@ void EntityManager::followPath(Entity& e, const EntityType& t, float dt, const W
 bool EntityManager::findLand(const World& world, const Entity& e, float radius, glm::vec3& out) {
     const EntityType* t = type(e.type);
     if (!t) return false;
+    EntityType scaledT;
     const int x0 = static_cast<int>(std::floor(e.pos.x)), z0 = static_cast<int>(std::floor(e.pos.z));
     const int y0 = static_cast<int>(std::floor(e.pos.y + 0.01f));
     int searches = 0;
@@ -784,7 +843,7 @@ bool EntityManager::findLand(const World& world, const Entity& e, float radius, 
             if (std::max(std::abs(dx), std::abs(dz)) != r) continue;
             for (int dy : {1, 0, 2, -1, 3}) {
                 const int x = x0 + dx, y = y0 + dy, z = z0 + dz;
-                if (isWaterAt(world, x, y, z) || !standable(world, *t, x, y, z)) continue;
+                if (isWaterAt(world, x, y, z) || !standable(world, effective(e, *t, scaledT), x, y, z)) continue;
                 ring.push_back({static_cast<float>(dx * dx + dz * dz), glm::ivec3(x, y, z)});
                 break;
             }
@@ -794,7 +853,7 @@ bool EntityManager::findLand(const World& world, const Entity& e, float radius, 
             if (++searches > 8) return false;
             const glm::vec3 target(c.x + 0.5f, static_cast<float>(c.y), c.z + 0.5f);
             bool reached = false;
-            if (!findPath(world, *t, e.pos, target, &reached, 900).empty() && reached) { out = target; return true; }
+            if (!findPath(world, effective(e, *t, scaledT), e.pos, target, &reached, 900).empty() && reached) { out = target; return true; }
         }
     }
     return false;
@@ -803,6 +862,7 @@ bool EntityManager::findLand(const World& world, const Entity& e, float radius, 
 bool EntityManager::randomDestination(const World& world, const Entity& e, float radius, glm::vec3& out) {
     const EntityType* t = type(e.type);
     if (!t) return false;
+    EntityType scaledT;
     if (e.inWater && findLand(world, e, std::max(radius, 16.0f), out)) return true;   // swimming: get out first
     for (int attempt = 0; attempt < 10; ++attempt) {
         const float a = random01() * 6.2831853f;
@@ -811,15 +871,72 @@ bool EntityManager::randomDestination(const World& world, const Entity& e, float
         const int z = static_cast<int>(std::floor(e.pos.z + std::sin(a) * r));
         const int y0 = static_cast<int>(std::floor(e.pos.y + 0.01f));
         for (int dy : {0, 1, -1, 2, -2, 3, -3}) {
-            if (!standable(world, *t, x, y0 + dy, z)) continue;
+            if (!standable(world, effective(e, *t, scaledT), x, y0 + dy, z)) continue;
             if (isWaterAt(world, x, y0 + dy, z)) break;           // land animals don't go for a swim
             bool reached = false;
             const glm::vec3 target(x + 0.5f, static_cast<float>(y0 + dy), z + 0.5f);
-            if (!findPath(world, *t, e.pos, target, &reached, 400).empty() && reached) { out = target; return true; }
+            if (!findPath(world, effective(e, *t, scaledT), e.pos, target, &reached, 400).empty() && reached) { out = target; return true; }
             break;
         }
     }
     return false;
+}
+
+EntityManager::BoxMove EntityManager::moveBox(const World& world, glm::vec3 pos, float width, float height, glm::vec3 delta, float step) {
+    BoxMove r;
+    r.pos = pos;
+    width = std::clamp(width, 0.05f, 16.0f);
+    height = std::clamp(height, 0.05f, 16.0f);
+    if (!std::isfinite(pos.x + pos.y + pos.z + delta.x + delta.y + delta.z)) return r;
+    if (pos.y < -256.0f || pos.y >= CHUNK_HEIGHT + 256.0f) { r.pos = pos + delta; return r; }
+    if (!world.isLoaded(glm::ivec3(glm::floor(pos)))) { r.unloaded = true; return r; }
+    delta = glm::clamp(delta, glm::vec3(-64.0f), glm::vec3(64.0f));
+    FluidRegistry::get().ensureFresh();
+    const float hw = width * 0.5f;
+    auto mn = [&](const glm::vec3& p) { return glm::vec3(p.x - hw, p.y, p.z - hw); };
+    auto mx = [&](const glm::vec3& p) { return glm::vec3(p.x + hw, p.y + height, p.z + hw); };
+    const int pieces = std::max(1, std::min(160, static_cast<int>(std::ceil(glm::length(delta) / 0.4f))));
+    const glm::vec3 move = delta / static_cast<float>(pieces);
+    bool grounded = false;
+    for (int i = 0; i < pieces; ++i) {
+        const float dy = sweep(world, mn(r.pos), mx(r.pos), 1, move.y);
+        if (dy != move.y) { r.hit[1] = true; if (move.y < 0.0f) grounded = true; }
+        r.pos.y += dy;
+        for (int axis : {0, 2}) {
+            const float d = move[axis];
+            if (d == 0.0f) continue;
+            const float allowed = sweep(world, mn(r.pos), mx(r.pos), axis, d);
+            if (allowed != d && step > 0.0f && grounded) {
+                glm::vec3 up = r.pos;
+                up.y += step;
+                if (boxFree(world, mn(up), mx(up))) {
+                    const float a2 = sweep(world, mn(up), mx(up), axis, d);
+                    if (std::fabs(a2) > std::fabs(allowed) + 1e-3f) {
+                        up[axis] += a2;
+                        up.y += sweep(world, mn(up), mx(up), 1, -step);
+                        r.pos = up;
+                        continue;
+                    }
+                }
+            }
+            if (allowed != d) r.hit[axis] = true;
+            r.pos[axis] += allowed;
+        }
+    }
+    if (!grounded && delta.y <= 0.0f) grounded = sweep(world, mn(r.pos), mx(r.pos), 1, -0.05f) > -0.05f;
+    r.onGround = grounded;
+    // How deep in a fluid: sample the column through the box's middle
+    {
+        const int cx = static_cast<int>(std::floor(r.pos.x)), cz = static_cast<int>(std::floor(r.pos.z));
+        int wet = 0, total = 0;
+        for (float y = r.pos.y + 0.05f; y < r.pos.y + height; y += 0.25f) {
+            ++total;
+            const int cy = static_cast<int>(std::floor(y));
+            if (cy >= 0 && cy < CHUNK_HEIGHT && FluidRegistry::get().forBlock(world.getBlockAt({cx, cy, cz}))) ++wet;
+        }
+        r.submerged = total ? static_cast<float>(wet) / total : 0.0f;
+    }
+    return r;
 }
 
 // A ray through the blocks (Amanatides & Woo): anything solid stops it (leaves, glass and
@@ -847,7 +964,8 @@ bool EntityManager::lineOfSight(const World& world, const glm::vec3& a, const gl
         cell[axis] += step[axis];
         tMax[axis] += tDelta[axis];
         if (cell.y < 0 || cell.y >= CHUNK_HEIGHT) continue;
-        const uint8_t id = world.getBlockAt(cell);
+        const BlockId id = world.getBlockAt(cell);
+
         if (id == 0 || FluidRegistry::get().forBlock(id)) continue;
         if (BlockRegistry::getInstance().getBlock(id).isWalkable) return false;
     }
@@ -883,11 +1001,13 @@ EntityView EntityManager::view(const Entity& e) const {
     v.item = e.item;
     v.itemCount = e.itemCount;
     v.hurtCount = e.hurtCount;
+    v.scale = e.scale; v.pitch = e.pitch; v.roll = e.roll;
+    v.model = e.model; v.texture = e.texture;
     v.health = e.health;
     v.version = e.version;
     if (const EntityType* t = type(e.type)) {
-        v.width = t->width;
-        v.height = t->height;
+        v.width = t->width * e.hitScale;
+        v.height = t->height * e.hitScale;
         v.maxHealth = t->maxHealth;
     }
     return v;
@@ -912,7 +1032,10 @@ bool EntityManager::save(const std::string& worldDir, const std::function<void(E
             std::snprintf(buf, sizeof(buf), "%.3f\t%.3f\t%.3f\t%.1f\t%.2f", e.pos.x, e.pos.y, e.pos.z, e.yaw, e.health);
             f << escapeField(e.type) << '\t' << buf << '\t' << escapeField(e.nametag) << '\t'
               << escapeField(e.item) << '\t' << e.itemCount << '\t' << escapeField(e.saved);
-            if (!e.dimension.empty()) f << '\t' << escapeField(e.dimension);   // (older games read 10 columns)
+            // (older games read the first 10 or 11 columns and ignore the rest)
+            char look[96];
+            std::snprintf(look, sizeof(look), "%.3f\t%.3f", e.scale, e.hitScale);
+            f << '\t' << escapeField(e.dimension) << '\t' << look << '\t' << escapeField(e.model) << '\t' << escapeField(e.texture);
             f << '\n';
         }
         for (const auto& line : m_unknownLines) f << line << '\n';
@@ -965,6 +1088,13 @@ int EntityManager::load(const std::string& worldDir) {
         e->saved = unescapeField(parts[9]);
         e->dimension = parts.size() >= 11 ? unescapeField(parts[10]) : std::string();   // which dimension
         if (!e->dimension.empty() && !dims::validName(e->dimension)) e->dimension.clear();
+        try {
+            if (parts.size() >= 13) {
+                e->scale = std::clamp(std::stof(parts[11]), 0.05f, 20.0f);
+                e->hitScale = std::clamp(std::stof(parts[12]), 0.05f, 20.0f);
+            }
+        } catch (...) {}
+        if (parts.size() >= 15) { e->model = unescapeField(parts[13]); e->texture = unescapeField(parts[14]); }
         if (typeName == kItemType && (e->item.empty() || e->itemCount <= 0)) { m_entities.erase(id); continue; }
         ++n;
     }
@@ -1017,7 +1147,8 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
             const int needH = std::max(1, static_cast<int>(std::ceil(t->height)));
             for (int y = top; y >= bottom; --y) {
                 if (y < rule.minY || y > rule.maxY) continue;
-                const uint8_t below = world.getBlockAt({x, y - 1, z});
+                const BlockId below = world.getBlockAt({x, y - 1, z});
+
                 if (below == 0 || FluidRegistry::get().forBlock(below)) continue;
                 const auto& bp = reg.getBlock(below);
                 if (!bp.isWalkable) continue;
@@ -1025,7 +1156,8 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                     std::find(rule.onBlocks.begin(), rule.onBlocks.end(), bp.name) == rule.onBlocks.end()) continue;
                 bool room = true;
                 for (int k = 0; k < needH && room; ++k) {
-                    const uint8_t id = world.getBlockAt({x, y + k, z});
+                    const BlockId id = world.getBlockAt({x, y + k, z});
+
                     if (id != 0 && (FluidRegistry::get().forBlock(id) || reg.getBlock(id).isWalkable)) room = false;
                 }
                 if (!room) continue;

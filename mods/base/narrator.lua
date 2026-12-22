@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- narrator.lua: one place for everything that is read aloud (accessibility). Part of the base mod.
 --
 -- The engine can speak text with the computer's own voice (engine.tts_*, Narrator.h). It knows

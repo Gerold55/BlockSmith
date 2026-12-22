@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>N3. Events - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html" class="active" aria-current="page"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
+<h2 id="n3-events">N3. Events<a class="hash" href="#n3-events" aria-label="Link to this section">#</a></h2>
+<p>Listen to what happens in the game. One call, one function, no clashing with other mods.</p>
+<pre><code class="language-lua">events.on(&quot;block_broken&quot;, function(e)
+    print(e.player .. &quot; broke &quot; .. e.block .. &quot; at &quot; .. e.x .. &quot;, &quot; .. e.y .. &quot;, &quot; .. e.z)
+end)
+</code></pre>
+<p>That is the whole idea. <code>events</code> is part of the base mod, so it is there in every game. It is plain Lua (<code>lualib/events.lua</code>);
+you do not need a survival mod, and nothing here needs C++.</p>
+<p>Test: <code>tests/events_test.lua</code>. Example: <code>examples/events_basics/</code>.</p>
+<h3 id="n3-the-five-things-you-need">The five things you need<a class="hash" href="#n3-the-five-things-you-need" aria-label="Link to this section">#</a></h3>
+<pre><code class="language-lua">local handle = events.on(&quot;player_join&quot;, function(e) ... end)   -- listen (returns a handle)
+events.once(&quot;player_join&quot;, function(e) ... end)                -- the first time only
+events.off(handle)                                             -- stop listening
+local e = events.emit(&quot;mymod:something&quot;, { power = 3 })        -- make an event of your own happen
+events.list()                                                  -- every event name
+</code></pre>
+<h4 id="n3-what-your-function-receives-one-table-e">What your function receives: one table, <code>e</code><a class="hash" href="#n3-what-your-function-receives-one-table-e" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><code>e.event</code> - the event's name.</li>
+<li>The values of the event, <strong>by name</strong>: <code>e.player</code>, <code>e.block</code>, <code>e.x</code>, <code>e.y</code>, <code>e.z</code>, ... (the table below says which).
+  When an event has <code>x, y, z</code> you also get <code>e.pos = { x=, y=, z= }</code>.</li>
+<li><code>e:cancel("why")</code> - say no (or <code>return false</code> from your function, in events that ask a question: the <code>veto</code> and <code>chat</code> kinds). In the other kinds <code>return false</code> just means "not mine" and the next listener runs.</li>
+<li><code>e:handle()</code> - "I dealt with it" (or <code>return true</code>). For events where somebody can take over.</li>
+<li><code>e.cancelled</code>, <code>e.handled</code>, <code>e.reason</code> - what listeners before you decided.</li>
+</ul>
+<p>Listeners run one after another. Once one cancels or handles the event, the rest are skipped
+(add <code>{ always = true }</code> if you want to see it anyway). An error in a listener is reported with the mod's name and the others carry on.</p>
+<h4 id="n3-order">Order<a class="hash" href="#n3-order" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">events.on(&quot;block_broken&quot;, fn, { priority = &quot;early&quot; })   -- first, early, normal (default), late, last (or a number: lower runs first)
+</code></pre>
+<p>Same priority: the one added first runs first.</p>
+<h3 id="n3-the-five-kinds-of-event">The five kinds of event<a class="hash" href="#n3-the-five-kinds-of-event" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Meaning</th>
+<th>What you do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>notify</code></td>
+<td>Something happened.</td>
+<td>Just react.</td>
+</tr>
+<tr>
+<td><code>handled</code></td>
+<td>You may take over.</td>
+<td><code>e:handle()</code> when you did it (right click on a block, a /command, digging drops).</td>
+</tr>
+<tr>
+<td><code>veto</code></td>
+<td>The game asks "may I?".</td>
+<td><code>e:cancel("reason")</code> to say no.</td>
+</tr>
+<tr>
+<td><code>chat</code></td>
+<td>A chat line before everyone sees it.</td>
+<td><code>e:cancel()</code> drops it, <code>e.text = "..."</code> changes it.</td>
+</tr>
+<tr>
+<td><code>collect</code></td>
+<td>The game asks "what fits?" (Tab completion in chat).</td>
+<td><code>e:add("word")</code> or <code>e:add({ "a", "b" })</code>; returning a list does the same. Every listener adds; nobody replaces.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="n3-all-built-in-events">All built-in events<a class="hash" href="#n3-all-built-in-events" aria-label="Link to this section">#</a></h3>
+<p>"Old hook" is the global function the engine always called (<code>function on_block_broken(...) end</code>). Both keep working at the same time
+(the old function is called first, then the listeners). Mods that use the old hooks do not need to change.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Kind</th>
+<th>You get</th>
+<th>Old hook</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>before_block_edit</code></td>
+<td>veto</td>
+<td><code>player</code>, <code>x</code>, <code>y</code>, <code>z</code>, <code>old_block</code>, <code>new_block</code>, <code>old_meta</code>, <code>new_meta</code></td>
+<td><code>can_edit_block</code></td>
+<td>a player wants to change a block (servers and LAN): cancel to refuse, with a reason</td>
+</tr>
+<tr>
+<td><code>before_pick_up</code></td>
+<td>veto</td>
+<td><code>item</code>, <code>count</code></td>
+<td><code>can_pick_up_item</code></td>
+<td>cancel to stop the player picking an item up now</td>
+</tr>
+<tr>
+<td><code>block_broken</code></td>
+<td>notify</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code>, <code>meta</code>, <code>player</code></td>
+<td><code>on_block_broken</code></td>
+<td>a player broke a block (it is already gone)</td>
+</tr>
+<tr>
+<td><code>block_placed</code></td>
+<td>notify</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code>, <code>player</code></td>
+<td><code>on_block_placed</code></td>
+<td>a player placed a block</td>
+</tr>
+<tr>
+<td><code>chat_command</code></td>
+<td>handled</td>
+<td><code>text</code>, <code>player</code>, <code>is_operator</code>, <code>reply</code></td>
+<td><code>on_chat_command</code></td>
+<td>a /command was typed; e.reply("text") answers; e:handle() when it was yours</td>
+</tr>
+<tr>
+<td><code>dig_block</code></td>
+<td>handled</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code>, <code>item</code></td>
+<td><code>on_dig_block</code></td>
+<td>survival digging: e:handle() when you gave the drops yourself</td>
+</tr>
+<tr>
+<td><code>dimension_change</code></td>
+<td>notify</td>
+<td><code>to</code>, <code>from</code></td>
+<td><code>on_dimension_change</code></td>
+<td>this game's player is now in another dimension</td>
+</tr>
+<tr>
+<td><code>server_action</code></td>
+<td>handled</td>
+<td><code>action</code>, <code>a</code>, <code>b</code></td>
+<td><code>on_server_action</code></td>
+<td>the server asks THIS game to do something to its player: <code>kill</code> (a = reason), <code>clear</code>, <code>damage</code> (a = amount, b = cause), <code>give</code>; handle it when you did it</td>
+</tr>
+<tr>
+<td><code>chat_complete</code></td>
+<td>collect</td>
+<td><code>words</code>, <code>word</code></td>
+<td><code>on_chat_complete</code></td>
+<td>Tab in chat: <code>e.words</code> = the words before the one being typed (without the <code>/</code>), <code>e.word</code> = what is typed so far; add what fits with <code>e:add("x")</code> or <code>e:add({ "x", "y" })</code> (or return a list)</td>
+</tr>
+<tr>
+<td><code>render_hud</code></td>
+<td>notify</td>
+<td><code>W</code>, <code>H</code></td>
+<td><code>render_hud</code></td>
+<td>every frame in game, to draw your own HUD pieces (<code>e.W</code>, <code>e.H</code> = window size in pixels)</td>
+</tr>
+<tr>
+<td><code>creative_opened</code></td>
+<td>notify</td>
+<td></td>
+<td><code>on_creative_opened</code></td>
+<td>the creative inventory screen opened</td>
+</tr>
+<tr>
+<td><code>creative_closed</code></td>
+<td>notify</td>
+<td></td>
+<td><code>on_creative_closed</code></td>
+<td>the creative inventory screen closed</td>
+</tr>
+<tr>
+<td><code>game_mode</code></td>
+<td>notify</td>
+<td><code>mode</code>, <code>is_operator</code></td>
+<td><code>on_game_mode</code></td>
+<td>the server set your game mode (nil = you left the server)</td>
+</tr>
+<tr>
+<td><code>entity_spawned</code></td>
+<td>notify</td>
+<td><code>id</code>, <code>kind</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_entity_spawned</code></td>
+<td>a mob/entity was spawned by <code>entities.spawn</code> (not dropped items, not ones loaded from a save)</td>
+</tr>
+<tr>
+<td><code>entity_hurt</code></td>
+<td>notify</td>
+<td><code>id</code>, <code>kind</code>, <code>amount</code>, <code>attacker</code></td>
+<td><code>on_entity_hurt</code></td>
+<td>an entity took damage (a punch or <code>entity:damage</code>); <code>attacker</code> is a player name or <code>""</code>; it may die right after</td>
+</tr>
+<tr>
+<td><code>entity_died</code></td>
+<td>notify</td>
+<td><code>id</code>, <code>kind</code>, <code>killer</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_entity_died</code></td>
+<td>an entity died and its drops fell (it is already gone)</td>
+</tr>
+<tr>
+<td><code>block_changed</code></td>
+<td>notify</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>old</code>, <code>new</code>, <code>old_meta</code>, <code>new_meta</code></td>
+<td><code>on_block_changed</code></td>
+<td>ANY block changed (player, mod or world). Comes from the block update queue, so it runs a tick later and in order; edits made with <code>{ update = false }</code> or inside <code>engine.without_updates</code> do not appear</td>
+</tr>
+<tr>
+<td><code>block_tick</code></td>
+<td>notify</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code></td>
+<td><code>on_block_tick</code></td>
+<td>a scheduled tick (<code>engine.schedule_tick</code>) ran for this block, after the block's own <code>on_scheduled_tick</code></td>
+</tr>
+<tr>
+<td><code>item_crafted</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>item</code>, <code>count</code>, <code>recipe</code></td>
+<td><code>on_item_crafted</code></td>
+<td>somebody took a crafting result in a survival screen (<code>recipe</code> = the recipe id)</td>
+</tr>
+<tr>
+<td><code>hotbar_full</code></td>
+<td>handled</td>
+<td><code>item</code>, <code>count</code></td>
+<td><code>on_hotbar_full</code></td>
+<td>a dug item did not fit; handle it if you stored it</td>
+</tr>
+<tr>
+<td><code>mod_message</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>channel</code>, <code>data</code></td>
+<td><code>on_mod_message</code></td>
+<td>a player's game sent the server's mods a message</td>
+</tr>
+<tr>
+<td><code>pick_block</code></td>
+<td>handled</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>item</code>, <code>meta</code>, <code>block</code></td>
+<td><code>on_pick_block</code></td>
+<td>middle mouse on a block</td>
+</tr>
+<tr>
+<td><code>player_change_dimension</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>from</code>, <code>to</code></td>
+<td><code>on_player_change_dimension</code></td>
+<td>a player went to another dimension (where the world runs)</td>
+</tr>
+<tr>
+<td><code>player_chat</code></td>
+<td>chat</td>
+<td><code>player</code>, <code>text</code></td>
+<td><code>on_player_chat</code></td>
+<td>a chat line before everyone sees it; cancel it or change e.text</td>
+</tr>
+<tr>
+<td><code>player_click</code></td>
+<td>handled</td>
+<td><code>button</code></td>
+<td><code>on_player_click</code></td>
+<td>before digging or placing; button is "left" or "right"</td>
+</tr>
+<tr>
+<td><code>player_drop</code></td>
+<td>handled</td>
+<td><code>item</code>, <code>count</code></td>
+<td><code>on_player_drop</code></td>
+<td>Q: handle it to stop the drop</td>
+</tr>
+<tr>
+<td><code>player_harvest</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>item</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_player_harvest</code></td>
+<td>a joined player harvested with a scythe (the server decides)</td>
+</tr>
+<tr>
+<td><code>player_join</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>info</code></td>
+<td><code>on_player_join</code></td>
+<td>someone joined; info has operator, mode, new_account</td>
+</tr>
+<tr>
+<td><code>player_leave</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_player_leave</code></td>
+<td>someone left</td>
+</tr>
+<tr>
+<td><code>right_click_block</code></td>
+<td>handled</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code>, <code>item</code>, <code>sneaking</code>, <code>repeating</code></td>
+<td><code>on_right_click_block</code></td>
+<td>right click on a block with <code>item</code> in hand</td>
+</tr>
+<tr>
+<td><code>server_message</code></td>
+<td>notify</td>
+<td><code>channel</code>, <code>data</code></td>
+<td><code>on_server_message</code></td>
+<td>the server's mods sent this game a message</td>
+</tr>
+<tr>
+<td><code>server_start</code></td>
+<td>notify</td>
+<td>-</td>
+<td><code>on_server_start</code></td>
+<td>the server started (or you started hosting)</td>
+</tr>
+<tr>
+<td><code>server_stop</code></td>
+<td>notify</td>
+<td>-</td>
+<td><code>on_server_stop</code></td>
+<td>the server is stopping</td>
+</tr>
+<tr>
+<td><code>shared_changed</code></td>
+<td>notify</td>
+<td><code>key</code>, <code>value</code></td>
+<td><code>on_shared_changed</code></td>
+<td>a shared value changed (engine.set_shared)</td>
+</tr>
+<tr>
+<td><code>update</code></td>
+<td>notify</td>
+<td><code>dt</code></td>
+<td><code>on_update</code></td>
+<td>every frame</td>
+</tr>
+<tr>
+<td><code>use_hoe</code></td>
+<td>handled</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code></td>
+<td><code>on_use_hoe</code></td>
+<td>right click with a hoe</td>
+</tr>
+<tr>
+<td><code>use_scythe</code></td>
+<td>handled</td>
+<td><code>x</code>, <code>y</code>, <code>z</code>, <code>block</code></td>
+<td><code>on_use_scythe</code></td>
+<td>left click with a scythe; handle it if it reaped</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>events.describe("block_broken")</code> gives the same information in code; <code>events.explain_text("block_broken")</code> also says who listens.</p>
+<h3 id="n3-examples">Examples<a class="hash" href="#n3-examples" aria-label="Link to this section">#</a></h3>
+<p>Keep people from placing TNT in a protected area:</p>
+<pre><code class="language-lua">events.on(&quot;before_block_edit&quot;, function(e)
+    if e.new_block == &quot;tnt&quot; and e.x &gt; 0 and e.x &lt; 100 then e:cancel(&quot;TNT is not allowed in spawn&quot;) end
+end)
+</code></pre>
+<p>Swear filter and a prefix:</p>
+<pre><code class="language-lua">events.on(&quot;player_chat&quot;, function(e)
+    e.text = e.text:gsub(&quot;heck&quot;, &quot;****&quot;)
+end)
+</code></pre>
+<p>A command:</p>
+<pre><code class="language-lua">events.on(&quot;chat_command&quot;, function(e)
+    if e.text == &quot;hello&quot; then
+        e.reply(&quot;Hello &quot; .. e.player .. &quot;!&quot;)
+        e:handle()
+    end
+end)
+</code></pre>
+<h3 id="n3-your-own-events">Your own events<a class="hash" href="#n3-your-own-events" aria-label="Link to this section">#</a></h3>
+<p>Names with a namespace belong to you. Describing them is optional but shows up in <code>events.list()</code>.</p>
+<pre><code class="language-lua">events.register(&quot;mymod:explosion&quot;, { description = &quot;something blew up&quot;, fields = { &quot;x&quot;, &quot;y&quot;, &quot;z&quot;, &quot;power&quot; }, mode = &quot;veto&quot; })
+
+-- you, where it happens:
+local e = events.emit(&quot;mymod:explosion&quot;, { x = 1, y = 2, z = 3, power = 4 })
+if e.cancelled then return end          -- somebody said no
+
+-- anybody, anywhere (even before your mod loaded):
+events.on(&quot;mymod:explosion&quot;, function(e) if e.power &gt; 10 then e:cancel(&quot;too big&quot;) end end)
+</code></pre>
+<p>Built-in names have no colon; a typo like <code>"block_brokn"</code> gives an error with "did you mean block_broken".</p>
+<h3 id="n3-for-people-who-know-luanti-minetest">For people who know Luanti (Minetest)<a class="hash" href="#n3-for-people-who-know-luanti-minetest" aria-label="Link to this section">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Luanti</th>
+<th>Here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>core.register_on_joinplayer(function(player) ... end)</code></td>
+<td><code>events.on("player_join", function(e) ... e.player ... end)</code> (a player name, not an object)</td>
+</tr>
+<tr>
+<td><code>core.register_on_leaveplayer</code></td>
+<td><code>events.on("player_leave", ...)</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_chat_message(function(name, message) return true end)</code></td>
+<td><code>events.on("player_chat", ...)</code>; <code>e:cancel()</code> instead of <code>return true</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_placenode(pos, node, placer)</code></td>
+<td><code>events.on("block_placed", ...)</code> (<code>e.pos</code>, <code>e.block</code>, <code>e.player</code>)</td>
+</tr>
+<tr>
+<td><code>core.register_on_dignode(pos, node, digger)</code></td>
+<td><code>events.on("block_broken", ...)</code></td>
+</tr>
+<tr>
+<td><code>core.register_globalstep(function(dtime) end)</code></td>
+<td><code>events.on("update", function(e) ... e.dt ... end)</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_shutdown</code></td>
+<td><code>events.on("server_stop", ...)</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_newplayer</code></td>
+<td><code>events.on("player_join", ...)</code> and check <code>e.info.new_account</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_mods_loaded</code></td>
+<td><code>registry.on_mods_loaded(fn)</code></td>
+</tr>
+<tr>
+<td><code>core.is_protected</code> / <code>register_on_protection_violation</code></td>
+<td><code>events.on("before_block_edit", ...)</code> and <code>e:cancel("reason")</code></td>
+</tr>
+<tr>
+<td><code>core.register_on_item_pickup</code></td>
+<td><code>events.on("before_pick_up", ...)</code> (can cancel)</td>
+</tr>
+<tr>
+<td><code>core.register_on_dieplayer</code>, <code>on_respawnplayer</code>, <code>on_punchnode</code>, <code>on_craft</code>, <code>on_player_hpchange</code></td>
+<td>not yet (they come with #127 entities and #128 items)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Differences you will notice: you get one table <code>e</code> and read fields by name; to say no you call <code>e:cancel()</code> (or <code>return false</code>)
+instead of returning <code>true</code>; players are names (strings) for now. The Luanti names themselves (<code>core.register_on_*</code>)
+arrive as a ready-made compatibility module in a later step; they will be thin wrappers over the events above.</p>
+<h3 id="n3-old-global-hooks">Old global hooks<a class="hash" href="#n3-old-global-hooks" aria-label="Link to this section">#</a></h3>
+<p><code>function on_block_broken(x, y, z, block, meta, player) ... end</code> still works, and still only one mod can own each name (the last
+one to define it wins, unless it chains to the previous one by hand). That is the reason events exist. If you are updating a mod:
+replace <code>function on_x(a, b) ... end</code> with <code>events.on("x", function(e) ... e.a, e.b ... end)</code>, and <code>return true</code> / <code>return false</code>
+stay the same inside the function.</p>
+<p>A hook defined after loading has finished (a mod loaded late, a reload) is picked up by <code>events.rebind()</code>; the engine does this itself.</p>
+<h3 id="n3-cost">Cost<a class="hash" href="#n3-cost" aria-label="Link to this section">#</a></h3>
+<p>Events nobody listens to cost nothing. An event is only wired in when a mod listens to it, so <code>update</code> (every frame) only runs
+your function if you ask for it. Keep <code>update</code> listeners short.</p>
+<h3 id="n3-player-objects-ewho">Player objects: <code>e.who</code><a class="hash" href="#n3-player-objects-ewho" aria-label="Link to this section">#</a></h3>
+<p><code>e.player</code> stays the plain name. <code>e.who</code> is the player object (<code>lualib/players.lua</code>), made when you first ask for it:</p>
+<pre><code class="language-lua">events.on(&quot;block_broken&quot;, function(e) e.who:message(&quot;you broke &quot; .. e.block); print(e.who:pos()) end)
+local p = players.get(&quot;Gerold&quot;)        -- nil when nobody has that name online
+p:pos()  p:position()  p:look()  p:dimension()  p:mode()  p:is_operator()  p:message(text)  p:kick(why)  p:teleport(x, y, z)
+players.list()  players.names()  players.each(fn)
+</code></pre>
+<p>A handle always asks the engine, so it never goes stale. <code>e.who</code> is nil for events without a player. On a joined game the server
+API is not there: <code>players.get</code> returns nil.</p>
+<h3 id="n3-luanti-names">Luanti names<a class="hash" href="#n3-luanti-names" aria-label="Link to this section">#</a></h3>
+<p><code>core.register_on_craft</code> now works (it listens to <code>item_crafted</code>). The other Luanti event names (<code>on_dieplayer</code>, <code>on_respawnplayer</code>,
+<code>on_punchnode</code>, <code>on_punchplayer</code>, <code>on_hpchange</code>, <code>on_item_eat</code>) still do nothing: the engine has no such moments to hook yet.</p>
+<h3 id="n3-not-yet">Not yet<a class="hash" href="#n3-not-yet" aria-label="Link to this section">#</a></h3>
+<p><code>die</code> / <code>respawn</code> / <code>hpchange</code> of players, events for blocks' own callbacks one block at a time (<code>on_construct</code>: see the block
+callbacks; neighbours: see block updates), <code>entity_spawned</code> for mobs loaded from a save, and a client-joined run of the new events
+(they were checked in a singleplayer client; a joined client gets <code>block_changed</code> / <code>entity_*</code> only where the world runs).</p>
+<h3 id="n3-hooks-that-do-not-exist-and-so-have-no-event">Hooks that do not exist (and so have no event)<a class="hash" href="#n3-hooks-that-do-not-exist-and-so-have-no-event" aria-label="Link to this section">#</a></h3>
+<p><code>on_world_loaded</code>, <code>on_world_save</code>, <code>on_engine_init</code>, <code>on_frame_render</code> and <code>on_mouse_click</code> appear in some old mods but the engine never
+calls them, so nothing happens if you define them. Use <code>update</code> for per-frame work, <code>render_hud</code> for drawing, and save your data whenever it
+changes (<code>engine.set_storage</code>).</p>
+<h4 id="n3-example-tab-completion-for-your-command">Example: tab completion for your /command<a class="hash" href="#n3-example-tab-completion-for-your-command" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">events.on(&quot;chat_complete&quot;, function(e)
+    if (e.words[1] or &quot;&quot;):lower() == &quot;home&quot; and #e.words == 1 then e:add({ &quot;set&quot;, &quot;go&quot;, &quot;list&quot; }) end
+end)
+</code></pre>
+<hr />
+
+<nav class="prevnext"><a class="prev" href="n2-changing-things-you-do-not-own-overrides.html"><small>Previous</small>N2. Changing things you do not own (overrides)</a><a class="next" href="n4-tags.html"><small>Next</small>N4. Tags</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

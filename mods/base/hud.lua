@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- hud.lua: on-screen HUD pieces a server (or your own game) shows to players - timers,
 -- scoreboards, titles, boss bars, an action bar line, text and pictures - for minigames and
 -- servers. Part of the base mod, so it's in every game and on every server.
@@ -847,9 +849,9 @@ function on_update(dt, ...)
     if prev_update then return prev_update(dt, ...) end
 end
 
-local prev_hud = render_hud
-function render_hud(W, Hh, ...)
-    if prev_hud then prev_hud(W, Hh, ...) end
+local events = rawget(_G, "events") or require("events")
+events.on("render_hud", function(e)
+    local W, Hh = e.W, e.H
     if visible and next(pieces) and ui and ui.draw_text then
         -- draw with the style multiplied by the window's factor, then put it back (a mod's changes to hud.style stay)
         local f = H.scale_factor(Hh)
@@ -859,7 +861,7 @@ function render_hud(W, Hh, ...)
         for k, v in pairs(keep) do S[k] = v end
         if not ok then print("[HUD] draw: " .. tostring(err)) end
     end
-end
+end)
 
 -- From the server (or our own server side): show, update, hide
 local prev_server_message = on_server_message

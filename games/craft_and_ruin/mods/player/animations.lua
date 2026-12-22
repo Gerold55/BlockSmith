@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- Player model and animations.
 -- The model and its animations are Bedrock / Blockbench files in this mod's models/ folder; the
 -- engine plays them (engine.load_animations, anim:apply) exactly as Blockbench shows them. This
@@ -57,7 +58,7 @@ local A = {}
 if set then
     for _, name in ipairs({ "idle", "idle_look", "walk", "sprint", "sneak", "sneak_walk", "jump", "fall", "land",
                             "swim", "tread_water", "fly", "fly_move", "attack", "use", "eat", "hurt", "death",
-                            "wave", "sit", "sit_ground", "sleep", "blink" }) do
+                            "wave", "sit", "sit_paddle", "sit_oars", "sit_cart", "sit_ground", "sleep", "blink" }) do
         A[name] = set:get(name)
     end
 end
@@ -107,7 +108,7 @@ function player_anim.is_playing(name) return actions[name] ~= nil end
 function player_anim.list() local l = {} for n in pairs(A) do l[#l + 1] = n end table.sort(l) return l end
 
 -- Poses: one at a time, faded in, replacing the movement underneath
-local POSES = { sit = true, sit_ground = true, sleep = true }
+local POSES = { sit = true, sit_paddle = true, sit_oars = true, sit_cart = true, sit_ground = true, sleep = true }
 local pose = nil       -- { name, t, w (fade 0..1), stay }
 local function start_pose(name, stay)
     if not A[name] then return false end
@@ -117,7 +118,7 @@ local function start_pose(name, stay)
 end
 function player_anim.sit(kind, stay)
     if type(kind) == "boolean" then kind, stay = nil, kind end
-    return start_pose((kind == "chair" or kind == "seat") and "sit" or "sit_ground", stay)
+    return start_pose(kind == "paddle" and "sit_paddle" or kind == "oars" and "sit_oars" or kind == "cart" and "sit_cart" or ((kind == "chair" or kind == "seat") and "sit" or "sit_ground"), stay)
 end
 function player_anim.sleep(stay) return start_pose("sleep", stay) end
 function player_anim.stand() pose = nil end
@@ -142,16 +143,18 @@ if chat and chat.register_command then
     chat.register_command("sleep", "/sleep", "Lie down with your eyes shut; move to get up")
     chat.register_command("stand", "/stand", "Get up again")
 end
-local previous_command = on_chat_command
-function on_chat_command(text, player, is_operator, reply, ...)
+events.on("chat_command", function(e)
+    local text = e.text
+    local player = e.player
+    local is_operator = e.is_operator
+    local reply = e.reply
     local cmd, arg = text:match("^(%S+)%s*(%S*)")
     if engine.is_server and engine.is_server() then cmd = nil end
     if cmd == "sit" then player_anim.sit(arg ~= "" and arg or nil); return true end
     if cmd == "sleep" or cmd == "lay" or cmd == "lie" then player_anim.sleep(); return true end
     if cmd == "stand" then player_anim.stand(); return true end
-    if previous_command then return previous_command(text, player, is_operator, reply, ...) end
     return false
-end
+end)
 
 -- Eating (the survival mod) plays "eat" for a moment; getting hurt plays "hurt"
 local hooked, last_hp = false, nil

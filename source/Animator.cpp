@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 class PlayerAnimator {
 public:
     void update(float deltaTime, bool isMoving, std::shared_ptr<Bone> rightArm, std::shared_ptr<Bone> leftArm, std::shared_ptr<Bone> rightLeg, std::shared_ptr<Bone> leftLeg) {

@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Craft &amp; Ruin: Player Guide</title>
+<style>
+:root{--bg:#f6f1ea;--panel:#fffdf9;--ink:#2a2420;--dim:#6d6258;--line:#e2d8cb;--copper:#b4622f;--copper2:#d98b55;--green:#2f8f74;--code:#efe6da;--warn:#fff1d6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1815;--panel:#24201c;--ink:#ece4da;--dim:#a79a8c;--line:#3a332c;--copper:#e08a52;--copper2:#c0703c;--green:#58c9a6;--code:#2f2923;--warn:#3a2f1a}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:40px 24px 28px;background:linear-gradient(135deg,#3b2417,#7a4122 60%,#b4622f);color:#fff}
+header h1{margin:0 0 6px;font-size:2rem}
+header p{margin:0;max-width:60ch;opacity:.92}
+.wrap{display:flex;gap:28px;max-width:1180px;margin:0 auto;padding:24px 16px 64px}
+nav{position:sticky;top:16px;align-self:flex-start;width:210px;flex:none;font-size:.92rem}
+nav a{display:block;padding:4px 10px;border-left:3px solid var(--line);color:var(--dim);text-decoration:none}
+nav a:hover{color:var(--copper);border-color:var(--copper)}
+nav b{display:block;margin:14px 0 4px 10px;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--copper)}
+main{flex:1;min-width:0}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 24px;margin:0 0 22px}
+h2{margin:0 0 10px;font-size:1.45rem;color:var(--copper)}
+h3{margin:22px 0 6px;font-size:1.1rem}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.93rem}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--dim)}
+td:first-child{white-space:nowrap;font-weight:600}
+code,kbd{background:var(--code);border-radius:4px;padding:1px 6px;font:.88em ui-monospace,Menlo,Consolas,monospace}
+pre{background:var(--code);padding:12px 14px;border-radius:8px;overflow:auto;font:.86em/1.5 ui-monospace,Menlo,Consolas,monospace}
+.note{background:var(--warn);border-left:4px solid var(--copper);padding:10px 14px;border-radius:6px;margin:12px 0}
+.tag{display:inline-block;font-size:.72rem;padding:1px 8px;border-radius:99px;background:var(--code);color:var(--dim);margin-left:6px;vertical-align:middle}
+.later{color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card h4{margin:0 0 4px;color:var(--green)}
+.scroll{overflow-x:auto}
+@media (max-width:820px){.wrap{display:block}nav{position:static;width:auto;margin-bottom:18px;columns:2}nav b{break-after:avoid}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Craft &amp; Ruin: Player Guide</h1>
+  <p>A modular voxel survival game on the BlockSmith engine. This guide covers the world, every kind of block, survival, creatures, and a full chapter on <b>Copperflow</b>, the power system of the ruins.</p>
+</header>
+<div class="wrap">
+<nav>
+  <b>Start</b>
+  <a href="#start">Getting started</a>
+  <a href="#world">The world and biomes</a>
+  <b>Blocks</b>
+  <a href="#natural">Natural blocks</a>
+  <a href="#stone">Stone and ores</a>
+  <a href="#wood">Wood and trees</a>
+  <a href="#building">Building blocks</a>
+  <a href="#liquids">Water, lava, ice, snow</a>
+  <a href="#plants">Plants</a>
+  <a href="#utility">Utility blocks</a>
+  <b>Survival</b>
+  <a href="#survival">Health, hunger, death</a>
+  <a href="#farming">Farming</a>
+  <a href="#creatures">Creatures</a>
+  <a href="#ranged">Ranged weapons</a>
+  <a href="#extras">Weather, aurora, ultimine</a>
+  <b>Power</b>
+  <a href="#power">What is Copperflow?</a>
+  <a href="#wire">Wire and power levels</a>
+  <a href="#parts">Every Copperflow part</a>
+  <a href="#recipes">Recipes</a>
+  <a href="#doors">Automatic door</a>
+  <a href="#ideas">Build ideas</a>
+  <a href="#trouble">Troubleshooting</a>
+  <b>Reference</b>
+  <a href="#commands">Commands</a>
+  <a href="#later">Not built yet</a>
+</nav>
+<main>
+
+<section id="start">
+<h2>Getting started</h2>
+<p>Craft &amp; Ruin has two modes, chosen when you make a world: <b>survival</b> (health, hunger, digging takes time, things drop) and <b>creative</b>. You can switch at any time with <code>/gamemode</code>.</p>
+<ol>
+  <li>Punch a tree to get logs; turn them into planks, then a <b>workbench</b>.</li>
+  <li>Make tools, mine <b>cobblestone</b> and <b>coal</b>, and build a shelter before night, when monsters come out.</li>
+  <li>Eat. Hunger drains while you run, jump and fight.</li>
+  <li>Dig for <b>copper</b>: the key to Copperflow, the game's own power system (see <a href="#power">Power</a>).</li>
+</ol>
+<p>The <b>Advancements</b> screen tracks goals: getting wood, a workbench, stone, saplings, flowers, mountain tops, the deep sea and discovering every biome.</p>
+</section>
+
+<section id="world">
+<h2>The world and biomes</h2>
+<p>The world is generated from a seed, with climate-based biomes that blend into one another. Each has its own trees, plants, ground blocks and creatures.</p>
+<div class="grid">
+  <div class="card"><h4>Plains &amp; forests</h4>Grass, flowers, oak and birch woods. The gentlest place to start.</div>
+  <div class="card"><h4>Taiga &amp; snowy lands</h4>Spruce trees, snow layers, snowy grass, ice. Aurora nights are possible here.</div>
+  <div class="card"><h4>Hills &amp; mountains</h4>Stone peaks, ores near the surface, snow caps up high.</div>
+  <div class="card"><h4>Savanna &amp; desert</h4>Acacia trees, sand, red sand, cactus, dead bushes.</div>
+  <div class="card"><h4>Badlands</h4>Layers of coloured terracotta and red sand.</div>
+  <div class="card"><h4>Jungle &amp; swamp</h4>Tall jungle trees; swamp oaks, cattails and still water.</div>
+  <div class="card"><h4>Beaches, rivers, oceans</h4>Sand and gravel shores, kelp and seagrass under the sea, fish and squid.</div>
+</div>
+<p>Under the surface lie caves, lava pockets, and the ores in the next sections. The world also holds <b>villages</b> of Hearthfolk, who build and farm their own towns.</p>
+</section>
+
+<section id="natural">
+<h2>Natural blocks</h2>
+<table>
+<tr><th>Block</th><th>What it is / does</th></tr>
+<tr><td>Grass, Dirt</td><td>The surface. Grass spreads onto dirt that has light above it. Hoes turn both into farmland.</td></tr>
+<tr><td>Coarse dirt</td><td>Dirt that grass does not grow on.</td></tr>
+<tr><td>Sand, Red sand</td><td>Desert and beach ground. Falls if nothing is under it.</td></tr>
+<tr><td>Gravel</td><td>Loose stone found by water and in the ground. Falls if nothing is under it.</td></tr>
+<tr><td>Clay</td><td>Found in shallow water and rivers. Used in crafting (the gripping actuator needs it).</td></tr>
+<tr><td>Snow block, Snow layers</td><td>Piles of 1 to 8 layers that build up in snowfall. See <a href="#liquids">Water, lava, ice, snow</a>.</td></tr>
+<tr><td>Snowy grass</td><td>Grass with snow on top, in cold places.</td></tr>
+<tr><td>Terracotta (plain, orange, yellow, white, red, brown, light grey)</td><td>Banded rock of the badlands. Good for building.</td></tr>
+<tr><td>Basalt, Volcanic ash, Magma block</td><td>Volcanic ground. Magma blocks give off a dim orange glow (the bed of the lava rivers).</td></tr>
+<tr><td>Obsidian</td><td>Very hard black glass, made where water meets lava. Machines will not push it.</td></tr>
+<tr><td>Bedrock</td><td>The bottom of the world. Cannot be broken in survival.</td></tr>
+</table>
+</section>
+
+<section id="stone">
+<h2>Stone and ores</h2>
+<table>
+<tr><th>Block</th><th>What it is / does</th></tr>
+<tr><td>Stone</td><td>The main underground block. Mining it gives cobblestone.</td></tr>
+<tr><td>Cobblestone</td><td>Basic building block, and an ingredient for tools and almost every Copperflow part.</td></tr>
+<tr><td>Stone bricks, Andesite</td><td>Decorative stone.</td></tr>
+<tr><td>Coal ore</td><td>Fuel and an ingredient (Copper Lamp).</td></tr>
+<tr><td>Iron ore, Gold ore, Diamond ore, Emerald ore</td><td>The classic metals and gems. Deeper is richer.</td></tr>
+<tr><td>Copper ore</td><td>The ore of the ruins. <b>Powers Copperflow.</b> Found in patches between about y 2 and y 70. Craft &amp; Ruin has no ingots, so recipes use the ore directly.</td></tr>
+</table>
+<div class="note">Copper ore generates only in chunks created after Copperflow was added. In an old world, explore new areas or use <code>/copperflow</code> to get parts directly.</div>
+</section>
+
+<section id="wood">
+<h2>Wood and trees</h2>
+<p>Trees come in eight kinds: <b>oak, birch, spruce, acacia, jungle, dark oak, big oak and swamp oak</b>. Each gives logs and leaves, and saplings that grow back into the same tree. Leaves far from any log decay on their own.</p>
+<table>
+<tr><th>Block</th><th>What it does</th></tr>
+<tr><td>Logs (oak, birch, spruce, jungle, acacia)</td><td>Punch to collect; craft into planks.</td></tr>
+<tr><td>Planks (oak, birch, spruce, jungle)</td><td>Crafting and building. Machines can push them, so they make good door panels.</td></tr>
+<tr><td>Leaves</td><td>May drop saplings and sticks. With the <b>Fast</b> leaves setting they draw as a hollow shell for speed.</td></tr>
+<tr><td>Saplings</td><td>Plant on dirt or grass; they grow on random ticks.</td></tr>
+<tr><td>Sticks</td><td>Ingredient for tools, signs, switches and wireless parts.</td></tr>
+</table>
+</section>
+
+<section id="building">
+<h2>Building blocks</h2>
+<table>
+<tr><th>Block</th><th>What it does</th></tr>
+<tr><td>Slabs</td><td>Half-height versions of building blocks. Place on the lower or upper half of a space.</td></tr>
+<tr><td>Stairs</td><td>Face the way you look; corners join automatically.</td></tr>
+<tr><td>Doors</td><td>Two blocks tall. Right-click to open or close. Mods can add more with <code>doors.register</code>.</td></tr>
+<tr><td>Beds</td><td>Sixteen colours, two blocks long. Sleep to skip the night; you return to your bed after dying.</td></tr>
+<tr><td>Signs</td><td>Write text on them. They can be made clickable and run commands (<code>/sign</code>).</td></tr>
+<tr><td>Workbench</td><td>Opens the larger crafting grid.</td></tr>
+<tr><td>Mirror</td><td>Reflects the world, if your graphics settings allow it.</td></tr>
+</table>
+</section>
+
+<section id="liquids">
+<h2>Water, lava, ice and snow</h2>
+<table>
+<tr><th>Block</th><th>What it does</th></tr>
+<tr><td>Water</td><td>Flows, lets you swim. Drowning damage if you stay under too long. Slabs and stairs can hold water.</td></tr>
+<tr><td>Lava</td><td>Flows, glows and burns. Where it meets water it hardens: a source becomes obsidian.</td></tr>
+<tr><td>Bucket</td><td>Right-click water to pick it up, right-click a space to pour it out.</td></tr>
+<tr><td>Fire</td><td>Animated flames that give light and burn anyone standing in them.</td></tr>
+<tr><td>Ice</td><td>Melts near light. <b>Packed ice</b> and <b>blue ice</b> are tougher and slippery.</td></tr>
+<tr><td>Snow layers</td><td>1 to 8 layers pile up in snowfall; add layers by placing more snow on them.</td></tr>
+</table>
+</section>
+
+<section id="plants">
+<h2>Plants</h2>
+<table>
+<tr><th>Plant</th><th>Notes</th></tr>
+<tr><td>Tall grass, short grass, ferns</td><td>Ground cover. Walkable through.</td></tr>
+<tr><td>Rose bushes, peonies, lilacs, sunflowers</td><td>Two-block flowers.</td></tr>
+<tr><td>Small flowers</td><td>Single-block flowers.</td></tr>
+<tr><td>Reeds, cattails</td><td>Grow beside water.</td></tr>
+<tr><td>Cactus</td><td>Hurts when touched. Grows in sand.</td></tr>
+<tr><td>Dead bush</td><td>Desert and badlands.</td></tr>
+<tr><td>Kelp, seagrass</td><td>Sway under the sea.</td></tr>
+</table>
+</section>
+
+<section id="utility">
+<h2>Utility blocks</h2>
+<table>
+<tr><th>Block</th><th>What it does</th></tr>
+<tr><td>Workbench</td><td>The big crafting grid.</td></tr>
+<tr><td>Furnace and chests</td><td>Hold items. Machines do not move them.</td></tr>
+<tr><td>Farmland (dry / wet)</td><td>Tilled by a hoe. Wet farmland, next to water, grows crops faster.</td></tr>
+<tr><td>Beds, signs, doors</td><td>See Building blocks.</td></tr>
+</table>
+</section>
+
+<section id="survival">
+<h2>Health, hunger and death</h2>
+<ul>
+  <li><b>Health</b> (hearts) falls from fighting, falling, lava, fire and drowning. It recovers while you are well fed.</li>
+  <li><b>Hunger</b> (drumsticks) drains as you act. Meat, bread and crops refill it; golden apples are the best food.</li>
+  <li><b>Air</b> bubbles show how long you can stay under water.</li>
+  <li><b>Death</b> drops your items where you fell. You respawn at your bed, or at the world spawn.</li>
+  <li><b>Armour</b> goes on the player model, including glove slots for each hand, and other players can see it. Hover over any item for its stats.</li>
+  <li><b>Tools</b> have tiers and wear out. A better tool digs faster and harvests harder blocks.</li>
+</ul>
+</section>
+
+<section id="farming">
+<h2>Farming</h2>
+<ol>
+  <li>Use a <b>hoe</b> on dirt or grass to make farmland.</li>
+  <li>Plant seeds. Crops grow in stages on random ticks, faster on <b>wet</b> farmland (water within a few blocks).</li>
+  <li>Harvest ripe crops. A <b>scythe</b> reaps ripe crops and replants them in one swing.</li>
+</ol>
+<p>Hearthfolk villagers farm too, and trade within their villages.</p>
+</section>
+
+<section id="creatures">
+<h2>Creatures</h2>
+<div class="grid">
+  <div class="card"><h4>Farm animals</h4>Sheep (wool, shear with shears), pigs, cows, horses, and golden-apple cows. They give meat, leather and wool.</div>
+  <div class="card"><h4>Wild animals</h4>Polar bears, penguins, bees, butterflies, fireflies, bats, parrots, frogs and crabs.</div>
+  <div class="card"><h4>Sea life</h4>Fish, squid, dolphins and stingrays. Fish with a rod.</div>
+  <div class="card"><h4>The Thornling</h4>A monster with a bow and arrows. Keep your distance and use cover.</div>
+  <div class="card"><h4>Hearthfolk</h4>Villagers who build and grow their own towns.</div>
+</div>
+</section>
+
+<section id="ranged">
+<h2>Ranged weapons</h2>
+<ul>
+  <li><b>Snowball</b>: throw it for a little knockback.</li>
+  <li><b>Bow</b>: hold right-click to draw, release to loose. Arrows stick in blocks and can be picked up again.</li>
+  <li><b>Fishing rod</b>: cast into water and reel in.</li>
+</ul>
+</section>
+
+<section id="extras">
+<h2>Weather, aurora and ultimine</h2>
+<ul>
+  <li><b>Weather</b>: clear, cloudy, rain, thunder and snow. Rain waters crops; snow builds up in cold biomes.</li>
+  <li><b>Aurora</b>: on rare clear nights, curtains of coloured light appear over cold places. <code>/aurora</code> for operators.</li>
+  <li><b>Ultimine</b>: hold the Ultimine key (<kbd>`</kbd> by default) and break a block; the whole vein, tree or a tunnel goes with it. <kbd>R</kbd> cycles the shape. It uses tool wear and hunger, so it is not free.</li>
+</ul>
+</section>
+
+<!-- ================= POWER ================= -->
+<section id="power">
+<h2>Power: what is Copperflow?</h2>
+<p><b>Copperflow is the Lost Network of the Ruins.</b> Signals travel through copper veins, relay towers, crystals and ancient machinery. Where Minecraft's redstone is about circuits, Copperflow is about <i>communication</i>: it does the jobs redstone does (wire, switches, lamps, delays, logic, moving blocks) and adds its own: wireless channels, a hand controller, sensors that hear and see, a latch you step on, and a wire you string across a gap.</p>
+<p>It is built only with the public modding API, so anyone can add parts. <code>/copperflow</code> gives you a stack of every part, and <code>/copperflow_demo</code> builds a working machine next to you.</p>
+<h3>The big idea in four lines</h3>
+<ol>
+  <li>A <b>source</b> makes power (switch, button, plate, sensor, torch, charged block, transmitter...).</li>
+  <li><b>Wire</b> carries it, losing strength as it goes.</li>
+  <li>A <b>logic part</b> (relay, inverter, analyzer, router) shapes it.</li>
+  <li>A <b>consumer</b> uses it (lamp, actuator, lantern...).</li>
+</ol>
+</section>
+
+<section id="wire">
+<h2>Wire and power levels</h2>
+<h3>Power levels</h3>
+<p>Power is a number from <b>0 (off) to 15 (full)</b>. A source gives 15. Every wire block loses some, until it reaches 0.</p>
+<table>
+<tr><th>Carrier</th><th>Loss</th><th>Reach</th></tr>
+<tr><td>CopperFlow Dust</td><td>1 per block</td><td>15 blocks</td></tr>
+<tr><td>Copper Conduit</td><td>half a step per block</td><td><b>30 blocks</b>, twice as far</td></tr>
+<tr><td>Relay</td><td>restores to 15</td><td>use one to start a fresh run of wire</td></tr>
+</table>
+<p>Dust and conduit join each other; the levels are converted at the join.</p>
+<h3>How the wire looks</h3>
+<p>Wire is drawn like redstone: a <b>dot</b> in the middle and <b>one arm toward every neighbour it connects to</b> (other wire, a switch, a torch, a plate, a transmitter...). Place or break a neighbour and the picture changes at once. The colour shows the power: dull copper at 0, brighter green toward 15.</p>
+<ul>
+  <li>A wire gives power in the directions it connects. A lone piece gives to all four sides.</li>
+  <li>Wire <b>climbs a one-block step</b>, unless a solid block sits on top of the lower piece.</li>
+  <li>Power passes <b>through solid blocks</b>: a switch on stone powers the stone, and anything touching the stone feels it.</li>
+  <li>Timing: one redstone tick is 2 game ticks (10 per second), so Java designs keep their timing.</li>
+</ul>
+<div class="note"><b>Known limit:</b> the arm is drawn only toward a neighbour at the same height. Where wire climbs a step it works, but the arm toward the upper or lower piece is not drawn yet.</div>
+</section>
+
+<section id="parts">
+<h2>Every Copperflow part</h2>
+
+<h3>Sources: where power comes from</h3>
+<div class="scroll"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>Switch</td><td>A lever. Right-click to turn it on or off.</td></tr>
+<tr><td>Button</td><td>A one-second pulse.</td></tr>
+<tr><td>Pressure Plate</td><td>On while a player stands on it.</td></tr>
+<tr><td>Signal Plate</td><td>A latch: each step flips it on or off, and it stays. A switch you can build into a floor.</td></tr>
+<tr><td>Copper Torch</td><td>Always on, except when the block it is fixed to is powered (a NOT gate). Burns out if toggled 8 times in 3 seconds.</td></tr>
+<tr><td>Charged Block</td><td>Always on. A permanent source.</td></tr>
+<tr><td>Proximity Sensor</td><td>On while a player is within 4 blocks.</td></tr>
+<tr><td>Door Sensor</td><td>On while <b>no</b> player is within 4 blocks. It drives the automatic door.</td></tr>
+<tr><td>Tripline Hook</td><td>Place two in a straight line, up to 8 blocks apart, with only air between. Both turn on while a player crosses the line.</td></tr>
+</table></div>
+
+<h3>Wire and logic: carrying and shaping power</h3>
+<div class="scroll"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>CopperFlow Dust</td><td>Basic wire, 15 blocks.</td></tr>
+<tr><td>Copper Conduit</td><td>Advanced wire, 30 blocks.</td></tr>
+<tr><td>Relay</td><td>One way: input at the back, output at the front. <b>Refreshes the signal to 15</b> and <b>delays</b> it 1 to 4 steps (right-click to change). Drawn as a copper coil, which is taller the longer the delay.</td></tr>
+<tr><td>Inverter</td><td>A one-block NOT gate: lit while its back is <i>not</i> powered.</td></tr>
+<tr><td>Analyzer</td><td>Compares signals. Back is the main input; the two sides are comparison inputs. <i>Compare</i> passes the back signal unless a side is stronger; <i>subtract</i> outputs back minus the stronger side. Right-click switches mode.</td></tr>
+<tr><td>Signal Router</td><td>One input at the back, three outputs (front, left, right). <i>Split</i> sends to all three; <i>rotate</i> sends each new pulse to the next output in turn. Right-click switches mode.</td></tr>
+<tr><td>Resonance Sensor</td><td>An observer. Gives a 2-tick pulse when the block it faces changes.</td></tr>
+<tr><td>Echo Sensor</td><td>Hears vibrations: a short pulse when a block is broken or placed by a player within 8 blocks.</td></tr>
+</table></div>
+
+<h3>Mechanical: moving blocks</h3>
+<div class="scroll"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>Actuator</td><td>A piston. When powered, a shaft and head push up to <b>12 blocks</b>.</td></tr>
+<tr><td>Gripping Actuator</td><td>A sticky piston. Pulls one block back when power stops.</td></tr>
+<tr><td>Heavy Actuator</td><td>Pushes up to <b>36 blocks</b>. Not sticky.</td></tr>
+<tr><td>Rotary Actuator</td><td>Each time it receives power it turns the block in front a quarter turn.</td></tr>
+</table></div>
+<p>Actuators will not move chests (blocks holding items or text), extended actuators, bedrock or obsidian. <b>Facing:</b> an actuator pushes the way its front (the patterned face) points. Place it looking toward the block you want pushed, with the front toward the player or away as you wish; the shaft always comes out of the front.</p>
+
+<h3>Disguise: hide parts in your walls</h3>
+<p>Right-click a <b>cube part</b> (copper lamp, proximity or door sensor, crystal lantern, echo sensor, charged block, beacon or warning lamp) while holding a plain block, and the part looks like that block. It keeps working. Right-click it with an <b>empty hand</b> to show it again, for example to retune a lantern. Logs, stairs, slabs, glass and items cannot be worn, and transmitters, receivers and thin parts (switches, plates, torches, relays) cannot be disguised yet.</p>
+
+<h3>Lighting</h3>
+<div class="scroll"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>Copper Lamp</td><td>Lights from power on any side; goes dark a few ticks after power stops.</td></tr>
+<tr><td>Beacon Lamp</td><td>While powered it blinks slowly: a marker for routes.</td></tr>
+<tr><td>Warning Lamp</td><td>While powered it flashes fast and red.</td></tr>
+<tr><td>Crystal Lantern</td><td>The wireless lamp. Lit while its channel is on, no wire needed. Right-click picks the channel.</td></tr>
+</table></div>
+
+<h3>Wireless</h3>
+<div class="scroll"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>Signal Transmitter</td><td>On while powered. <b>16 channels</b> (right-click to change; the colour shows the channel).</td></tr>
+<tr><td>Signal Receiver</td><td>Gives power 15 to its neighbours while any transmitter on its channel is on and in range.</td></tr>
+<tr><td>Hand Controller</td><td>Right-click holds a whole channel on; right-click again lets go. <code>/copperflow_channel &lt;1-16&gt;</code> picks the channel.</td></tr>
+</table></div>
+<p>Range is <b>128 blocks</b> by default. The transmitter's chunk must be loaded.</p>
+</section>
+
+<section id="recipes">
+<h2>Recipes</h2>
+<p>Craft &amp; Ruin has no ingots, so recipes use the ores directly. <code>Cu</code> copper ore, <code>Co</code> coal ore, <code>St</code> stick, <code>Cb</code> cobblestone, <code>D</code> dust, <code>T</code> copper torch.</p>
+<div class="scroll"><table>
+<tr><th>Part</th><th>Recipe</th></tr>
+<tr><td>6 dust</td><td><code>Cu Cu Cu</code> in a row</td></tr>
+<tr><td>3 conduit</td><td><code>D D D</code> over <code>Cu Cu Cu</code></td></tr>
+<tr><td>Switch</td><td>stick over cobble</td></tr>
+<tr><td>Button</td><td>1 copper ore</td></tr>
+<tr><td>Pressure plate</td><td>cobble + copper ore side by side</td></tr>
+<tr><td>Signal plate</td><td>pressure plate + switch side by side</td></tr>
+<tr><td>2 copper torches</td><td>copper ore over stick</td></tr>
+<tr><td>Lamp</td><td><code>Cu Co Cu</code> in a row</td></tr>
+<tr><td>Relay</td><td>2 torches over 2 cobble</td></tr>
+<tr><td>Inverter</td><td>torch + cobble side by side</td></tr>
+<tr><td>Analyzer</td><td><code>T Cu T</code> over <code>Cb Cb Cb</code></td></tr>
+<tr><td>Signal router</td><td><code>Cu Relay Cu</code> over <code>Cb Cb Cb</code></td></tr>
+<tr><td>Resonance sensor</td><td><code>Cb Cb Cb</code> over <code>Cu Cu Co</code></td></tr>
+<tr><td>Echo sensor</td><td><code>Cb Cu Cb</code> over <code>Cb Resonance Cb</code></td></tr>
+<tr><td>2 tripline hooks</td><td><code>St Cu St</code> in a row</td></tr>
+<tr><td>Charged block</td><td>2 x 2 copper ore</td></tr>
+<tr><td>Actuator</td><td>planks x3 / <code>Cb Cu Cb</code> / <code>Cb St Cb</code></td></tr>
+<tr><td>Gripping actuator</td><td>clay over an actuator</td></tr>
+<tr><td>Heavy actuator</td><td><code>Cu Cu Cu</code> over <code>Cu Actuator Cu</code></td></tr>
+<tr><td>Rotary actuator</td><td><code>Cu Cb</code> over <code>Actuator Cu</code></td></tr>
+<tr><td>Beacon lamp</td><td>lamp + relay side by side</td></tr>
+<tr><td>Warning lamp</td><td>lamp + inverter side by side</td></tr>
+<tr><td>Transmitter</td><td><code>Cu St Cu</code> over <code>Cb Cb Cb</code></td></tr>
+<tr><td>Receiver</td><td><code>Cb Cb Cb</code> over <code>Cu St Cu</code></td></tr>
+<tr><td>Crystal lantern</td><td>lamp + receiver side by side</td></tr>
+<tr><td>Hand controller</td><td>transmitter over stick</td></tr>
+<tr><td>Proximity sensor</td><td><code>Cu Co Cu</code> over <code>Cb Cb Cb</code></td></tr>
+<tr><td>Door sensor</td><td>proximity sensor + torch side by side</td></tr>
+</table></div>
+</section>
+
+<section id="doors">
+<h2>Build: an automatic door</h2>
+<p>A sliding door is two gripping actuators, two panels and two door sensors in a wall. <code>/copperflow_demo</code> builds one for you to study.</p>
+<ol>
+  <li>Stand two <b>gripping actuators</b> one above the other beside the doorway, both facing it. Each holds a <b>panel</b> (any movable block, such as planks) in front.</li>
+  <li>Put a <b>door sensor</b> above the top actuator and another below the bottom one (touching an actuator powers it).</li>
+  <li><b>Nobody near:</b> the sensors are on, the actuators are extended, and the panels sit in the doorway. <b>Shut.</b></li>
+  <li><b>A player comes within 4 blocks:</b> the sensors turn off, the actuators retract and pull the panels back. <b>Open.</b></li>
+  <li>The player leaves, and it shuts again.</li>
+</ol>
+<h3>Variations</h3>
+<ul>
+  <li>Use a <b>switch</b> or <b>signal plate</b> instead of the sensors.</li>
+  <li>Put a <b>relay</b> (delay 4) between sensor and actuator for a slow door.</li>
+  <li>Use a <b>transmitter and receiver</b>, or the <b>hand controller</b>, to open it from afar.</li>
+  <li>A <b>tripline</b> across a hallway makes a trap.</li>
+  <li>A <b>heavy actuator</b> can swing a drawbridge of 36 blocks.</li>
+</ul>
+</section>
+
+<section id="ideas">
+<h2>More build ideas</h2>
+<div class="grid">
+  <div class="card"><h4>Lamp row</h4>Switch, a line of dust, and a lamp. Stretch it past 15 blocks and watch the lamp go out, then add a relay to bring it back.</div>
+  <div class="card"><h4>Long-range line</h4>Replace dust with conduit to double the reach, or put relays in a chain.</div>
+  <div class="card"><h4>Radio</h4>A transmitter with a switch beside it, and a crystal lantern on the same channel far away: no wire.</div>
+  <div class="card"><h4>Burglar alarm</h4>Echo sensor next to a chest, wired to warning lamps.</div>
+  <div class="card"><h4>Clock</h4>A relay loop through an inverter makes a repeating pulse for blinking beacons.</div>
+  <div class="card"><h4>Secret entrance</h4>A signal plate in the floor, wired to a gripping actuator that slides a wall panel.</div>
+</div>
+</section>
+
+<section id="trouble">
+<h2>Troubleshooting</h2>
+<table>
+<tr><th>Symptom</th><th>Try this</th></tr>
+<tr><td>The lamp at the end of a long wire is dark</td><td>Dust only carries 15 blocks. Use conduit, or add a relay.</td></tr>
+<tr><td>A relay does nothing</td><td>It only works one way: input must be at its <b>back</b>, output leaves its <b>front</b>. Turn it around.</td></tr>
+<tr><td>The wire does not bend toward my machine</td><td>Only parts that connect to wire get an arm. A plain block does not, but power still passes through it.</td></tr>
+<tr><td>The actuator will not move a block</td><td>It may be a chest, a sign, an extended actuator, bedrock or obsidian, or more than 12 blocks (36 for heavy).</td></tr>
+<tr><td>The receiver does nothing</td><td>Check the channel on both parts (right-click) and that the transmitter is within 128 blocks and its chunk is loaded.</td></tr>
+<tr><td>The copper torch went dead</td><td>It burns out when toggled 8 times in 3 seconds. Wait a moment.</td></tr>
+<tr><td>I cannot find copper</td><td>It exists only in newly generated chunks, between about y 2 and 70. Explore new ground or use <code>/copperflow</code>.</td></tr>
+</table>
+</section>
+
+<section id="commands">
+<h2>Commands</h2>
+<table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td>/gamemode</td><td>Switch between survival and creative.</td></tr>
+<tr><td>/copperflow</td><td>Gives a stack of every Copperflow part.</td></tr>
+<tr><td>/copperflow_demo</td><td>Builds a working machine next to you: switches, lamps, a wireless pair, an automatic door and a trap row.</td></tr>
+<tr><td>/copperflow_channel &lt;1-16&gt;</td><td>Chooses the Hand Controller's channel.</td></tr>
+<tr><td>/weather</td><td>Changes the weather.</td></tr>
+<tr><td>/aurora</td><td>Operators can call an aurora.</td></tr>
+<tr><td>/ultimine</td><td>Settings for the Ultimine mod.</td></tr>
+<tr><td>/sign</td><td>Edits a sign's text and click action.</td></tr>
+<tr><td>/sit, /stand, /sleep</td><td>Sit, stand up, go to bed.</td></tr>
+</table>
+</section>
+
+<section id="later">
+<h2>Not built yet</h2>
+<p class="later">Copperflow grows in stages. These parts are planned but do not exist in the game yet:</p>
+<ul class="later">
+  <li><b>Relay Tower</b>: extends the wireless range.</li>
+  <li><b>Rift Receiver</b>: receives across dimensions.</li>
+  <li><b>Conveyor Belt, Item Pipe, Item Sorter</b>: moving items.</li>
+  <li><b>Elevator, Drawbridge and Quarry Drill controllers</b>.</li>
+  <li><b>Resonance Crystal, Ancient Network Core, Dimensional Beacon, World Signal Nexus</b>: the endgame network.</li>
+</ul>
+<p>See <code>docs/ROADMAP.md</code> for what is being worked on, and <code>docs/guides/copperflow.md</code> for the modder's guide to adding your own parts.</p>
+</section>
+
+</main>
+</div>
+</body>
+</html>

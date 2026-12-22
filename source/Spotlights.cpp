@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Spotlights.h"
 #include "VoxelVolume.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -43,7 +45,7 @@ float Spotlights::strobeFactor(const SpotLight& s, float time) const {
     return phase < 0.25f ? 1.0f : 0.0f;     // short flashes
 }
 
-void Spotlights::upload(GLuint program, const glm::vec3& camera, float time) {
+void Spotlights::upload(const rhi::ProgramView& program, const glm::vec3& camera, float time) {
     // The brightest near the camera, up to kMaxSpots
     struct Pick { int id; float score; };
     std::vector<Pick> picks;
@@ -74,13 +76,13 @@ void Spotlights::upload(GLuint program, const glm::vec3& camera, float time) {
         m_drawn.push_back(p.id);
         ++n;
     }
-    glUniform1i(glGetUniformLocation(program, "u_NumSpots"), n);
+    program.setInt("u_NumSpots", n);
     if (n == 0) return;
-    glUniform3fv(glGetUniformLocation(program, "u_SpotPos"), n, glm::value_ptr(pos[0]));
-    glUniform3fv(glGetUniformLocation(program, "u_SpotDir"), n, glm::value_ptr(dir[0]));
-    glUniform3fv(glGetUniformLocation(program, "u_SpotColor"), n, glm::value_ptr(col[0]));
-    glUniform4fv(glGetUniformLocation(program, "u_SpotCone"), n, glm::value_ptr(cone[0]));
-    glUniform4fv(glGetUniformLocation(program, "u_SpotGobo"), n, glm::value_ptr(gobo[0]));
+    program.setVec3Array("u_SpotPos", glm::value_ptr(pos[0]), n);
+    program.setVec3Array("u_SpotDir", glm::value_ptr(dir[0]), n);
+    program.setVec3Array("u_SpotColor", glm::value_ptr(col[0]), n);
+    program.setVec4Array("u_SpotCone", glm::value_ptr(cone[0]), n);
+    program.setVec4Array("u_SpotGobo", glm::value_ptr(gobo[0]), n);
 }
 
 // ---------------------------------------------------------------------------
@@ -172,52 +174,18 @@ void main() {
 }
 )";
 
-GLuint compileShader(GLenum type, const std::string& src) {
-    GLuint s = glCreateShader(type);
-    const char* p = src.c_str();
-    glShaderSource(s, 1, &p, nullptr);
-    glCompileShader(s);
-    GLint ok = 0;
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[2048];
-        glGetShaderInfoLog(s, sizeof(log), nullptr, log);
-        std::cerr << "[Spotlights] beam shader: " << log << std::endl;
-        glDeleteShader(s);
-        return 0;
-    }
-    return s;
-}
 } // namespace
 
 bool Spotlights::initBeams() {
-    if (m_beamProgram) return true;
-    const GLuint vs = compileShader(GL_VERTEX_SHADER, kBeamVS);
-    const GLuint fs = compileShader(GL_FRAGMENT_SHADER, std::string(kBeamFSHead) + BLOCKSMITH_VOXEL_TRACE_GLSL +
-                                                         BLOCKSMITH_SPOT_GLSL + kBeamFSMain);
-    if (!vs || !fs) return false;
-    m_beamProgram = glCreateProgram();
-    glAttachShader(m_beamProgram, vs);
-    glAttachShader(m_beamProgram, fs);
-    glLinkProgram(m_beamProgram);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    GLint ok = 0;
-    glGetProgramiv(m_beamProgram, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[2048];
-        glGetProgramInfoLog(m_beamProgram, sizeof(log), nullptr, log);
-        std::cerr << "[Spotlights] beam shader: " << log << std::endl;
-        glDeleteProgram(m_beamProgram);
-        m_beamProgram = 0;
+    if (m_beamProgram.valid()) return true;
+    if (!m_beamProgram.create("Spotlights beams", kBeamVS,
+                              (std::string(kBeamFSHead) + BLOCKSMITH_VOXEL_TRACE_GLSL + BLOCKSMITH_SPOT_GLSL + kBeamFSMain).c_str()))
         return false;
-    }
     // (each texture it reads on its own unit from the start: strict drivers refuse draws where
     // two kinds of texture share one)
-    glUseProgram(m_beamProgram);
-    glUniform1i(glGetUniformLocation(m_beamProgram, "textureArray"), 0);
-    glUniform1i(glGetUniformLocation(m_beamProgram, "u_Voxels"), 3);
-    glUseProgram(0);
+    m_beamProgram.use();
+    m_beamProgram.setInt("textureArray", 0);
+    m_beamProgram.setInt("u_Voxels", 3);
     // A cone: the tip at the origin, opening along +Z to a circle of radius 1 at z = 1, closed
     // at the wide end. Wound so its outside faces out.
     std::vector<float> v;
@@ -229,44 +197,34 @@ bool Spotlights::initBeams() {
         for (const glm::vec3& p : { glm::vec3(0.0f, 0.0f, 1.0f), b0, b1 }) v.insert(v.end(), { p.x, p.y, p.z });
     }
     m_coneVerts = static_cast<int>(v.size() / 3);
-    glGenVertexArrays(1, &m_vao);
-    glGenBuffers(1, &m_vbo);
-    glBindVertexArray(m_vao);
-    glBindBuffer(GL_ARRAY_BUFFER, m_vbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(v.size() * sizeof(float)), v.data(), GL_STATIC_DRAW);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(0);
-    glBindVertexArray(0);
+    m_cone.setLayout(3, { { 0, 3, 0 } });
+    m_cone.setData(v.data(), v.size());
     return true;
 }
 
 void Spotlights::drawBeams(const glm::mat4& viewProj, const glm::vec3& camera, const VoxelVolume& voxels, float time,
-                           GLuint textureArray) {
+                           unsigned int textureArray) {
     if (m_drawn.empty() || haze <= 0.0f) return;
     if (!initBeams()) return;
-    glUseProgram(m_beamProgram);
+    m_beamProgram.use();
+    const rhi::ProgramView view(m_beamProgram.nativeGL());
     // the same spot uniforms as the world shader
-    upload(m_beamProgram, camera, time);
-    voxels.bind(m_beamProgram, 3, tracing);
-    glUniform1i(glGetUniformLocation(m_beamProgram, "u_BeamSamples"), beamSamples);
-    glUniform1i(glGetUniformLocation(m_beamProgram, "u_BeamTrace"), beamTraceSteps);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, textureArray);
-    glUniform1i(glGetUniformLocation(m_beamProgram, "textureArray"), 0);
-    glUniformMatrix4fv(glGetUniformLocation(m_beamProgram, "u_ViewProj"), 1, GL_FALSE, glm::value_ptr(viewProj));
-    glUniform3f(glGetUniformLocation(m_beamProgram, "u_CameraPos"), camera.x, camera.y, camera.z);
-    glUniform1f(glGetUniformLocation(m_beamProgram, "u_Haze"), haze);
-    glUniform3f(glGetUniformLocation(m_beamProgram, "u_HazeColor"), hazeColor.r, hazeColor.g, hazeColor.b);
-    const GLint modelLoc = glGetUniformLocation(m_beamProgram, "u_Model");
-    const GLint spotLoc = glGetUniformLocation(m_beamProgram, "u_Spot");
+    upload(view, camera, time);
+    voxels.bind(view, 3, tracing);
+    m_beamProgram.setInt("u_BeamSamples", beamSamples);
+    m_beamProgram.setInt("u_BeamTrace", beamTraceSteps);
+    rhi::bindNativeTextureArray(0, textureArray);
+    m_beamProgram.setInt("textureArray", 0);
+    m_beamProgram.setMat4("u_ViewProj", glm::value_ptr(viewProj));
+    m_beamProgram.setVec3("u_CameraPos", camera.x, camera.y, camera.z);
+    m_beamProgram.setFloat("u_Haze", haze);
+    m_beamProgram.setVec3("u_HazeColor", hazeColor.r, hazeColor.g, hazeColor.b);
 
-    const GLboolean depthWas = glIsEnabled(GL_DEPTH_TEST), cullWas = glIsEnabled(GL_CULL_FACE), blendWas = glIsEnabled(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);       // (blocks in the way stop the march instead)
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE);    // light adds up
-    glDepthMask(GL_FALSE);
-    glBindVertexArray(m_vao);
+    const bool depthWas = rhi::depthTestEnabled(), cullWas = rhi::cullEnabled(), blendWas = rhi::blendEnabled();
+    rhi::setDepthTest(false);       // (blocks in the way stop the march instead)
+    rhi::setCull(false);
+    rhi::setBlend(rhi::Blend::Additive);    // light adds up
+    rhi::setDepthWrite(false);
     for (size_t i = 0; i < m_drawn.size(); ++i) {
         const SpotLight& s = m_spots[m_drawn[i] - 1];
         if (s.beam <= 0.0f) continue;
@@ -282,14 +240,13 @@ void Spotlights::drawBeams(const glm::mat4& viewProj, const glm::vec3& camera, c
         m[1] = glm::vec4(up * r, 0.0f);
         m[2] = glm::vec4(f * s.range, 0.0f);
         m[3] = glm::vec4(s.position, 1.0f);
-        glUniformMatrix4fv(modelLoc, 1, GL_FALSE, glm::value_ptr(m));
-        glUniform1i(spotLoc, static_cast<int>(i));
-        glDrawArrays(GL_TRIANGLES, 0, m_coneVerts);
+        m_beamProgram.setMat4("u_Model", glm::value_ptr(m));
+        m_beamProgram.setInt("u_Spot", static_cast<int>(i));
+        m_cone.drawTriangles();
     }
-    glBindVertexArray(0);
-    glDepthMask(GL_TRUE);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (depthWas) glEnable(GL_DEPTH_TEST);
-    if (cullWas) glEnable(GL_CULL_FACE);
-    if (!blendWas) glDisable(GL_BLEND);
+    rhi::setDepthWrite(true);
+    rhi::setBlend(rhi::Blend::Alpha);
+    if (depthWas) rhi::setDepthTest(true);
+    if (cullWas) rhi::setCull(true);
+    if (!blendWas) rhi::setBlend(rhi::Blend::None);
 }

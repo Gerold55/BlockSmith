@@ -1,3 +1,4 @@
+-- Copyright (c) 2026 Gerold55. All Rights Reserved - part of Craft & Ruin, NOT open source (see games/craft_and_ruin/LICENSE)
 -- core_blocks/block_props.lua: hardness, digging tool and groups for Craft & Ruin's blocks, in one place.
 -- Loaded by the last line of init.lua, after every block is registered. Edit the numbers here.
 --
@@ -51,6 +52,8 @@ end
 local EXACT = {
     stone = F.stone, stonebricks = F.stone, andesite = F.stone, basalt = F.stone,
     cobble = F.cobble,
+    sulfur_ore = ore(0, { hardness = 2.5, groups = { stone = 1, ore = 1, brimstone = 1 } }), saltpeter_ore = ore(0, { hardness = 2.5, groups = { stone = 1, ore = 1, brimstone = 1 } }),
+    sulfur_crust = { hardness = 0.8, tool = "shovel", groups = { brimstone = 1 } }, saltpeter_crust = { hardness = 0.8, tool = "shovel", groups = { brimstone = 1 } },
     ore_coal = ore(0), ore_copper = ore(1), ore_iron = ore(1), ore_gold = ore(2), ore_diamond = ore(2), ore_emerald = ore(2),
 
     dirt = F.dirt, coarse_dirt = F.dirt, grass = F.grass, snowy_grass = F.grass,
@@ -159,11 +162,10 @@ rename_pass()
 -- Blocks that mods loaded after this one register (doors, smeltery...) get their names on the first frame, before the language
 -- support records the names it translates from.
 local renamed_later = false
-local previous_update = on_update
-function on_update(dt, ...)
+events.on("update", function(e)
+    local dt = e.dt
     if not renamed_later then renamed_later = true; rename_pass() end
-    if previous_update then return previous_update(dt, ...) end
-end
+end)
 
 -- Titles for the groups, for menus and tooltips
 for name, title in pairs({

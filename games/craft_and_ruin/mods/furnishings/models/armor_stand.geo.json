@@ -1,0 +1,241 @@
+{
+ "format_version": "1.12.0",
+ "minecraft:geometry": [
+  {
+   "description": {
+    "identifier": "geometry.armor_stand",
+    "texture_width": 64,
+    "texture_height": 40,
+    "visible_bounds_width": 4,
+    "visible_bounds_height": 3,
+    "visible_bounds_offset": [
+     0,
+     1,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -6,
+        0,
+        -6
+       ],
+       "size": [
+        12,
+        1,
+        12
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "body",
+     "pivot": [
+      0,
+      12,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        -1,
+        12,
+        -1
+       ],
+       "size": [
+        2,
+        12,
+        2
+       ],
+       "uv": [
+        48,
+        0
+       ]
+      },
+      {
+       "origin": [
+        -6,
+        22,
+        -1
+       ],
+       "size": [
+        12,
+        2,
+        2
+       ],
+       "uv": [
+        0,
+        14
+       ]
+      },
+      {
+       "origin": [
+        -3,
+        11,
+        -1
+       ],
+       "size": [
+        6,
+        1,
+        2
+       ],
+       "uv": [
+        28,
+        14
+       ]
+      }
+     ]
+    },
+    {
+     "name": "head",
+     "pivot": [
+      0,
+      24,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        -1,
+        24,
+        -1
+       ],
+       "size": [
+        2,
+        7,
+        2
+       ],
+       "uv": [
+        44,
+        14
+       ]
+      }
+     ]
+    },
+    {
+     "name": "arm_r",
+     "pivot": [
+      -6,
+      23,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        -8,
+        14,
+        -1
+       ],
+       "size": [
+        2,
+        10,
+        2
+       ],
+       "uv": [
+        52,
+        14
+       ]
+      }
+     ]
+    },
+    {
+     "name": "arm_l",
+     "pivot": [
+      6,
+      23,
+      0
+     ],
+     "parent": "body",
+     "cubes": [
+      {
+       "origin": [
+        6,
+        14,
+        -1
+       ],
+       "size": [
+        2,
+        10,
+        2
+       ],
+       "uv": [
+        0,
+        26
+       ]
+      }
+     ]
+    },
+    {
+     "name": "leg_r",
+     "pivot": [
+      -2,
+      12,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        -3,
+        1,
+        -1
+       ],
+       "size": [
+        2,
+        11,
+        2
+       ],
+       "uv": [
+        8,
+        26
+       ]
+      }
+     ]
+    },
+    {
+     "name": "leg_l",
+     "pivot": [
+      2,
+      12,
+      0
+     ],
+     "parent": "root",
+     "cubes": [
+      {
+       "origin": [
+        1,
+        1,
+        -1
+       ],
+       "size": [
+        2,
+        11,
+        2
+       ],
+       "uv": [
+        16,
+        26
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

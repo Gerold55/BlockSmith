@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "ChunkData.h"
 #include <algorithm>
 #include <cstring>
@@ -8,7 +10,19 @@ ChunkData::ChunkData() {
     for (int i = 0; i < 6; ++i) neighbors[i] = nullptr;
 }
 
-void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
+void ChunkData::setBlock(int x, int y, int z, BlockId blockId) {
+    if (insideXZ(x, z) && (y < 0 || y >= CHUNK_HEIGHT)) {                  // another band (v65)
+        const int b = bandOf(y);
+        auto it = bands.m.find(b);
+        if (it == bands.m.end()) { if (blockId == 0) return; it = bands.m.emplace(b, std::make_unique<ChunkBand>()).first; }
+        const BlockId was = it->second->blocks[x][bandY(y)][z];
+        if (was != 0 && was != blockId) {   // (another block: its text and data go)
+            if (!texts.empty()) texts.erase(textKey(x, y, z));
+            if (!datas.empty()) datas.erase(textKey(x, y, z));
+        }
+        it->second->blocks[x][bandY(y)][z] = blockId;
+        return;
+    }
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));   // (another block: its text goes)
         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));   // (and its data)
@@ -16,7 +30,20 @@ void ChunkData::setBlock(int x, int y, int z, uint8_t blockId) {
     }
 }
 
-void ChunkData::setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t meta) {
+void ChunkData::setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta) {
+    if (insideXZ(x, z) && (y < 0 || y >= CHUNK_HEIGHT)) {                  // another band (v65)
+        const int b = bandOf(y);
+        auto it = bands.m.find(b);
+        if (it == bands.m.end()) { if (blockId == 0 && meta == 0) return; it = bands.m.emplace(b, std::make_unique<ChunkBand>()).first; }
+        const BlockId was = it->second->blocks[x][bandY(y)][z];
+        if (was != 0 && was != blockId) {
+            if (!texts.empty()) texts.erase(textKey(x, y, z));
+            if (!datas.empty()) datas.erase(textKey(x, y, z));
+        }
+        it->second->blocks[x][bandY(y)][z] = blockId;
+        it->second->metadata[x][bandY(y)][z] = meta;
+        return;
+    }
     if (inside(x, y, z)) {
         if (!texts.empty() && blocks[x][y][z] != blockId) texts.erase(textKey(x, y, z));
         if (!datas.empty() && blocks[x][y][z] != blockId) datas.erase(textKey(x, y, z));
@@ -26,14 +53,29 @@ void ChunkData::setBlockWithMeta(int x, int y, int z, uint8_t blockId, uint8_t m
 }
 
 void ChunkData::setMetadata(int x, int y, int z, uint8_t meta) {
+    if (insideXZ(x, z) && (y < 0 || y >= CHUNK_HEIGHT)) {
+        const auto it = bands.m.find(bandOf(y));
+        if (it != bands.m.end()) it->second->metadata[x][bandY(y)][z] = meta;
+        return;
+    }
     if (inside(x, y, z)) metadata[x][y][z] = meta;
 }
 
-uint8_t ChunkData::getLocalBlock(int x, int y, int z) const {
+BlockId ChunkData::getLocalBlock(int x, int y, int z) const {
+    if (insideXZ(x, z) && (y < 0 || y >= CHUNK_HEIGHT)) {
+        if (bands.m.empty()) return 0;
+        const auto it = bands.m.find(bandOf(y));
+        return it == bands.m.end() ? 0 : it->second->blocks[x][bandY(y)][z];
+    }
     return inside(x, y, z) ? blocks[x][y][z] : 0;
 }
 
 uint8_t ChunkData::getLocalMetadata(int x, int y, int z) const {
+    if (insideXZ(x, z) && (y < 0 || y >= CHUNK_HEIGHT)) {
+        if (bands.m.empty()) return 0;
+        const auto it = bands.m.find(bandOf(y));
+        return it == bands.m.end() ? 0 : it->second->metadata[x][bandY(y)][z];
+    }
     return inside(x, y, z) ? metadata[x][y][z] : 0;
 }
 
@@ -51,14 +93,12 @@ const ChunkData* ChunkData::resolve(int& x, int& z) const {
     return nullptr;
 }
 
-uint8_t ChunkData::getBlock(int x, int y, int z) const {
-    if (y < 0 || y >= CHUNK_HEIGHT) return 0;
+BlockId ChunkData::getBlock(int x, int y, int z) const {
     const ChunkData* c = resolve(x, z);
     return c ? c->getLocalBlock(x, y, z) : 0;
 }
 
 uint8_t ChunkData::getMetadata(int x, int y, int z) const {
-    if (y < 0 || y >= CHUNK_HEIGHT) return 0;
     const ChunkData* c = resolve(x, z);
     return c ? c->getLocalMetadata(x, y, z) : 0;
 }

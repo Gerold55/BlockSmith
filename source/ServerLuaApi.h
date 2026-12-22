@@ -1,9 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Server-side mod events and functions, the same on the dedicated server (ServerMain.cpp) and
 // in the game (main.cpp: singleplayer and hosting a LAN game).
 //
 // Events (globals a mod may define; chain them like any hook):
 //   on_player_join(name, info)          info = { operator, mode, new_account }
+//   on_player_hit(attacker, victim, info)   a player hit another (checked); info = { item, distance, dimension, attacker_pos, victim_pos }
 //   on_player_leave(name, x, y, z)
 //   on_player_chat(name, text) -> false to drop the line, or a string to replace it
 //   can_edit_block(name, x, y, z, old_block, new_block, old_meta, new_meta) -> false[, reason] to
@@ -17,16 +20,20 @@
 // Each call is time-limited (luasandbox::TimeLimit) and errors are printed once until they change.
 //
 // Functions (engine.*): get_online_players, get_player_info, message_player, kick_player,
-// teleport_player, set_player_mode, get_player_mode, is_player_operator, get_server_info,
+// teleport_player, player_input (held keys + look of a player: riding), set_player_mode, get_player_mode, is_player_operator, get_server_info,
 // player_set_block (a change made for a joined player, checked like their own edits),
 // send_to_player / send_to_all (mod messages to players' games: on_server_message there).
 // Kicks from mods wait until flush() (after the network update), so a mod can never remove a
 // player while the server is still handling that player's packet.
 
+#include "PlayerMovement.h"
+#include "GameModesLua.h"   // v43
 #include "ClientModSync.h"
+#include "BlockCallbacks.h"
 #include "LuaSandbox.h"
 #include "Net.h"
 #include "Dimensions.h"
+#include "ChunkTickets.h"   // v66
 #include "Block.h"
 #include <glm/glm.hpp>
 #include <algorithm>
@@ -47,6 +54,7 @@ public:
         std::string name;
         std::string dimension;        // "" = the overworld
         glm::vec3 pos{0.0f};
+        float yaw = -90.0f, pitch = 0.0f;   // where they look (degrees): yaw 0 = east (+X), -90 = north (-Z); pitch 90 = straight up
         std::string mode;
         bool op = false;
     };
@@ -63,6 +71,8 @@ public:
     std::function<bool(PlayerInfo&)> localPlayer;
     std::function<void(const std::string&, const glm::vec3&)> localMessage;
     std::function<void(const glm::vec3&)> localTeleport;
+    // The local player's held movement keys (MoveInput bits)
+    std::function<uint8_t()> localKeys;
     // Dimensions: send a player to a dimension (the owner moves the local player, or asks the
     // server); make sure a dimension's world is loaded (dimensions.run_in)
     std::function<bool(const std::string& name, const std::string& dimension, const glm::vec3& pos)> changeDimension;
@@ -76,6 +86,10 @@ public:
     std::function<void(const std::string&, const std::string&)> rememberMode;
     // engine.get_server_info() fields
     std::function<void(sol::table&)> fillServerInfo;
+    // Hurt a player (their game decides: the survival mod's damage) / give them a push
+    std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
+    std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
+    std::function<bool(const std::string& name, float speed, float jump, float gravity)> setPhysics;
 
     // ---- Events ----
     void playerJoined(const std::string& name, bool newAccount = false) {
@@ -95,11 +109,30 @@ public:
         }, name, text);
         return keep;
     }
+    // A player hit another player (the server checked it: same dimension, in reach, not too fast): on_player_hit(attacker,
+    // victim, info), info = { item, distance, dimension, attacker_pos = {x,y,z}, victim_pos = {x,y,z} }. Without that function,
+    // nothing happens: what a hit does (damage, knockback, teams, protection) is the game's rules (lualib/pvp.lua is one).
+    void playerHit(const std::string& attacker, const std::string& victim, const std::string& item,
+                   const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dimension) {
+        if (!lua) return;
+        sol::state_view lv(*lua);
+        sol::table info = lv.create_table();
+        info["item"] = item;
+        info["dimension"] = dimension;
+        info["distance"] = glm::distance(aPos, vPos);
+        info["attacker_pos"] = lv.create_table_with("x", aPos.x, "y", aPos.y, "z", aPos.z);
+        info["victim_pos"] = lv.create_table_with("x", vPos.x, "y", vPos.y, "z", vPos.z);
+        call("on_player_hit", [](sol::protected_function_result&) {}, attacker, victim, info);
+    }
     // "" = allowed; a reason (or GameServer::kSilentRefusal) = refused
-    std::string canEdit(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t oldMeta,
-                        uint8_t newId, uint8_t newMeta) {
+    std::string canEdit(const std::string& name, const glm::ivec3& pos, BlockId oldId, uint8_t oldMeta,
+
+                        BlockId newId, uint8_t newMeta) {
+
         std::string refusal;
         auto& reg = BlockRegistry::getInstance();
+        // the block's own can_dig(pos, player): false refuses a break
+        if (newId == 0 && oldId != 0 && lua && !blockcb::canDig(*lua, pos, blockName(reg, oldId), name)) return GameServer::kSilentRefusal;
         call("can_edit_block", [&](sol::protected_function_result& r) {
             if (r.return_count() < 1) return;
             const sol::object v = r.get<sol::object>(0);
@@ -114,13 +147,23 @@ public:
         return refusal;
     }
     // A change was made by `name` ("" = not a player): on_block_broken / on_block_placed
-    void edited(const std::string& name, const glm::ivec3& pos, uint8_t oldId, uint8_t newId, uint8_t meta = 0) {
+    void edited(const std::string& name, const glm::ivec3& pos, BlockId oldId, BlockId newId, uint8_t meta = 0) {
+
         auto& reg = BlockRegistry::getInstance();
         sol::object who = name.empty() ? sol::make_object(*lua, sol::lua_nil) : sol::make_object(*lua, name);
+        // The block's own callbacks (BlockCallbacks.h). The server learns of a change after it is made, so on_destruct
+        // runs together with after_destruct here (a block that must veto a dig uses can_dig, which canEdit asks first).
+        if (newId == 0) {
+            blockcb::onDestruct(*lua, pos, blockName(reg, oldId));
+            blockcb::afterDestruct(*lua, pos, blockName(reg, oldId), static_cast<int>(meta));
+        }
         if (newId == 0) call("on_block_broken", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
                              blockName(reg, oldId), static_cast<int>(meta), who);
-        else call("on_block_placed", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
-                  blockName(reg, newId), who);
+        else {
+            blockcb::onPlaced(*lua, pos, blockName(reg, newId), static_cast<int>(meta), name, !name.empty());
+            call("on_block_placed", [](sol::protected_function_result&) {}, pos.x, pos.y, pos.z,
+                 blockName(reg, newId), who);
+        }
     }
     // A joined player used `item` on the block at pos (C_HARVEST): on_player_harvest
     void harvest(const std::string& name, const std::string& item, const glm::ivec3& pos) {
@@ -199,8 +242,71 @@ public:
         std::cerr << "[Lua] " << hook << ": " << message << std::endl;
     }
 
+    // Called with the encoded values after set/reset_player_params (the host / server sends them to joined players)
+    std::function<void(const std::string&)> publishPhysicsParams;
+    static sol::table playerParamsTable(lua_State* L) {
+        sol::state_view lua(L);
+        sol::table out = lua.create_table();
+        for (const auto& f : playerPhysicsFields()) out[f.name] = g_PlayerPhysics.*f.member;
+        return out;
+    }
+
     // ---- engine.* functions ----
     void addFunctions(sol::table engine) {
+        // engine.damage_player(name, amount [, reason]) -> true if it was passed on: the player's game applies it
+        // (the survival mod: armour, invulnerability, death screen). push_player(name, vx, vy, vz): knockback.
+        engine["damage_player"] = [this](const std::string& name, float amount, sol::optional<std::string> reason) {
+            if (!damagePlayer || !std::isfinite(amount) || amount <= 0.0f) return false;
+            damagePlayer(name, std::min(amount, 1000.0f), reason ? *reason : std::string("was hurt"));
+            return true;
+        };
+        engine["push_player"] = [this](const std::string& name, float x, float y, float z) {
+            if (!pushPlayer || !std::isfinite(x + y + z)) return false;
+            return pushPlayer(name, glm::vec3(std::clamp(x, -40.0f, 40.0f), std::clamp(y, -40.0f, 40.0f), std::clamp(z, -40.0f, 40.0f)));
+        };
+        // engine.set_player_physics(name, { speed = 1, jump = 1, gravity = 1 }): multipliers for how that player moves
+        // (the effects library uses it). Missing fields are 1. Works for the host / single player and for joined players.
+        engine["set_player_physics"] = [this](const std::string& name, sol::optional<sol::table> t) {
+            if (!setPhysics) return false;
+            auto get = [&](const char* k, float lo, float hi) {
+                float v = 1.0f;
+                if (t) { sol::optional<float> o = (*t)[k]; if (o && std::isfinite(*o)) v = *o; }
+                return std::clamp(v, lo, hi);
+            };
+            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f));
+        };
+        // engine.set_player_params{ walk = 4.3, sprint = 7, sneak = 1.3, fly = 10.9, fly_sprint = 21.6, fly_vertical = 7.5,
+        //   fly_glide = 12, jump = 8, gravity = 22, water_gravity = 4, water_drag = 0.85, swim_up = 4, swim_down = 3,
+        //   surface_kick = 6.5, step_height = 0.6 }: the numbers behind how every player moves (PlayerMovement.h). Only the
+        // fields you give change. Out-of-range values are cut to the allowed range. The server's values are sent to joined players,
+        // so everybody moves the same way. Returns the values now in force. (mods/base/player_params.lua sets the game's defaults.)
+        engine["set_player_params"] = [this](sol::table t) {
+            PlayerPhysicsParams p = g_PlayerPhysics;
+            for (const auto& f : playerPhysicsFields()) {
+                sol::optional<float> o = t[f.name];
+                if (o && std::isfinite(*o)) p.*f.member = *o;
+            }
+            p.sanitize();
+            g_PlayerPhysics = p;
+            if (publishPhysicsParams) publishPhysicsParams(p.encode());
+            return playerParamsTable(t.lua_state());
+        };
+        // engine.get_player_params() -> table of the values in force
+        engine["get_player_params"] = [this](sol::this_state ts) { return playerParamsTable(ts.L); };
+        // engine.reset_player_params(): back to the engine's own numbers
+        engine["reset_player_params"] = [this](sol::this_state ts) {
+            g_PlayerPhysics = PlayerPhysicsParams{};
+            if (publishPhysicsParams) publishPhysicsParams(g_PlayerPhysics.encode());
+            return playerParamsTable(ts.L);
+        };
+        // engine.set_pvp{ reach = 4.5, min_interval = 0.25 }: how far a player can hit (blocks) and the least time between
+        // one player's hits (seconds). Whether a hit does anything is on_player_hit's business.
+        engine["set_pvp"] = [this](sol::table t) {
+            if (!server) return false;
+            if (sol::optional<float> r = t["reach"]) if (std::isfinite(*r)) server->pvpReach = std::clamp(*r, 1.0f, 8.0f);
+            if (sol::optional<double> m = t["min_interval"]) if (std::isfinite(*m)) server->pvpMinInterval = std::clamp(*m, 0.0, 5.0);
+            return true;
+        };
         engine["get_online_players"] = [this](sol::this_state ts) {
             sol::state_view lv(ts);
             sol::table out = lv.create_table();
@@ -280,6 +386,36 @@ public:
                 return loadArea(dimension, static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
                                 std::clamp(radius.value_or(16), 0, 64));
             };
+            // chunks.force_load / release / list / is_forced: chunk tickets (api/ChunkTickets.h)
+            {
+                sol::table chunks = (*lua)["chunks"].get_or_create<sol::table>();
+                chunks["force_load"] = [](const std::string& key, float x, float z, sol::optional<int> radius, sol::optional<std::string> dimension) {
+                    if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) > 1.0e7f || std::fabs(z) > 1.0e7f) return false;
+                    const std::string dim = dimension ? *dimension : dims::current();
+                    return chunktickets::Registry::get().set(key, dim.empty() ? std::string("overworld") : dim,
+                                                             static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)), radius.value_or(1));
+                };
+                chunks["release"] = [](const std::string& key) { return chunktickets::Registry::get().release(key); };
+                chunks["list"] = [](sol::this_state ts) {
+                    sol::state_view lv(ts);
+                    sol::table out = lv.create_table();
+                    int i = 1;
+                    for (const auto& t : chunktickets::Registry::get().list()) {
+                        sol::table e = lv.create_table();
+                        e["key"] = t.key; e["dimension"] = t.dim.empty() ? std::string("overworld") : t.dim;
+                        e["x"] = t.cx * CHUNK_WIDTH; e["z"] = t.cz * CHUNK_WIDTH; e["radius"] = t.radius;
+                        out[i++] = e;
+                    }
+                    return out;
+                };
+                chunks["is_forced"] = [](float x, float z, sol::optional<std::string> dimension) {
+                    if (!std::isfinite(x) || !std::isfinite(z)) return false;
+                    const std::string dim = dimension ? *dimension : dims::current();
+                    const int cx = static_cast<int>(std::floor(x / static_cast<float>(CHUNK_WIDTH)));
+                    const int cz = static_cast<int>(std::floor(z / static_cast<float>(CHUNK_WIDTH)));
+                    return chunktickets::Registry::get().covers(dim.empty() ? std::string("overworld") : dim, cx, cz);
+                };
+            }
             // dimensions.run_in(dimension, fn, ...) -> fn's first result: runs fn with world
             // functions (engine.set_block, get_block...) acting in that dimension (loaded first)
             dimensions["run_in"] = [this](const std::string& dimension, sol::protected_function fn,
@@ -310,8 +446,26 @@ public:
             }
             return server && server->running() && server->teleportPlayer(name, to);
         };
+        // engine.player_input(name) -> { forward, back, left, right, jump, sneak, sprint, yaw, pitch } (booleans, degrees) or nil:
+        // the keys that player holds now and where they look. Works for the local player and for joined players (riding uses it).
+        engine["player_input"] = [this](const std::string& name, sol::this_state ts) -> sol::object {
+            sol::state_view lv(ts);
+            uint8_t keys = 0; float yaw = 0.0f, pitch = 0.0f;
+            PlayerInfo local;
+            if (localPlayer && localPlayer(local) && local.name == name) {
+                keys = localKeys ? localKeys() : 0; yaw = local.yaw; pitch = local.pitch;
+            } else if (!(server && server->running() && server->playerInput(name, keys, yaw, pitch))) {
+                return sol::make_object(lv, sol::lua_nil);
+            }
+            sol::table t = lv.create_table();
+            t["forward"] = (keys & 1) != 0; t["back"] = (keys & 2) != 0; t["left"] = (keys & 4) != 0; t["right"] = (keys & 8) != 0;
+            t["jump"] = (keys & 16) != 0; t["sneak"] = (keys & 32) != 0; t["sprint"] = (keys & 64) != 0;
+            t["yaw"] = yaw; t["pitch"] = pitch;
+            return t;
+        };
+        gamemodes_lua::install(engine);   // v43: engine.register_game_mode and the rest, on the server too
         engine["set_player_mode"] = [this](const std::string& name, const std::string& modeIn) {
-            const std::string mode = modeIn == "creative" ? "creative" : modeIn == "survival" ? "survival" : "";
+            const std::string mode = gamemodes::exists(modeIn) ? modeIn : "";   // v43: any registered mode
             if (mode.empty() || !server || !server->running()) return false;
             const bool online = server->setPlayerMode(name, mode);
             if (online && rememberMode) rememberMode(name, mode);
@@ -369,7 +523,8 @@ private:
         if (o.get_type() == sol::type::lua_nil || o.get_type() == sol::type::none) { out.clear(); return true; }
         return false;   // (tables, functions...: send text, e.g. made with a serializer)
     }
-    static std::string blockName(BlockRegistry& reg, uint8_t id) {
+    static std::string blockName(BlockRegistry& reg, BlockId id) {
+
         return id == 0 ? std::string("air") : reg.getBlock(id).name;
     }
     static glm::vec3 colorOf(const sol::optional<float>& r, const sol::optional<float>& g, const sol::optional<float>& b) {
@@ -388,6 +543,7 @@ private:
                 PlayerInfo p;
                 p.name = name;
                 p.pos = place.pos;
+                p.yaw = place.yaw; p.pitch = place.pitch;
                 p.dimension = place.dimension;
                 p.mode = server->playerMode(name);
                 if (p.mode.empty()) p.mode = server->defaultMode();
@@ -405,6 +561,12 @@ private:
         sol::table t = lv.create_table();
         t["name"] = p.name;
         t["x"] = p.pos.x; t["y"] = p.pos.y; t["z"] = p.pos.z;
+        // Where they look: degrees, and the same as a unit vector (what a thrown thing flies along)
+        t["yaw"] = p.yaw; t["pitch"] = p.pitch;
+        {
+            const float ya = glm::radians(p.yaw), pi = glm::radians(p.pitch);
+            t["look"] = lv.create_table_with("x", std::cos(ya) * std::cos(pi), "y", std::sin(pi), "z", std::sin(ya) * std::cos(pi));
+        }
         t["dimension"] = p.dimension.empty() ? std::string(dims::kOverworld) : p.dimension;
         t["mode"] = p.mode;
         t["operator"] = p.op;

@@ -1,0 +1,332 @@
+{
+ "textures": {
+  "wood": "planks_oak",
+  "books": "lectern_books",
+  "carpet": "lectern_carpet",
+  "pages": "lectern_pages",
+  "cover": "lectern_book",
+  "particle": "planks_oak"
+ },
+ "elements": [
+  {
+   "from": [
+    1,
+    0,
+    1
+   ],
+   "to": [
+    15,
+    2,
+    15
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    5,
+    2,
+    1
+   ],
+   "to": [
+    11,
+    2.4,
+    15
+   ],
+   "faces": {
+    "north": {
+     "texture": "#carpet"
+    },
+    "south": {
+     "texture": "#carpet"
+    },
+    "east": {
+     "texture": "#carpet"
+    },
+    "west": {
+     "texture": "#carpet"
+    },
+    "up": {
+     "texture": "#carpet"
+    },
+    "down": {
+     "texture": "#carpet"
+    }
+   }
+  },
+  {
+   "from": [
+    3,
+    2,
+    4
+   ],
+   "to": [
+    6,
+    10,
+    12
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    10,
+    2,
+    4
+   ],
+   "to": [
+    13,
+    10,
+    12
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    6,
+    2,
+    4
+   ],
+   "to": [
+    10,
+    10,
+    11.5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#books"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    1,
+    10,
+    1
+   ],
+   "to": [
+    15,
+    12,
+    15
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    3,
+    12,
+    3
+   ],
+   "to": [
+    13,
+    13,
+    13
+   ],
+   "faces": {
+    "north": {
+     "texture": "#wood"
+    },
+    "south": {
+     "texture": "#wood"
+    },
+    "east": {
+     "texture": "#wood"
+    },
+    "west": {
+     "texture": "#wood"
+    },
+    "up": {
+     "texture": "#wood"
+    },
+    "down": {
+     "texture": "#wood"
+    }
+   }
+  },
+  {
+   "from": [
+    4,
+    13,
+    4
+   ],
+   "to": [
+    12,
+    13.8,
+    12
+   ],
+   "faces": {
+    "north": {
+     "texture": "#pages"
+    },
+    "south": {
+     "texture": "#pages"
+    },
+    "east": {
+     "texture": "#pages"
+    },
+    "west": {
+     "texture": "#pages"
+    },
+    "up": {
+     "texture": "#pages"
+    },
+    "down": {
+     "texture": "#pages"
+    }
+   }
+  },
+  {
+   "from": [
+    4,
+    13,
+    4
+   ],
+   "to": [
+    12,
+    13.4,
+    5
+   ],
+   "faces": {
+    "north": {
+     "texture": "#cover"
+    },
+    "south": {
+     "texture": "#cover"
+    },
+    "east": {
+     "texture": "#cover"
+    },
+    "west": {
+     "texture": "#cover"
+    },
+    "up": {
+     "texture": "#cover"
+    },
+    "down": {
+     "texture": "#cover"
+    }
+   }
+  },
+  {
+   "from": [
+    4,
+    13,
+    11
+   ],
+   "to": [
+    12,
+    13.4,
+    12
+   ],
+   "faces": {
+    "north": {
+     "texture": "#cover"
+    },
+    "south": {
+     "texture": "#cover"
+    },
+    "east": {
+     "texture": "#cover"
+    },
+    "west": {
+     "texture": "#cover"
+    },
+    "up": {
+     "texture": "#cover"
+    },
+    "down": {
+     "texture": "#cover"
+    }
+   }
+  }
+ ]
+}

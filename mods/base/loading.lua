@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- loading.lua — the loading screen
 -- ---------------------------------------------------------------------------
 -- Shown while a world opens, a server is joined or the spawn area builds. The engine draws the game's
@@ -18,6 +20,17 @@
 --   loading.theme.<name> = { r, g, b }                  colours: bar_fill, bar_top, bar_empty, card, accent, title, muted
 --   loading.stage_text(info) -> string                  replace this function to say your own things
 --   function render_loading(W, H) ... end               or replace the whole screen (engine.get_loading_info() has the data)
+--
+--   loading.register_dimension("mod:dim", look)         the screen shown while a player travels INTO that dimension (like Minecraft's
+--                                                       "Loading terrain" on the way to the Nether). look = {
+--                                                         title = "Entering The Rift", subtitle = "The Fractured Dimension",
+--                                                         gradient = { {r,g,b}, {r,g,b} }       top and bottom colour of the backdrop
+--                                                         theme = { accent=, bar_fill=, bar_top=, bar_empty=, card=, title=, muted= }
+--                                                         icon = "mod:block"                    the block that bobs above the title
+--                                                         motes = { r, g, b }                   drifting specks (omit for none)
+--                                                         tips = { "...", ... }                 shown instead of the general tips
+--                                                         stage = function(info) return "text" end }   all fields optional
+--                                                       A dimension without a look gets a plain dark screen saying "Entering <name>".
 --
 -- engine.get_loading_info() -> { progress 0..1, elapsed seconds, world, game (folder name), multiplayer, address,
 --                                spawn_placed, spawn_waiting, reloading, backdrop, chunks_done, chunks_total, radius }
@@ -69,6 +82,14 @@ local tips = {
     "The narrator can read menus and chat aloud: Settings > Accessibility.",
 }
 local custom_tips = {}
+L.dimension_looks = L.dimension_looks or {}
+function L.register_dimension(name, look)
+    if type(name) == "string" and type(look) == "table" then L.dimension_looks[name] = look end
+end
+local function pretty(name)
+    local n = tostring(name):gsub("^[%w_]+:", ""):gsub("_", " ")
+    return (n:gsub("(%a)([%w]*)", function(a, b) return a:upper() .. b end))
+end
 
 function L.register_tip(text)
     if type(text) == "string" and text ~= "" then custom_tips[#custom_tips + 1] = text end
@@ -163,6 +184,11 @@ function L.stage_text(info)
     if info.multiplayer and info.progress <= 0.01 and info.elapsed < 8 then
         return tr("Joining") .. " " .. (info.address ~= "" and info.address or tr("the server"))
     end
+    if info.travel then
+        if info.progress < 0.45 then return tr("Loading terrain") end
+        if info.progress < 0.85 then return tr("Building the landscape") end
+        return tr("Arriving")
+    end
     if info.elapsed < 0.6 and info.progress <= 0.01 then return tr("Opening the world") end
     if info.progress < 0.45 then return tr("Loading terrain") end
     if info.progress < 0.85 then return tr("Building the landscape") end
@@ -202,8 +228,31 @@ function render_loading(W, H)
 
     local S = clamp(math.floor(math.min(W / 480, H / 360) * 2) / 2, 1, 4)
 
+    -- a trip to another dimension: that dimension's own look
+    local look, T = nil, L.theme
+    if info.travel then
+        look = L.dimension_looks[info.dimension] or {}
+        T = setmetatable(look.theme or {}, { __index = L.theme })
+    end
+
     -- behind everything: the game's panorama, dimmed; or a plain dark sky
-    if info.backdrop then
+    if look then
+        local g = look.gradient or { { 0.10, 0.10, 0.14 }, { 0.02, 0.02, 0.04 } }
+        ui.draw_gradient(0, 0, W, H, { g[1][1], g[1][2], g[1][3], 1 }, { g[2][1], g[2][2], g[2][3], 1 })
+        if look.motes then          -- specks drifting slowly upward (cheap, no state: positions come from the clock)
+            local c = look.motes
+            for i = 1, 70 do
+                local sx = (math.sin(i * 12.9898) * 43758.5453) % 1
+                local sy = (math.sin(i * 78.233) * 12345.678) % 1
+                local sp = 0.02 + (i % 7) * 0.008
+                local px = (sx + math.sin(now * 0.3 + i) * 0.01) * W
+                local py = ((sy - now * sp) % 1) * H
+                local a = 0.25 + 0.45 * (0.5 + 0.5 * math.sin(now * 1.7 + i))
+                local sz = (1 + (i % 3)) * S
+                rect(px, py, sz, sz, c, a * 0.8)
+            end
+        end
+    elseif info.backdrop then
         rect(0, 0, W, H, { 0, 0, 0 }, 0.42)
     else
         ui.draw_gradient(0, 0, W, H, { 0.10, 0.13, 0.19, 1 }, { 0.03, 0.04, 0.06, 1 })
@@ -216,7 +265,7 @@ function render_loading(W, H)
 
     -- the bobbing block
     local size = 24 * S
-    local icon = pick_icon()
+    local icon = look and look.icon or pick_icon()
     if icon and ui.draw_block_icon then
         local bob = math.sin(now * 2.2) * 2.5 * S
         local shadow_w = size * (0.8 - 0.1 * math.sin(now * 2.2))
@@ -229,6 +278,7 @@ function render_loading(W, H)
     -- the world and the game
     local world = info.world ~= "" and info.world or tr("Multiplayer")
     if info.multiplayer and info.address ~= "" then world = info.address end
+    if look then world = tr(look.title or ("Entering " .. pretty(info.dimension))) end
     local title_scale = 0.9 * S
     text_c(world, cx, y, title_scale, T.title)
     y = y + text_h(title_scale) + 4 * S
@@ -238,11 +288,12 @@ function render_loading(W, H)
         game = gi.title
     end
     if not game or game == "" then game = info.game end
+    if look then game = look.subtitle and tr(look.subtitle) or "" end
     if game and game ~= "" then text_c(game, cx, y, 0.5 * S, T.muted, 0.9) end
     y = y + text_h(0.5 * S) + 16 * S
 
     -- the stage, with dots that come and go
-    local status = L.stage_text(info)
+    local status = (look and look.stage) and look.stage(info) or L.stage_text(info)
     local dots = string.rep(".", math.floor(now * 2.5) % 4)
     local sw = text_w(status, 0.55 * S)
     text(status, cx - sw / 2, y, 0.55 * S, T.accent)
@@ -284,8 +335,49 @@ function render_loading(W, H)
     end
     text_c(percent .. counts, cx, y, 0.45 * S, T.muted)
 
+    -- what went wrong while the mods loaded (reported by the engine, a mod or the recipe checks): a card with
+    -- the latest few problems, each with a coloured chip naming where it came from. The game carries on.
+    local tip_min_y = 0
+    local probs = engine.get_load_problems and engine.get_load_problems() or {}
+    if #probs > 0 then
+        local pal = { { 0.88, 0.45, 0.20 }, { 0.30, 0.55, 0.90 }, { 0.62, 0.42, 0.85 }, { 0.25, 0.70, 0.60 }, { 0.85, 0.35, 0.45 } }
+        local pw = clamp(W * 0.72, 200 * S, 460 * S)
+        local px = math.floor(cx - pw / 2)
+        local fs = 0.42 * S
+        local row_h = text_h(fs) + 7 * S
+        local head_h = text_h(0.5 * S) + 10 * S
+        local shown = math.min(#probs, 3)
+        local ph = head_h + shown * row_h + 5 * S
+        local py = math.floor(y + text_h(0.45 * S) + 10 * S)
+        rect(px, py, pw, ph, T.card, 0.86)
+        rect(px, py, pw, S, { 1, 1, 1 }, 0.12)
+        rect(px, py, 3 * S, ph, { 0.98, 0.72, 0.22 }, 0.95)
+        rect(px + 3 * S, py + head_h - S, pw - 3 * S, S, { 1, 1, 1 }, 0.07)
+        rect(px + 10 * S, py + 4 * S, 7 * S, 7 * S, { 0.98, 0.72, 0.22 }, 1)
+        local head = #probs .. " " .. tr(#probs == 1 and "problem while loading the mods - the game carries on" or "problems while loading the mods - the game carries on")
+        text(head, px + 22 * S, py + 4 * S, 0.5 * S, { 0.98, 0.82, 0.36 }, 1, false)
+        local ry = py + head_h
+        for i = #probs - shown + 1, #probs do
+            local line = tostring(probs[i]):gsub("\n.*", "")
+            local src, msg = line:match("^(.-): (.*)$")
+            if not src or #src > 28 then src, msg = "mods", line end
+            local h = 0
+            for k = 1, (src:find(" ") or #src + 1) - 1 do h = (h * 31 + src:byte(k)) % 4294967296 end
+            local col = pal[h % 5 + 1]
+            local cw = text_w(src, fs) + 8 * S
+            rect(px + 10 * S, ry + 2 * S, cw, row_h - 4 * S, col, 0.95)
+            text(src, px + 14 * S, ry + 3.5 * S, fs, { 1, 1, 1 }, 1, false)
+            local tx = px + 10 * S + cw + 8 * S
+            local maxw = px + pw - 8 * S - tx
+            while #msg > 8 and text_w(msg, fs) > maxw do msg = msg:sub(1, math.floor(#msg * 0.9) - 3) .. "..." end
+            text(msg, tx, ry + 3.5 * S, fs, T.title, 1, false)
+            ry = ry + row_h
+        end
+        tip_min_y = py + ph + 8 * S
+    end
+
     -- the tip
-    local list = L.tips()
+    local list = (look and look.tips) or L.tips()
     if #list > 0 then
         local card_w = clamp(W * 0.62, 160 * S, 380 * S)
         local card_x = math.floor(cx - card_w / 2)
@@ -296,11 +388,11 @@ function render_loading(W, H)
         local alpha = clamp(math.min(phase / 0.4, (TIP_SECONDS - phase) / 0.4), 0, 1)
         local body = wrap(expand(list[idx]), fs, card_w - 20 * S)
         local card_h = 14 * S + text_h(fs) + 6 * S + #body * (text_h(fs) + 3 * S) + 10 * S
-        local card_y = math.floor(H * 0.76)
+        local card_y = math.max(math.floor(H * 0.76), math.floor(tip_min_y))
         rect(card_x, card_y, card_w, card_h, T.card, 0.78)
         rect(card_x, card_y, card_w, S, { 1, 1, 1 }, 0.12)
         rect(card_x, card_y, 3 * S, card_h, T.accent, 0.9)
-        text(tr("DID YOU KNOW?"), card_x + 12 * S, card_y + 8 * S, 0.4 * S, T.accent, 0.95, false)
+        text(tr(look and look.tip_title or "DID YOU KNOW?"), card_x + 12 * S, card_y + 8 * S, 0.4 * S, T.accent, 0.95, false)
         local ty = card_y + 8 * S + text_h(0.4 * S) + 8 * S
         for _, line in ipairs(body) do
             text(line, card_x + 12 * S, ty, fs, T.title, alpha, false)

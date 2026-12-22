@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>3. Blocks and items - BlockSmith Modding Guide</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script>try { var t = localStorage.getItem("bs-theme"); if (t) document.documentElement.dataset.theme = t; if (localStorage.getItem("bs-nav") === "0") document.documentElement.classList.add("nav-off"); } catch (e) {}</script>
+</head>
+<body>
+<div id="progress"></div>
+<button id="menu" aria-label="Show contents" title="Show the contents ([)">&#9776; Contents</button>
+<nav id="side" aria-label="Contents">
+  <header>
+    <button class="navfold" id="navfold" title="Hide the contents ([)" aria-label="Hide the contents">&#171;</button>
+    <a class="brand" href="index.html"><img class="logo" src="logo.png" alt=""><span>BlockSmith<small>Modding guide</small></span></a>
+    <div class="searchbox">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="search" type="search" placeholder="Search the guide" autocomplete="off" aria-label="Search">
+      <kbd>/</kbd>
+    </div>
+    <ul id="results"></ul>
+  </header>
+  <div id="toc"><ul>
+<li class="top"><a href="index.html">Contents</a></li>
+<li class="part"><a href="part-1-learn.html">Part 1: Learn</a><ul>
+<li><a href="l1-how-blocksmith-runs-your-mod.html"><span class="tag">L1</span>How BlockSmith runs your mod</a></li>
+<li><a href="l2-your-first-mod-step-by-step.html"><span class="tag">L2</span>Your first mod, step by step</a></li>
+<li><a href="l3-hooks-and-why-you-must-chain-them.html"><span class="tag">L3</span>Hooks, and why you must chain them</a></li>
+<li><a href="l4-blocks-items-names-and-metadata.html"><span class="tag">L4</span>Blocks, items, names and metadata</a></li>
+<li><a href="l5-coordinates-and-chunks.html"><span class="tag">L5</span>Coordinates and chunks</a></li>
+<li><a href="l6-pictures-sounds-and-models-how-files-are-found.html"><span class="tag">L6</span>Pictures, sounds and models: how files are found</a></li>
+<li><a href="l7-who-decides-singleplayer-lan-and-servers.html"><span class="tag">L7</span>Who decides? Singleplayer, LAN and servers</a></li>
+<li><a href="l8-mods-working-together-and-saving-data.html"><span class="tag">L8</span>Mods working together, and saving data</a></li>
+<li><a href="l9-debugging-when-something-goes-wrong.html"><span class="tag">L9</span>Debugging when something goes wrong</a></li>
+<li><a href="l10-client-mods-scripts-for-your-own-game.html"><span class="tag">L10</span>Client mods: scripts for your own game</a></li>
+<li><a href="l11-screens-and-menus-how-blocksmith-ui-works.html"><span class="tag">L11</span>Screens and menus: how BlockSmith UI works</a></li>
+<li><a href="l12-the-lua-api-tables-functions-and-context.html"><span class="tag">L12</span>The Lua API: tables, functions and context</a></li>
+</ul></li>
+<li class="part"><a href="part-2-cookbook.html">Part 2: Cookbook</a><ul>
+<li><a href="c1-a-decorative-block-with-different-faces.html"><span class="tag">C1</span>A decorative block with different faces</a></li>
+<li><a href="c2-a-glowing-ore-that-generates-underground.html"><span class="tag">C2</span>A glowing ore that generates underground</a></li>
+<li><a href="c3-a-lamp-you-switch-on-and-off.html"><span class="tag">C3</span>A lamp you switch on and off</a></li>
+<li><a href="c4-food.html"><span class="tag">C4</span>Food</a></li>
+<li><a href="c5-a-tool.html"><span class="tag">C5</span>A tool</a></li>
+<li><a href="c6-armour.html"><span class="tag">C6</span>Armour</a></li>
+<li><a href="c7-crafting-recipes.html"><span class="tag">C7</span>Crafting recipes</a></li>
+<li><a href="c8-a-jump-pad.html"><span class="tag">C8</span>A jump pad</a></li>
+<li><a href="c9-an-item-that-does-something.html"><span class="tag">C9</span>An item that does something</a></li>
+<li><a href="c10-a-chat-command-with-arguments-and-permissions.html"><span class="tag">C10</span>A chat command with arguments and permissions</a></li>
+<li><a href="c11-a-hud-piece.html"><span class="tag">C11</span>A HUD piece</a></li>
+<li><a href="c12-your-own-screen.html"><span class="tag">C12</span>Your own screen</a></li>
+<li><a href="c13-a-new-weather.html"><span class="tag">C13</span>A new weather</a></li>
+<li><a href="c14-a-mob-with-a-model-and-an-animation.html"><span class="tag">C14</span>A mob with a model and an animation</a></li>
+<li><a href="c15-your-own-terrain.html"><span class="tag">C15</span>Your own terrain</a></li>
+<li><a href="c16-doing-something-later-timers.html"><span class="tag">C16</span>Doing something later (timers)</a></li>
+<li><a href="c17-growing-plants-world-changes-over-time.html"><span class="tag">C17</span>Growing plants (world changes over time)</a></li>
+<li><a href="c18-a-light-that-follows-something.html"><span class="tag">C18</span>A light that follows something</a></li>
+<li><a href="c19-a-client-mod-light-level-and-coordinates.html"><span class="tag">C19</span>A client mod: light level and coordinates</a></li>
+<li><a href="c20-a-rearrangeable-inventory-drag-and-drop.html"><span class="tag">C20</span>A rearrangeable inventory (drag and drop)</a></li>
+<li><a href="c21-a-laptop-with-its-own-desktop-windows.html"><span class="tag">C21</span>A laptop with its own desktop (windows)</a></li>
+<li><a href="c22-a-minigame-hud-timers-scoreboards-and-titles.html"><span class="tag">C22</span>A minigame HUD: timers, scoreboards and titles</a></li>
+<li><a href="c23-a-new-dimension-with-a-portal.html"><span class="tag">C23</span>A new dimension with a portal</a></li>
+<li><a href="c24-signs-that-greet-players.html"><span class="tag">C24</span>Signs that greet players</a></li>
+<li><a href="c25-a-spotlight-run-from-a-lighting-console-art-net.html"><span class="tag">C25</span>A spotlight run from a lighting console (Art-Net)</a></li>
+<li><a href="c26-mirrors.html"><span class="tag">C26</span>Mirrors</a></li>
+<li><a href="c27-moving-a-build.html"><span class="tag">C27</span>Moving a build</a></li>
+<li><a href="c28-animated-blocks-and-items.html"><span class="tag">C28</span>Animated blocks and items</a></li>
+<!-- NEW:TOC-COOK -->
+<li><a href="c29-react-to-the-game-without-chaining-hooks.html"><span class="tag">C29</span>React to the game without chaining hooks</a></li>
+<li><a href="c30-change-another-mods-recipes-and-drops.html"><span class="tag">C30</span>Change another mod&#39;s recipes and drops</a></li>
+<li><a href="c31-a-recipe-pack-in-json-no-lua-logic-at-all.html"><span class="tag">C31</span>A recipe pack in JSON, no Lua logic at all</a></li>
+<!-- /NEW:TOC-COOK -->
+</ul></li>
+<li class="part"><a href="part-3-reference.html">Part 3: Reference</a><ul>
+<li><a href="function-index.html">Function index</a></li>
+<li><a href="1-folders.html"><span class="tag">1</span>Folders</a></li>
+<li><a href="2-your-first-mod.html"><span class="tag">2</span>Your first mod</a></li>
+<li><a href="3-blocks-and-items.html" class="active" aria-current="page"><span class="tag">3</span>Blocks and items</a></li>
+<li><a href="4-changing-the-world.html"><span class="tag">4</span>Changing the world</a></li>
+<li><a href="5-world-generation.html"><span class="tag">5</span>World generation</a></li>
+<li><a href="6-items-that-do-things.html"><span class="tag">6</span>Items that do things</a></li>
+<li><a href="7-fluids.html"><span class="tag">7</span>Fluids</a></li>
+<li><a href="8-chat-commands.html"><span class="tag">8</span>Chat commands</a></li>
+<li><a href="9-sky-weather-fog-clouds-underwater.html"><span class="tag">9</span>Sky, weather, fog, clouds, underwater</a></li>
+<li><a href="10-light.html"><span class="tag">10</span>Light</a></li>
+<li><a href="11-survival-health-hunger-digging.html"><span class="tag">11</span>Survival: health, hunger, digging</a></li>
+<li><a href="12-sound.html"><span class="tag">12</span>Sound</a></li>
+<li><a href="13-models.html"><span class="tag">13</span>Models</a></li>
+<li><a href="13a-mobs-and-other-entities.html">13a. Mobs and other entities</a></li>
+<li><a href="14-ui-menus-and-screens.html"><span class="tag">14</span>UI: menus and screens</a></li>
+<li><a href="15-hotbar.html"><span class="tag">15</span>Hotbar</a></li>
+<li><a href="16-hooks-the-engine-calls.html"><span class="tag">16</span>Hooks the engine calls</a></li>
+<li><a href="17-multiplayer-and-servers.html"><span class="tag">17</span>Multiplayer and servers</a></li>
+<li><a href="18-engine-screens-and-settings.html"><span class="tag">18</span>Engine screens and settings</a></li>
+<li><a href="19-tips.html"><span class="tag">19</span>Tips</a></li>
+<li><a href="20-client-mods.html"><span class="tag">20</span>Client mods</a></li>
+<li><a href="21-online-content.html"><span class="tag">21</span>Online content</a></li>
+<li><a href="22-dimensions.html"><span class="tag">22</span>Dimensions</a></li>
+<li><a href="23-trees-and-saplings.html"><span class="tag">23</span>Trees and saplings</a></li>
+<li><a href="24-advancements.html"><span class="tag">24</span>Advancements</a></li>
+<li><a href="25-languages.html"><span class="tag">25</span>Languages</a></li>
+<li><a href="26-explosions.html"><span class="tag">26</span>Explosions</a></li>
+<li><a href="27-accessibility-and-the-narrator.html"><span class="tag">27</span>Accessibility and the narrator</a></li>
+<li><a href="28-voice-chat.html"><span class="tag">28</span>Voice chat</a></li>
+<li><a href="28b-tools.html">28b. Tools</a></li>
+<li><a href="28c-block-groups-and-hardness.html">28c. Block groups and hardness</a></li>
+<li><a href="28d-enchantments.html">28d. Enchantments</a></li>
+<li><a href="29-glossary.html"><span class="tag">29</span>Glossary</a></li>
+<li><a href="24-engine-api-map.html"><span class="tag">24</span>Engine API map</a></li>
+</ul></li>
+<!-- NEW:TOC-PART4 -->
+<li class="part"><a href="part-4-the-native-api.html">Part 4: The native API</a><ul>
+<li><a href="n0-the-native-api-at-a-glance.html"><span class="tag">N0</span>The native API at a glance</a></li>
+<li><a href="n1-registries-and-ids.html"><span class="tag">N1</span>Registries and ids</a></li>
+<li><a href="n2-changing-things-you-do-not-own-overrides.html"><span class="tag">N2</span>Changing things you do not own (overrides)</a></li>
+<li><a href="n3-events.html"><span class="tag">N3</span>Events</a></li>
+<li><a href="n4-tags.html"><span class="tag">N4</span>Tags</a></li>
+<li><a href="n5-recipes.html"><span class="tag">N5</span>Recipes</a></li>
+<li><a href="n6-loot-tables.html"><span class="tag">N6</span>Loot tables</a></li>
+<li><a href="n7-block-updates-neighbours-ticks-observers.html"><span class="tag">N7</span>Block updates: neighbours, ticks, observers</a></li>
+<li><a href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><span class="tag">N8</span>Mob upgrades: saved data, size, projectiles, breeding, riding</a></li>
+<li><a href="n9-physics-bodies.html"><span class="tag">N9</span>Physics bodies</a></li>
+<li><a href="n10-particles-sounds-and-animated-textures.html"><span class="tag">N10</span>Particles, sounds and animated textures</a></li>
+<li><a href="n11-status-effects-potions-and-item-data.html"><span class="tag">N11</span>Status effects, potions and item data</a></li>
+<li><a href="n12-map-generation-and-biomes.html"><span class="tag">N12</span>Map generation and biomes</a></li>
+<li><a href="n13-structures-villages-and-biomes.html"><span class="tag">N13</span>Structures, villages and biomes</a></li>
+<li><a href="n14-luanti-compatibility.html"><span class="tag">N14</span>Luanti compatibility</a></li>
+<li><a href="n15-luanti-and-blocksmith-side-by-side.html"><span class="tag">N15</span>Luanti and BlockSmith side by side</a></li>
+<li><a href="n16-ranged-throwing-bows-and-fishing.html"><span class="tag">N16</span>Ranged: throwing, bows and fishing</a></li>
+<li><a href="n17-reading-and-commenting-the-code.html"><span class="tag">N17</span>Reading and commenting the code</a></li>
+<li><a href="n18-circuits-a-redstone-like-mod.html"><span class="tag">N18</span>Circuits: a redstone-like mod</a></li>
+<li><a href="n19-the-stress-pack.html"><span class="tag">N19</span>The stress pack</a></li>
+<li><a href="n20-the-clock-time-timers-and-cooldowns.html"><span class="tag">N20</span>The clock: time, timers and cooldowns</a></li>
+<li><a href="n21-start-here-the-path-for-a-new-modder.html"><span class="tag">N21</span>Start here: the path for a new modder</a></li>
+<li><a href="n22-old-way-or-native-way-a-decision-guide.html"><span class="tag">N22</span>Old way or native way? A decision guide</a></li>
+<li><a href="n23-concepts-that-trip-people-up.html"><span class="tag">N23</span>Concepts that trip people up</a></li>
+<li><a href="n24-a-complete-mod-from-zero-amber_mod.html"><span class="tag">N24</span>A complete mod from zero: amber_mod</a></li>
+<li><a href="n25-patterns-and-performance.html"><span class="tag">N25</span>Patterns and performance</a></li>
+<li><a href="n26-troubleshooting-and-faq.html"><span class="tag">N26</span>Troubleshooting and FAQ</a></li>
+<li><a href="n27-models-that-change-model_by_meta-and-vertical-facing.html"><span class="tag">N27</span>Models that change: model_by_meta and vertical facing</a></li>
+<li><a href="n28-library-reference-generated-from-the-source.html"><span class="tag">N28</span>Library reference (generated from the source)</a></li>
+<li><a href="n29-glossary.html"><span class="tag">N29</span>Glossary</a></li>
+<li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
+<li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
+<li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+</ul></li>
+<!-- /NEW:TOC-PART4 -->
+  </ul></div>
+  <footer>
+    <button id="theme" title="Switch light and dark">&#9680; Theme</button>
+    <button id="fold" title="Open or close all parts">&#8597; Parts</button>
+  </footer>
+</nav>
+<main><div class="layout">
+<article>
+<p class="crumb"><a href="part-3-reference.html">Part 3: Reference</a></p>
+<h2 id="3-blocks-and-items">3. Blocks and items<a class="hash" href="#3-blocks-and-items" aria-label="Link to this section">#</a></h2>
+<!-- NEW:POINTER 3-blocks-and-items --><aside class="callout note"><div class="callout-title">Drops, groups and recipes</div><div class="callout-body"><p>What a block drops is a loot table you can change from any mod (<a href="n6-loot-tables.html#n6-loot-tables">N6. Loot tables</a>); groups are also tags (<a href="n4-tags.html#n4-tags">N4. Tags</a>); recipes have ids (<a href="n5-recipes.html#n5-recipes">N5. Recipes</a>).</p>
+</div></aside><!-- /NEW:POINTER 3-blocks-and-items -->
+<pre><code class="language-lua">engine.register_block(name, r, g, b, texture [, overlay [, properties]])
+</code></pre>
+<p><strong>Colour (<code>r, g, b</code>):</strong> a tint, from 0 to 1 (or 0 to 255). It only applies to faces marked for tinting, like grass.</p>
+<p><strong><code>texture</code></strong> is one of:</p>
+<ul>
+<li><code>&quot;stone.png&quot;</code>: the same picture on every face</li>
+<li><code>{ top = &quot;log_top.png&quot;, bottom = &quot;log_top.png&quot;, sides = &quot;log.png&quot; }</code></li>
+</ul>
+<p><strong><code>overlay</code></strong> (optional) is a picture drawn over the side faces, like the grass edge on dirt: <code>&quot;grass_side_overlay.png&quot;</code> or <code>{ sides = &quot;...&quot; }</code>.</p>
+<p><strong><code>properties</code></strong> (all optional):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>key</th>
+<th>default</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>walkable</code></td>
+<td>true</td>
+<td>solid: you collide with it</td>
+</tr>
+<tr>
+<td><code>selectable</code></td>
+<td>true</td>
+<td>the crosshair can target and break it</td>
+</tr>
+<tr>
+<td><code>transparent</code></td>
+<td>false</td>
+<td>see-through; drawn blended (glass, water)</td>
+</tr>
+<tr>
+<td><code>cutout</code></td>
+<td>false</td>
+<td>see-through pixels cut out, no blending (leaves)</td>
+</tr>
+<tr>
+<td><code>pattern</code></td>
+<td><code>&quot;cube&quot;</code></td>
+<td><code>&quot;plantlike&quot;</code> = two crossed pictures (flowers, grass); <code>&quot;slab&quot;</code>, <code>&quot;stairs&quot;</code> (<a href="#slabs-and-stairs">slabs and stairs</a>); <code>&quot;door&quot;</code>, <code>&quot;sign&quot;</code>, <code>&quot;wall_sign&quot;</code></td>
+</tr>
+<tr>
+<td><code>rotation</code></td>
+<td>none</td>
+<td><code>&quot;axis&quot;</code>: a log, lying along the face it's put against (<a href="#turned-blocks">logs</a>)</td>
+</tr>
+<tr>
+<td><code>mirror</code></td>
+<td>false</td>
+<td>a mirror: a thin panel on the wall whose front reflects the room, players included. The picture is its frame. <code>true</code>, or a table <code>{ tint, clarity, glass }</code> (<a href="#mirrors">mirrors</a>)</td>
+</tr>
+<tr>
+<td><code>waterloggable</code></td>
+<td>true</td>
+<td>slabs and stairs can hold water; <code>false</code> stops it</td>
+</tr>
+<tr>
+<td><code>stairs_connect</code></td>
+<td>true</td>
+<td>stairs join into corners with the stairs around them; <code>false</code>: always straight unless a shape is set (<a href="#stair-corners">corners</a>)</td>
+</tr>
+<tr>
+<td><code>gravity</code></td>
+<td>false</td>
+<td>falls like sand: with nothing solid below, it drops smoothly (speeding up as it falls) and lands on the first solid block. It falls through air, fluids and things you walk through (grass, flowers, torches are crushed). See <a href="4-changing-the-world.html#fn-world-get_falling_blocks"><code>world.get_falling_blocks</code></a>.</td>
+</tr>
+<tr>
+<td><code>tint</code></td>
+<td>false</td>
+<td>tint all faces with r, g, b</td>
+</tr>
+<tr>
+<td><code>in_creative</code></td>
+<td>true</td>
+<td>listed in the creative inventory</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>made from the name</td>
+<td>the name players see, like Luanti's: <code>&quot;Oak Log&quot;</code>. It's shown above the hotbar for a moment when it's picked, in the inventory, and in <code>/give</code>'s answer. Without one, <code>log_oak</code> shows as &quot;Log Oak&quot;.</td>
+</tr>
+<tr>
+<td><code>inventory_image</code></td>
+<td>none</td>
+<td>shows a flat picture in the inventory and hotbar. The block becomes an <strong>item</strong>: right-click never places it</td>
+</tr>
+<tr>
+<td><code>animation</code></td>
+<td>none</td>
+<td>the block's pictures are <a href="#animated-pictures">animated</a>: <code>{ frame_time = 0.15 }</code> (seconds each frame shows), or just <code>0.15</code></td>
+</tr>
+<tr>
+<td><code>pick</code></td>
+<td>the block itself</td>
+<td>what <a href="15-hotbar.html#pick-block">pick block</a> gives for this block, e.g. <code>&quot;wheat_seeds&quot;</code> for a crop, or <code>&quot;ruby_lamp&quot;</code> for a lit lamp</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Rules:</strong></p>
+<ul>
+<li>Up to 65535 blocks (ids are 16 bits; worlds save blocks by name, so the number never limits old worlds).</li>
+<li>Registering the same name twice keeps its first id and updates its settings. The console says so.</li>
+<li>Worlds save blocks by <strong>name</strong>, so the order you register them in doesn't matter.</li>
+</ul>
+<p><strong>Metadata:</strong> each block has one extra byte, 0–255. Water uses it for its flow level. Plants use bit 1 to mean &quot;waterlogged&quot;. Slabs, stairs and logs keep their state in it (use <a href="#fn-engine-get_block_state"><code>engine.get_block_state</code></a> rather than the numbers). Your other blocks can use it for anything.</p>
+<p><a id="animated-pictures"></a>### Animated pictures</p>
+<pre><code class="language-lua">engine.register_block(&quot;mymod:lava_lamp&quot;, 1, 1, 1, &quot;mymod_lava_lamp.png&quot;, nil, {
+    description = &quot;Lava Lamp&quot;,
+    animation = { frame_time = 0.2 },   -- each frame shows for 0.2 seconds
+})
+</code></pre>
+<p>An animated picture is a <strong>vertical strip of square frames</strong>, the top one first: four 16x16 frames make a 16x64 picture. With <code>animation</code> set, every picture the block has plays through its frames, over and over: its faces (one picture, or <code>top</code>, <code>bottom</code> and <code>sides</code>), its overlay and its <code>inventory_image</code>.</p>
+<ul>
+<li>It plays <strong>everywhere the block is drawn</strong>: placed in the world, in the hotbar and inventory icons, in the player's hand, as a dropped item, and while falling or being moved.</li>
+<li>All blocks with the same <code>frame_time</code> stay in step, and every player sees the same frame at the same time (the clock is the game's, not the block's).</li>
+<li>From 2 to 64 frames. A picture that isn't a strip (as tall as it is wide) just doesn't animate.</li>
+<li>Without <code>animation</code>, a strip shows its top frame only. So the same picture can be used still by one block and animated by another.</li>
+<li>Texture packs can replace a strip with their own: give it the same number of frames.</li>
+<li>Each frame takes a place in the texture list (1024 places, or fewer on old graphics cards, which the console reports when they run out). Long strips on many blocks use them up quickly.</li>
+</ul>
+<p><code>frame_time</code> is from 0.02 to 60 seconds. To show frames for different lengths of time, repeat a frame in the strip.</p>
+<p><a id="slabs-and-stairs"></a>### Slabs, stairs and logs</p>
+<pre><code class="language-lua">engine.register_block(&quot;mymod:oak_slab&quot;, 1, 1, 1, &quot;oak_planks.png&quot;, nil, { pattern = &quot;slab&quot;, description = &quot;Oak Slab&quot; })
+engine.register_block(&quot;mymod:oak_stairs&quot;, 1, 1, 1, &quot;oak_planks.png&quot;, nil, { pattern = &quot;stairs&quot;, description = &quot;Oak Stairs&quot; })
+engine.register_block(&quot;mymod:oak_log&quot;, 1, 1, 1, { top = &quot;log_top.png&quot;, bottom = &quot;log_top.png&quot;, sides = &quot;log.png&quot; }, nil, { rotation = &quot;axis&quot; })
+</code></pre>
+<p>That's all a game needs. The engine draws them, players and mobs collide with their real shape (and step up onto them without jumping), the crosshair outline fits them, and placing works like this:</p>
+<ul>
+<li><strong>Slabs</strong> go on the bottom or top half of a block: the bottom half when put on a block's top or on the lower half of its side, the top half when put under a block or on the upper half of its side. A second slab of the same kind put on a slab's open side, or into its cell, makes a <strong>double slab</strong> (a full block, which drops two).</li>
+<li><strong>Stairs</strong> face the way the player looks, so you walk up them going forward. Put under a block or on the upper half of a side, they're <strong>upside down</strong>. Stairs that meet another flight at a right angle join into an <strong>inner or outer corner</strong> by themselves (<a href="#stair-corners">corners</a>).</li>
+<li><a id="turned-blocks"></a><strong>Logs</strong> (<code>rotation = &quot;axis&quot;</code>) stand upright, or lie along X or Z: along the face they were put against. Their <code>top</code> and <code>bottom</code> pictures are the ends, and turn with them.</li>
+<li>In the inventory, hotbar and hand slabs and stairs show in their shape (a bottom slab, a flight of stairs).</li>
+</ul>
+<p><a id="stair-corners"></a><strong>Stair corners.</strong> A stair's shape is one of <code>&quot;straight&quot;</code>, <code>&quot;inner_left&quot;</code>, <code>&quot;inner_right&quot;</code>, <code>&quot;outer_left&quot;</code> and <code>&quot;outer_right&quot;</code>. Left and right are as you walk up it (looking the way it faces): an outer left corner keeps only the left quarter of the step, and an inner left corner adds the front-left quarter. By default it's worked out from the stairs around it each time they change:</p>
+<ul>
+<li><strong>outer</strong>: the stair behind it (on its step side) faces left or right of it, and doesn't just continue a flight beside it;</li>
+<li><strong>inner</strong>: the stair in front of it faces left or right of it, likewise.</li>
+</ul>
+<p>Build with that and corners take care of themselves. To choose one yourself (a structure, a roof edge, a corner the automatic rule doesn't make), set it: <code>engine.set_block_state(x, y, z, { shape = &quot;outer_left&quot; })</code>. A set shape stays whatever is built around it; <code>shape = &quot;auto&quot;</code> goes back to joining. <code>engine.get_block_state</code> says the shape it has now and <code>shape_auto</code> (whether it's worked out). Stairs registered with <code>stairs_connect = false</code> never join by themselves (only a set shape turns them).</p>
+<p><a id="waterlogging"></a><strong>Waterlogging.</strong> Slabs and stairs can hold water. A slab or stairs placed into a water source holds it; a water bucket used on one fills it, and an empty bucket takes the water back (the <code>buckets</code> mods do this). The water in it is a <strong>source</strong>: it flows out sideways like any source, but not down through a solid bottom (a bottom slab, upright stairs), and breaking the block leaves the water behind. Lava touching it reacts as with water but never replaces the block. A double slab is a full block and holds none. <code>waterloggable = false</code> turns this off for a block.</p>
+<p><a id="fn-engine-get_block_state"></a><a id="fn-engine-set_block_state"></a><a id="fn-engine-place_block"></a><a id="fn-engine-rotate_block"></a><a id="fn-engine-is_waterlogged"></a><a id="fn-engine-can_waterlog"></a><a id="fn-engine-set_waterlogged"></a></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>engine.get_block_state(x, y, z)</code></td>
+<td><code>{ block, facing, upside_down, shape, shape_auto, axis, half, waterlogged, can_waterlog }</code> (only the fields that block has), or nil for air. Stairs: <code>facing</code> <code>&quot;north&quot;</code>, <code>&quot;east&quot;</code>, <code>&quot;south&quot;</code> or <code>&quot;west&quot;</code>, <code>upside_down</code>, <code>shape</code> (<a href="#stair-corners">corners</a>). Logs: <code>axis</code> <code>&quot;x&quot;</code>, <code>&quot;y&quot;</code> or <code>&quot;z&quot;</code>. Slabs: <code>half</code> <code>&quot;bottom&quot;</code>, <code>&quot;top&quot;</code> or <code>&quot;double&quot;</code>. Mirrors: <code>facing</code>, <code>mirror = true</code>.</td>
+</tr>
+<tr>
+<td><code>engine.set_block_state(x, y, z, state)</code></td>
+<td>changes only the fields given: <code>engine.set_block_state(x, y, z, { facing = &quot;east&quot;, shape = &quot;inner_right&quot;, waterlogged = true })</code>. A field the block can't have is an error.</td>
+</tr>
+<tr>
+<td><code>engine.place_block(x, y, z, block [, state])</code></td>
+<td>a block with its state in one change: <code>engine.place_block(x, y, z, &quot;mymod:oak_stairs&quot;, { facing = &quot;north&quot;, upside_down = true })</code></td>
+</tr>
+<tr>
+<td><code>engine.rotate_block(x, y, z [, turns])</code></td>
+<td>stairs and mirrors: a quarter turn clockwise seen from above (negative turns go the other way; a set shape turns with them); a log lying down swaps X and Z. False for a block that doesn't turn.</td>
+</tr>
+<tr>
+<td><code>engine.is_waterlogged(x, y, z)</code>, <code>engine.can_waterlog(x, y, z)</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code>engine.set_waterlogged(x, y, z, bool)</code></td>
+<td>true if it changed</td>
+</tr>
+</tbody>
+</table></div>
+<p>They work where the world runs and in a player's game (a joined player's changes go to the server like any edit). A player placing a block sets its state for you; use these for world generation, structures and tools (a wrench that turns blocks: <code>engine.rotate_block</code>).</p>
+<h3 id="doors">Doors<a class="hash" href="#doors" aria-label="Link to this section">#</a></h3>
+<p><a id="fn-doors-register"></a>The <code>doors</code> mod adds doors: two blocks tall, opened and closed with right-click, swinging toward their hinge. Place two side by side and they make a double door that opens from the middle. Add your own:</p>
+<pre><code class="language-lua">doors.register(&quot;door_birch&quot;, {
+    top = &quot;birch_door_top.png&quot;, bottom = &quot;birch_door_bottom.png&quot;,   -- upper / lower half
+    inventory_image = &quot;door_birch_item.png&quot;,                         -- picture in the hotbar
+    hardness = 3, tool = &quot;axe&quot;,                                      -- optional
+    sound_open = &quot;default_wood_dig&quot;, sound_close = &quot;default_wood_dig&quot;,
+})
+</code></pre>
+<p><a id="fn-doors-is_door"></a><a id="fn-doors-is_open"></a><a id="fn-doors-set_open"></a><code>doors.is_door(name)</code>, <code>doors.is_open(x, y, z)</code> and <code>doors.set_open(x, y, z, open)</code> let other mods work doors, for example a pressure plate or a redstone-like mod.</p>
+<p><strong>How it works:</strong> the engine draws any block registered with <code>pattern = &quot;door&quot;</code> as a thin panel (3 pixels thick) and collides with only that panel, on the game and the server alike. You can aim through an open door's empty part. Transparent pixels in the picture (windows) show through. The block's metadata says where the panel is:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Bit</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0-1 (<code>meta % 4</code>)</td>
+<td>facing: 0 north, 1 east, 2 south, 3 west (the way the placer looked)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>open</td>
+</tr>
+<tr>
+<td>8</td>
+<td>upper half</td>
+</tr>
+<tr>
+<td>16</td>
+<td>hinge on the right</td>
+</tr>
+</tbody>
+</table></div>
+<p>The mod sets these with <code>engine.set_block_meta</code>, so any mod can make door-like blocks such as trapdoors, gates or shutters the same way.</p>
+<h3 id="signs-and-block-text">Signs and block text<a class="hash" href="#signs-and-block-text" aria-label="Link to this section">#</a></h3>
+<p><a id="fn-signs-register"></a>The base mod's <strong><code>signs</code></strong> library gives any game signs: placed on the top of a block they stand on a post, turned toward the player in 16 steps; placed on a side they hang on the wall. Each has text on its <strong>front and back</strong>, written in a small screen that opens when it's placed, or when a sign is right-clicked (the side you're looking at). Sneak to place a block against a sign instead.</p>
+<pre><code class="language-lua">signs.register(&quot;mymod:oak_sign&quot;, {
+    texture = &quot;oak_planks.png&quot;,           -- the board and post
+    inventory_image = &quot;oak_sign.png&quot;,     -- the item (default: the texture)
+    description = &quot;Oak Sign&quot;,
+    -- optional: lines = 4, max_chars = 20, edit_on_place = true, hardness, tool
+})
+
+-- Items that style a sign when used on it (one is used up outside creative)
+signs.register_style_item(&quot;mymod:blue_dye&quot;, { color = &quot;#1d4fb8&quot; })
+signs.register_style_item(&quot;mymod:glow_ink&quot;, { glowing = true })   -- full brightness, with an outline
+signs.register_style_item(&quot;mymod:wax&quot;, { waxed = true })          -- nobody can edit it any more
+</code></pre>
+<p><a id="clickable-signs"></a><strong>Clickable signs</strong> (servers: rules, teleports, warps, a shop's &quot;buy&quot; sign). An operator types a <code>/sign</code> command, then right-clicks a sign to give it that action; anyone who right-clicks it afterwards runs it. The sign keeps whatever is written on it, so write what it does (&quot;Spawn&quot;, &quot;Rules&quot;). Clicks are checked where the world runs (near the sign, really a sign, not too fast), and the action runs there, never in a player's game.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>command</th>
+<th>the sign then</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/sign message &lt;text&gt;</code></td>
+<td>tells them the text in chat (`</td>
+</tr>
+<tr>
+<td><code>/sign show &lt;title&gt; | &lt;line&gt; | &lt;line&gt;...</code></td>
+<td>opens a window with the text: rules, help, a map key</td>
+</tr>
+<tr>
+<td><code>/sign teleport &lt;x&gt; &lt;y&gt; &lt;z&gt; [dimension]</code></td>
+<td>teleports them (to another dimension too)</td>
+</tr>
+<tr>
+<td><code>/sign warp &lt;name&gt;</code></td>
+<td>sends them to a warp made with <code>/sign setwarp &lt;name&gt;</code> (where you stand); <code>/sign delwarp &lt;name&gt;</code>, <code>/sign warps</code></td>
+</tr>
+<tr>
+<td><code>/sign &lt;action&gt; &lt;args&gt;</code></td>
+<td>any action a mod registered</td>
+</tr>
+<tr>
+<td><code>/sign clear</code>, <code>/sign info</code>, <code>/sign edit</code>, <code>/sign cancel</code></td>
+<td>then click a sign: remove its action, say what it is, write on it (an action sign doesn't open the editor otherwise)</td>
+</tr>
+</tbody>
+</table></div>
+<p><a id="fn-signs-register_action"></a>Mods add actions, where the world runs. <code>run</code> gets the player's name, the text after the action's name, and where the sign is; a string it returns is told to the player:</p>
+<pre><code class="language-lua">signs.register_action(&quot;heal&quot;, { description = &quot;Heal fully&quot;, usage = &quot;&quot;,
+    run = function(player, args, pos)
+        survival.set_health(player, 20)        -- (your game's own function)
+        return &quot;You feel better&quot;
+    end })
+-- set or read a sign's action from code (a structure with ready-made signs)
+signs.set_action(x, y, z, &quot;warp&quot;, &quot;market&quot;)    -- (nil removes it); signs.get_action(x, y, z) -&gt; action, args
+</code></pre>
+<p>Actions are kept with the world and removed when the sign is broken. Only operators can give signs actions (in singleplayer, you are one).</p>
+<p><code>signs.register</code> makes two blocks: <code>mymod:oak_sign</code> (standing, the item) and <code>mymod:oak_sign_wall</code> (on a wall; it drops the item). A sign whose block underneath, or wall behind, is broken drops as its item. Other functions: <code>signs.open_editor(x, y, z [, side])</code> (opens the screen for this game's player), <code>signs.is_sign(block)</code>, <code>signs.get_text</code> / <code>signs.set_text</code>.</p>
+<p><a id="fn-engine-get_block_text"></a><strong>Block text in the engine.</strong> Any block can hold text; signs are one use (labels, gravestones, a lectern's page). It's saved with the chunk, sent to players with it, and removed when the block there changes. A block that players may write on is registered with <code>text = true</code> (sign patterns have it).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function / hook</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>engine.get_block_text(x, y, z)</code></td>
+<td><code>{ front = { lines = {...}, color = &quot;#rrggbb&quot;, glowing = bool }, back = {...}, waxed = bool }</code>, or nil</td>
+</tr>
+<tr>
+<td><a id="fn-engine-set_block_text"></a><code>engine.set_block_text(x, y, z, text)</code></td>
+<td>where the world runs: sets it (any block, any text: a mod's own labels); <code>nil</code> removes it. Fields left out keep what's there.</td>
+</tr>
+<tr>
+<td><a id="fn-engine-edit_block_text"></a><code>engine.edit_block_text(x, y, z, side, lines)</code></td>
+<td>this game's player writes <code>lines</code> on <code>&quot;front&quot;</code> or <code>&quot;back&quot;</code>. On a server it's sent there and checked: within reach, a block with <code>text = true</code>, not waxed, then <code>can_edit_text</code>.</td>
+</tr>
+<tr>
+<td><a id="fn-hooks-can_edit_text"></a><code>can_edit_text(name, x, y, z, side, lines)</code></td>
+<td>where the world runs, before a player's text is written: <code>false[, reason]</code> refuses (the reason is shown to them), a table of lines writes those instead (a word filter), nothing allows it</td>
+</tr>
+</tbody>
+</table></div>
+<p>Up to 8 lines a side, 96 bytes a line. Text is drawn by the engine on blocks with <code>pattern = &quot;sign&quot;</code> (standing; metadata 0..15 = its turn in steps of 22.5°, 0 facing south) or <code>&quot;wall_sign&quot;</code> (metadata 0..3 = the way the front faces: north, east, south, west), centred and squeezed to fit, lit like the block (glowing text at full brightness).</p>
+<p><a id="mirrors"></a><a id="fn-mirrors-register"></a>### Mirrors</p>
+<p>Any game can have mirrors that show the room reflected, the player included. The quickest way is the base mod's <strong><code>mirrors</code></strong> library: one call makes the item, its frame, and placing.</p>
+<pre><code class="language-lua">mirrors.register(&quot;mymod:mirror&quot;, { frame = &quot;wood&quot;, description = &quot;Mirror&quot; })
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>option</th>
+<th>default</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>frame</code></td>
+<td><code>&quot;thin&quot;</code></td>
+<td>a ready-made frame: <code>&quot;thin&quot;</code> (silver), <code>&quot;wood&quot;</code>, <code>&quot;gold&quot;</code>, <code>&quot;none&quot;</code> (frameless); a frame your mod added with <code>mirrors.register_frame</code>; or a picture of your own, <code>&quot;myframe.png&quot;</code> (below)</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td><code>&quot;Mirror&quot;</code></td>
+<td>the name players see</td>
+</tr>
+<tr>
+<td><code>inventory_image</code></td>
+<td>the frame's</td>
+<td>its picture in the hotbar and inventory</td>
+</tr>
+<tr>
+<td><code>tint</code></td>
+<td>none</td>
+<td>colours the reflection: <code>&quot;#f2cf98&quot;</code> a warm bronze mirror, <code>&quot;#8a9098&quot;</code> smoked glass</td>
+</tr>
+<tr>
+<td><code>clarity</code></td>
+<td>1</td>
+<td>how clearly it reflects: 1 clear, 0.5 misted, 0 fogged over completely (shows only the glass colour)</td>
+</tr>
+<tr>
+<td><code>glass</code></td>
+<td><code>&quot;#9eabb8&quot;</code></td>
+<td>the glass's own colour: what shows where nothing is reflected, and what a misted mirror fades to</td>
+</tr>
+<tr>
+<td><code>stand</code></td>
+<td>true</td>
+<td><code>false</code>: only on walls (not on floors and ceilings)</td>
+</tr>
+<tr>
+<td><code>hardness</code>, <code>tool</code>, <code>sounds</code>, <code>light</code>, <code>walkable</code>, <code>in_creative</code></td>
+<td></td>
+<td>as for any block</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Placing.</strong> On the side of a block, a mirror hangs on that wall, facing out. On a floor or ceiling, it stands facing the player (unless <code>stand = false</code>).</p>
+<p><a id="fn-mirrors-place"></a><a id="fn-mirrors-get_facing"></a><a id="fn-mirrors-is_mirror"></a><a id="fn-mirrors-register_frame"></a><a id="fn-mirrors-get"></a></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>function</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>mirrors.register(name, def)</code></td>
+<td>a mirror item and block (above); returns <code>def</code></td>
+</tr>
+<tr>
+<td><code>mirrors.register_frame(id, { picture = &quot;...png&quot;, item = &quot;...png&quot; })</code></td>
+<td>a frame other mods can use by name: <code>frame = id</code>. <code>item</code> is the hotbar picture for mirrors with it.</td>
+</tr>
+<tr>
+<td><code>mirrors.place(x, y, z, name [, facing])</code></td>
+<td>puts one in the world, the glass looking <code>&quot;north&quot;</code>, <code>&quot;east&quot;</code>, <code>&quot;south&quot;</code> (default) or <code>&quot;west&quot;</code>. Where the world runs: world generation, structures, commands.</td>
+</tr>
+<tr>
+<td><code>mirrors.get_facing(x, y, z)</code></td>
+<td>the way the mirror there looks, or nil if there's none</td>
+</tr>
+<tr>
+<td><code>mirrors.is_mirror(x, y, z)</code></td>
+<td>true if there's a mirror there (any kind, also ones made with <code>register_block</code>)</td>
+</tr>
+<tr>
+<td><code>mirrors.get(name)</code></td>
+<td>the definition given to <code>mirrors.register</code>, or nil</td>
+</tr>
+<tr>
+<td><code>mirrors.registered</code>, <code>mirrors.frames</code></td>
+<td>every mirror registered (name -&gt; definition), every frame (id -&gt; <code>{ picture, item }</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Mirrors also work with the <a href="#slabs-and-stairs">block state functions</a>: <code>engine.get_block_state</code> gives <code>facing</code> and <code>mirror = true</code>; <code>engine.set_block_state(x, y, z, { facing = &quot;east&quot; })</code>, <code>engine.place_block(x, y, z, name, { facing = &quot;west&quot; })</code> and <code>engine.rotate_block</code> (a quarter turn clockwise seen from above) turn one.</p>
+<p><strong>How a mirror looks:</strong></p>
+<ul>
+<li><strong>Shape.</strong> A thin panel (1/16 of a block) against the back of its cell, like a picture on a wall. You can walk up to it; <code>walkable = true</code> makes the cell solid instead.</li>
+<li><strong>The picture is the frame.</strong> Where the picture is see-through (alpha under half), there's glass; where it's drawn, there's frame. A 16×16 picture with a 2-pixel border and an empty middle gives a framed mirror; an empty picture, a frameless one. Anything drawn in the middle (a crack, a sticker) sits on the glass.</li>
+<li><strong>Mirrors side by side are one mirror.</strong> Mirrors next to each other on the same wall, facing the same way, make one big mirror, and their frames join up: on a side where another mirror carries on, the middle of the picture is stretched to the edge, so the frame goes round the whole group instead of around every block.</li>
+<li><strong>What it reflects.</strong> The world (blocks, water and glass), the sky, the player looking into it (in first person too: it's their reflection), other players, mobs and models. Not reflected: particles, clouds, and the hand and held item of first person.</li>
+<li><strong>Which mirror is live.</strong> The mirror you're looking at reflects: the one in the middle of the screen, otherwise the one covering most of it, within 40 blocks. Other mirrors in view at the same time (on another wall) show plain glass in their <code>glass</code> colour, as does the live one's reflection of them. Mirrors out of view or further away cost nothing.</li>
+<li><strong>Cost.</strong> While a live mirror is in view, the scene is drawn a second time, but only the part of the screen the mirror covers. It works on any graphics card and with every Lighting setting.</li>
+<li><strong>The player's choice.</strong> Settings &gt; Video &gt; <strong>Mirror Reflections</strong> (On by default; listed with <strong>Advanced</strong> on) turns reflections off on slow computers: mirrors then show plain glass. Like Lighting and Bloom, only the player can change it (<code>engine.set_video_setting(&quot;mirrors&quot;, ...)</code> is refused for mods).</li>
+</ul>
+<p><strong>Without the library.</strong> The engine's part is the block option <code>mirror</code>: <code>engine.register_block(name, 1, 1, 1, &quot;frame.png&quot;, nil, { mirror = true })</code>, or <code>mirror = { tint = &quot;#f2cf98&quot;, clarity = 0.8, glass = &quot;#9eabb8&quot; }</code>. A block like that is placed by hand the same way (on a wall facing out, on a floor facing the player), as long as it has no <code>inventory_image</code> (which makes a block an item that's never placed: the library gives its mirrors a picture and places them itself). Its metadata 0..3 is the way the front faces: 0 north (-Z), 1 east (+X), 2 south (+Z), 3 west (-X), the same as wall signs.</p>
+
+<nav class="prevnext"><a class="prev" href="2-your-first-mod.html"><small>Previous</small>2. Your first mod</a><a class="next" href="4-changing-the-world.html"><small>Next</small>4. Changing the world</a></nav>
+</article>
+<aside id="page" aria-label="On this page"><h4>On this page</h4><div id="pagelinks"></div></aside>
+</div></main>
+<button id="totop" aria-label="Back to the top" title="Back to the top">&#8593;</button>
+<script src="search-data.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

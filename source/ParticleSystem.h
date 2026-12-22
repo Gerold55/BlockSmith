@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #ifndef PARTICLESYSTEM_H
 #define PARTICLESYSTEM_H
+#include "rhi/Rhi.h"
+#include "Types.h"
 // Particles, Minecraft style: little pictures that fly, fall, drift, shrink or animate and
 // vanish - block bits when digging, dust, smoke and flames, splashes and bubbles, sparks when a
 // mob is hit, the "poof" when one dies, and anything mods make (Lua: particles.spawn /
@@ -63,17 +67,20 @@ public:
     void burst(const ParticleSpec& p, int count, const glm::vec3& spread, const glm::vec3& velSpread);
 
     // Minecraft's block-breaking bits: a 4x4x4 grid of pieces of the block's picture
-    void spawnBreakParticles(const glm::vec3& pos, uint8_t blockId, float texLayer);
+    void spawnBreakParticles(const glm::vec3& pos, BlockId blockId, float texLayer);
+
     // A few bits off the face being dug (`face` = the outward normal)
-    void spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, uint8_t blockId, float texLayer);
+    void spawnDigParticles(const glm::vec3& blockPos, const glm::vec3& face, BlockId blockId, float texLayer);
+
     // Bits of the block under someone's feet (sprinting, landing): `count`, kicked up at `speed`
-    void spawnFootParticles(const glm::vec3& feet, uint8_t blockId, float texLayer, int count, float speed);
+    void spawnFootParticles(const glm::vec3& feet, BlockId blockId, float texLayer, int count, float speed);
+
 
     int addSpawner(const ParticleSpawner& s);    // id, or -1 if there are too many
     void removeSpawner(int id);
 
     void update(float dt, const World* world, const glm::vec3& player);
-    void render(const glm::mat4& view, const glm::mat4& proj, GLuint shaderProgram, GLuint textureArrayID,
+    void render(const glm::mat4& view, const glm::mat4& proj, const rhi::ProgramView& shaderProgram, unsigned int textureArrayID,
                 const World* world);
     size_t count() const { return m_particles.size(); }
 
@@ -95,7 +102,7 @@ private:
     };
     void spawnFrom(ActiveSpawner& a, const glm::vec3& player);
 
-    GLuint m_vao = 0, m_vbo = 0;
+    rhi::VertexBuffer m_buffer;
     std::vector<Particle> m_particles;
     std::vector<ActiveSpawner> m_spawners;
     std::mt19937 m_rng{0xC0FFEEu};

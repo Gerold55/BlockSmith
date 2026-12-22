@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 #include <glad/glad.h>
 #include <glm/glm.hpp>
@@ -62,6 +64,7 @@ public:
 
     GLuint sunTextureID = 0;
     GLuint moonTextureIDs[8] = { 0 };
+    float moonScale = 1.0f;          // sky.set_moon_size(scale): how big the moon is drawn (1 = the usual size)
 
 private:
     std::vector<PointLight> m_PointLights;

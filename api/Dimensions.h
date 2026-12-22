@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // Dimensions: the overworld plus any number of others that mods
 // register (dimensions.register in Lua). Each is a world of its own - its own chunks (saved in

@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: LGPL-2.1-or-later
+-- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- mods_menu.lua - "Mods" screen from the title screen
 -- ---------------------------------------------------------------------------
 -- Lists every mod found in the mod folders, with details for the selected one: its logo, a
@@ -292,6 +294,45 @@ local function toggle_mod(m)
     refresh_mods()
 end
 
+-- Problems with a mod's dependencies: the engine's own list when this game has loaded the mod (registry.mods.problems), otherwise
+-- worked out here from mod.conf: a needed mod that is missing or switched off. (Names may carry a version, "base >= 1.0".)
+local function dependency_problems(m, all)
+    local from_engine = rawget(_G, "registry") and registry.mods and registry.mods.problems and registry.mods.problems(m.id)
+    if from_engine and #from_engine > 0 then return from_engine end
+    local out = {}
+    local by_id = {}
+    for _, o in ipairs(all or {}) do by_id[o.id] = o end
+    for dep in tostring(m.depends or ""):gmatch("[^,]+") do
+        local name = dep:match("^%s*([%w_%-]+)")
+        if name and name ~= "" then
+            local o = by_id[name]
+            if not o then out[#out + 1] = lang.t_or("mods.problem_missing", "needs '%s', which is not installed", name):gsub("%%s", name)
+            elseif not o.enabled and not o.required then
+                out[#out + 1] = (lang.t_or("mods.problem_off", "needs '%s', which is switched off")):gsub("%%s", name)
+            end
+        end
+    end
+    return out
+end
+
+-- "What changed this?": what this mod added to the game and what it changed (from the registry, which is filled while a game loads)
+local function change_lines(m)
+    if not (rawget(_G, "registry") and registry.changes_by) then return nil end
+    local c = registry.changes_by(m.id)
+    local lines = {}
+    local function add_group(title, list, fmt)
+        if #list == 0 then return end
+        lines[#lines + 1] = { title = title .. " (" .. #list .. ")" }
+        for i = 1, math.min(#list, 40) do lines[#lines + 1] = { text = fmt(list[i]) } end
+        if #list > 40 then lines[#lines + 1] = { text = "... and " .. (#list - 40) .. " more" } end
+    end
+    add_group(lang.t_or("mods.changes_added", "Added"), c.added, function(e) return e.kind .. "  " .. e.id end)
+    add_group(lang.t_or("mods.changes_changed", "Changed"), c.changed, function(e)
+        return e.kind .. "  " .. e.id .. (#e.fields > 0 and ("  (" .. table.concat(e.fields, ", ") .. ")") or "") end)
+    add_group(lang.t_or("mods.changes_disabled", "Switched off"), c.disabled, function(e) return e.kind .. "  " .. e.id end)
+    return lines
+end
+
 local function any_restart_needed()
     for _, m in ipairs(state.mods or {}) do if m.restart_needed then return true end end
     return false
@@ -334,16 +375,28 @@ local function layout(W, H)
         tx = tx - 4 * S
     end
 
-    local bw, bh, gap = 124 * S, 20 * S, 6 * S
+    -- the footer: compact buttons, each as wide as its words (not three wide slabs)
+    local bh, gap = 18 * S, 5 * S
     local by = L.py + L.ph - L.foot + (L.foot - bh) / 2
-    local total = bw * 3 + gap * 2
-    local bx = math.floor((W - total) / 2)
-    L.buttons = {
-        { x = bx, y = by, w = bw, h = bh, label = T("mods.open_folder"), action = function() engine.open_mods_folder() end },
-        { x = bx + bw + gap, y = by, w = bw, h = bh, label = T("mods.client_folder"), action = function() engine.open_mods_folder("client") end },
-        { x = bx + (bw + gap) * 2, y = by, w = bw, h = bh, label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
+    local function opt(key, default) return lang.t_or(key, default) end
+    local defs = {
+        { label = opt("mods.online", "Online content"), action = function() if mod_online_open then mod_online_open() end end },
+        { label = opt("mods.install_file", "Install from file"), action = function() if mod_install_open_file then mod_install_open_file() end end },
+        { label = opt("mods.convert_zip", "Convert zip"), action = function() if mod_convert_zip then mod_convert_zip() end end },
+        { label = opt("mods.folder_short", "Mods folder"), action = function() engine.open_mods_folder() end },
+        { label = opt("mods.client_short", "Client mods"), action = function() engine.open_mods_folder("client") end },
+        { label = T("gui.done"), kind = "primary", action = function() engine.back_to_title() end },
     }
+    local total = gap * (#defs - 1)
+    for _, d in ipairs(defs) do d.w = math.max(52 * S, text_width(d.label, fs) + 14 * S); total = total + d.w end
+    local bx = math.floor((W - total) / 2)
+    L.buttons = {}
+    for _, d in ipairs(defs) do
+        L.buttons[#L.buttons + 1] = { x = bx, y = by, w = d.w, h = bh, label = d.label, kind = d.kind, action = d.action }
+        bx = bx + d.w + gap
+    end
     L.toggle = { x = L.infoX + 10 * S, y = L.infoY + L.infoH - 26 * S, w = 110 * S, h = 20 * S }
+    L.changes = { x = L.toggle.x + L.toggle.w + 6 * S, y = L.toggle.y, w = 120 * S, h = 20 * S }
     return L
 end
 
@@ -436,7 +489,26 @@ local function draw_info(L, m, mx, my)
         end
         y = y + 4 * S
     end
-    paragraph(lang.t_or("mod." .. m.id .. ".description", m.description ~= "" and m.description or T("mods.no_description")), C.text)
+    local problems = dependency_problems(m, state.mods)
+    if state.changes then
+        -- the "What changed this?" page replaces the description
+        local lines = change_lines(m)
+        if not lines then
+            paragraph(lang.t_or("mods.changes_none", "The registry is only filled while a game is loaded: open a world first."), C.detail)
+        elseif #lines == 0 then
+            paragraph(lang.t_or("mods.changes_empty", "This mod has added or changed nothing the registry knows about (it may only use older calls)."), C.detail)
+        else
+            for _, l in ipairs(lines) do
+                if y + line_h > bottom then break end
+                if l.title then y = y + 2 * S; text(l.title, x, y, small, C.accent, false, S)
+                else text(fit(l.text, w, small * 0.92), x + 6 * S, y, small * 0.92, C.text, false, S) end
+                y = y + line_h
+            end
+        end
+    else
+        paragraph(lang.t_or("mod." .. m.id .. ".description", m.description ~= "" and m.description or T("mods.no_description")), C.text)
+        for _, p in ipairs(problems) do paragraph("! " .. p, C.warn) end
+    end
     if m.status == "error" then paragraph(T("mods.error", m.error or ""), C.bad) end
     if m.client then paragraph(T("mods.client_note"), C.detail) end
 
@@ -460,17 +532,23 @@ local function draw_info(L, m, mx, my)
 
     -- a nudge for developers whose mod has no pictures yet
     local missing = {}
-    if not m.icon or m.icon == "" then missing[#missing + 1] = T("mods.hint_icon") end
-    if not m.image or m.image == "" then missing[#missing + 1] = T("mods.hint_preview") end
+    if not m.icon or m.icon == "" then missing[#missing + 1] = "icon.png" end
+    if not m.image or m.image == "" then missing[#missing + 1] = "preview.png" end
     if #missing > 0 and not m.required and (m.source ~= "Core") then
-        local hint = T("mods.hint", table.concat(missing, T("mods.and")))
-        local lines = wrap(hint, w - 124 * S, small * 0.9)
+        local hint = lang.t_or("mods.hint_short", "No %s yet", table.concat(missing, T("mods.and")))
+        local hx = L.changes.x + L.changes.w + 12 * S          -- right of both buttons
+        local lines = wrap(hint, x + w - hx, small * 0.9)
+        if #lines > 3 then lines = { lines[1], lines[2], lines[3] } end
         local hy = L.toggle.y + (L.toggle.h - #lines * text_height(small * 0.9) - (#lines - 1) * 2 * S) / 2
         for i, ln in ipairs(lines) do
-            text(ln, x + 118 * S, hy + (i - 1) * (text_height(small * 0.9) + 2 * S), small * 0.9, C.faint, false, S)
+            text(ln, hx, hy + (i - 1) * (text_height(small * 0.9) + 2 * S), small * 0.9, C.faint, false, S)
         end
     end
 
+    local ch = L.changes
+    button({ x = ch.x, y = ch.y, w = ch.w, h = ch.h,
+             label = state.changes and lang.t_or("mods.changes_back", "Back") or lang.t_or("mods.changes_button", "What changed?"), enabled = true },
+           mx, my, S, fs)
     local t = L.toggle
     button({ x = t.x, y = t.y, w = t.w, h = t.h, kind = (not m.enabled and not m.required) and "primary" or nil,
              label = m.required and T("mods.required") or (m.enabled and T("mods.turn_off") or T("mods.turn_on")), enabled = not m.required },
@@ -486,6 +564,14 @@ function on_mods_opened()
     state.message = nil
     sizes = {}
     refresh_mods()
+end
+
+-- mods_menu_select(id [, show_changes]): select a mod on this screen (and open its "What changed?" page); for a mod's own
+-- "see what I changed" button, and for tests
+function mods_menu_select(id, show_changes)
+    state.selected = id
+    state.changes = show_changes and true or false
+    if state.filter ~= "all" then state.filter = "all" end
 end
 
 function render_mods(W, H)
@@ -541,11 +627,14 @@ function handle_mods_click(mx, my, W, H)
     local sel = selected_mod(list)
     local t = L.toggle
     if sel and inside(mx, my, t.x, t.y, t.w, t.h) then toggle_mod(sel) return true end
+    local ch = L.changes
+    if sel and inside(mx, my, ch.x, ch.y, ch.w, ch.h) then state.changes = not state.changes return true end
 
     if inside(mx, my, L.listX, L.listY, L.listW, L.listH) then
         local row = math.floor((my - L.listY) / L.rowH) + 1
         local m = list[row + state.scroll]
         if m then
+            if state.selected ~= m.id then state.changes = false end
             state.selected = m.id
             local S = L.S
             local rx = L.listX + 3 * S

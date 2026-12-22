@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
 // TrueType text rendering (stb_truetype). The font is baked once at 32 px for the base
 // resolution (1920x1080) and scaled with the window: on a 1280-wide window text is drawn at
@@ -6,7 +8,7 @@
 // textWidth / capHeight use exactly the same maths as renderText, so menus can centre and
 // space text correctly at any window size (Lua: ui.text_width / ui.text_height).
 
-#include <glad/glad.h>
+#include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <stb_truetype.h>
 #include <string>
@@ -34,7 +36,7 @@ public:
     bool init(const std::string& fontPath) { return init(std::vector<std::string>{ fontPath }); }
     // Fonts installed with the operating system, for when the game's own font won't load
     static std::vector<std::string> systemFonts();
-    bool ready() const { return fontTextureID != 0; }
+    bool ready() const { return m_atlas.valid(); }
     const std::string& fontFile() const { return loadedFont; }
 
     // Characters 32..255 (ASCII + Latin-1: ³ ² é ü ñ © ...), baked at 32 px. Text is UTF-8;
@@ -44,9 +46,15 @@ public:
     static constexpr float kPixelHeight = 32.0f;
 
     // x, y: pixels from the top-left; y is the text BASELINE. Text is UTF-8.
-    void renderText(GLuint fontShader, const std::string& text,
+    void renderText(const rhi::ProgramView& fontShader, const std::string& text,
                     float x, float y, float scaleX, float scaleY, glm::vec4 color,
                     Dimensions2D resolution);
+    // (Callers that still hold the text shader as a raw OpenGL name: transitional, goes with them.)
+    void renderText(unsigned int fontShader, const std::string& text,
+                    float x, float y, float scaleX, float scaleY, glm::vec4 color,
+                    Dimensions2D resolution) {
+        renderText(rhi::ProgramView(fontShader), text, x, y, scaleX, scaleY, color, resolution);
+    }
 
     // Width in pixels that renderText would use for `text` (sum of letter advances).
     float textWidth(std::string_view text, float scaleX, Dimensions2D resolution) const;
@@ -59,18 +67,18 @@ public:
     // font pixels (baseline at y = 0, y downwards) with its place in the atlas. Returns the width.
     struct GlyphQuad { float x0, y0, x1, y1, s0, t0, s1, t1; };
     float layout(std::string_view text, std::vector<GlyphQuad>& out) const;
-    GLuint atlasTexture() const { return fontTextureID; }
+    // The atlas as a raw OpenGL name, for SignText.h (not ported yet).
+    unsigned int atlasTexture() const { return m_atlas.nativeGL(); }
 
 private:
     std::vector<float> generateFontVertices(float x, float y, float scaleX, float scaleY,
                                             Dimensions2D resolution, std::string_view text) const;
-    void drawGLFontQuads(GLuint fontShader, glm::vec4 color, Dimensions2D resolution,
+    void drawGLFontQuads(const rhi::ProgramView& fontShader, glm::vec4 color, Dimensions2D resolution,
                          const std::vector<float>& vertices);
 
     Dimensions2D baseResolution;
-    GLuint vao = 0;
-    GLuint vbo = 0;
-    GLuint fontTextureID = 0;
+    rhi::VertexBuffer m_quads;     // the letters of one call (position, atlas coordinates)
+    rhi::Texture2D m_atlas;        // one channel of coverage
     int atlasWidth = 512;      // the atlas size the characters were baked into (the texture
     int atlasHeight = 512;     // coordinates in cdata are relative to it)
     std::string loadedFont;
