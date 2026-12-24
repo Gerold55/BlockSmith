@@ -180,9 +180,9 @@ local function save(player)
     if authority() and engine.set_storage then engine.set_storage(key_of(player), encode(progress[player] or {})) end
 end
 
--- Joined games: the server sends the state of the local player's advancements
+-- Joined games: whoever runs the world (a dedicated server, or the player hosting) sends them their state
 local function send_state(player)
-    if engine.send_to_player and engine.is_server and engine.is_server() then engine.send_to_player(player, "advancements", encode(state_of(player))) end
+    if engine.send_to_player and authority() and (player ~= local_name() or (engine.is_server and engine.is_server())) then engine.send_to_player(player, "advancements", encode(state_of(player))) end
 end
 
 local function groups_done(d, st)
@@ -437,9 +437,9 @@ local report_seen, REPORTS = {}, { inventory_changed = true, location = true, it
 local previous_msg = on_mod_message
 function on_mod_message(name, channel, data, ...)
     if channel == "advancements:hello" then send_state(name); return end
-    if channel == "advancements:report" and engine.is_server and engine.is_server() then
+    if channel == "advancements:report" and authority() then
         local trig, rest = tostring(data):match("^([%w_]+)|(.*)$")
-        local now = os.clock()
+        local now = engine.clock()                       -- (mods have no `os`)
         if trig and REPORTS[trig] and (report_seen[name] or 0) < now + 5 then
             report_seen[name] = math.max(report_seen[name] or now, now) + 0.02   -- ~50 a second at most
             local d = unpack_kv(rest)
@@ -470,7 +470,7 @@ function on_update(dt, ...)
 end
 local previous_join = on_player_join
 function on_player_join(name, info, ...)
-    if engine.is_server and engine.is_server() then send_state(name) end
+    if authority() then send_state(name) end
     if previous_join then return previous_join(name, info, ...) end
 end
 
@@ -764,9 +764,24 @@ local function build_form()
 end
 if lang and lang.on_change then lang.on_change(function() form = nil end) end
 
+-- A game can draw the screen its own way: advancements.set_screen(function() ... open it ... end). The
+-- command and the pause-menu button then use that. advancements.view(id) is what such a screen needs about
+-- this player's game, in a joined game too: { done, have, total }.
+local own_screen
+function advancements.set_screen(open) own_screen = open end
+function advancements.view(id)
+    local d = defs[id]
+    if not d then return nil end
+    local st = view_state()[id]
+    local have, total = 0, #d.requirements
+    if st then have = groups_done(d, st) end
+    return { done = st ~= nil and st.done, have = have, total = total }
+end
+
 function advancements.open()
     if #order == 0 then return false end                                  -- this game has no advancements
     if engine.is_server and engine.is_server() then return false end
+    if own_screen then own_screen() return true end
     form = form or build_form()
     if not form then return false end
     form:open({})

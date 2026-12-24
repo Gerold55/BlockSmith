@@ -1551,6 +1551,7 @@ function kit.form(def)
     local form = setmetatable({
         id = def.id or tostring(def), width = def.width or 10, height = def.height or 6, title = def.title,
         draw = def.draw, on_open = def.on_open, on_close = def.on_close, dim = def.dim ~= false,
+        background = def.background ~= false,                 -- false: no grey frame and panel, the form draws its own (a picture)
         padding = def.padding or 0.5, close_on_click_outside = def.close_on_click_outside,
         fullscreen = def.fullscreen, unit = def.unit, state = {},
     }, Form)
@@ -1596,8 +1597,10 @@ local function render_form(form, W, H)
     local panel_x = math.floor((W - total_w * u) / 2)
     local panel_y = math.floor((H - total_h * u) / 2)
     if form.dim then ui.draw_rect(0, 0, W, H, color(kit.theme.dim)) end
-    ui.draw_rect(panel_x - 2, panel_y - 2, total_w * u + 4, total_h * u + 4, color(kit.theme.border))
-    ui.draw_rect(panel_x, panel_y, total_w * u, total_h * u, color(kit.theme.panel))
+    if form.background then
+        ui.draw_rect(panel_x - 2, panel_y - 2, total_w * u + 4, total_h * u + 4, color(kit.theme.border))
+        ui.draw_rect(panel_x, panel_y, total_w * u, total_h * u, color(kit.theme.panel))
+    end
     local cx, cy = panel_x + pad * u, panel_y + (pad + title_h) * u
     if form.title then
         local s = text_scale(u, 0.55)

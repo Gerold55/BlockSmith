@@ -78,6 +78,7 @@ struct BlockProperty {
     glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
+    float slipperiness = 0.0f;   // slipperiness = 0.98 (ice): players keep sliding on it. 0 = an ordinary block
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
     std::string pattern = "cube"; // Controls rendering style (e.g. "cube", "plantlike", "door", "custom_model")
     // register_block's `rotation` (BlockShape.h): 0 none, 3 "axis" (logs: upright or lying along

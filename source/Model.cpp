@@ -145,6 +145,7 @@ struct DrawOpts {
 // `bound`: the texture bound now (meshes using another of the model's textures switch it)
 static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<Bone>& bone, const rhi::Uniform& modelLoc,
                               const glm::mat4& parentMatrix, unsigned int& bound, const DrawOpts* opts = nullptr) {
+    if (bone->hidden) return;
     const glm::mat4 globalMatrix = parentMatrix * bone->getLocalTransform();
 
     if (!bone->meshes.empty() && (!opts || !opts->only || opts->only->count(bone->name))) {

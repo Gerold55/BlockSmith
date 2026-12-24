@@ -161,8 +161,30 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         const glm::vec3 target(moveDir.x * speed, (keyJump ? pp.flyVertical : 0.0f) - (keySneak ? pp.flyVertical : 0.0f), moveDir.z * speed);
         velocity += (target - velocity) * k;
     } else {
-        velocity.x = moveDir.x * speed;
-        velocity.z = moveDir.z * speed;
+        // A slippery block underfoot (register_block's slipperiness): speed builds up and dies away slowly. Looks up
+        // to two blocks down, so a jump over ice keeps its speed. Worked out from the world alone, so the server and
+        // a guest's own prediction agree.
+        float slip = 0.0f;
+        if (!inWater && !legsInFluid) {
+            const int underX = static_cast<int>(std::floor(position.x)), underZ = static_cast<int>(std::floor(position.z));
+            const int underY = static_cast<int>(std::floor(position.y - 0.05f));
+            for (int d = 0; d <= 2; ++d) {
+                const BlockId under = world.getBlockAt({underX, underY - d, underZ});
+                if (under == 0) continue;
+                slip = BlockRegistry::getInstance().getBlock(under).slipperiness;
+                break;
+            }
+        }
+        if (slip > 0.0f) {
+            // Minecraft keeps slipperiness x 0.91 of the speed each 1/20 second
+            const float rate = -std::log(std::clamp(slip * 0.91f, 0.01f, 0.999f)) * 20.0f;
+            const float k = 1.0f - std::exp(-rate * deltaTime);
+            velocity.x += (moveDir.x * speed - velocity.x) * k;
+            velocity.z += (moveDir.z * speed - velocity.z) * k;
+        } else {
+            velocity.x = moveDir.x * speed;
+            velocity.z = moveDir.z * speed;
+        }
     }
 
     // v43: no-clip: the glide above is all the movement there is; nothing is solid, nothing pulls down
@@ -173,6 +195,9 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     }
 
     // --- 3. GRAVITY, BUOYANCY & JUMPING/SWIMMING ---
+    // velocity.y is the speed at the end of this step (at its start, on a take-off). The distance fallen or risen is
+    // worked out for the whole step (fallShift), so a jump is as high at 10 frames a second as at 200.
+    float fallShift = 0.0f;
     if (flying) {
         // no gravity: up and down come from Jump and Sneak above
     } else if (inWater) {
@@ -189,10 +214,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         float gravity = -pp.gravity * world.dimensionType().gravity * std::clamp(state.phys.gravity, -2.0f, 4.0f);   // (a dimension's own gravity)
         if (!grounded) {
             velocity.y += gravity * deltaTime;
+            fallShift = -0.5f * gravity * deltaTime;
         }
 
         if (keyJump && grounded) {
             velocity.y = pp.jump * std::clamp(state.phys.jump, 0.0f, 4.0f);
+            velocity.y += gravity * deltaTime;           // (the speed at the end of this first step, too)
+            fallShift = -0.5f * gravity * deltaTime;
             grounded = false;
         } else if (keyJump && legsInFluid) {
             // At the surface: a strong kick that climbs out of the water onto a ledge (like Minecraft), instead of
@@ -359,7 +387,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         // The direction of this move is kept until the overlap check below has used it: the check
         // pushes out against the direction of travel, and must still do so after the sweep hit
         // something. Velocity is cleared only once both are done.
-        float dirX = velocity.x;
+        float dirX = std::fabs(velocity.x) > 0.001f ? velocity.x : 0.0f;
         stopX = false;
         {
             bool hit = false;
@@ -398,7 +426,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         // The direction of this move is kept until the overlap check below has used it: the check
         // pushes out against the direction of travel, and must still do so after the sweep hit
         // something. Velocity is cleared only once both are done.
-        float dirZ = velocity.z;
+        float dirZ = std::fabs(velocity.z) > 0.001f ? velocity.z : 0.0f;
         stopZ = false;
         {
             bool hit = false;
@@ -462,7 +490,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
     // --- Y Axis Collision & Move ---
     grounded = false;
-    float dirY = velocity.y;                  // kept for the overlap check, as for x and z
+    float dirY = velocity.y + (velocity.y != 0.0f ? fallShift : 0.0f);   // kept for the overlap check, as for x and z
     bool stopY = false;
     {
         bool hit = false;
@@ -484,6 +512,10 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
                     for (int bi = 0; bi < nb; ++bi) {
                     const glm::vec3 mn = bs[bi].mn, mx = bs[bi].mx;
                     if (!(x0 < mx.x && x1 > mn.x && y0 < mx.y && y1 >= mn.y && z0 < mx.z && z1 > mn.z)) continue;
+                    // Going up, only something above can be bumped into. A ledge the feet are still a hair below is
+                    // not a ceiling: treating it as one threw the player 1.8 down, into the wall and out of the world
+                    // (climbing a ladder, or jumping onto a block).
+                    if (dirY > 0.0f && mn.y < position.y + playerHeight * 0.5f) continue;
                     if (dirY < 0.0f) {
                         position.y = mx.y;
                         dirY = 0.0f;

@@ -6,6 +6,7 @@
 #include "rhi/vulkan/ShaderBlobs.h"
 #include "MultiblockLua.h"
 #include "EngineCore.h"
+#include "BlockRules.h"
 #include "GameModes.h"   // v43
 #include "CameraDirector.h"   // v43
 #include "RenderProfile.h"
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
     g_CustomModelBlocks.clear();   // placed models free their meshes (OpenGL buffers) here
                 g_EntityVisuals.clear();
                 delete g_Hotbar;         g_Hotbar = nullptr;
+                g_UiFont = nullptr; g_LuaFonts.clear();   // (fonts the Lua side loaded: their atlases go before the renderer)
                 delete g_FontRenderer;   g_FontRenderer = nullptr;
                 delete g_ChatSystem;     g_ChatSystem = nullptr;
                 delete g_LightingSystem; g_LightingSystem = nullptr;
@@ -156,6 +158,7 @@ int main(int argc, char** argv) {
 
         g_Hotbar = new Hotbar();
         g_FontRenderer = new FontRenderer(baseResolution);
+        g_GameFontApplied.clear();
         g_ChatSystem = new ChatSystem();
         g_LightingSystem = new LightingSystem();
         g_Skybox = new Skybox();
@@ -183,6 +186,7 @@ int main(int argc, char** argv) {
                 glfwSetWindowTitle(window, (windowTitle + " - no font found: is the 'fonts' folder missing?").c_str());
             }
         }
+        applyGameFont(g_ActiveGameFolder);   // the game's own font (game.conf: font = ...), if it has one
 
         EngineContext ctx;
         glfwSetWindowUserPointer(window, &ctx);
@@ -467,6 +471,10 @@ int main(int argc, char** argv) {
         g_ModelShader = modelShaderProgram;
         installModelItemDrawing();
 
+        // (on a mod reload, e.g. joining a server, this still points at the last session's world, which is
+        // gone: registering the Lua API must not touch it)
+        g_WorldInstance = nullptr;
+
         // The Lua API (ui.*, sky.*, sound.*, engine.* ...): EngineLua.cpp
         EngineLuaCtx luaCtx{ lua, window, texturedUIProgram, fontProgram, sol::table() };
         registerEngineLua(luaCtx);
@@ -480,6 +488,8 @@ int main(int argc, char** argv) {
 
         // Worlds are tied to the game whose mods are loaded now (see openActiveWorld)
         g_LoadedGameFolder = g_ActiveGameFolder;
+        g_FirstPerson.offset = g_FirstPerson.offsetTurn = glm::vec3(0.0f);
+        blockrules::reset();   // each game starts from the engine's own block rules, not what the last one left
 
         // Player settings (key bindings, FOV, ...) from settings.txt
         loadSettings();
@@ -527,7 +537,8 @@ int main(int argc, char** argv) {
         });
 
         // The chosen texture pack must be known before mods load their textures
-        g_ActiveTexturePack = readActiveTexturePack();
+        g_TexturePackStack = readActiveTexturePacks();
+        g_ActiveTexturePack = g_TexturePackStack.empty() ? std::string() : g_TexturePackStack.front();
         if (!g_ActiveTexturePack.empty()) {
             std::cout << "[Texture] Using texture pack '" << g_ActiveTexturePack << "'" << std::endl;
         }
@@ -681,6 +692,40 @@ int main(int argc, char** argv) {
             };
             eng["loading_tick"] = [](sol::optional<std::string> what) { if (g_LoadingTickFn) g_LoadingTickFn(what ? *what : std::string()); };
         }
+        {   // menu.run_game_script(folder, name) -> true when games/<folder>/menu/<name>.lua exists and ran; false, "why" if it failed;
+            // nil when the game has no such file. This is how a game's own title / settings screens go on top of the base mod's.
+            sol::table menuT = lua["menu"];
+            if (menuT.valid()) menuT["run_game_script"] = [&lua](const std::string& folder, const std::string& name, sol::this_state ts) -> sol::variadic_results {
+                sol::state_view lv(ts);
+                sol::variadic_results out;
+                auto plain = [](const std::string& s) { return !s.empty() && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos; };
+                if (!plain(folder) || !plain(name) || !gameInstalled(folder)) return out;
+                fs::path file;
+                for (const char* root : { "games", "../../games" }) {
+                    std::error_code ec;
+                    const fs::path p = fs::path(root) / folder / "menu" / (name + ".lua");
+                    if (fs::is_regular_file(p, ec)) { file = p; break; }
+                }
+                if (file.empty()) return out;
+                const std::string savedPath = g_CurrentModPath;
+                g_CurrentModPath = file.parent_path().string();
+                lua["g_CurrentModPath"] = g_CurrentModPath;
+                bool ok = true; std::string why;
+                try {
+                    luasandbox::TimeLimit limit(10.0, ("menu script " + folder + "/" + name).c_str());
+                    lua.script_file(file.string());
+                } catch (const std::exception& e) {
+                    ok = false; why = e.what();
+                    std::cerr << "[Menu] " << file.string() << ": " << why << std::endl;
+                    addLoadProblem("menu script " + folder + "/" + name, why);
+                }
+                g_CurrentModPath = savedPath;
+                lua["g_CurrentModPath"] = g_CurrentModPath;
+                out.push_back(sol::make_object(lv, ok));
+                if (!ok) out.push_back(sol::make_object(lv, why));
+                return out;
+            };
+        }
         modinfo::install(lua, modFiles);               // engine._mod_info(): names, versions, layers (lualib/registry.lua)
         for (const auto& file : modFiles) {
             if (file.filename() == "init.lua") runModFile(file);
@@ -795,6 +840,10 @@ int main(int argc, char** argv) {
         // Saved video settings win over values set by mods during loading
         applyStoredVideoSettings();
 
+        g_FogAtLoad = g_Fog;                  // what leaving a world goes back to (EngineLua.cpp: resetSkyForNextWorld)
+        g_LightAtLoad = g_LightSettings;
+        if (g_Clouds) { g_CloudLooksAtLoad = g_Clouds->looks(); g_CloudsAtLoad = g_Clouds->settings(); g_CloudShapeAtLoad = g_Clouds->shape(); }
+
         g_Lua = &lua;
         // Every line of chat goes to the client mods (when they are on) and to on_chat_message, which
         // the narrator (narrator.lua) reads aloud. One listener for both.
@@ -852,7 +901,7 @@ int main(int argc, char** argv) {
         lua.new_usertype<ChunkData>("Chunk",
             "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
             "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-            "set_block_with_meta", &ChunkData::setBlockWithMeta,
+            "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
             "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -1139,13 +1188,31 @@ int main(int argc, char** argv) {
                 g_CurrentGameState = GameState::MULTIPLAYER;
                 callLuaUI(&lua, "on_multiplayer_opened");
                 glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+            } else if (!g_JoinAfterReload.empty()) {
+                // The game for a server is loaded: back to the server list, which carries on joining
+                const std::string address = g_JoinAfterReload;
+                g_JoinAfterReload.clear();
+                g_CurrentGameState = GameState::MULTIPLAYER;
+                callLuaUI(&lua, "on_multiplayer_opened");
+                callLuaUI(&lua, "on_join_after_reload", address);
+                glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             }
         }
 
         // A reload asked for during the session: one more frame (the loading screen), then go
         int reloadFrames = 0;
+        std::string menuSkinKey;   // "<session>:<game>" the font and menu scripts were last set up for
         while (!glfwWindowShouldClose(window) || g_ThumbQuit != 0) {
             if (g_Reload.pending && reloadFrames++ >= 1) break;
+            {   // the game on the title screen (or the one being played) decides the font and which screens the game brings:
+                // its own menu/main_menu.lua, menu/settings_menu.lua ... go on top of the base mod's (mods/base/menu_games.lua)
+                const std::string key = std::to_string(g_SessionGeneration) + ":" + g_ActiveGameFolder;
+                if (key != menuSkinKey) {
+                    menuSkinKey = key;
+                    applyGameFont(g_ActiveGameFolder);
+                    callLuaUI(&lua, "on_menu_game_changed", g_ActiveGameFolder);
+                }
+            }
             // A quit that waited for its thumbnail frame: now it goes ahead
             if (g_ThumbQuit == 1 && ++g_ThumbQuitWaited > 4) g_ThumbQuit = 2;    // (no frame came: don't hang)
             if (g_ThumbQuit == 2) {
@@ -1178,7 +1245,7 @@ int main(int argc, char** argv) {
                     const bool loading = glfwGetTime() - g_WorldOpenedAt < 25.0 || g_ChunkBacklog > 4;
                     if (perf.frame(deltaTime * 1000.0, glfwGetTime(), loading)) {
                         g_PerfLodStart = PerfGovernor::lodStartFor(perf.level);
-                        g_PerfDrawScale = PerfGovernor::drawScaleFor(perf.level);
+                        g_PerfDrawScale = g_AutoPerfDistance ? PerfGovernor::drawScaleFor(perf.level) : 1.0f;   // (v88: only "Full" shortens the view distance)
                         std::cout << "[Perf] Auto Performance level " << perf.level << ": distant detail past " << g_PerfLodStart
                                   << " chunks, " << static_cast<int>(g_PerfDrawScale * 100.0f) << "% of the view distance drawn" << std::endl;
                     }
@@ -1900,7 +1967,7 @@ int main(int argc, char** argv) {
                     }
                     dropWasDown = dropDown;
                     const HotbarSlot inHand = g_Hotbar->getSlot(g_Hotbar->activeSlot);
-                    if (doDrop && g_MoveKeyMask != 0 && inHand.blockId != 0 && inHand.count > 0) {
+                    if (doDrop && gamemodes::local().can_drop && g_MoveKeyMask != 0 && inHand.blockId != 0 && inHand.count > 0) {
                         const bool wholeStack = glfwGetKey(window, GLFW_KEY_LEFT_CONTROL) == GLFW_PRESS ||
                                                 glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS;
                         const int n = wholeStack ? inHand.count : 1;
@@ -1912,6 +1979,12 @@ int main(int argc, char** argv) {
                             auto r = hook(itemName, n);
                             if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] on_player_drop: " << err.what() << std::endl; }
                             else stopped = r.get_type() == sol::type::boolean && r.get<bool>();
+                        }
+                        if (!stopped && entitiesHere()) {
+                            // A game that keeps the inventory on the server (pinv) must take it out of ITS model too, or the next snapshot gives it back
+                            g_ServerApi.call("_pinv_drop", [&stopped](sol::protected_function_result& res) {
+                                if (res.get_type() == sol::type::boolean && !res.get<bool>()) stopped = true;
+                            }, playerName(), dropName, n, false);
                         }
                         if (!stopped) {
                             const glm::vec3 look = rayDir;
@@ -2100,11 +2173,11 @@ int main(int argc, char** argv) {
                     clearBrokenBlock(world, pos);
                     blockBroken(pos, block.name, brokenMeta);
                     if (handled) return;
-                    {   // a server that keeps our inventory (lualib/pinv.lua) decides what the block gives: nothing is dropped from here
+                    {   // an inventory kept by pinv (a server, or the singleplayer world itself) decides what the block gives: nothing is dropped from here
                         sol::object po = lua["pinv"];
                         if (po.is<sol::table>()) {
                             sol::protected_function st = po.as<sol::table>()["status"];
-                            if (st.valid()) { auto sr = st(); if (sr.valid() && sr.get_type() == sol::type::string && sr.get<std::string>() == "mirror") return; }
+                            if (st.valid()) { auto sr = st(); if (sr.valid() && sr.get_type() == sol::type::string && sr.get<std::string>() != "off") return; }   // (v98: "server" too - singleplayer keeps the inventory in pinv and gives the drops itself; dropping here as well doubled every block)
                         }
                     }
                     if (blockNeedsTool(block) && !rightTool(block) && !toolOk) return;   // stone by hand: nothing
@@ -2192,6 +2265,8 @@ int main(int argc, char** argv) {
                             if (leftClick) blockcb::onPunch(lua, hitPos, targetProp.name, world.getMetadataAt(hitPos), playerName());   // on_punch(pos, node, puncher)
                             if (scytheReaped) {
                                 // (reaped: nothing more for this press)
+                            } else if (!gamemodes::mayBreak(gamemodes::localMode(), targetProp.name)) {
+                                // (this game mode may not dig it: adventure, spectator...)
                             } else if (g_Creative) {
                                 if (leftClick && modapi::allowDig(hitPos.x, hitPos.y, hitPos.z, targetProp.name, activeItemName)) {   // creative: one click, gone
                                     const uint8_t brokenMeta = world.getMetadataAt(hitPos);
@@ -2663,7 +2738,10 @@ int main(int argc, char** argv) {
             const float blend      = g_UnderwaterBlend;
             // (what a dimension draws overhead: its sky, sun, moon - each can be off)
             // (under water too: the sky is what's seen through the water's surface overhead)
-            const bool  skyHidden = !(dimType.showSky || dimType.showSun || dimType.showMoon);
+            // (a full-strength veil closer than the sky is far hides the sky as well)
+            const bool  veiled = g_FogVeil.on && g_CurrentGameState == GameState::PLAYING;
+            const bool  skyHidden = !(dimType.showSky || dimType.showSun || dimType.showMoon)
+                                    || (veiled && g_FogVeil.strength >= 0.99f && g_FogVeil.end < 48.0f);
 
             const WaterColors water = (blend > 0.0f)
                 ? queryWaterColors(lua, eyePos)
@@ -2683,23 +2761,28 @@ int main(int argc, char** argv) {
 
             const glm::vec3 skyClear = normalSky ? glm::vec3(0.5f, 0.8f, 0.95f)
                                      : (dimType.effects == "end" ? dimType.skyColor : dimType.fogColor);
-            const glm::vec3 clearCol = glm::mix(skyClear, underwaterFog, blend);
+            const glm::vec3 clearCol = glm::mix(veiled ? glm::mix(skyClear, g_FogVeil.color, g_FogVeil.strength) : skyClear, underwaterFog, blend);
             rhi::clear(true, true, clearCol.r, clearCol.g, clearCol.b, 1.0f);
 
             if (g_CurrentGameState == GameState::PLAYING) {
-                const glm::vec3 aboveFog   = normalSky ? fogColorForSun(g_Fog, sunDir.y) : dimType.fogColor;
+                glm::vec3 aboveFog         = normalSky ? fogColorForSun(g_Fog, sunDir.y) : dimType.fogColor;
                 const float loadedEdge     = g_WorldInstance->renderDistanceBlocks() * g_PerfDrawScale;   // (Auto Performance may draw less)
                 FogSettings fogNow = g_Fog;   // (a relative range, fog.set_relative, is worked out from the live render distance)
                 if (fogNow.relEnd > 0.0f) { fogNow.end = loadedEdge * fogNow.relEnd; fogNow.start = loadedEdge * fogNow.relStart; }
-                const float aboveEnd       = glm::min(effectiveFogEnd(fogNow, g_LightingSystem->weatherRainIntensity), loadedEdge - 8.0f);
-                const float aboveStart     = effectiveFogStart(fogNow, aboveEnd);
+                float aboveEnd             = glm::min(effectiveFogEnd(fogNow, g_LightingSystem->weatherRainIntensity), loadedEdge - 8.0f);
+                float aboveStart           = effectiveFogStart(fogNow, aboveEnd);
+                if (veiled) {
+                    aboveFog   = glm::mix(aboveFog, g_FogVeil.color, g_FogVeil.strength);
+                    if (g_Fog.enabled) { aboveEnd = glm::min(aboveEnd, g_FogVeil.end); aboveStart = glm::min(aboveStart, g_FogVeil.start); }
+                    else               { aboveEnd = g_FogVeil.end; aboveStart = g_FogVeil.start; }
+                }
 
                 const glm::vec3 fogCol     = glm::mix(aboveFog, underwaterFog, blend);
                 const float     fogStart   = glm::mix(aboveStart, underwaterVis * g_Underwater.fogStartFraction, blend);
                 const float     fogEnd     = glm::mix(aboveEnd, underwaterVis, blend);
                 const float     fogDensity = g_Fog.density;
-                const bool fogExp = g_Fog.exponential && blend <= 0.0f;
-                const bool fogOn  = g_Fog.enabled || blend > 0.0f;
+                const bool fogExp = g_Fog.exponential && blend <= 0.0f && !veiled;
+                const bool fogOn  = g_Fog.enabled || blend > 0.0f || veiled;
 
                 if (!skyHidden) {
                     g_Skybox->sunDirection = sunDir;
@@ -2786,7 +2869,9 @@ int main(int argc, char** argv) {
                     const float rain = glm::clamp(g_LightingSystem->weatherRainIntensity, 0.0f, 1.0f);
                     // (in bad weather too: the weather's tint below greys both alike)
                     (void)rain;
-                    const float skyFog = (normalSky && dimType.showSky && blend <= 0.0f) ? 1.0f : 0.0f;
+                    // (a veil takes the fog away from the sky's colours towards its own, by its strength)
+                    const float skyFog = (normalSky && dimType.showSky && blend <= 0.0f)
+                                         ? (veiled ? 1.0f - g_FogVeil.strength : 1.0f) : 0.0f;
                     rhi::ProgramView(shaderProgram).setFloat("u_SkyFog", skyFog);
                     rhi::ProgramView(shaderProgram).setFloat("u_SkyBrightness", g_LightQuality > 0 ? 0.86f : 1.0f);
                     rhi::ProgramView(shaderProgram).setFloat("u_SkyHalo", g_LightQuality > 0 ? 1.0f : 0.0f);
@@ -3310,7 +3395,7 @@ int main(int argc, char** argv) {
                     runAmbientEffects(world, player.position, deltaTime);   // torches smoking, lava popping...
                     particles.update(deltaTime, &world, player.position);
                 }
-                particles.render(view, proj, rhi::ProgramView(shaderProgram), g_TextureArrayID, &world);
+                particles.render(view, proj, rhi::ProgramView(shaderProgram), g_TextureArrayID, &world, static_cast<float>(height), fogOn);
 
                 g_Clouds->update(deltaTime);
                 if (blend <= 0.5f && dimType.showClouds) {   // (a dimension may have none)
@@ -3368,12 +3453,13 @@ int main(int argc, char** argv) {
 
                 // Models placed from Lua with engine.add_model (mobs etc.)
                 for (const auto& [id, inst] : g_ModelInstances) {
-                    if (!inst.visible || !inst.model) continue;
-                    const glm::vec3 lit = modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
+                    if (!inst.visible || !inst.model || inst.translucent) continue;   // see-through ones: after the mobs
+                    const glm::vec3 lit = inst.glow ? glm::vec3(1.0f) : modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
                     rhi::ProgramView(modelShaderProgram).setVec3("u_LocalLight", lit.r, lit.g, lit.b);
                     glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position);
                     m = glm::rotate(m, glm::radians(inst.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-                    m = glm::scale(m, glm::vec3(inst.scale));
+                    if (inst.pitch != 0.0f) m = glm::rotate(m, glm::radians(inst.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                    m = glm::scale(m, inst.stretch * inst.scale);
                     inst.model->draw(modelShaderProgram, m);
                 }
 
@@ -3417,6 +3503,10 @@ int main(int argc, char** argv) {
                     const rhi::Uniform localLight = rhi::ProgramView(modelShaderProgram).find("u_LocalLight");
                     const rhi::Uniform tintLoc = rhi::ProgramView(modelShaderProgram).find("u_Tint");
                     std::unordered_set<uint32_t> present;
+                    // Blended, so a mob's skin can be partly see-through (a slime's outer layer): its model lists such a part
+                    // after what is inside it (a child bone). Fully see-through texels are still dropped by the shader.
+                    const bool mobBlendWas = rhi::blendEnabled();
+                    rhi::setBlend(rhi::Blend::Alpha);
                     for (const EntityView& v : entityViews) {
                         present.insert(v.id);
                         EntityLook& look = g_EntityLooks[v.id];
@@ -3482,6 +3572,22 @@ int main(int argc, char** argv) {
                         // (again in a mirror, posed the same: Mirrors.h)
                         mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil });
                     }
+                    // Placed models that are see-through: blended over everything solid, without writing depth
+                    bool anySeeThrough = false;
+                    for (const auto& [id, inst] : g_ModelInstances) {
+                        if (!inst.visible || !inst.model || !inst.translucent) continue;
+                        if (!anySeeThrough) { anySeeThrough = true; rhi::setBlend(rhi::Blend::Alpha); rhi::setDepthWrite(false); }
+                        const glm::vec3 lit = inst.glow ? glm::vec3(1.0f) : modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
+                        localLight.setVec3(lit.r, lit.g, lit.b);
+                        tintLoc.setVec4(inst.tint.r, inst.tint.g, inst.tint.b, inst.tint.a);
+                        glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position);
+                        m = glm::rotate(m, glm::radians(inst.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+                        if (inst.pitch != 0.0f) m = glm::rotate(m, glm::radians(inst.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                        m = glm::scale(m, inst.stretch * inst.scale);
+                        inst.model->draw(modelShaderProgram, m);
+                    }
+                    if (anySeeThrough) rhi::setDepthWrite(true);
+                    if (!mobBlendWas) rhi::setBlend(rhi::Blend::None);
                     localLight.setVec3(1.0f, 1.0f, 1.0f);
                     tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
                     for (auto it = g_EntityLooks.begin(); it != g_EntityLooks.end();) {
@@ -3590,12 +3696,13 @@ int main(int argc, char** argv) {
                         drawRemotePlayers(modelShaderProgram);
                         drawRemotePlayers(modelShaderProgram);
                         for (const auto& [id, inst] : g_ModelInstances) {
-                            if (!inst.visible || !inst.model) continue;
-                            const glm::vec3 lit = modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
+                            if (!inst.visible || !inst.model || inst.translucent) continue;
+                            const glm::vec3 lit = inst.glow ? glm::vec3(1.0f) : modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
                             localLight.setVec3(lit.r, lit.g, lit.b);
                             glm::mat4 m = glm::translate(glm::mat4(1.0f), inst.position);
                             m = glm::rotate(m, glm::radians(inst.yaw), glm::vec3(0.0f, 1.0f, 0.0f));
-                            m = glm::scale(m, glm::vec3(inst.scale));
+                            if (inst.pitch != 0.0f) m = glm::rotate(m, glm::radians(inst.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                            m = glm::scale(m, inst.stretch * inst.scale);
                             inst.model->draw(modelShaderProgram, m);
                         }
                         for (const MirrorMob& mm : mirrorMobs) {
@@ -3977,7 +4084,9 @@ int main(int argc, char** argv) {
                     const uint16_t here = world.getLightAt(glm::ivec3(glm::floor(eyePos)));
                     const glm::vec4 handLight(light::sky(here) / 15.0f, light::red(here) / 15.0f,
                                               light::green(here) / 15.0f, light::blue(here) / 15.0f);
-                    if (!g_ThirdPerson && !g_HudHidden && !camera::director().hidesHand()) {
+                    if (gamemodes::local().invisible) {
+                        // (an unseen player - spectator - has no hand and holds nothing)
+                    } else if (!g_ThirdPerson && !g_HudHidden && !camera::director().hidesHand()) {
                         g_FirstPerson.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
                                              handLight, fpModel, settingInt("main_hand", 0) == 1);
                         if (g_Hotbar && g_Hotbar->getOffhandBlockId() != 0)
@@ -3995,6 +4104,7 @@ int main(int argc, char** argv) {
                 }
 
                 if (g_LightQuality > 0) g_BlockSmithShaders.apply(width, height, sunDir.y, BlockSmithShaders::lookForTier(g_LightQuality));
+                if (g_AntiAlias > 0) g_Fxaa.apply(width, height, g_AntiAlias);   // v86: smooth the finished 3D picture, before the HUD
 
                 // ---------------- HUD ----------------
                 rhi::setDepthTest(false);
@@ -4010,6 +4120,11 @@ int main(int argc, char** argv) {
 
                 // 1. Hotbar (background + 3D icons) - drawn BEFORE the inventory so the
                 //    creative inventory always sits on top of it.
+                // A game mode in which the hands can do nothing at all (spectator) has no hotbar
+                const gamemodes::Mode& handMode = gamemodes::local();
+                const bool noHands = !handMode.can_break && !handMode.can_place && !handMode.can_interact &&
+                                     !handMode.flagged_break && !handMode.flagged_place;
+                if (!noHands) {
                 g_Hotbar->updateBuffers(width, height);
                 g_Hotbar->renderSlots(uiProgram, texturedUIProgram);
 
@@ -4047,6 +4162,7 @@ int main(int argc, char** argv) {
                         g_FontRenderer->renderText(fontProgram, text, tx, ty, scX, scY, glm::vec4(1.0f), screen);
                     }
                 }
+                }   // !noHands
 
                 renderprof::hitch::mark("scene_draw");
                 rhi::setDepthTest(false);
@@ -4077,7 +4193,7 @@ int main(int argc, char** argv) {
                 }
 
                 // The held item's name above the hotbar for a moment after switching, like Minecraft
-                if (g_ShowBlockNames && g_FontRenderer && !g_Paused && !g_Inventory.isCreativeOpen() && !g_LuaInventoryOpen) {
+                if (g_ShowBlockNames && !noHands && g_FontRenderer && !g_Paused && !g_Inventory.isCreativeOpen() && !g_LuaInventoryOpen) {
                     const Dimensions2D screen{width, height};
                     const glm::vec2 sc = uiTextScale(1.0f, screen);
                     auto& names = BlockRegistry::getInstance();

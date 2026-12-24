@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "BlockDefs.h"
+#include "BlockRules.h"
 #include "Multiblock.h"
 #include "Block.h"
 #include "LuaValueCodec.h"
@@ -148,42 +149,26 @@ void applySoundProperties(BlockProperty& block, const sol::table& props) {
     read("place", block.soundPlace);
 }
 
-namespace {
-bool nameHas(const std::string& name, std::initializer_list<const char*> parts) {
-    for (const char* p : parts) if (name.find(p) != std::string::npos) return true;
-    return false;
-}
-}
-
-// Guesses for games that never set hardness, roughly Minecraft's times by hand
+// What a block is judged by when the game never said: the table of rules in BlockRules.h (a game edits it with
+// engine.add_block_rule and the rest). The engine's starting rules give the answers these name checks always gave.
 float blockHardness(const BlockProperty& b) {
     if (b.hardness >= 0.0f || b.hardness == -1.0f) return b.hardness;
-    const std::string& n = b.name;
-    if (nameHas(n, {"bedrock", "barrier"})) return -1.0f;
-    if (b.pattern == "plantlike" || nameHas(n, {"flower", "short_grass", "sapling", "mushroom", "torch"})) return 0.0f;
-    if (nameHas(n, {"leaves"})) return 0.0f;   // leaves break instantly
-    if (nameHas(n, {"glass", "ice"})) return 0.45f;
-    if (nameHas(n, {"obsidian"})) return 50.0f;
-    if (nameHas(n, {"ore"})) return 3.0f;
-    if (nameHas(n, {"stone", "cobble", "brick", "andesite", "granite", "diorite", "deepslate"})) return 1.5f;
-    if (nameHas(n, {"log", "wood", "planks", "plank"})) return 2.0f;
-    if (nameHas(n, {"sand", "gravel", "dirt", "grass", "clay", "snow", "farmland"})) return 0.6f;
-    return 1.0f;
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    return blockrules::hardness(q).value_or(1.0f);
 }
 
 std::string blockTool(const BlockProperty& b) {
     if (!b.tool.empty()) return b.tool;
     if (b.hardness != -2.0f) return "";   // the game set its own values
-    const std::string& n = b.name;
-    if (nameHas(n, {"stone", "cobble", "brick", "ore", "obsidian", "andesite", "granite", "diorite", "deepslate"})) return "pickaxe";
-    if (nameHas(n, {"log", "wood", "planks", "plank"})) return "axe";
-    if (nameHas(n, {"sand", "gravel", "dirt", "grass", "clay", "snow", "farmland"})) return "shovel";
-    return "";
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    return blockrules::tool(q).value_or("");
 }
 
 bool blockNeedsTool(const BlockProperty& b) {
     if (b.needsTool || b.hardness != -2.0f) return b.needsTool;
-    return blockTool(b) == "pickaxe";   // like Minecraft: stone and ores need a pickaxe
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    if (auto n = blockrules::needsTool(q)) return *n;
+    return blockTool(b) == "pickaxe";   // when no rule says: what needs a pickaxe needs a pickaxe
 }
 
 // Moved here unchanged from main.cpp (registerBlockFromLua), except that textures are
@@ -371,7 +356,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
     block.itemModelPath = itemModelPath;
 
-    bool shouldTint = (name == "grass" || name == "short_grass");
+    bool shouldTint = blockrules::tinted(blockrules::Query{ name, block.pattern, false });   // (a rule: BlockRules.h)
 
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
@@ -388,6 +373,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.pattern = pat;
         }
         block.hasGravity    = props.get_or("gravity", false);
+        block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
         {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
             const sol::object w = props["weather"];
             if (w.is<std::string>()) block.weatherPass = w.as<std::string>() == "pass";
@@ -552,8 +538,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     // Biome colour when the game didn't say: tinted grass blocks follow the grass colours,
     // tinted leaves the foliage colours (like Minecraft)
     if (block.biomeTint == -1 && shouldTint) {
-        if (name.find("grass") != std::string::npos) block.biomeTint = 0;
-        else if (name.find("leaves") != std::string::npos) block.biomeTint = 1;
+        const auto tintKind = blockrules::tint(blockrules::Query{ name, block.pattern, block.isCutout });   // a rule: BlockRules.h
+        if (tintKind && *tintKind == "grass") block.biomeTint = 0;
+        else if (tintKind && *tintKind == "foliage") block.biomeTint = 1;
     }
     if (block.biomeTint == -2) block.biomeTint = -1;
     {   // a fluid's pictures get the water look in the world shader; no other block's, whatever its colour
@@ -568,11 +555,12 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             (propsTable.has_value() && propsTable->get_or("behavior", std::string()) == "liquid");
         auto endsWith = [](const std::string& s, const std::string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; };
         int kind = 0;
+        if (waving.empty() && !liquid)   // the game said nothing: the rules (BlockRules.h) decide
+            waving = blockrules::waving(blockrules::Query{ name, block.pattern, block.isCutout }).value_or("");
         if (waving == "none") kind = 0;
-        else if (waving == "water" || liquid || name == "lily_pad") kind = 1;
-        else if (waving == "leaves" || (waving.empty() && name.find("leaves") != std::string::npos && (block.pattern.empty() || block.pattern == "cube"))) kind = 2;
-        else if (waving == "plant" || (waving.empty() && block.pattern == "plantlike" && name.find("torch") == std::string::npos
-                                       && name.find("lantern") == std::string::npos && name.find("sign") == std::string::npos)) kind = 3;
+        else if (waving == "water" || liquid) kind = 1;
+        else if (waving == "leaves") kind = 2;
+        else if (waving == "plant") kind = 3;
         block.isLeaves = (kind == 2);
         if (kind != 0) {
             // Tall plants (a bottom and "<name>_top"): the lower half sways half way up, the upper one the rest, so they stay joined

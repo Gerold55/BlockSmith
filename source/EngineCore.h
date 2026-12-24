@@ -60,6 +60,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "ModOrder.h"
 #include "ModInfoLua.h"
 #include "SafeReplace.h"
+#include "PackZips.h"
 #include "ClientMods.h"
 #include "SelectionBox.h"
 #include "ClientSettings.h"
@@ -99,6 +100,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "UdpInput.h"
 #include "GpuCheck.h"
 #include "Bloom.h"
+#include "Fxaa.h"   // v86: Settings > Video > Anti-Aliasing
 #include "BlockSmithShaders.h"
 #include "SunShafts.h"
 #include "LightWells.h"
@@ -610,6 +612,17 @@ inline std::unique_ptr<update::Checker> g_Updates;
 inline InventorySystem g_Inventory; // Dedicated C++ inventory system instance
 inline float g_FieldOfView = 70.0f;
 inline FogSettings g_Fog;
+// fog.set_veil: a nearer fog a mod lays over the game's own for a while (deep places, smoke, a sandstorm, blindness).
+// It only ever shortens the view, and clearing it leaves the game's fog as it was.
+struct FogVeil { bool on = false; float start = 0.0f, end = 0.0f, strength = 1.0f; glm::vec3 color{ 0.0f }; };
+inline FogVeil g_FogVeil;
+// The looks as the mods left them when they loaded. Leaving a world goes back to these, not to the engine's bare defaults:
+// rejoining doesn't run the mods again, so anything wiped here (fog range, clouds) would stay wiped.
+inline FogSettings g_FogAtLoad;
+inline LightSettings g_LightAtLoad;
+inline std::map<std::string, CloudLook> g_CloudLooksAtLoad;
+inline CloudSettings g_CloudsAtLoad;
+inline CloudShape g_CloudShapeAtLoad;
 inline UnderwaterSettings g_Underwater;
 inline float g_UnderwaterBlend = 0.0f;
 inline bool g_Paused = false;   // pause menu open (drawn by pause_menu.lua)
@@ -666,6 +679,7 @@ struct GameInfo {
     std::string modes;                 // modes = survival, creative   (the buttons on the New World screen)
     std::string defaultMode;           // default_mode = survival
     bool superflat = false;            // superflat = true             (the game has blocks for a flat world)
+    std::string font;                  // font = fonts/MyFont.ttf      (a TrueType file in the game's folder: the game's own text font)
 };
 
 inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
@@ -705,9 +719,51 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
             else if (key == "modes") info.modes = val;
             else if (key == "default_mode") info.defaultMode = val;
             else if (key == "superflat") info.superflat = (val == "true" || val == "1" || val == "yes");
+            else if (key == "font") info.font = val;
         }
     }
     return info;
+}
+
+// Fonts the game's Lua loaded (ui.load_font): handle n is g_LuaFonts[n-1]. g_UiFont is the one ui.draw_text uses now
+// (nullptr = the main font). Cleared with the renderer at the end of every session.
+inline std::vector<std::unique_ptr<FontRenderer>> g_LuaFonts;
+inline FontRenderer* g_UiFont = nullptr;
+inline std::string g_GameFontApplied;   // the file the main font was last switched to for a game ("" = the engine's own)
+
+// The file for a game.conf `font =` value: inside the game's folder only (no absolute paths, no ..). "" if none / not a file.
+inline std::string gameFontFile(const std::string& folder, const std::string& value) {
+    if (folder.empty() || value.empty() || value[0] == '/' || value[0] == '\\' || value.find("..") != std::string::npos ||
+        value.find(':') != std::string::npos) return "";
+    for (const char* root : { "games", "../../games" }) {
+        std::error_code ec;
+        const fs::path p = fs::path(root) / folder / value;
+        if (fs::is_regular_file(p, ec)) return p.generic_string();
+    }
+    return "";
+}
+
+// The main font for a game: its game.conf `font =` file, else the engine's own (fonts/PixeloidSans.ttf, then the system's).
+// Cheap when nothing changes. Called when the game on the title screen changes and when a session starts.
+inline bool gameInstalled(const std::string& folder);
+inline void applyGameFont(const std::string& folder) {
+    if (!g_FontRenderer) return;
+    std::string want;
+    if (!folder.empty() && gameInstalled(folder)) {
+        for (const char* root : { "games", "../../games" }) {
+            std::error_code ec;
+            if (fs::is_directory(fs::path(root) / folder, ec)) { want = gameFontFile(folder, parseGameConfig(fs::path(root) / folder).font); break; }
+        }
+    }
+    if (want == g_GameFontApplied) return;
+    g_GameFontApplied = want;
+    if (want.empty()) {
+        if (!g_FontRenderer->init("fonts/PixeloidSans.ttf")) g_FontRenderer->init(FontRenderer::systemFonts());
+        return;
+    }
+    if (!g_FontRenderer->init(want)) {
+        std::cerr << "[Font] game font " << want << " couldn't be used - keeping the current font" << std::endl;
+    }
 }
 
 inline std::vector<GameInfo> getAvailableGames() {
@@ -780,6 +836,8 @@ struct ReloadRequest {
     std::string game;
 };
 inline ReloadRequest g_Reload;
+// A server to join once the selected game's mods are loaded ("" = none): engine.join_server, main
+inline std::string g_JoinAfterReload;
 inline int g_SessionGeneration = 0;              // goes up with every reload (caches of the old mods check it)
 inline double g_LastAutosave = 0.0;
 constexpr double kAutosaveSeconds = 120.0;
@@ -1040,6 +1098,7 @@ inline std::string worldGame(const std::string& world) {
 }
 
 inline bool canPickUpItem(const std::string& item, int count) {
+    if (!gamemodes::local().can_pickup) return false;
     if (!g_Lua) return true;
     sol::protected_function hook = (*g_Lua)["can_pick_up_item"];
     if (!hook.valid()) return true;
@@ -1062,7 +1121,8 @@ inline glm::vec3 modelLightAt(const glm::vec3& pos) {
     const glm::vec3 sun(curve(light::sky(l)) * daylight);
     const glm::vec3 block = glm::vec3(curve(light::red(l)), curve(light::green(l)), curve(light::blue(l))) * g_LightSettings.blockLightScale;
     glm::vec3 lit = glm::vec3(1.0f) - (glm::vec3(1.0f) - sun) * (glm::vec3(1.0f) - glm::min(block, glm::vec3(1.0f)));
-    return glm::max(lit, glm::vec3(std::max(0.1f, g_LightSettings.minLight)));
+    // (a dimension may never get fully dark, the Nether say: creatures there follow the ground around them)
+    return glm::max(lit, glm::vec3(std::max({ 0.1f, g_LightSettings.minLight, g_WorldInstance->dimensionType().ambientLight })));
 }
 
 // Opens g_ActiveWorldName: creates it if new, otherwise restores seed, player and hotbar.
@@ -2107,6 +2167,7 @@ inline void uploadAnimTable() {
 inline void initTextureArray() {
     MAX_TEXTURE_LAYERS = std::clamp(rhi::maxArrayTextureLayers(), 256, 8192);
     g_TextureArrayID = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS);
+    rhi::setTextureArrayAnisotropy(g_TextureArrayID, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0);   // (v86: the saved choice, for a new array)
 }
 
 // ===========================================================================
@@ -2145,7 +2206,8 @@ inline void clearConnectedEdges(std::vector<unsigned char>& px, int S, int mask)
 
 inline std::vector<TextureSource> g_LayerSources;                 // block texture layer -> source
 inline std::map<GLuint, TextureSource> g_StandardTextureSources;  // 2D UI textures (hotbar, etc.)
-inline std::string g_ActiveTexturePack;                           // "" = default textures
+inline std::string g_ActiveTexturePack;                           // the top pack ("" = default textures)
+inline std::vector<std::string> g_TexturePackStack;               // every pack in use, the one that wins first
 
 inline fs::path texturePacksRoot() {
     if (!fs::exists("texturepacks") && fs::exists("../../texturepacks")) return fs::path("../../texturepacks");
@@ -2190,8 +2252,10 @@ inline std::string packOverrideFor(const std::string& pack, const std::string& r
     if (pack.empty() || requested.empty()) return "";
     const fs::path root = texturePacksRoot() / pack;
     const fs::path req(requested);
-    if (req.is_absolute() || requested.find("..") != std::string::npos) return "";
-    const fs::path candidates[] = { root / req, root / "textures" / req.filename(), root / req.filename() };
+    if (requested.find("..") != std::string::npos) return "";
+    // (a model's picture is asked for by its full path: a pack still replaces it by its file name)
+    std::vector<fs::path> candidates = { root / "textures" / req.filename(), root / req.filename() };
+    if (!req.is_absolute() && !req.has_root_name()) candidates.insert(candidates.begin(), root / req);
     for (const fs::path& c : candidates) {
         std::error_code ec;
         if (fs::is_regular_file(c, ec)) return c.string();
@@ -2200,7 +2264,11 @@ inline std::string packOverrideFor(const std::string& pack, const std::string& r
 }
 
 inline std::string packOverride(const std::string& requested) {
-    return packOverrideFor(g_ActiveTexturePack, requested);
+    for (const std::string& pack : g_TexturePackStack) {          // the first pack that has the picture wins
+        std::string found = packOverrideFor(pack, requested);
+        if (!found.empty()) return found;
+    }
+    return "";
 }
 
 // Loads an image as RGBA, resized (nearest neighbour) to size x size.
@@ -2231,6 +2299,41 @@ inline bool loadImageScaled(const std::string& file, int size, std::vector<unsig
     return true;
 }
 
+// Gives see-through pixels the colour of what is next to them (they stay see-through). Smaller mipmaps and
+// filtering mix neighbouring colours, so a picture whose clear pixels are white gets a white rim, and a thin
+// plant turns white at a distance.
+inline void bleedIntoClear(std::vector<unsigned char>& px, int size) {
+    std::vector<unsigned char> filled(static_cast<size_t>(size) * size, 0);
+    bool anyClear = false, anySolid = false;
+    for (size_t i = 0; i < filled.size(); ++i) {
+        filled[i] = px[i * 4 + 3] != 0;
+        (filled[i] ? anySolid : anyClear) = true;
+    }
+    if (!anyClear || !anySolid) return;
+    for (bool more = true; more;) {
+        more = false;
+        std::vector<unsigned char> next = filled;
+        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+            const size_t i = static_cast<size_t>(y) * size + x;
+            if (filled[i]) continue;
+            int sum[3] = { 0, 0, 0 }, n = 0;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+                const size_t j = static_cast<size_t>(ny) * size + nx;
+                if (!filled[j]) continue;
+                for (int c = 0; c < 3; ++c) sum[c] += px[j * 4 + c];
+                ++n;
+            }
+            if (!n) continue;
+            for (int c = 0; c < 3; ++c) px[i * 4 + c] = static_cast<unsigned char>(sum[c] / n);
+            next[i] = 1;
+            more = true;
+        }
+        filled.swap(next);
+    }
+}
+
 // (Re)uploads one block texture layer: pack image, else the original, else white.
 inline void uploadLayer(int layer, const TextureSource& src) {
     std::vector<unsigned char> px;
@@ -2239,6 +2342,7 @@ inline void uploadLayer(int layer, const TextureSource& src) {
     if (!ok && !src.resolved.empty()) ok = loadImageScaled(src.resolved, TEX_SIZE, px, src.frame);
     if (!ok) px.assign(static_cast<size_t>(TEX_SIZE) * TEX_SIZE * 4, 255);   // missing texture: white
     if (src.connMask) clearConnectedEdges(px, TEX_SIZE, src.connMask);
+    bleedIntoClear(px, TEX_SIZE);
 
     rhi::updateNativeTextureArrayLayer(g_TextureArrayID, layer, TEX_SIZE, TEX_SIZE, px.data());
 }
@@ -2524,18 +2628,24 @@ inline void reloadAllTextures() {
     for (const auto& [id, src] : g_StandardTextureSources) uploadStandard(id, src);
     std::cout << "[Texture] Reloaded " << g_LayerSources.size() << " block textures and "
               << g_StandardTextureSources.size() << " UI textures"
-              << (g_ActiveTexturePack.empty() ? " (default)" : " from pack '" + g_ActiveTexturePack + "'")
+              << (g_TexturePackStack.empty() ? std::string(" (default)")
+                  : " with " + std::to_string(g_TexturePackStack.size()) + " pack(s), '" + g_ActiveTexturePack + "' on top")
               << std::endl;
 }
 
-inline std::string readActiveTexturePack() {
+// active_pack.txt: one pack per line, the one that wins first
+inline std::vector<std::string> readActiveTexturePacks() {
+    texpacks::unpackZips(texturePacksRoot());
     std::ifstream in(texturePacksRoot() / "active_pack.txt");
+    std::vector<std::string> packs;
     std::string name;
-    std::getline(in, name);
-    while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
-    std::error_code ec;
-    if (!isSafeFolderName(name) || !fs::is_directory(texturePacksRoot() / name, ec)) return "";
-    return name;
+    while (std::getline(in, name)) {
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+        std::error_code ec;
+        if (!isSafeFolderName(name) || !fs::is_directory(texturePacksRoot() / name, ec)) continue;
+        if (std::find(packs.begin(), packs.end(), name) == packs.end()) packs.push_back(name);
+    }
+    return packs;
 }
 
 struct TexturePackInfo {
@@ -2555,6 +2665,7 @@ inline std::vector<TexturePackInfo> listTexturePacks() {
     const fs::path root = texturePacksRoot();
     std::error_code ec;
     fs::create_directories(root, ec);
+    texpacks::unpackZips(root);
 
     std::vector<TexturePackInfo> found;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
@@ -2596,22 +2707,33 @@ inline std::vector<TexturePackInfo> listTexturePacks() {
     return packs;
 }
 
-// Switches pack ("" = default), saves the choice and reloads every texture.
-inline bool setTexturePack(const std::string& id, std::string& error) {
+// Uses these packs, the one that wins first (none = default), saves the choice and reloads every texture.
+inline bool setTexturePacks(const std::vector<std::string>& ids, std::string& error) {
     std::error_code ec;
-    if (!id.empty() && (!isSafeFolderName(id) || !fs::is_directory(texturePacksRoot() / id, ec))) {
-        error = "Texture pack not found.";
-        return false;
+    std::vector<std::string> packs;
+    for (const std::string& id : ids) {
+        if (id.empty()) continue;
+        if (!isSafeFolderName(id) || !fs::is_directory(texturePacksRoot() / id, ec)) {
+            error = "Texture pack not found.";
+            return false;
+        }
+        if (std::find(packs.begin(), packs.end(), id) == packs.end()) packs.push_back(id);
     }
-    g_ActiveTexturePack = id;
+    g_TexturePackStack = packs;
+    g_ActiveTexturePack = packs.empty() ? std::string() : packs.front();
 
     fs::create_directories(texturePacksRoot(), ec);
     std::ofstream out(texturePacksRoot() / "active_pack.txt", std::ios::trunc);
-    out << id << "\n";
-    if (!out) std::cerr << "[Texture] Could not save the chosen texture pack" << std::endl;
+    for (const std::string& id : packs) out << id << "\n";
+    if (!out) std::cerr << "[Texture] Could not save the chosen texture packs" << std::endl;
 
     reloadAllTextures();
     return true;
+}
+
+// Switches to one pack alone ("" = default).
+inline bool setTexturePack(const std::string& id, std::string& error) {
+    return setTexturePacks({ id }, error);
 }
 
 inline void openTexturePacksFolder() {
@@ -2691,6 +2813,12 @@ struct ModelInstance {
     float yaw = 0.0f;        // degrees
     float scale = 1.0f;
     bool visible = true;
+    // engine.set_model_transform: tipped up or down, stretched along its own axes, and lit by itself
+    float pitch = 0.0f;              // degrees about its own x axis, after the yaw
+    glm::vec3 stretch{1.0f};         // times scale
+    bool glow = false;               // drawn at full brightness wherever it is
+    bool translucent = false;        // blended by its texture's alpha, drawn after the solid things
+    glm::vec4 tint{0.0f};            // rgb mixed into its colours, a = how much
 };
 
 inline std::map<int, ModelInstance> g_ModelInstances;   // models placed with engine.add_model
@@ -3075,8 +3203,13 @@ inline std::map<std::string, std::string> g_Settings;
 inline bool g_SettingsInGame = false;   // settings opened from the pause menu (vs the title screen)
 
 inline fs::path settingsFile() {
-    const fs::path mods = globalModsFolder();
-    return (mods.has_parent_path() ? mods.parent_path() : fs::path(".")) / "settings.txt";
+    // Found once, at start-up: on a dedicated server the mods are the server's copies (cache/servermods/...),
+    // and the player's own settings (name, keys, graphics) must not move there with them.
+    static const fs::path file = [] {
+        const fs::path mods = globalModsFolder();
+        return (mods.has_parent_path() ? mods.parent_path() : fs::path(".")) / "settings.txt";
+    }();
+    return file;
 }
 
 inline void loadSettings() {
@@ -3398,6 +3531,7 @@ local hooks = {
     { "on_chat_command",          "(text, player, is_operator, reply) -> true if handled  a /command" },
     { "on_player_drop",           "(item, count) -> true stops dropping it (Q / Ctrl+Q)" },
     { "can_pick_up_item",         "(item, count) -> false: the player can't pick items up now (dead...)" },
+    { "on_item_picked_up",        "(player, item, count)  a player picked a dropped item up (where the world runs)" },
     { "on_chat_complete",         "(words, word) -> { ... }  Tab in chat: what fits `word` after the command words `words`" },
     { "on_server_action",         "(action, a, b) -> true if done  the server asks: give (item, count), clear, kill (reason)" },
     { "on_game_mode",             "(mode, is_operator)  the server set your game mode (mode nil = left the server)" },
@@ -3606,7 +3740,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     lua->new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -4054,6 +4188,7 @@ inline void installGLErrorReporting() { rhi::installDriverDiagnostics(); }
 
 // Video settings: value limits, current value, and applying them.
 struct VideoSetting { const char* id; int minV, maxV, step; };
+inline bool g_AutoPerfDistance = false;   // v88: Auto Performance "Full" may also draw less of the view distance (the fog comes in); "Detail only" never does
 const VideoSetting kVideoSettings[] = {
     { "fov",             30, 110, 5 },
     { "render_distance",  2,  16, 1 },
@@ -4071,8 +4206,10 @@ const VideoSetting kVideoSettings[] = {
     { "waving",           0,   1, 1 },   // water, leaves and plants wave (vertex shader); 0 = still
     { "ambient_occlusion", 0,  1, 1 },   // dark corners where blocks meet, baked into the chunk meshes (ChunkMesh::ambientOcclusion); 0 = flat faces, meshes faster
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
+    { "anisotropic",      0,   4, 1 },   // v86: anisotropic filtering of block pictures: 0 off, 1 = 2x, 2 = 4x, 3 = 8x, 4 = 16x
+    { "anti_aliasing",    0,   2, 1 },   // v86: smooths jagged edges (a post-process): 0 off, 1 = FXAA, 2 = FXAA high quality
     // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
-    { "auto_performance", 0,   1, 1 },   // 1 = the game lowers distant detail / draw distance by itself when it cannot hold 60 fps, and raises it again when it can
+    { "auto_performance", 0,   2, 1 },   // 1 = the game lowers distant detail / draw distance by itself when it cannot hold 60 fps, and raises it again when it can
     { "distant_detail",   0,   1, 1 },   // 1 = chunks far from you are drawn with fewer vertices (flat light, no tiny plants); 0 = every chunk in full detail
     { "connected_glass",  0,   1, 1 },   // 1 = glass blocks join their neighbours (no frame between them); 0 = every block framed
     { "leaves",           0,   1, 1 },   // 0 = Fast (no faces between leaf blocks), 1 = Fancy
@@ -4119,6 +4256,8 @@ inline int currentVideoSetting(const std::string& id) {
         for (auto& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return (v == "vulkan" || v == "1") ? 1 : 0;
     }
+    if (id == "anisotropic") return std::clamp(settingInt(id, 0), 0, 4);
+    if (id == "anti_aliasing") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "main_hand") return settingInt(id, 0);
     if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
@@ -4134,7 +4273,7 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "ambient_occlusion") return std::clamp(settingInt(id, 1), 0, 1);
     // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
     if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
-    if (id == "auto_performance") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "auto_performance") return std::clamp(settingInt(id, 1), 0, 2);   // 0 off, 1 detail only (the view distance stays), 2 full
     if (id == "distant_detail") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "connected_glass") return std::clamp(settingInt(id, 0), 0, 1);
     if (id == "leaves") return std::clamp(settingInt(id, 1), 0, 1);
@@ -4167,7 +4306,9 @@ inline void applyVideoSetting(const std::string& id, int value) {
         }
     }
     else if (id == "water_reflections") g_WaterReflections = value;
-    else if (id == "auto_performance") { g_AutoPerf = value != 0; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
+    else if (id == "anisotropic") { g_Anisotropy = std::clamp(value, 0, 4); rhi::setTextureArrayAnisotropy(g_TextureArrayID, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0); }
+    else if (id == "anti_aliasing") g_AntiAlias = std::clamp(value, 0, 2);
+    else if (id == "auto_performance") { g_AutoPerf = value != 0; g_AutoPerfDistance = value >= 2; if (!g_AutoPerfDistance) g_PerfDrawScale = 1.0f; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
     else if (id == "distant_detail") g_DistantDetail = value != 0;   // (WorldRenderer sees it next frame and meshes the chunks that cross the line)
     else if (id == "connected_glass") {
         const bool on = value != 0;
@@ -4236,13 +4377,13 @@ inline const std::vector<GraphicsPreset>& graphicsPresets() {
         // no baked corner shading (ambient occlusion), no bloom/filmic/reflections, no waving.
         { "Low-end",  { {"render_distance", 4},  {"leaves", 0}, {"particles", 2}, {"clouds", 0}, {"waving", 0},
                         {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0},
-                        {"ambient_occlusion", 0}, {"connected_glass", 0}, {"max_fps", 60} } },
+                        {"ambient_occlusion", 0}, {"connected_glass", 0}, {"max_fps", 60}, {"anisotropic", 0}, {"anti_aliasing", 0} } },
         { "Fast",     { {"render_distance", 6},  {"leaves", 0}, {"particles", 2}, {"clouds", 1}, {"waving", 0},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0}, {"ambient_occlusion", 1}, {"anisotropic", 0}, {"anti_aliasing", 0} } },
         { "Balanced", { {"render_distance", 10}, {"leaves", 1}, {"particles", 1}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0}, {"ambient_occlusion", 1}, {"anisotropic", 2}, {"anti_aliasing", 0} } },
         { "Fancy",    { {"render_distance", 14}, {"leaves", 1}, {"particles", 0}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1}, {"ambient_occlusion", 1}, {"anisotropic", 3}, {"anti_aliasing", 1} } },
     };
     return p;
 }
@@ -4758,7 +4899,9 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
         if (!x || !y || !z || !std::isfinite(*x) || !std::isfinite(*y) || !std::isfinite(*z)) return false;
         s.pos = glm::vec3(*x, *y, *z);
     }
-    readParticleVec(def["velocity"], s.vel, 100.0f);
+    s.sky = def.get_or("sky", false);                       // far-away effects: no fog, full bright, own budget, minimum screen size
+    const float maxSize = s.sky ? 64.0f : 4.0f;
+    readParticleVec(def["velocity"], s.vel, s.sky ? 600.0f : 100.0f);
     s.acc = glm::vec3(0.0f);
     if (!readParticleVec(def["acceleration"], s.acc, 200.0f)) {
         const float g = def.get_or("gravity", 0.0f);
@@ -4770,8 +4913,9 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
     };
     s.drag = num("drag", 0.0f, 0.0f, 50.0f);
     s.life = num("life", 1.0f, 0.01f, 60.0f);
-    s.size = num("size", 0.1f, 0.005f, 4.0f);
-    s.sizeEnd = def["size_end"].valid() ? num("size_end", s.size, 0.0f, 4.0f) : -1.0f;
+    s.size = num("size", 0.1f, 0.005f, maxSize);
+    s.sizeEnd = def["size_end"].valid() ? num("size_end", s.size, 0.0f, maxSize) : -1.0f;
+    s.minPixels = s.sky ? num("min_pixels", 2.0f, 0.0f, 16.0f) : 0.0f;
     readParticleColor(def["color"], s.color);
     glm::vec3 ce;
     if (readParticleColor(def["color_end"], ce)) s.colorEnd = ce;
@@ -6109,6 +6253,7 @@ inline void resetForReload() {
     g_SkyLayers.clear();   // (each layer's picture frees itself)
     g_HeldLight = HeldLight{};
     g_Fog = FogSettings{};
+    g_FogVeil = FogVeil{};
     g_Underwater = UnderwaterSettings{};
     g_UnderwaterBlend = 0.0f;
     g_Inventory = InventorySystem{};

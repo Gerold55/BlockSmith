@@ -14,7 +14,10 @@
 
 #include "VkCore.h"
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
+#include <unordered_set>
 
 namespace rhi { namespace vk {
 
@@ -61,6 +64,10 @@ struct Draw {
     VkPipeline lastPipeline = VK_NULL_HANDLE; VkBuffer lastUboBuf = VK_NULL_HANDLE; VkDeviceSize lastUboOff = ~0ull; VkDescriptorSet lastTexSet = VK_NULL_HANDLE; uint32_t lastLayoutN = 99;
     bool dynValid = false; VkViewport lastVp{}; VkRect2D lastSc{}; float lastBlend[4] = {-1, -1, -1, -1}; float lastBias[2] = {1e9f, 1e9f}; float lastLine = -1;
     VkQueryPool timerPool = VK_NULL_HANDLE; int timerNext = 0;
+    // v87: pipelines the game needed last time (and this time), built while a program is created (the loading screen) so that nothing compiles mid-play
+    std::vector<std::string> warmLines;                      // one saved pipeline per line: see warmLine()
+    std::unordered_set<std::string> warmSeen;
+    std::string warmPath;
 };
 inline Draw& D() { static Draw d; return d; }
 inline GfxState& st() { return D().st; }
@@ -92,6 +99,13 @@ inline bool createCommonObjects() {
     VkPipelineCacheCreateInfo pci{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
     if (!blob.empty()) { pci.initialDataSize = blob.size(); pci.pInitialData = blob.data(); }
     if (vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache) != VK_SUCCESS) { pci.initialDataSize = 0; pci.pInitialData = nullptr; BS_VK_CHECK(vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache)); }
+    { // v87: the pipelines the last runs needed
+        const size_t slash = s.pipelineCachePath.find_last_of("/\\");
+        D().warmPath = (slash == std::string::npos ? std::string() : s.pipelineCachePath.substr(0, slash + 1)) + "vulkan_pipekeys.txt";
+        { std::error_code ec; if (slash != std::string::npos) std::filesystem::create_directories(s.pipelineCachePath.substr(0, slash), ec); }
+        std::ifstream in(D().warmPath); std::string line;
+        while (in && std::getline(in, line)) { if (!line.empty() && line.size() < 400 && D().warmSeen.insert(line).second) D().warmLines.push_back(line); }
+    }
     // a vertex input nobody feeds reads (0,0,0,1), like an OpenGL attribute whose array is off
     if (!createBuffer(16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, s.zeroBuffer)) return false;
     const float one[4] = { 0, 0, 0, 1 }; std::memcpy(s.zeroBuffer.mapped(), one, 16);
@@ -119,6 +133,11 @@ inline bool createCommonObjects() {
                 }
             }
         }
+        if (!d.warmPath.empty() && !d.warmLines.empty()) {
+            std::ofstream out(d.warmPath, std::ios::trunc);
+            const size_t first = d.warmLines.size() > 600 ? d.warmLines.size() - 600 : 0;
+            for (size_t i = first; i < d.warmLines.size(); ++i) out << d.warmLines[i] << "\n";
+        }
         for (auto& kv : d.pipes) if (kv.second.pipeline) vkDestroyPipeline(s.dev, kv.second.pipeline, nullptr);
         d.pipes.clear();
         for (auto& p : d.programs) if (p.alive) { vkDestroyShaderModule(s.dev, p.vs, nullptr); vkDestroyShaderModule(s.dev, p.fs, nullptr); p = ProgramObj{}; }
@@ -132,6 +151,33 @@ inline bool createCommonObjects() {
 }
 
 // ---- programs and uniforms -------------------------------------------------------------------------------------------------------
+inline const Pipe* getPipeline(const PipeKey& key, ProgramObj& prog);
+inline ProgramObj* programAt(unsigned idx);
+inline int internLayout(int stride, const std::vector<VAttr>& attrs);
+// "hash stride nAttrs {loc fmt off}... colorFmt depthFmt topo blend depthTest depthWrite depthLEqual cull frontCW"
+inline std::string warmLine(unsigned long long hash, const VLayout& l, const PipeKey& k) {
+    std::ostringstream o; o << hash << ' ' << l.stride << ' ' << l.attrs.size();
+    for (const VAttr& a : l.attrs) o << ' ' << a.loc << ' ' << int(a.fmt) << ' ' << a.off;
+    o << ' ' << k.colorFmt << ' ' << k.depthFmt << ' ' << int(k.topo) << ' ' << int(k.blend) << ' ' << int(k.depthTest) << ' ' << int(k.depthWrite) << ' ' << int(k.depthLEqual) << ' ' << int(k.cull) << ' ' << int(k.frontCW);
+    return o.str();
+}
+inline void warmProgram(unsigned idx) {
+    Draw& d = D(); ProgramObj* p = programAt(idx); if (!p || d.warmLines.empty()) return;
+    int built = 0;
+    for (const std::string& line : d.warmLines) {
+        std::istringstream in(line); unsigned long long h = 0; int stride = 0; size_t na = 0;
+        if (!(in >> h >> stride >> na) || h != p->blob->hash || na > 16) continue;
+        std::vector<VAttr> attrs; bool ok = true;
+        for (size_t i = 0; i < na && ok; ++i) { int loc, fmt; uint32_t off; if (in >> loc >> fmt >> off) attrs.push_back({ loc, VkFormat(fmt), off }); else ok = false; }
+        uint32_t cf, df; int topo, blend, dt, dw, dl, cull, cw;
+        if (!ok || !(in >> cf >> df >> topo >> blend >> dt >> dw >> dl >> cull >> cw)) continue;
+        PipeKey k; std::memset(&k, 0, sizeof(k));
+        k.program = idx; k.layout = na ? uint32_t(internLayout(stride, attrs)) : 0u; k.colorFmt = cf; k.depthFmt = df;
+        k.topo = uint8_t(topo); k.blend = uint8_t(blend); k.depthTest = uint8_t(dt); k.depthWrite = uint8_t(dw); k.depthLEqual = uint8_t(dl); k.cull = uint8_t(cull); k.frontCW = uint8_t(cw);
+        if (getPipeline(k, *p)) ++built;
+    }
+    if (built && stats().on) std::cerr << "[VkStats] warmed " << built << " pipelines for " << p->name << std::endl;
+}
 inline unsigned programCreate(const char* name, unsigned long long hash) {
     State& s = S(); Draw& d = D();
     if (!s.alive) return 0;
@@ -152,6 +198,7 @@ inline unsigned programCreate(const char* name, unsigned long long hash) {
     if (!d.freePrograms.empty()) { idx = d.freePrograms.back(); d.freePrograms.pop_back(); }
     else { if (d.programs.empty()) d.programs.emplace_back(); d.programs.emplace_back(); idx = unsigned(d.programs.size() - 1); }
     d.programs[idx] = std::move(p);
+    warmProgram(idx);
     return idx;
 }
 inline void programDestroy(unsigned& idx) {
@@ -300,8 +347,17 @@ inline const Pipe* getPipeline(const PipeKey& key, ProgramObj& prog) {
     gi.stageCount = 2; gi.pStages = stages; gi.pVertexInputState = &vi; gi.pInputAssemblyState = &ia; gi.pViewportState = &vp; gi.pRasterizationState = &rs;
     gi.pMultisampleState = &ms; gi.pDepthStencilState = &ds; gi.pColorBlendState = &cb; gi.pDynamicState = &dy;
     gi.layout = s.pipeLayouts[std::min(prog.blob->samplerCount, 8)];
+    const double pt0 = stats().on ? nowMs() : 0.0;
     VkResult r = vkCreateGraphicsPipelines(s.dev, s.pipelineCache, 1, &gi, nullptr, &out.pipeline);
+    if (stats().on) { const double dt = nowMs() - pt0; ++stats().pipes; stats().pipeMs += dt; stats().pipeWorst = std::max(stats().pipeWorst, dt); }
     if (r != VK_SUCCESS) { report("[" + prog.name + "] cannot build a pipeline (" + std::to_string(int(r)) + ")"); out.pipeline = VK_NULL_HANDLE; }
+    if (out.pipeline) {   // remember it for the next start (see warmProgram)
+        const std::string line = warmLine(prog.blob->hash, d.layouts[key.layout], key);
+        if (d.warmSeen.insert(line).second) {
+            d.warmLines.push_back(line);
+            if (!d.warmPath.empty()) { std::ofstream app(d.warmPath, std::ios::app); app << line << "\n"; }   // at once: a crash or a closed window loses nothing
+        }
+    }
     auto ins = d.pipes.emplace(key, out);
     return out.pipeline ? &ins.first->second : nullptr;
 }

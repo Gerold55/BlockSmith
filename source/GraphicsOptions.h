@@ -35,6 +35,8 @@ inline float g_ParticleKeep = 1.0f;
 inline int   g_CloudsMode   = 2;
 inline int   g_MaxFps       = 0;
 inline float g_WeatherKeep  = 1.0f;
+inline int   g_Anisotropy   = 0;   // Settings > Video "Anisotropic Filtering": 0 off, 1 = 2x, 2 = 4x, 3 = 8x, 4 = 16x (Rhi.h setTextureArrayAnisotropy)
+inline int   g_AntiAlias    = 0;   // Settings > Video "Anti-Aliasing": 0 off, 1 = FXAA, 2 = FXAA high quality (Fxaa.h)
 
 // texture layer -> first of its 16 "connected" variants (layer + mask; mask bits: 1 left, 2 right,
 // 4 top, 8 bottom of the picture = the sides that touch the same glass). Filled by makeConnectedLayers.

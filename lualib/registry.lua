@@ -867,10 +867,11 @@ registry.set_fields("tool", { "tier", "level", "speed", "durability", "damage", 
 -- (The engine keeps a re-registered block's id and updates its settings; saved worlds are not affected.)
 local originals = {}
 
-local function mirror(tbl, fname, kindname, picker)
-    if type(tbl) ~= "table" or type(rawget(tbl, fname)) ~= "function" or originals[kindname] then return end
+local function mirror(tbl, fname, kindname, picker, key)
+    key = key or kindname
+    if type(tbl) ~= "table" or type(rawget(tbl, fname)) ~= "function" or originals[key] then return end
     local original = tbl[fname]
-    originals[kindname] = original
+    originals[key] = original
     local K = kinds[kindname]
     tbl[fname] = function(...)
         local ok, id, def = pcall(picker, ...)
@@ -881,13 +882,34 @@ local function mirror(tbl, fname, kindname, picker)
     end
 end
 
+local item_ids = {}      -- ids made with engine.register_item (a flat item, never put down): an override must register them the same way
+
+-- one table for both spellings: register_block(name, def), and the old (name, r, g, b, texture, overlay, props)
+local function table_form(def)
+    local d = {}
+    for k, v in pairs(def) do d[k] = v end
+    local col = def.color
+    if type(col) == "table" then d.tint = { col[1] or col.r or 1, col[2] or col.g or 1, col[3] or col.b or 1 } end
+    d.color = nil
+    if d.texture == nil then d.texture = def.textures end
+    return d
+end
+
 mirror(engine, "register_block", "block", function(name, r, g, b, tex, overlay, props)
+    if type(name) == "string" then item_ids[name] = nil end
+    if type(r) == "table" then return name, table_form(r) end
     local def = {}
     if type(props) == "table" then for k, v in pairs(props) do def[k] = v end end
     def.texture, def.overlay = tex, overlay
     def.tint = { r, g, b }
     return name, def
 end)
+-- engine.register_item is the same table with a flat picture: recipes, tags and overrides must see it as well
+mirror(engine, "register_item", "block", function(name, def)
+    if type(name) ~= "string" or type(def) ~= "table" then return nil end
+    item_ids[name] = true
+    return name, table_form(def)
+end, "item")
 mirror(entities, "register", "entity", function(name, def) return name, def end)
 mirror(tools, "register", "tool", function(def)
     if type(def) ~= "table" then return nil end
@@ -901,6 +923,15 @@ kinds.block.set_adapter({ apply = function(id, def, info)
     for k, v in pairs(def) do if k ~= "texture" and k ~= "overlay" and k ~= "tint" then props[k] = v end end
     if info.disabled then props.creative_hidden = true; props.disabled = true end
     local t = def.tint or { 1, 1, 1 }
+    if item_ids[id] and originals.item then
+        -- an item stays an item: the table form, with its picture
+        local d = {}
+        for k, v in pairs(props) do d[k] = v end
+        d.color = { t[1], t[2], t[3] }
+        d.image = d.image or d.inventory_image or def.texture
+        originals.item(id, d)
+        return
+    end
     originals.block(id, t[1], t[2], t[3], def.texture, def.overlay, props)
 end })
 

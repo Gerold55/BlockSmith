@@ -267,6 +267,20 @@ local function apply_snapshot(text)
 end
 pinv._apply_snapshot = apply_snapshot
 
+-- Singleplayer (and the host of a LAN game): this game IS the server, so the hotbar the player sees is right here. Nobody sends "pinv:active"
+-- (client_tick below only runs for a guest), so the server's idea of the selected slot stayed at 1: placing a block took nothing from the real
+-- slot, and the next snapshot gave the client back what it had put down. The local player's slot is read straight from the hotbar instead.
+local function sync_local_active()
+    if not (hotbar and hotbar.get_active_slot and engine and engine.get_player_name) then return end
+    local ok, name = pcall(engine.get_player_name)
+    local m = ok and name and models[name]
+    if not m then return end
+    local okh, a = pcall(hotbar.get_active_slot)
+    a = okh and math.floor(tonumber(a) or 0) + (pinv.active_base or 0) or nil
+    if a and a >= 1 and a <= HOTBAR and m.active ~= a then m.active = a end
+end
+pinv._sync_local_active = sync_local_active
+
 local sent_active
 local function client_tick(dt)
     if not pinv.mirror or not hotbar or not hotbar.get_active_slot or not engine.send_to_server then return end
@@ -281,7 +295,7 @@ end
 -- The survival screen as a form: every click is decided here (invcore); the player's game only draws and reports.
 -- ---------------------------------------------------------------------------------------------------------------------
 local GRID = 2
-local function grid_ids() local t = {}; for i = 1, GRID * GRID do t[i] = "g" .. i end; return t end
+local function grid_ids(n) n = n or GRID; local t = {}; for i = 1, n * n do t[i] = "g" .. i end; return t end
 
 local function range(prefix, n) local t = {}; for i = 1, n do t[i] = prefix .. i end; return t end
 
@@ -289,6 +303,7 @@ local function range(prefix, n) local t = {}; for i = 1, n do t[i] = prefix .. i
 local function grid_recipe(m)
     local recipes = rawget(_G, "recipes")
     if not recipes or not recipes.match then return nil end
+    local GRID = m.grid_n or GRID                       -- (a workbench screen has a 3x3 grid: pinv.open_screen(name, { grid = 3, station = "workbench" }))
     local cells, minr, maxr, minc, maxc = {}, GRID + 1, 0, GRID + 1, 0
     for r = 1, GRID do for c = 1, GRID do
         local st = m.slots["g" .. ((r - 1) * GRID + c)]
@@ -298,12 +313,12 @@ local function grid_recipe(m)
     if maxr == 0 then return nil end
     local w, h, flat = maxc - minc + 1, maxr - minr + 1, {}
     for r = minr, maxr do for c = minc, maxc do flat[#flat + 1] = cells[(r - 1) * GRID + c] end end
-    return recipes.match({ w = w, h = h, cells = flat, station = "inventory" })
+    return recipes.match({ w = w, h = h, cells = flat, station = m.station or "inventory" })
 end
 
 local function use_up(inv, r)
     local m = inv.m
-    for _, id in ipairs(grid_ids()) do
+    for _, id in ipairs(grid_ids(m.grid_n)) do
         local st = m.slots[id]
         if st then
             local leaves = r.replacements and r.replacements[st.name]
@@ -340,14 +355,18 @@ local function craft_output(inv)
     end
 end
 
-function pinv.open_screen(name)
+function pinv.open_screen(name, opts)
     local inv = pinv.get(name)
     local F = rawget(_G, "forms")
     if not inv or not F then return nil end
     local m = inv.m
+    opts = type(opts) == "table" and opts or {}
+    local gridn = opts.grid == 3 and 3 or GRID
+    m.grid_n = gridn ~= GRID and gridn or nil              -- (the crafting grid of this screen, and which recipes it may make)
+    m.station = opts.station
     local eq = {}
     for _, e in ipairs(pinv.equipment_slots) do eq[#eq + 1] = "e:" .. e end
-    local groups = { equip = eq, grid = grid_ids(), out = { "out" }, store = range("s", STORAGE), bar = range("h", HOTBAR) }
+    local groups = { equip = eq, grid = grid_ids(gridn), out = { "out" }, store = range("s", STORAGE), bar = range("h", HOTBAR) }
     m.rules.output = { out = craft_output(inv) }
     local function refresh(form)
         local r = grid_recipe(m)
@@ -356,19 +375,26 @@ function pinv.open_screen(name)
         local c = m.cursor
         form:set("cursor", { text = c and ("Holding: " .. c.count .. " x " .. c.name) or "" })
     end
-    local function widget(id, cols) return F.slots{ id = id, items = invcore.items(m, groups[id]), columns = cols, size = 2.2, action = id } end
+    local function widget(id, cols) return F.slots{ id = id, items = invcore.items(m, groups[id]), columns = cols, size = opts.slot_size or 2.2, action = id } end
     m.slots.out = nil
     local form
     form = F.open(name, {
-        title = "Inventory",
+        title = opts.title or "Inventory", background = opts.background,
         -- (kept flat: the HUD text format the forms travel in allows 8 levels)
-        body = F.column{ gap = 0.5,
-            F.row{ gap = 1.5, widget("equip", 2), widget("grid", GRID), widget("out", 1) },
-            F.label("", { id = "cursor" }),
-            widget("store", 9),
-            widget("bar", 9),
-        },
+        body = (function()
+            local rows = { gap = 0.5 }
+            if opts.header then rows[#rows + 1] = opts.header end                          -- (a game's own top strip: title, tabs, buttons)
+            local top = { gap = 1.5, opts.no_equipment and F.label("") or widget("equip", opts.equip_columns or 2) }
+            if opts.middle then top[#top + 1] = opts.middle end                            -- (e.g. a picture of the player)
+            top[#top + 1] = widget("grid", gridn); top[#top + 1] = widget("out", 1)
+            rows[#rows + 1] = F.row(top)
+            rows[#rows + 1] = F.label("", { id = "cursor" })
+            rows[#rows + 1] = widget("store", 9)
+            rows[#rows + 1] = widget("bar", 9)
+            return F.column(rows)
+        end)(),
         on_action = function(player, action, values, f, extra)
+            if not groups[action] and opts.on_other then return opts.on_other(player, action, values, f, extra, refresh) end   -- (the game's own buttons)
             local ids = groups[action]
             if not ids or type(extra) ~= "table" then return end
             local id = ids[extra.slot]
@@ -377,7 +403,7 @@ function pinv.open_screen(name)
             refresh(f)
         end,
         on_close = function(player, f, reason)
-            for _, id in ipairs(grid_ids()) do                  -- what lies on the grid and the pointer goes back
+            for _, id in ipairs(grid_ids(gridn)) do             -- what lies on the grid and the pointer goes back
                 local st = m.slots[id]
                 if st then inv:add(st.name, st.count, st.meta); m:set(id, nil) end
             end
@@ -388,6 +414,7 @@ function pinv.open_screen(name)
             end
             m.rules.output = nil
             m.slots.out = nil
+            m.grid_n, m.station = nil, nil
         end,
     })
     if form then refresh(form) end
@@ -629,6 +656,7 @@ end
 
 local function on_broken(e)
     if not (on and is_server()) then return end
+    if e.player == (engine and engine.get_player_name and engine.get_player_name()) then pinv._sync_local_active() end
     local inv = pinv.get(e.player)
     local mode = engine and engine.get_player_mode and engine.get_player_mode(e.player)
     if not inv or mode == "creative" or mode == "spectator" then return end
@@ -684,10 +712,16 @@ if not pinv._installed then
     end
     local ev = rawget(_G, "events")
     if ev and ev.on then
-        ev.on("player_join", function(e) if on and is_server() then load_player(e.player) end end)
+        ev.on("player_join", function(e)
+            if not (on and is_server()) then return end
+            -- Singleplayer fires the join again whenever the world is entered again; the inventory in memory is newer than the saved one,
+            -- so it is kept (and shown again) instead of being replaced by what was last saved.
+            if models[e.player] then push(e.player) else load_player(e.player) end
+        end)
         ev.on("player_leave", function(e) if on and is_server() then sent_uses[e.player] = nil; save(e.player); models[e.player] = nil; dirty[e.player] = nil; saving[e.player] = nil end end)
         ev.on("block_placed", function(e)       -- survival: the server takes the block out of the player's hand
             if not (on and is_server()) then return end
+            if e.player == (engine and engine.get_player_name and engine.get_player_name()) then sync_local_active() end
             local inv = pinv.get(e.player)
             local mode = engine and engine.get_player_mode and engine.get_player_mode(e.player)
             if not inv or mode == "creative" or mode == "spectator" then return end
@@ -700,6 +734,7 @@ if not pinv._installed then
             if not on then return end
             local dt = type(e) == "table" and e.dt or 0.05
             if is_server() then
+                sync_local_active()
                 last_flush = last_flush + dt
                 use_clock = use_clock + dt
                 push_clock = push_clock + dt

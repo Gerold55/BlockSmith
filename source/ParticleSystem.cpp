@@ -38,9 +38,12 @@ ParticleSystem::ParticleSystem() = default;
 ParticleSystem::~ParticleSystem() = default;
 
 void ParticleSystem::spawn(const ParticleSpec& p) {
-    if (m_particles.size() >= kMaxParticles || p.frames.empty() || !(p.life > 0.0f)) return;
+    if (p.frames.empty() || !(p.life > 0.0f)) return;
+    if (p.sky ? m_skyCount >= kMaxSky : (m_particles.size() - m_skyCount) >= kMaxParticles) return;
     // Settings > Video > Particles: Decreased / Minimal make only a share of them
-    if (g_ParticleKeep < 1.0f && random01() >= g_ParticleKeep) return;
+    // (sky effects are few and important: "Decreased" keeps most of them, only "Minimal" thins them)
+    const float keep = p.sky ? std::max(g_ParticleKeep, 0.7f) : g_ParticleKeep;
+    if (keep < 1.0f && random01() >= keep) return;
     Particle q;
     q.s = p;
     q.s.life = std::min(p.life, 60.0f);
@@ -48,6 +51,7 @@ void ParticleSystem::spawn(const ParticleSpec& p) {
     if (q.s.colorEnd.x < 0.0f) q.s.colorEnd = q.s.color;
     q.u0 = random01() * (1.0f - kPieceSize);
     q.v0 = random01() * (1.0f - kPieceSize);
+    if (q.s.sky) { ++m_skyCount; q.s.glow = true; }
     m_particles.push_back(std::move(q));
 }
 
@@ -166,6 +170,7 @@ void ParticleSystem::update(float dt, const World* world, const glm::vec3& playe
         Particle& p = m_particles[i];
         p.age += dt;
         if (p.age >= p.s.life) {
+            if (p.s.sky && m_skyCount > 0) --m_skyCount;
             m_particles[i] = std::move(m_particles.back());
             m_particles.pop_back();
             continue;
@@ -203,7 +208,7 @@ void ParticleSystem::update(float dt, const World* world, const glm::vec3& playe
 }
 
 void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const rhi::ProgramView& shaderProgram, unsigned int textureArrayID,
-                            const World* world) {
+                            const World* world, float viewportHeight, bool fogOn) {
     if (m_particles.empty()) return;
 
     shaderProgram.use();
@@ -225,12 +230,20 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const 
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);
     const glm::vec3 camUp(view[0][1], view[1][1], view[2][1]);
 
+    const glm::vec3 camPos = glm::vec3(glm::inverse(view)[3]);
+    // world size of one screen pixel at distance 1 (for the sky particles' minimum size)
+    const float pixelAtOne = (viewportHeight > 1.0f && proj[1][1] > 1e-4f) ? 2.0f / (proj[1][1] * viewportHeight) : 0.0f;
     static std::vector<Vertex> verts;
+    for (int pass = 0; pass < 2; ++pass) {
+    if (pass == 1 && m_skyCount == 0) break;
     verts.clear();
     verts.reserve(m_particles.size() * 6);
     for (const Particle& p : m_particles) {
+        if (p.s.sky != (pass == 1)) continue;
         const float t = std::clamp(p.age / p.s.life, 0.0f, 1.0f);
-        const float hs = 0.5f * (p.s.size + (p.s.sizeEnd - p.s.size) * t);
+        float hs = 0.5f * (p.s.size + (p.s.sizeEnd - p.s.size) * t);
+        if (p.s.sky && p.s.minPixels > 0.0f && pixelAtOne > 0.0f)
+            hs = std::max(hs, 0.5f * p.s.minPixels * pixelAtOne * glm::distance(p.s.pos, camPos));
         if (hs <= 0.0005f) continue;
         const glm::vec3 color = p.s.color + (p.s.colorEnd - p.s.color) * t;
         const size_t frameCount = p.s.frames.size();
@@ -266,10 +279,8 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const 
         vert(c0, u0, v1); vert(c1, u1, v1); vert(c2, u1, v0);
         vert(c0, u0, v1); vert(c2, u1, v0); vert(c3, u0, v0);
     }
-    if (verts.empty()) {
-        shaderProgram.setInt("u_VoxelLight", 0);
-        return;
-    }
+    if (verts.empty()) continue;
+    if (pass == 1) shaderProgram.setInt("u_FogEnabled", 0);       // sky effects are not fogged out at the edge of the view distance
     ChunkMesh::uploadVertices(m_buffer, verts);
 
     rhi::setCull(false);
@@ -280,5 +291,7 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const 
     m_buffer.drawTriangles(0, static_cast<int>(verts.size()));
 
     rhi::setDepthWrite(true);
+    if (pass == 1) shaderProgram.setInt("u_FogEnabled", fogOn ? 1 : 0);
+    }
     shaderProgram.setInt("u_VoxelLight", 0);
 }

@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -65,7 +66,7 @@ BS_VK_GLOBAL_FNS(BS_VK_DECLARE) BS_VK_INSTANCE_FNS(BS_VK_DECLARE) BS_VK_DEBUG_FN
 inline PFN_vkGetInstanceProcAddr vkGetInstanceProcAddrPtr = nullptr;
 
 // ---- state -----------------------------------------------------------------------------------------------------------------
-constexpr int kFrames = 2;                       // frames the CPU may be ahead of the card
+constexpr int kFrames = 3;                       // frames the CPU may be ahead of the card (v87: 3, so one slow frame on an old card does not stall the CPU into a visible hitch)
 constexpr VkDeviceSize kRingChunk = 8u << 20;    // one block of the per-frame upload ring
 constexpr VkDeviceSize kUboRange = 16384;        // the biggest uniform block any shader has (the tool checks); the Vulkan minimum is 16 KB
 
@@ -82,6 +83,7 @@ struct Image {
     bool depth = false, external = false, alive = false;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     int filter = 0, wrapU = 0, wrapV = 0, wrapW = 0;   // filter: 0 nearest, 1 linear; wrap: 0 clamp, 1 repeat
+    int mips = 1;                 // mip levels (v86: the block array has a chain, sampled when anisotropic filtering is on)
     bool pendClearC = false, pendClearD = false; float clearColor[4] = {0, 0, 0, 1};   // a clear asked for while this was not being drawn to
 };
 
@@ -112,6 +114,7 @@ struct State {
     VkPhysicalDevice phys = VK_NULL_HANDLE; VkDevice dev = VK_NULL_HANDLE; VkQueue queue = VK_NULL_HANDLE; uint32_t family = 0;
     VkPhysicalDeviceProperties props{}; VkPhysicalDeviceMemoryProperties mem{};
     bool wideLines = false; bool validation = false; bool timestamps = false;
+    int aniso = 0; float anisoMax = 1.0f; bool anisoOk = false;   // v86: Settings > Video > Anisotropic Filtering (0 = off), the card's limit
     VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
     std::string vendor, renderer, version;
     VkPipelineCache pipelineCache = VK_NULL_HANDLE; std::string pipelineCachePath;
@@ -158,6 +161,30 @@ inline void later(std::function<void()> f) {
     s.frames[slot].dead.push_back(std::move(f));
 }
 inline void report(const std::string& s) { std::cerr << "[Vulkan] " << s << std::endl; }
+
+// v87: BS_VK_STATS=1 prints, once a second, how the frames went: frames per second, the CPU time spent recording a frame, the time spent
+// waiting for the card, the slowest frame, "hitches" (a frame over 2.5x the second's average) and the pipelines built during play
+// (each one is a possible stutter). Off by default; costs nothing then.
+struct Stats {
+    bool on = false; double t0 = 0, frameStart = 0, waitAcc = 0, cpuAcc = 0, worst = 0, pipeMs = 0, pipeWorst = 0; int frames = 0, hitches = 0, pipes = 0;
+    std::vector<double> times;
+};
+inline Stats& stats() { static Stats s; return s; }
+inline double nowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline void statsFrameEnd() {
+    Stats& st = stats(); if (!st.on) return;
+    const double t = nowMs();
+    if (st.frameStart > 0) { const double ft = t - st.frameStart; st.times.push_back(ft); st.worst = std::max(st.worst, ft); ++st.frames; }
+    st.frameStart = t;
+    if (st.t0 == 0) st.t0 = t;
+    if (t - st.t0 >= 1000.0 && st.frames > 0) {
+        double avg = 0; for (double x : st.times) avg += x; avg /= st.times.size();
+        for (double x : st.times) if (x > avg * 2.5 && x > 4.0) ++st.hitches;
+        std::fprintf(stderr, "[VkStats] %d fps | frame avg %.2f ms worst %.2f ms | hitches %d | cpu wait for card %.2f ms/frame | pipelines built %d (%.1f ms, worst %.1f ms)\n",
+                     st.frames, avg, st.worst, st.hitches, st.waitAcc / st.frames, st.pipes, st.pipeMs, st.pipeWorst);
+        st.t0 = t; st.frames = 0; st.hitches = 0; st.worst = 0; st.waitAcc = 0; st.pipes = 0; st.pipeMs = 0; st.pipeWorst = 0; st.times.clear();
+    }
+}
 
 #define BS_VK_CHECK(call) do { VkResult r_ = (call); if (r_ != VK_SUCCESS) { S().failReason = std::string(#call) + " failed (" + std::to_string(int(r_)) + ")"; report(S().failReason); return false; } } while (0)
 
@@ -400,7 +427,7 @@ inline void toLayout(unsigned idx, VkImageLayout layout) {
     b.oldLayout = im.layout; b.newLayout = layout;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = im.image;
-    b.subresourceRange = { aspectOf(im), 0, 1, 0, uint32_t(im.layers) };
+    b.subresourceRange = { aspectOf(im), 0, uint32_t(im.mips), 0, uint32_t(im.layers) };
     S().barriers.push_back(b);
     im.layout = layout;
 }
@@ -442,7 +469,7 @@ inline VkFormat formatFor(Format f) {
     return f == Format::RGBA16F ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM;
 }
 // kind 0 = 2D (layers=1), 1 = 2D array (layers), 2 = 3D (depthSlices)
-inline unsigned createImage(int kind, int w, int h, int layersOrDepth, VkFormat fmt, bool depth, int attach /*0 none, 1 colour target, 2 depth target*/, unsigned reuse = 0) {
+inline unsigned createImage(int kind, int w, int h, int layersOrDepth, VkFormat fmt, bool depth, int attach /*0 none, 1 colour target, 2 depth target*/, unsigned reuse = 0, int mips = 1) {
     State& s = S();
     if (!s.alive) return 0;
     const unsigned idx = reuse ? reuse : newImageSlot();
@@ -452,12 +479,12 @@ inline unsigned createImage(int kind, int w, int h, int layersOrDepth, VkFormat 
         s.images[reuse].alive = false;
     }
     Image n;
-    n.w = w; n.h = h; n.kind = kind; n.format = fmt; n.depth = depth;
+    n.w = w; n.h = h; n.kind = kind; n.format = fmt; n.depth = depth; n.mips = mips < 1 ? 1 : mips;
     n.layers = kind == 1 ? layersOrDepth : 1; n.depthSlices = kind == 2 ? layersOrDepth : 1;
     VkImageCreateInfo ci{ VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO };
     ci.imageType = kind == 2 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     ci.format = fmt; ci.extent = { uint32_t(w), uint32_t(h), uint32_t(n.depthSlices) };
-    ci.mipLevels = 1; ci.arrayLayers = uint32_t(n.layers); ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ci.mipLevels = uint32_t(n.mips); ci.arrayLayers = uint32_t(n.layers); ci.samples = VK_SAMPLE_COUNT_1_BIT; ci.tiling = VK_IMAGE_TILING_OPTIMAL;
     ci.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | (attach == 1 ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0) | ((attach == 2 || depth) ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : 0);   // (a depth picture that is only sampled still uses the read-only depth layout, which needs this usage)
     ci.sharingMode = VK_SHARING_MODE_EXCLUSIVE; ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     if (vkCreateImage(s.dev, &ci, nullptr, &n.image) != VK_SUCCESS) { report("vkCreateImage failed"); if (!reuse) s.freeImages.push_back(idx); return 0; }
@@ -467,7 +494,7 @@ inline unsigned createImage(int kind, int w, int h, int layersOrDepth, VkFormat 
     }
     VkImageViewCreateInfo vi{ VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO };
     vi.image = n.image; vi.viewType = kind == 2 ? VK_IMAGE_VIEW_TYPE_3D : (kind == 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
-    vi.format = fmt; vi.subresourceRange = { VkImageAspectFlags(depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 1, 0, uint32_t(n.layers) };
+    vi.format = fmt; vi.subresourceRange = { VkImageAspectFlags(depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, uint32_t(n.mips), 0, uint32_t(n.layers) };
     if (vkCreateImageView(s.dev, &vi, nullptr, &n.view) != VK_SUCCESS) { vkDestroyImage(s.dev, n.image, nullptr); freeMemNow(n.a); if (!reuse) s.freeImages.push_back(idx); return 0; }
     n.alive = true;
     if (reuse) { n.filter = s.images[idx].filter; n.wrapU = s.images[idx].wrapU; n.wrapV = s.images[idx].wrapV; n.wrapW = s.images[idx].wrapW; }
@@ -497,24 +524,39 @@ inline void setImageSampling(unsigned idx, int filter, int wrapU, int wrapV, int
 }
 inline VkSampler samplerFor(const Image& im) {
     State& s = S();
-    const uint32_t key = uint32_t(im.filter) | uint32_t(im.wrapU) << 1 | uint32_t(im.wrapV) << 2 | uint32_t(im.wrapW) << 3;
+    const bool mipped = im.mips > 1 && s.aniso > 0;   // v86: a picture with a mip chain is sampled with it (and anisotropically) when the setting is on
+    const uint32_t key = uint32_t(im.filter) | uint32_t(im.wrapU) << 1 | uint32_t(im.wrapV) << 2 | uint32_t(im.wrapW) << 3 | (mipped ? (1u << 4 | uint32_t(s.aniso) << 5) : 0u);
     auto it = s.samplers.find(key);
     if (it != s.samplers.end()) return it->second;
     VkSamplerCreateInfo si{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
     si.magFilter = si.minFilter = im.filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
-    si.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    si.mipmapMode = mipped ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    if (mipped) {
+        si.minFilter = VK_FILTER_LINEAR;   // (magnified stays as the picture says: blocks keep their hard pixels)
+        if (s.anisoOk) { si.anisotropyEnable = VK_TRUE; si.maxAnisotropy = float(s.aniso) < s.anisoMax ? float(s.aniso) : s.anisoMax; }
+    }
     si.addressModeU = im.wrapU ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeV = im.wrapV ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     si.addressModeW = im.wrapW ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    si.maxLod = 0.25f; si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+    si.maxLod = mipped ? VK_LOD_CLAMP_NONE : 0.25f; si.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
     VkSampler smp = VK_NULL_HANDLE;
     vkCreateSampler(s.dev, &si, nullptr, &smp);
     s.samplers[key] = smp;
     return smp;
 }
 
+// Settings > Video > Anisotropic Filtering: 0 = off, else 2 / 4 / 8 / 16 (what the card allows). Samplers are made again with it.
+inline void setAnisotropy(int level) {
+    State& s = S();
+    if (level == s.aniso) return;
+    s.aniso = level < 0 ? 0 : level;
+    if (!s.alive) return;
+    std::unordered_map<uint32_t, VkSampler> old; old.swap(s.samplers);
+    later([old]() { for (auto& kv : old) vkDestroySampler(S().dev, kv.second, nullptr); });
+}
+
 // Copies tightly described bytes into an image box (staged through the ring). The image is left in TRANSFER_DST until next drawn with.
-inline bool uploadImageBox(unsigned idx, int x, int y, int z, int layer, int w, int h, int d, const void* data, size_t spanBytes, int rowLengthPx, int imageHeightPx) {
+inline bool uploadImageBox(unsigned idx, int x, int y, int z, int layer, int w, int h, int d, const void* data, size_t spanBytes, int rowLengthPx, int imageHeightPx, int mip = 0) {
     State& s = S();
     if (!idx || !data || !ensureOutside() || !s.images[idx].alive) return false;
     RingAlloc r = ringAlloc(spanBytes, 16);
@@ -525,7 +567,7 @@ inline bool uploadImageBox(unsigned idx, int x, int y, int z, int layer, int w, 
     Image& im = s.images[idx];
     VkBufferImageCopy c{};
     c.bufferOffset = r.offset; c.bufferRowLength = uint32_t(rowLengthPx); c.bufferImageHeight = uint32_t(imageHeightPx);
-    c.imageSubresource = { aspectOf(im), 0, uint32_t(layer), 1 };
+    c.imageSubresource = { aspectOf(im), uint32_t(mip), uint32_t(layer), 1 };
     c.imageOffset = { x, y, z }; c.imageExtent = { uint32_t(w), uint32_t(h), uint32_t(d) };
     vkCmdCopyBufferToImage(cmd(), r.buf, im.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     s.dirty.push_back(idx);
@@ -640,6 +682,9 @@ inline bool createDevice() {
     en.features.shaderClipDistance = VK_TRUE;
     en.features.wideLines = have.features.wideLines;
     s.wideLines = have.features.wideLines == VK_TRUE;
+    en.features.samplerAnisotropy = have.features.samplerAnisotropy;   // v86: anisotropic filtering, when the card has it
+    s.anisoOk = have.features.samplerAnisotropy == VK_TRUE;
+    s.anisoMax = s.props.limits.maxSamplerAnisotropy;
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qi{ VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO };
     qi.queueFamilyIndex = s.family; qi.queueCount = 1; qi.pQueuePriorities = &prio;
@@ -774,7 +819,7 @@ inline void beginFrame() {
     State& s = S();
     if (s.frameOpen || !s.alive) return;
     Frame& f = frame();
-    vkWaitForFences(s.dev, 1, &f.fence, VK_TRUE, UINT64_MAX);
+    { const double w0 = stats().on ? nowMs() : 0.0; vkWaitForFences(s.dev, 1, &f.fence, VK_TRUE, UINT64_MAX); if (stats().on) stats().waitAcc += nowMs() - w0; }
     vkResetFences(s.dev, 1, &f.fence);
     for (auto& d : f.dead) d();
     f.dead.clear();
@@ -841,6 +886,7 @@ inline void submit(bool final) {
             else if (pr != VK_SUCCESS) report("vkQueuePresentKHR failed (" + std::to_string(int(pr)) + ")");
         }
         s.cur = (s.cur + 1) % kFrames; s.frameOpen = false;
+        statsFrameEnd();
     } else {
         vkWaitForFences(s.dev, 1, &tmp, VK_TRUE, UINT64_MAX);
         vkDestroyFence(s.dev, tmp, nullptr);
@@ -872,6 +918,7 @@ inline void debugScreenshot() {
     }
 }
 inline void present() {
+    { static bool init = false; if (!init) { init = true; stats().on = std::getenv("BS_VK_STATS") != nullptr; } }
     static const bool trace = std::getenv("BS_VK_TRACE") != nullptr;
     if (trace) std::cerr << "[Vulkan] present: frameOpen=" << S().frameOpen << " screenOK=" << S().screenOK << " serial=" << S().frameSerial << std::endl;
     if (S().frameOpen) { debugScreenshot(); submit(true); }

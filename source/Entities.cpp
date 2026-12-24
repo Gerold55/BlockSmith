@@ -594,7 +594,8 @@ bool EntityManager::standable(const World& world, const EntityType& t, int x, in
     const BlockId below = world.getBlockAt({x, y - 1, z});
 
     if (below == 0 || dangerousBlock(below) || FluidRegistry::get().forBlock(below)) return false;
-    return BlockRegistry::getInstance().getBlock(below).isWalkable;
+    const BlockProperty& bp = BlockRegistry::getInstance().getBlock(below);
+    return bp.isWalkable && bp.collisionHeight <= 1.0f;   // (a fence is too tall to get on top of: don't plan a way over it)
 }
 
 namespace {
@@ -1109,23 +1110,31 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
     float& timer = m_spawnTimers[m_only ? *m_only : std::string()];
     timer -= dt;
     if (timer > 0.0f) return spawned;
-    timer = 2.0f;
+    const SpawnSettings& set = m_spawnSettings;
+    timer = set.interval;
+    std::map<std::string, std::string> categoryOf;          // kind -> its capped category
+    for (const SpawnRule& r : m_spawnRules)
+        if (set.caps.count(r.category)) categoryOf[r.type] = r.category;
     auto& reg = BlockRegistry::getInstance();
 
     for (const glm::vec3& player : players) {
-        // No more than 40 spawned mobs around any one player
+        // No more than `cap` spawned mobs around any one player, and `caps` for each category
         int around = 0;
+        std::map<std::string, int> inCategory;
         for (const auto& [id, e] : m_entities) {
             if (!here(e)) continue;
             const EntityType* t = type(e.type);
             if (t && t->despawn && glm::distance(e.pos, player) < 64.0f) ++around;
+            const auto in = categoryOf.find(e.type);
+            if (in != categoryOf.end() && glm::distance(e.pos, player) < kActiveRange) ++inCategory[in->second];
         }
-        if (around >= 40) continue;
 
-        for (int attempt = 0; attempt < 3; ++attempt) {
+        for (int attempt = 0; attempt < set.attempts; ++attempt) {
             const SpawnRule& rule = m_spawnRules[static_cast<size_t>(random01() * m_spawnRules.size()) % m_spawnRules.size()];
             const EntityType* t = type(rule.type);
             if (!t) continue;
+            const auto capped = set.caps.find(rule.category);
+            if (capped != set.caps.end() ? inCategory[rule.category] >= capped->second : around >= set.cap) continue;
             {   // only in its dimensions (the one being stepped now)
                 const std::string here = m_only ? *m_only : dims::current();
                 bool ok = false;
@@ -1134,9 +1143,9 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
             }
             if ((rule.when == "day" && !isDay) || (rule.when == "night" && isDay)) continue;
             if (random01() > rule.chance) continue;
-            // A column 24..48 blocks away
+            // A column minDistance..maxDistance away
             const float angle = random01() * 6.2831853f;
-            const float dist = 24.0f + random01() * 24.0f;
+            const float dist = set.minDistance + random01() * std::max(0.0f, set.maxDistance - set.minDistance);
             const int x = static_cast<int>(std::floor(player.x + std::cos(angle) * dist));
             const int z = static_cast<int>(std::floor(player.z + std::sin(angle) * dist));
             const int top = std::min(CHUNK_HEIGHT - 2, static_cast<int>(player.y) + 20);
@@ -1173,7 +1182,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
             const int y = spots[static_cast<size_t>(random01() * spots.size()) % spots.size()];
             const glm::vec3 at(x + 0.5f, static_cast<float>(y), z + 0.5f);
             bool tooClose = false;
-            for (const auto& p : players) if (glm::distance(p, at) < 24.0f) tooClose = true;
+            for (const auto& p : players) if (glm::distance(p, at) < set.minDistance) tooClose = true;
             if (tooClose) continue;
             int same = 0;
             for (const auto& [id, e] : m_entities) if (here(e) && e.type == rule.type && glm::distance(e.pos, at) < 48.0f) ++same;
@@ -1188,6 +1197,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                 if (id) {
                     get(id)->yaw = random01() * 360.0f;
                     spawned.push_back(id);
+                    if (capped != set.caps.end()) ++inCategory[rule.category]; else ++around;
                 }
             }
         }

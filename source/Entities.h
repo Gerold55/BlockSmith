@@ -136,9 +136,19 @@ struct SpawnRule {
     int maxNearby = 6;                   // no more of this type than this within 48 blocks
     std::string when = "any";            // "day", "night" or "any"
     bool needsSky = false;               // only where the sky is overhead (animals in fields)
+    std::string category;                // counted against SpawnSettings::caps (entities.set_spawning)
     // The dimensions it spawns in ("" = the overworld; "*" = every one). Default: the overworld
     // only, so a mob written before dimensions doesn't turn up in a new one.
     std::vector<std::string> dimensions{ std::string() };
+};
+
+// How hard the spawner tries (entities.set_spawning). A game that never calls it keeps these.
+struct SpawnSettings {
+    float interval = 2.0f;               // seconds between tries
+    int attempts = 3;                    // spots tried around each player each time
+    float minDistance = 24.0f, maxDistance = 48.0f;
+    int cap = 40;                        // despawning mobs within 64 blocks, for rules without a capped category
+    std::map<std::string, int> caps;     // category -> how many of its kinds within 128 blocks of a player
 };
 
 class EntityManager {
@@ -190,6 +200,7 @@ public:
 
     // Spawning rules
     void addSpawnRule(const SpawnRule& r) { m_spawnRules.push_back(r); }
+    SpawnSettings& spawnSettings() { return m_spawnSettings; }
     const std::vector<SpawnRule>& spawnRules() const { return m_spawnRules; }
     // Every couple of seconds: tries spots around the players. `lightLevel(x,y,z)` = 0..15 now;
     // `isDay`. `skyVisible(x,y,z)`: is the sky overhead there (for rules with needsSky)? Left
@@ -253,6 +264,7 @@ private:
     std::vector<std::string> m_unknownLines;    // saved entities whose mod isn't loaded
     uint32_t m_nextId = 1;
     std::vector<SpawnRule> m_spawnRules;
+    SpawnSettings m_spawnSettings;
     std::map<std::string, float> m_spawnTimers;   // per dimension
     // Dimensions: while stepping one dimension's entities, only theirs (nullptr = all)
     const std::string* m_only = nullptr;

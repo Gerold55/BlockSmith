@@ -28,6 +28,7 @@
 
 #include "PlayerMovement.h"
 #include "GameModesLua.h"   // v43
+#include "BlockRulesLua.h"
 #include "ClientModSync.h"
 #include "BlockCallbacks.h"
 #include "LuaSandbox.h"
@@ -463,6 +464,7 @@ public:
             t["yaw"] = yaw; t["pitch"] = pitch;
             return t;
         };
+        blockrules_lua::install(engine);   // the same block rules on the server (it checks digging)
         gamemodes_lua::install(engine);   // v43: engine.register_game_mode and the rest, on the server too
         engine["set_player_mode"] = [this](const std::string& name, const std::string& modeIn) {
             const std::string mode = gamemodes::exists(modeIn) ? modeIn : "";   // v43: any registered mode

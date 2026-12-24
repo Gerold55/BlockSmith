@@ -47,6 +47,8 @@ public:
     // Lua settings
     bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
+    // engine.set_first_person_offset: where a game wants what is in the hand, from where it rests (right hand; mirrored for left)
+    glm::vec3 offset{0.0f}, offsetTurn{0.0f};    // camera units; degrees of pitch, yaw, roll about the resting hand
     bool showInThirdPerson = true;               // engine.set_third_person_item(false) hides it
     std::vector<std::string> rightHandBones = { "lower_arm_right", "right_hand", "hand_right", "forearm_right",
                                                 "upper_arm_right", "right_arm", "arm_right", "rightArm", "RightArm", "arm_r" };

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Light.h"
+#include "BlockRules.h"
 #include "ChunkData.h"
 #include "Block.h"
 #include "Fluids.h"
@@ -14,32 +15,19 @@ namespace {
 std::vector<BlockLight> g_table;   // indexed by block id, sized to the registry
 bool g_built = false;
 
-bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+unsigned g_rulesVersion = 0;   // the block rules (BlockRules.h) the table was built from
 
-// Light sources for games that didn't say (register_block's `light` wins). Colour, then level.
-bool guessEmission(const std::string& name, uint8_t out[3]) {
-    struct Guess { const char* part; int level; float r, g, b; };
-    static const Guess guesses[] = {
-        { "lava",       15, 1.00f, 0.60f, 0.25f },
-        { "torch",      14, 1.00f, 0.85f, 0.60f },
-        { "lantern",    15, 1.00f, 0.88f, 0.65f },
-        { "glowstone",  15, 1.00f, 0.90f, 0.70f },
-        { "fire",       15, 1.00f, 0.70f, 0.35f },
-        { "sea_lantern",15, 0.80f, 0.95f, 1.00f },
-    };
-    for (const auto& g : guesses) {
-        if (!has(name, g.part)) continue;
-        out[0] = static_cast<uint8_t>(std::lround(g.level * g.r));
-        out[1] = static_cast<uint8_t>(std::lround(g.level * g.g));
-        out[2] = static_cast<uint8_t>(std::lround(g.level * g.b));
-        return true;
-    }
-    return false;
+// Light sources for games that didn't say (register_block's `light` wins): a rule in BlockRules.h
+bool guessEmission(const BlockProperty& p, uint8_t out[3]) {
+    auto rule = blockrules::light(blockrules::Query{ p.name, p.pattern, p.isCutout });
+    if (!rule) return false;
+    for (int c = 0; c < 3; ++c) out[c] = static_cast<uint8_t>(std::lround(*rule->lightLevel * rule->lightColor[c]));
+    return true;
 }
 } // namespace
 
 const BlockLight& blockLight(BlockId id) {
-    if (!g_built) refreshBlockLights();
+    if (!g_built || g_rulesVersion != blockrules::version()) refreshBlockLights();
     static const BlockLight none{};
     return id < g_table.size() ? g_table[id] : none;
 }
@@ -57,7 +45,8 @@ void refreshBlockLights() {
         l.opaque = !p.isTransparent && !p.isCutout && !plant && !fluid && p.pattern == "cube";
 
         if (p.lightAbsorb >= 0) l.absorb = static_cast<uint8_t>(std::min(p.lightAbsorb, 15));
-        else if (fluid || (p.isCutout && has(p.name, "leaves"))) l.absorb = 1;   // water, leaves
+        else if (fluid) l.absorb = 1;   // water
+        else if (auto a = blockrules::lightAbsorb(blockrules::Query{ p.name, p.pattern, p.isCutout })) l.absorb = static_cast<uint8_t>(std::min(*a, 15));   // leaves: a rule
 
         for (int c = 0; c < 3; ++c) {
             l.filter[c] = static_cast<uint8_t>(std::lround(std::clamp(p.lightFilter[c], 0.0f, 1.0f) * 15.0f));
@@ -65,9 +54,10 @@ void refreshBlockLights() {
         if (p.lightSet) {
             for (int c = 0; c < 3; ++c) l.emit[c] = std::min<uint8_t>(p.lightEmit[c], 15);
         } else {
-            guessEmission(p.name, l.emit);
+            guessEmission(p, l.emit);
         }
     }
+    g_rulesVersion = blockrules::version();
     g_built = true;
 }
 
@@ -292,7 +282,8 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int y = 0; y < CHUNK_HEIGHT; ++y) {
             for (int z = 0; z < CHUNK_WIDTH; ++z) {
-                const BlockId id = chunk.getLocalBlock(x, y, z);
+                const BlockId id = chunk.getLocalBlock(x, y, z);
+
                 if (id == 0) continue;
                 const BlockLight& bl = blockLight(id);
                 if (!bl.emits()) continue;

@@ -586,6 +586,7 @@ end
 -- Every tick, where the world runs: players and mobs in portals
 -- ===========================================================================
 local mob_cooldown = {}
+local mob_kind = {}       -- id -> the kind of portal it last went through
 local mob_timer = 0
 
 local prev_update = on_update
@@ -642,7 +643,15 @@ function on_update(dt, ...)
             mob_timer = 0
             for id, left in pairs(mob_cooldown) do mob_cooldown[id] = left > step and left - step or nil end
             for _, e in ipairs(entities.get_all()) do
-                if e.get_dimension and not mob_cooldown[e.id] then
+                if e.get_dimension and mob_cooldown[e.id] then
+                    -- as in Minecraft, the wait only runs down once it has stepped out: one that stands in the
+                    -- portal it arrived in isn't sent straight back
+                    local x, y, z = e:get_pos()
+                    local def = P.defs[mob_kind[e.id] or ""]
+                    if x and def and dimensions.run_in(e:get_dimension(), function() return portal_at(x, y + 0.2, z) end) then
+                        mob_cooldown[e.id] = def.mob_cooldown
+                    end
+                elseif e.get_dimension then
                     local dim = e:get_dimension()
                     local x, y, z = e:get_pos()
                     if x then
@@ -654,6 +663,7 @@ function on_update(dt, ...)
                             if (not def.can_use or def.can_use(nil, trip) ~= false) and plan(def, trip) then
                                 if e:set_dimension(to, trip.arrive_x, trip.arrive_y, trip.arrive_z) then
                                     mob_cooldown[e.id] = def.mob_cooldown
+                                    mob_kind[e.id] = def.name
                                 end
                             end
                         end

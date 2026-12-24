@@ -118,6 +118,8 @@ public:
     void registerLook(const std::string& name, const CloudLook& look) { m_looks[name] = look; }
     const std::map<std::string, CloudLook>& looks() const { return m_looks; }
     void clearLooks() { m_looks.clear(); }
+    // Puts the clouds exactly like this now, ending any weather fade still running (which would write over it)
+    void snapTo(const CloudSettings& s) { setSettings(s); m_transition = 1.0f; }
 
     void update(float dt);   // advances weather interpolation
     void render(const glm::mat4& view, const glm::mat4& proj,

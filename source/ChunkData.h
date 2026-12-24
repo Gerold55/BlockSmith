@@ -5,6 +5,7 @@
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.
 
 #include <cstdint>
+#include <array>
 #include <cstring>
 #include <memory>
 #include <map>
@@ -100,6 +101,17 @@ public:
     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
     void setBlock(int x, int y, int z, BlockId blockId);
 
+    // Caves keep out of a box (local coordinates, both corners included) while this chunk is being generated: a structure's
+    // mapgen calls chunk:keep_caves_out(x1, y1, z1, x2, y2, z2) so tunnels and caverns don't open its rooms. Not saved:
+    // it only matters between the mapgen and CaveGenerator::carveChunk.
+    void keepCavesOut(int x1, int y1, int z1, int x2, int y2, int z2) {
+        caveKeep.push_back({ std::min(x1, x2), std::min(y1, y2), std::min(z1, z2), std::max(x1, x2), std::max(y1, y2), std::max(z1, z2) });
+    }
+    bool cavesKeptOut(int x, int y, int z) const {
+        for (const auto& b : caveKeep) if (x >= b[0] && y >= b[1] && z >= b[2] && x <= b[3] && y <= b[4] && z <= b[5]) return true;
+        return false;
+    }
+
     void setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta);
 
     void setMetadata(int x, int y, int z, uint8_t meta);
@@ -188,6 +200,7 @@ public:
 
 private:
     ChunkBandMap bands;
+    std::vector<std::array<int, 6>> caveKeep;   // boxes caves keep out of (keepCavesOut)
     static bool insideXZ(int x, int z) { return x >= 0 && x < CHUNK_WIDTH && z >= 0 && z < CHUNK_WIDTH; }
     static bool inside(int x, int y, int z) {
         return x >= 0 && x < CHUNK_WIDTH && y >= 0 && y < CHUNK_HEIGHT && z >= 0 && z < CHUNK_WIDTH;

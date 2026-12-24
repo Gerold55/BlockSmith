@@ -10,16 +10,36 @@ local yaw, last_mx, spin_t = 20, nil, 0
 local dragging = false
 local names, last_scan = {}, -100
 -- On the title screen only the menus are loaded, so the game's player model isn't there yet: load it from the active game's player mod.
-local tried_model = false
+-- It follows the game picked on the title screen: a model loaded for one game is dropped when another is picked (it used to stay).
+-- In a running game g_PlayerModel is the game's own and is never touched.
+local loaded_for, ours                 -- the game whose model WE put in g_PlayerModel, and that model (nil: it is the game's own, or none)
+local tried_for
+local function player_mods(game)       -- mod folders that may hold the player model: "player" first, then any with "player" in the name
+    local list, seen = {}, {}
+    local function add(id) if id and not seen[id] then seen[id] = true; list[#list + 1] = id end end
+    add("player")
+    if engine.list_mods_for_game then
+        local ok, mods = pcall(engine.list_mods_for_game, game)
+        if ok and type(mods) == "table" then
+            for _, m in ipairs(mods) do if type(m) == "table" and type(m.id) == "string" and m.id:find("player", 1, true) then add(m.id) end end
+        end
+    end
+    return list
+end
 local function ensure_model()
-    if g_PlayerModel or tried_model then return end
-    tried_model = true
     local game = menu and menu.get_active_game and menu.get_active_game() or "craft_and_ruin"
-    local root = "games/" .. game .. "/mods/player/"
-    for _, up in ipairs({ "", "../", "../../" }) do
-        for _, f in ipairs({ "player_model.json", "player.geo.json", "player.json" }) do
-            local ok, m = pcall(engine.load_model, up .. root .. "models/" .. f, up .. root .. "textures/player.png")
-            if ok and m and (not m.is_loaded or m:is_loaded()) then g_PlayerModel = m; return end
+    if loaded_for and g_PlayerModel ~= ours then loaded_for, ours = nil, nil end   -- a game put its own model there since
+    if g_PlayerModel and not loaded_for then return end                    -- the running game's own model
+    if loaded_for and loaded_for ~= game then g_PlayerModel, g_PlayerSkinPath, loaded_for, ours, tried_for = nil, nil, nil, nil, nil end
+    if g_PlayerModel or tried_for == game then return end
+    tried_for = game
+    for _, mod in ipairs(player_mods(game)) do
+        local root = "games/" .. game .. "/mods/" .. mod .. "/"
+        for _, up in ipairs({ "", "../", "../../" }) do
+            for _, f in ipairs({ "player_model.json", "player.geo.json", "player.json" }) do
+                local ok, m = pcall(engine.load_model, up .. root .. "models/" .. f, up .. root .. "textures/player.png")
+                if ok and m and (not m.is_loaded or m:is_loaded()) then g_PlayerModel = m; ours = m; g_PlayerSkinPath = up .. root .. "textures/player.png"; loaded_for = game; return end
+            end
         end
     end
 end

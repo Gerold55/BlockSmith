@@ -56,15 +56,18 @@ local function check(spec)
     if type(spec) ~= "table" then return nil end
     local c = {}
     c.pos = vec(spec.pos, 1e7)
-    c.velocity = vec(spec.velocity, 200)
+    c.velocity = vec(spec.velocity, spec.sky == true and 600 or 200)
     c.acceleration = vec(spec.acceleration, 200)
     c.spread = vec(spec.spread, 64)
     c.velocity_spread = vec(spec.velocity_spread, 64)
     c.gravity = fxnet.num(spec.gravity, -100, 100, nil)
     c.drag = fxnet.num(spec.drag, 0, 50, nil)
     c.life = range(spec.life, 0.05, 60)
-    c.size = range(spec.size, 0.005, 8)
-    c.size_end = fxnet.num(spec.size_end, 0, 8, nil)
+    local sky = spec.sky == true
+    local smax = sky and 64 or 8
+    c.size = range(spec.size, 0.005, smax)
+    c.size_end = fxnet.num(spec.size_end, 0, smax, nil)
+    if sky then c.min_pixels = fxnet.num(spec.min_pixels, 0, 16, nil) end
     c.amount = fxnet.num(spec.amount, 1, 64, nil)
     c.rate = fxnet.num(spec.rate, 0, 200, nil)
     c.time = fxnet.num(spec.time, 0, 600, nil)
@@ -77,7 +80,7 @@ local function check(spec)
         if #t > 0 then c.texture = t end
     end
     c.block = fxnet.clean_name(spec.block)
-    for _, k in ipairs({ "glow", "collide", "bounce", "follow_player" }) do
+    for _, k in ipairs({ "glow", "collide", "bounce", "follow_player", "sky" }) do
         if type(spec[k]) == "boolean" then c[k] = spec[k] end
     end
     if not (c.texture or c.block) then return nil end
@@ -190,7 +193,7 @@ function P.emit(what, opts)
     local c = check(spec)
     if not c or not c.pos then print("[Particles] emit needs a pos and a texture"); return 0 end
     if not fxnet.authority() then return show_here(c) and 1 or 0 end
-    local names = fxnet.recipients(opts.to, c.pos, fxnet.num(opts.near, 0, 512, 64), opts.dimension)
+    local names = fxnet.recipients(opts.to, c.pos, fxnet.num(opts.near, 0, 512, c.sky and 300 or 64), opts.dimension)
     return fxnet.send(CHANNEL, names, { op = "spawn", spec = c })
 end
 
@@ -209,7 +212,7 @@ function P.add_emitter(what, opts)
         emitters[id] = { here = nid }
         return id
     end
-    local names = fxnet.recipients(opts.to, c.pos, fxnet.num(opts.near, 0, 512, 64), opts.dimension)
+    local names = fxnet.recipients(opts.to, c.pos, fxnet.num(opts.near, 0, 512, c.sky and 300 or 64), opts.dimension)
     emitters[id] = { names = names }
     fxnet.send(CHANNEL, names, { op = "add", id = id, spec = c })
     return id

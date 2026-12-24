@@ -56,6 +56,7 @@ local builtin = {
     pick_block          = { hook = "on_pick_block", args = { "x", "y", "z", "item", "meta", "block" }, mode = "handled", description = "middle mouse on a block" },
     player_drop         = { hook = "on_player_drop", args = { "item", "count" }, mode = "handled", description = "Q: handle it to stop the drop" },
     before_pick_up      = { hook = "can_pick_up_item", args = { "item", "count" }, mode = "veto", description = "cancel to stop the player picking an item up now" },
+    item_picked_up      = { hook = "on_item_picked_up", args = { "player", "item", "count" }, mode = "notify", description = "a player picked a dropped item up (where the world runs)" },
     hotbar_full         = { hook = "on_hotbar_full", args = { "item", "count" }, mode = "handled", description = "a dug item did not fit; handle it if you stored it" },
     use_hoe             = { hook = "on_use_hoe", args = { "x", "y", "z", "block" }, mode = "handled", description = "right click with a hoe" },
     use_scythe          = { hook = "on_use_scythe", args = { "x", "y", "z", "block" }, mode = "handled", description = "left click with a scythe; handle it if it reaped" },

@@ -50,6 +50,8 @@ loot = require("loot")                    -- what blocks, mobs and chests drop: 
 events = require("events")                  -- listen to what happens: events.on("block_broken", function(e) ... end) (lualib/events.lua)
 itemdata = require("itemdata")              -- names, lore and your own numbers on one item: itemdata.with_name(meta, "Excalibur") (lualib/itemdata.lua)
 effects = require("effects")                -- status effects: effects.apply("Alex", "speed", { duration = 30, level = 2 }) (lualib/effects.lua)
+experience = require("experience")          -- experience points, levels, orbs, the bar (opt-in: experience.enable{}) (lualib/experience.lua)
+criticals = require("criticals")            -- harder hits while falling (opt-in: criticals.enable{}) (lualib/criticals.lua)
 biomes = require("biomes")                  -- what biomes exist and what they are like: climate, tags (lualib/biomes.lua)
 particles_ext = require("particles_ext")    -- named particle types + particles from the server: particles.register / emit (lualib/particles_ext.lua)
 sounds = require("sounds")                  -- named sound events for the players who should hear them: sounds.register / play (lualib/sounds.lua)
@@ -111,6 +113,7 @@ loadScript("legacy_prompt.lua")   -- the question for older servers without encr
 loadScript("pause_menu.lua")       -- the Esc menu in a world
 loadScript("player_list.lua")      -- the Tab list of players
 loadScript("server_manager.lua")   -- starting and managing a hosted server from the menu
+loadScript("menu_games.lua")      -- a game's own title / settings screens on top of these (games/<game>/menu/*.lua)
 
 -- ---- Built-in chat commands. They show the two ways to add a command: ----
 --   (a) chain the old global hook `on_chat_command` (the /explain example), or

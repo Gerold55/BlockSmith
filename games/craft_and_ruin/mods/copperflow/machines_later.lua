@@ -51,7 +51,7 @@ local env = {
     end,
     -- what stands on a belt is pushed along it (mobs always; a player where the game lets a mod move them: singleplayer and the host)
     push = function(x, y, z, dx, dz, speed)
-        local ok, found = pcall(entities.in_radius, x + 0.5, y + 1.0, z + 0.5, 0.8)
+        local ok, found = pcall(entities.in_radius, x + 0.5, y + 0.6, z + 0.5, 1.0)
         if ok and found then
             for _, e in ipairs(found) do
                 if e.add_velocity and not e.is_player then pcall(e.add_velocity, e, dx * speed * 0.3, 0, dz * speed * 0.3) end
@@ -72,7 +72,7 @@ local env = {
         end
         local px, py, pz                                    -- (engine.get_player_position gives x, y, z: three numbers, nil on a server)
         if engine.get_player_position then px, py, pz = engine.get_player_position() end
-        if type(px) == "number" and engine.add_player_velocity and math.floor(px) == x and math.floor(pz) == z and py >= y + 0.9 and py <= y + 1.6 then
+        if type(px) == "number" and engine.add_player_velocity and math.floor(px) == x and math.floor(pz) == z and py >= y - 0.1 and py <= y + 1.6 then
             pcall(engine.add_player_velocity, dx * speed * 0.3, 0, dz * speed * 0.3)
         end
     end,
@@ -99,8 +99,8 @@ local pp = pipe_piece(callbacks({ walkable = true })); reg("copperflow:pipe", "c
 X.cube("copperflow:intake_open", "copperflow_intake_open.png", { }, nil)
 X.cube("copperflow:intake_shut", "copperflow_intake_shut.png", { }, "copperflow:intake_open")
 reg("copperflow:sorter", "copperflow_sorter", callbacks({ rotation = "facing", walkable = true }), nil)
-reg("copperflow:belt", "copperflow_belt", callbacks({ rotation = "facing", walkable = true }), nil)
-dofile(X.modPath .. "/belt_v62.lua")(X, env)      -- v62: the tread runs, items ride the line, a held belt stands still
+-- (the belt is 4 pixels high: collision_box makes a player and a dropped item stand ON that top, not on an invisible full block)
+reg("copperflow:belt", "copperflow_belt", callbacks({ rotation = "facing", walkable = true, selection_box = { 0, 0, 0, 1, 0.25, 1 }, collision_box = true }), nil)
 X.cube("copperflow:bridge", "copperflow_bridge.png", {}, nil)
 X.cube("copperflow:lift", "copperflow_lift.png", {}, nil)
 local function describe(kind, label, unit, n) return label .. " (" .. unit .. " " .. n .. ")" end
@@ -121,6 +121,7 @@ DISPLAY.pipe, DISPLAY.intake, DISPLAY.sorter, DISPLAY.belt = "Item Pipe", "Pipe 
 DISPLAY.bridge, DISPLAY.lift = "Bridge", "Lift Platform"
 
 -- ---- after a load ---------------------------------------------------------------------------------------------------------------------
+dofile(X.modPath .. "/belt_v62.lua")(X, env)      -- v62: the tread runs, items ride the line, a held belt stands still
 local names = { "copperflow:intake_open", "copperflow:intake_shut", "copperflow:belt", "copperflow:belt_stopped" }
 for _, st in ipairs({ "off", "on" }) do
     for _, len in ipairs(copperflow.machines.lengths) do names[#names + 1] = "copperflow:drawbridge_" .. len .. "_" .. st end

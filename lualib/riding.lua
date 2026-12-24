@@ -296,7 +296,8 @@ if rawget(_G, "events") and events.on then
         watch_t = watch_t + (e.dt or 0)
         if watch_t < 0.5 then return end
         watch_t = 0
-        if engine.is_in_game and not engine.is_in_game() then
+        -- (a dedicated server has no title screen, and is_in_game says nothing there: it is always in its world)
+        if engine.is_in_game and not engine.is_in_game() and not (engine.is_server and engine.is_server()) then
             for name, mob in pairs(riding._active) do
                 riding._active[name] = nil
                 pcall(function() mob.rider = nil; mob.passengers = {} end)

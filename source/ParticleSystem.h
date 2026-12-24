@@ -38,6 +38,8 @@ struct ParticleSpec {
     bool glow = false;                   // full bright, whatever the light (flames, sparks)
     bool collide = true;                 // stops on blocks (false: passes through)
     bool bounce = false;                 // bounces off the ground instead of stopping
+    bool sky = false;                    // far-away / high-up effects (meteors, storms): no distance fog, always full bright, own budget (kMaxSky)
+    float minPixels = 0.0f;              // sky: never drawn smaller than this many screen pixels (so a far meteor trail stays visible)
 };
 
 // Keeps making particles: `rate` a second for `time` seconds (0 = until removed), each one
@@ -56,6 +58,7 @@ struct ParticleSpawner {
 class ParticleSystem {
 public:
     static constexpr size_t kMaxParticles = 6000;
+    static constexpr size_t kMaxSky = 3000;       // sky particles have their own budget, so weather cannot starve a meteor trail
     static constexpr size_t kMaxSpawners = 256;
 
     ParticleSystem();
@@ -80,8 +83,9 @@ public:
     void removeSpawner(int id);
 
     void update(float dt, const World* world, const glm::vec3& player);
+    // viewportHeight (pixels) lets sky particles keep their minimum on-screen size; fogOn = what the world pass set (restored after the sky pass)
     void render(const glm::mat4& view, const glm::mat4& proj, const rhi::ProgramView& shaderProgram, unsigned int textureArrayID,
-                const World* world);
+                const World* world, float viewportHeight = 0.0f, bool fogOn = true);
     size_t count() const { return m_particles.size(); }
 
     float random01() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(m_rng); }
@@ -104,6 +108,7 @@ private:
 
     rhi::VertexBuffer m_buffer;
     std::vector<Particle> m_particles;
+    size_t m_skyCount = 0;
     std::vector<ActiveSpawner> m_spawners;
     std::mt19937 m_rng{0xC0FFEEu};
 };

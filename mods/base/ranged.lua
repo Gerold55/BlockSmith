@@ -17,6 +17,7 @@
 --       on_hit_entity = function(body, target, info) end, -- return false to fly on; info = { pos, owner, damage, speed }
 --       on_hit_player = function(body, player, info) end,
 --       on_hit_block  = function(body, pos, info) end,    -- return false to fly on
+--       (a mob can dodge any shot: self.dodge_projectile = function(self, body) return true end, and it flies on by)
 --       on_remove = function(body, reason) end,           -- "hit", "expired", "stuck-expired", "picked-up"
 --       trail = "core_blocks:spark",                      -- a particle id along the flight (optional)
 --   })
@@ -125,13 +126,18 @@ local function find_target(b, def, x, y, z)
     local d = b.data
     local grace = b.age < 0.25
     local r = S.hit_radius + (def.radius or 0)
-    for _, other in ipairs(entities.in_radius(x, y, z, r + 0.6)) do
+    -- (looked for well beyond the hit radius: in_radius measures to a mob's feet, and tall ones are hit far above them)
+    for _, other in ipairs(entities.in_radius(x, y, z, r + 4)) do
         if other.name ~= "__item" and not visual_names[other.name] and other.damage and other.id ~= d.owner_id then
             -- the box of the mob: horizontal reach 'r' around its feet, from its feet to its head
             local ex, ey, ez = other:get_pos()
-            local hb = other.hitbox or (other.def and other.def.hitbox) or {}
-            local hh = (hb[2] or 1.0) + 0.1
-            if (ex - x) ^ 2 + (ez - z) ^ 2 <= (r + (hb[1] or 0.4) / 2) ^ 2 and y >= ey - 0.15 and y <= ey + hh then
+            local w, h = 0.4, 1.0
+            if entities.hitbox then
+                local hw, hh = entities.hitbox(other.name)
+                local sc = other.get_hitbox_scale and other:get_hitbox_scale() or 1
+                if hw then w, h = hw * sc, hh * sc end
+            end
+            if (ex - x) ^ 2 + (ez - z) ^ 2 <= (r + w / 2) ^ 2 and y >= ey - 0.15 and y <= ey + h + 0.1 then
                 return "entity", other
             end
         end
@@ -149,6 +155,7 @@ local function impact(b, def, kind, target, x, y, z)
     local d = b.data
     local tid = kind == "entity" and target.id or target
     if d.hit_ids and d.hit_ids[tid] then return false end            -- (a piercing shot does not hit the same one twice)
+    if kind == "entity" and target.dodge_projectile and target:dodge_projectile(b) then return false end
     local info = { pos = { x = x, y = y, z = z }, owner = d.owner, damage = d.damage, speed = d.speed }
     if kind == "entity" then
         if def.on_hit_entity and def.on_hit_entity(b, target, info) == false then return false end

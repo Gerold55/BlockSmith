@@ -243,7 +243,15 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
     cam = glm::rotate(cam, glm::radians(std::fabs(std::cos(ph - 0.2f) * m_bob) * 5.0f), glm::vec3(1, 0, 0));
     cam = glm::rotate(cam, glm::radians(-m_pitchLag * 0.1f), glm::vec3(1, 0, 0));
     cam = glm::rotate(cam, glm::radians(m_yawLag * 0.1f), glm::vec3(0, 1, 0));
-    const glm::mat4 base = cam * mirror;
+    glm::mat4 base = cam * mirror;
+    if (offset != glm::vec3(0.0f) || offsetTurn != glm::vec3(0.0f)) {   // a game's own pose (using an item, aiming...)
+        const glm::vec3 rest(0.56f, -0.52f, -0.72f);
+        base = glm::translate(base, offset + rest);
+        base = glm::rotate(base, glm::radians(offsetTurn.y), glm::vec3(0, 1, 0));
+        base = glm::rotate(base, glm::radians(offsetTurn.x), glm::vec3(1, 0, 0));
+        base = glm::rotate(base, glm::radians(offsetTurn.z), glm::vec3(0, 0, 1));
+        base = glm::translate(base, -rest);
+    }
 
     {   // the held picture changes while a bow is drawn: rebuild the card when its stage changes
         int pl = -1;

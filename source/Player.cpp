@@ -108,6 +108,11 @@ void updateFlight(GLFWwindow* window, bool canFly, bool grounded) {
         jumpWasDown = false;
         return;
     }
+    if (gamemodes::local().no_clip) {                // nothing to stand on: such a player is always flying
+        g_Flying = true;
+        jumpWasDown = false;
+        return;
+    }
     const bool jumpDown = isActionDown(window, "jump") && (g_MoveKeyMask & MoveInput::Jump);
     if (jumpDown && !jumpWasDown) {
         const double now = glfwGetTime();

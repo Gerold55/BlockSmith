@@ -477,8 +477,8 @@ events.on("chat_command", function(e)
         -- a funnel line: chest above, funnel, chest below
         put(8, 2, -8, "chest"); put(8, 1, -8, "copperflow:funnel_open"); put(8, 0, -8, "chest"); stock(8, 2, -8, { { "cobble", 24 } })
         -- a dropper into a chest and a dispenser that places planks, both fired by a charged block on top
-        put(10, 0, -8, "copperflow:dropper_off", 1); put(11, 0, -8, "chest"); put(10, 1, -8, "copperflow:charged"); stock(10, 0, -8, { { "apple", 5 } })
-        put(13, 0, -8, "copperflow:dispenser_off", 1); put(13, 1, -8, "copperflow:charged"); stock(13, 0, -8, { { "planks_oak", 3 } })
+        put(10, 0, -8, "copperflow:dropper_off", 1); put(11, 0, -8, "chest"); stock(10, 0, -8, { { "apple", 5 } }); put(10, 1, -8, "copperflow:charged")   -- (stocked BEFORE the signal: a dropper fires once when the signal arrives)
+        put(13, 0, -8, "copperflow:dispenser_off", 1); stock(13, 0, -8, { { "planks_oak", 3 } }); put(13, 1, -8, "copperflow:charged")
         -- conveyor belt (east) with a switch-free stretch: stand on it
         for x = 0, 6 do put(x, 0, -11, "copperflow:belt", 1) end
         -- drawbridge (east, length 4) and an elevator, each powered by a charged block
@@ -498,9 +498,12 @@ local function later(file) local f = assert(loadfile(modPath .. "/" .. file)); r
 later("wireless_later.lua")
 later("machines_later.lua")
 later("logistics_later.lua")
+later("automation_later.lua")
+later("demo.lua")
 copperflow.hand_name = X.hand_name
 for _, n in ipairs({ "tower", "crystal", "netcore", "nexus_1_off", "dimbeacon_1_off", "rift_1_off", "pipe", "intake_open", "sorter", "belt", "drawbridge_4_off",
-                     "lift", "elevator_4_off", "quarry_2_off", "bridge", "funnel_open", "dropper_off", "dispenser_off" }) do GIVE[#GIVE + 1] = n end
+                     "lift", "elevator_4_off", "quarry_2_off", "bridge", "funnel_open", "dropper_off", "dispenser_off",
+                     "clock_1_off", "toggler_off", "gauge_0" }) do GIVE[#GIVE + 1] = n end
 for ch = 2, 16 do GIVE[#GIVE + 1] = "hand_controller_" .. ch end
 
 -- ---- its own creative tab ---------------------------------------------------------------------------------------------------------

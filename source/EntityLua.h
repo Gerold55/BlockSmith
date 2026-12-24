@@ -549,7 +549,22 @@ public:
             r.maxNearby = std::clamp(def.get_or("max_nearby", r.maxNearby), 1, 100);
             r.when = def.get_or("when", r.when);
             r.needsSky = def.get_or("sky", r.needsSky);
+            r.category = def.get_or("category", std::string());
             mgr->addSpawnRule(r);
+        };
+
+        // entities.set_spawning{ interval, attempts, min_distance, max_distance, cap, caps = { category = n } }
+        E["set_spawning"] = [mgr](sol::table def) {
+            SpawnSettings& s = mgr->spawnSettings();
+            s.interval = std::clamp(def.get_or("interval", s.interval), 0.1f, 60.0f);
+            s.attempts = std::clamp(def.get_or("attempts", s.attempts), 1, 200);
+            s.minDistance = std::clamp(def.get_or("min_distance", s.minDistance), 0.0f, 128.0f);
+            s.maxDistance = std::clamp(def.get_or("max_distance", s.maxDistance), s.minDistance, 128.0f);
+            s.cap = std::clamp(def.get_or("cap", s.cap), 0, 500);
+            if (sol::optional<sol::table> caps = def["caps"])
+                for (const auto& kv : *caps)
+                    if (kv.first.is<std::string>() && kv.second.is<int>())
+                        s.caps[kv.first.as<std::string>()] = std::clamp(kv.second.as<int>(), 0, 500);
         };
 
         sol::protected_function_result r = lua.safe_script(kEntityLuaPrelude, sol::script_pass_on_error, "=entities");
@@ -615,7 +630,12 @@ private:
         for (const auto& [itemId, who] : mgr.itemsInReach(positions)) {
             Entity* e = mgr.get(itemId);
             if (!e || who >= players.size()) continue;
-            if (!m_host.giveItem || m_host.giveItem(players[who].first, e->item, e->itemCount)) mgr.remove(itemId);
+            const std::string got = e->item;
+            const int gotCount = e->itemCount;
+            if (!m_host.giveItem || m_host.giveItem(players[who].first, got, gotCount)) {
+                mgr.remove(itemId);
+                fireHook("on_item_picked_up", players[who].first, got.substr(0, got.find('|')), gotCount);
+            }
             else e->pickupDelay = 1.0f;              // no room: try again in a moment
         }
 

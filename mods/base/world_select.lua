@@ -86,6 +86,9 @@ local C = {
     control_hover = { 1.00, 1.00, 1.00, 0.42 },
     survival      = { 0.85, 0.36, 0.30, 1.00 },
     creative      = { 0.33, 0.62, 0.95, 1.00 },
+    hardcore      = { 0.62, 0.12, 0.14, 1.00 },
+    adventure     = { 0.36, 0.66, 0.36, 1.00 },
+    spectator     = { 0.55, 0.55, 0.66, 1.00 },
     error         = { 1.00, 0.45, 0.40, 1.00 },
     knob          = { 0.96, 0.97, 0.98, 1.00 },
 }
@@ -96,6 +99,9 @@ local DOUBLE_CLICK = 0.35
 local MODE_INFO = {
     survival = { color = C.survival },
     creative = { color = C.creative },
+    hardcore = { color = C.hardcore },
+    adventure = { color = C.adventure },
+    spectator = { color = C.spectator },
 }
 local function mode_label(id) return T("create." .. id) end
 local function mode_text(id) return T("create." .. id .. "_text") end
@@ -406,6 +412,16 @@ local function has_game_modes()
     local have = {}
     for _, id in ipairs(m) do have[id] = true end
     return have.survival and have.creative or false
+end
+
+-- the modes Create World offers: the game's own list (game.conf modes = ...), else survival and creative
+local function create_modes()
+    local out = {}
+    for _, id in ipairs((state.game and type(state.game.modes) == "table" and state.game.modes) or {}) do
+        if MODE_INFO[id] then out[#out + 1] = id end
+    end
+    if #out < 2 then out = { "survival", "creative" } end
+    return out
 end
 
 local function shown_worlds()
@@ -980,10 +996,11 @@ local function draw_create(L, W, H, mx, my)
     field(D.seedF, state.seed, state.focus == "seed", T("create.random"), "world:seed", S, fs)
     if D.modes then
         text(T("create.mode"), D.modes.x, D.modeLabelY, fs * 0.7, C.detail, false, S)
-        local seg = D.modes.w / 2
+        local ids = create_modes()
+        local seg = D.modes.w / #ids
         box(D.modes.x, D.modes.y, D.modes.w, D.modes.h, S, C.control)
         outline(D.modes.x, D.modes.y, D.modes.w, D.modes.h, S, C.control_edge)
-        for i, id in ipairs({ "survival", "creative" }) do
+        for i, id in ipairs(ids) do
             local sx = D.modes.x + (i - 1) * seg
             local sel = state.game_mode == id
             local col = MODE_INFO[id].color
@@ -1362,7 +1379,8 @@ function handle_world_select_click(mx, my, W, H)
             state.focus = "seed"; te.focus("world:seed", state.seed, mx - (D.seedF.x + 5 * S), L.fs); return true
         end
         if D.modes and inside(mx, my, D.modes.x, D.modes.y, D.modes.w, D.modes.h) then
-            state.game_mode = (mx < D.modes.x + D.modes.w / 2) and "survival" or "creative"
+            local ids = create_modes()
+            state.game_mode = ids[math.min(#ids, math.floor((mx - D.modes.x) / (D.modes.w / #ids)) + 1)]
         end
         if D.custom and click_button(D.custom, mx, my) then return true end
         if preset_layers(FLAT_PRESETS2[1]) and inside(mx, my, D.types.x, D.types.y, D.types.w, D.types.h) then

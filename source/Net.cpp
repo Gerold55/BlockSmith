@@ -1310,6 +1310,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (now - c.skinAt < 3.0) return;                         // (one change every 3 seconds)
         c.skinAt = now;
         c.skin = png;
+        if (auto it = m_views.find(c.id); it != m_views.end()) { it->second.skin = png; ++it->second.skinVersion; }   // (the host sees it too)
         Writer w(S_SKIN);
         w.u16(c.id); w.u16(n);
         w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
@@ -1327,6 +1328,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (now - c.equipAt < 0.2) return;                        // (a change at most 5 times a second)
         c.equipAt = now;
         c.equip = eq;
+        if (auto it = m_views.find(c.id); it != m_views.end()) { it->second.equip = eq; ++it->second.equipVersion; }  // (the host sees it too)
         Writer w(S_EQUIP);
         w.u16(c.id);
         writeEquip(w, eq);

@@ -832,6 +832,7 @@ end
 
 **Things to know:**
 - `generate_chunk` runs on background threads. Use only `engine.get_block_id`, the `chunk` functions and maths there.
+- <a id="fn-chunk-keep_caves_out"></a>`chunk:keep_caves_out(x1, y1, z1, x2, y2, z2)`: the cave carver leaves those cells alone (local coordinates, clipped to the chunk). For buildings your generator puts underground, so caves do not eat through their walls.
 - Chunks that were already generated keep what they had. Explore new land to see your ore.
 - Caves are carved *after* `generate_chunk`, so some ore ends up in cave walls.
 
@@ -934,6 +935,13 @@ end
 ```
 
 Slots: `pet`, `head`, `glove_left`, `chest`, `glove_right`, `feet`, `legs`, `backpack`.
+
+**Showing it on your own screen.** A screen that draws the player with [`ui.draw_player_preview`](#fn-ui-draw_player_preview) can dress the figure with its `worn` option:
+
+```lua
+ui.draw_player_preview(x, y, w, h, yaw, nil, { worn = true })                               -- what you have on
+ui.draw_player_preview(x, y, w, h, yaw, nil, { worn = { head = "ruby_layer_1.png" } })      -- try a piece on
+```
 
 ## C7. Crafting recipes
 
@@ -2280,7 +2288,7 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 [`world.get_cave_settings`](#fn-world-get_cave_settings) · [`world.get_caves_enabled`](#fn-world-get_caves_enabled) · [`world.get_falling_blocks`](#fn-world-get_falling_blocks) · [`world.get_loaded_chunks`](#fn-world-get_loaded_chunks) · [`world.get_pending_chunks`](#fn-world-get_pending_chunks) · [`world.get_render_distance`](#fn-world-get_render_distance) · [`world.set_cave_settings`](#fn-world-set_cave_settings) · [`world.set_caves_enabled`](#fn-world-set_caves_enabled) · [`world.set_load_budget`](#fn-world-set_load_budget) · [`world.set_mesh_budget`](#fn-world-set_mesh_budget) · [`world.set_render_distance`](#fn-world-set_render_distance)
 
 **ui** (37)  
-[`ui.draw_block_icon`](#fn-ui-draw_block_icon) · [`ui.draw_button`](#fn-ui-draw_button) · [`ui.draw_circle`](#fn-ui-draw_circle) · [`ui.draw_gradient`](#fn-ui-draw_gradient) · [`ui.draw_image`](#fn-ui-draw_image) · [`ui.draw_line`](#fn-ui-draw_line) · [`ui.draw_pie`](#fn-ui-draw_pie) · [`ui.draw_polygon`](#fn-ui-draw_polygon) · [`ui.draw_rect`](#fn-ui-draw_rect) · [`ui.draw_rect_outline`](#fn-ui-draw_rect_outline) · [`ui.draw_ring`](#fn-ui-draw_ring) · [`ui.draw_rounded_rect`](#fn-ui-draw_rounded_rect) · [`ui.draw_server_icon`](#fn-ui-draw_server_icon) · [`ui.draw_text`](#fn-ui-draw_text) · [`ui.draw_triangle`](#fn-ui-draw_triangle) · [`ui.get_all_blocks`](#fn-ui-get_all_blocks) · [`ui.get_block_info`](#fn-ui-get_block_info) · [`ui.get_button_text_color`](#fn-ui-get_button_text_color) · [`ui.get_clipboard`](#fn-ui-get_clipboard) · [`ui.get_image_size`](#fn-ui-get_image_size) · [`ui.get_key_events`](#fn-ui-get_key_events) · [`ui.get_mouse`](#fn-ui-get_mouse) · [`ui.get_mouse_events`](#fn-ui-get_mouse_events) · [`ui.get_mouse_pos`](#fn-ui-get_mouse_pos) · [`ui.get_scroll`](#fn-ui-get_scroll) · [`ui.get_time`](#fn-ui-get_time) · [`ui.get_typed_text`](#fn-ui-get_typed_text) · [`ui.is_key_down`](#fn-ui-is_key_down) · [`ui.is_mouse_down`](#fn-ui-is_mouse_down) · [`ui.keys`](#fn-ui-keys) · [`ui.mods`](#fn-ui-mods) · [`ui.pop_clip`](#fn-ui-pop_clip) · [`ui.push_clip`](#fn-ui-push_clip) · [`ui.set_clipboard`](#fn-ui-set_clipboard) · [`ui.set_cursor`](#fn-ui-set_cursor) · [`ui.text_height`](#fn-ui-text_height) · [`ui.text_width`](#fn-ui-text_width)
+[`ui.draw_block_icon`](#fn-ui-draw_block_icon) · [`ui.draw_button`](#fn-ui-draw_button) · [`ui.draw_circle`](#fn-ui-draw_circle) · [`ui.draw_gradient`](#fn-ui-draw_gradient) · [`ui.draw_image`](#fn-ui-draw_image) · [`ui.draw_line`](#fn-ui-draw_line) · [`ui.draw_pie`](#fn-ui-draw_pie) · [`ui.draw_player_preview`](#fn-ui-draw_player_preview) · [`ui.draw_polygon`](#fn-ui-draw_polygon) · [`ui.draw_rect`](#fn-ui-draw_rect) · [`ui.draw_rect_outline`](#fn-ui-draw_rect_outline) · [`ui.draw_ring`](#fn-ui-draw_ring) · [`ui.draw_rounded_rect`](#fn-ui-draw_rounded_rect) · [`ui.draw_server_icon`](#fn-ui-draw_server_icon) · [`ui.draw_text`](#fn-ui-draw_text) · [`ui.draw_triangle`](#fn-ui-draw_triangle) · [`ui.get_all_blocks`](#fn-ui-get_all_blocks) · [`ui.get_block_info`](#fn-ui-get_block_info) · [`ui.get_button_text_color`](#fn-ui-get_button_text_color) · [`ui.get_clipboard`](#fn-ui-get_clipboard) · [`ui.get_image_size`](#fn-ui-get_image_size) · [`ui.get_key_events`](#fn-ui-get_key_events) · [`ui.get_mouse`](#fn-ui-get_mouse) · [`ui.get_mouse_events`](#fn-ui-get_mouse_events) · [`ui.get_mouse_pos`](#fn-ui-get_mouse_pos) · [`ui.get_scroll`](#fn-ui-get_scroll) · [`ui.get_time`](#fn-ui-get_time) · [`ui.get_typed_text`](#fn-ui-get_typed_text) · [`ui.is_key_down`](#fn-ui-is_key_down) · [`ui.is_mouse_down`](#fn-ui-is_mouse_down) · [`ui.keys`](#fn-ui-keys) · [`ui.mods`](#fn-ui-mods) · [`ui.pop_clip`](#fn-ui-pop_clip) · [`ui.push_clip`](#fn-ui-push_clip) · [`ui.set_clipboard`](#fn-ui-set_clipboard) · [`ui.set_cursor`](#fn-ui-set_cursor) · [`ui.text_height`](#fn-ui-text_height) · [`ui.text_width`](#fn-ui-text_width)
 
 **dimensions** (8)  
 [`dimensions.register`](#fn-dimensions-register) · [`dimensions.get`](#fn-dimensions-get) · [`dimensions.list`](#fn-dimensions-get) · [`dimensions.exists`](#fn-dimensions-get) · [`dimensions.current`](#fn-dimensions-current) · [`dimensions.run_in`](#fn-dimensions-run_in) · [`dimensions.load_area`](#fn-dimensions-load_area) · [`portals.register`](#fn-portals-register)
@@ -2326,8 +2334,8 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 **clouds** (9)  
 [`clouds.set_cell_size`](#fn-clouds-set_cell_size) · [`clouds.set_clump`](#fn-clouds-set_clump) · [`clouds.set_color`](#fn-clouds-set_color) · [`clouds.set_height`](#fn-clouds-set_height) · [`clouds.set_night_color`](#fn-clouds-set_night_color) · [`clouds.set_scroll_speed`](#fn-clouds-set_scroll_speed) · [`clouds.set_texture`](#fn-clouds-set_texture) · [`clouds.set_thickness`](#fn-clouds-set_thickness) · [`clouds.set_threshold`](#fn-clouds-set_threshold) · [`clouds.set_weather`](#fn-clouds-set_weather)
 
-**fog** (8)  
-[`fog.set_day_color`](#fn-fog-set_day_color) · [`fog.set_density`](#fn-fog-set_density) · [`fog.set_enabled`](#fn-fog-set_enabled) · [`fog.set_exponential`](#fn-fog-set_exponential) · [`fog.set_night_color`](#fn-fog-set_night_color) · [`fog.set_rain_scale`](#fn-fog-set_rain_scale) · [`fog.set_range`](#fn-fog-set_range) · [`fog.set_sunset_color`](#fn-fog-set_sunset_color)
+**fog** (10)  
+[`fog.clear_veil`](#fn-fog-clear_veil) · [`fog.set_day_color`](#fn-fog-set_day_color) · [`fog.set_density`](#fn-fog-set_density) · [`fog.set_enabled`](#fn-fog-set_enabled) · [`fog.set_exponential`](#fn-fog-set_exponential) · [`fog.set_night_color`](#fn-fog-set_night_color) · [`fog.set_rain_scale`](#fn-fog-set_rain_scale) · [`fog.set_range`](#fn-fog-set_range) · [`fog.set_sunset_color`](#fn-fog-set_sunset_color) · [`fog.set_veil`](#fn-fog-set_veil)
 
 **underwater** (6)  
 [`underwater.set_deep_color`](#fn-underwater-set_deep_color) · [`underwater.set_fade`](#fn-underwater-set_fade) · [`underwater.set_full_depth`](#fn-underwater-set_full_depth) · [`underwater.set_shallow_color`](#fn-underwater-set_shallow_color) · [`underwater.set_tint_strength`](#fn-underwater-set_tint_strength) · [`underwater.set_visibility`](#fn-underwater-set_visibility)
@@ -2345,7 +2353,7 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 [`chunk:get_block`](#fn-chunk-get_block) · [`chunk:get_metadata`](#fn-chunk-get_metadata) · [`chunk:set_block`](#fn-chunk-set_block) · [`chunk:set_block_with_meta`](#fn-chunk-set_block_with_meta) · [`chunk:set_metadata`](#fn-chunk-set_metadata) · [`chunk:set_tint`](#fn-chunk-set_tint)
 
 **model, bone and animation objects** (12)  
-[`model:get_bone`](#fn-model-get_bone) · [`model:reset_pose`](#fn-model-reset_pose) · [`model:is_loaded`](#fn-model-is_loaded) · [`bone:get_rotation`](#fn-bone-get_rotation) · [`bone:set_position`](#fn-bone-set_position) · [`bone:set_rotation`](#fn-bone-set_rotation) · [`anims:get`](#fn-animationset-get) · [`anims:names`](#fn-animationset-names) · [`anim:apply`](#fn-animation-apply) · [`anim:get_length`](#fn-animation-get_length) · [`anim:get_name`](#fn-animation-get_name) · [`anim:is_looping`](#fn-animation-is_looping) · [`anim:set_loop`](#fn-animation-set_loop)
+[`model:get_bone`](#fn-model-get_bone) · [`model:reset_pose`](#fn-model-reset_pose) · [`model:is_loaded`](#fn-model-is_loaded) · [`bone:get_rotation`](#fn-bone-get_rotation) · [`bone:set_position`](#fn-bone-set_position) · [`bone:set_rotation`](#fn-bone-set_rotation) · [`bone:set_visible`](#fn-bone-set_visible) · [`anims:get`](#fn-animationset-get) · [`anims:names`](#fn-animationset-names) · [`anim:apply`](#fn-animation-apply) · [`anim:get_length`](#fn-animation-get_length) · [`anim:get_name`](#fn-animation-get_name) · [`anim:is_looping`](#fn-animation-is_looping) · [`anim:set_loop`](#fn-animation-set_loop)
 
 **Hooks (functions you define)** (42)  
 [`can_edit_block`](#fn-hooks-can_edit_block) · [`can_edit_text`](#fn-hooks-can_edit_text) · [`generate_chunk`](#fn-hooks-generate_chunk) · [`get_dig_time`](#fn-hooks-get_dig_time) · [`get_foliage_color`](#fn-hooks-get_foliage_color) · [`get_grass_color`](#fn-hooks-get_grass_color) · [`get_water_color`](#fn-hooks-get_water_color) · [`handle_inventory_click`](#fn-hooks-handle_inventory_click) · [`handle_inventory_key`](#fn-hooks-handle_inventory_key) · [`handle_inventory_scroll`](#fn-hooks-handle_inventory_scroll) · [`handle_pause_click`](#fn-hooks-handle_pause_click) · [`handle_settings_mouse`](#fn-hooks-handle_settings_mouse) · [`on_block_broken`](#fn-hooks-on_block_broken) · [`on_block_placed`](#fn-hooks-on_block_placed) · [`on_char_input`](#fn-hooks-on_char_input) · [`can_pick_up_item`](#fn-hooks-can_pick_up_item) · [`on_chat_command`](#fn-hooks-on_chat_command) · [`on_player_drop`](#fn-hooks-on_player_drop) · [`on_chat_complete`](#fn-hooks-on_chat_complete) · [`on_dig_block`](#fn-hooks-on_dig_block) · [`on_dimension_change`](#fn-hooks-on_dimension_change) · [`on_player_change_dimension`](#fn-hooks-on_player_change_dimension) · [`on_game_mode`](#fn-hooks-on_game_mode) · [`on_hotbar_full`](#fn-hooks-on_hotbar_full) · [`on_mod_message`](#fn-hooks-on_mod_message) · [`on_pick_block`](#fn-hooks-on_pick_block) · [`on_player_chat`](#fn-hooks-on_player_chat) · [`on_player_click`](#fn-hooks-on_player_click) · [`on_player_death`](#fn-hooks-on_player_death) · [`on_player_harvest`](#fn-hooks-on_player_harvest) · [`on_player_join`](#fn-hooks-on_player_join) · [`on_player_leave`](#fn-hooks-on_player_leave) · [`on_right_click_block`](#fn-hooks-on_right_click_block) · [`on_scroll_input`](#fn-hooks-on_scroll_input) · [`on_server_message`](#fn-hooks-on_server_message) · [`on_server_start`](#fn-hooks-on_server_start) · [`on_server_stop`](#fn-hooks-on_server_stop) · [`on_shared_changed`](#fn-hooks-on_shared_changed) · [`on_update`](#fn-hooks-on_update) · [`on_use_hoe`](#fn-hooks-on_use_hoe) · [`on_use_scythe`](#fn-hooks-on_use_scythe) · [`render_creative_inventory`](#fn-hooks-render_creative_inventory) · [`render_hud`](#fn-hooks-render_hud) · [`render_inventory`](#fn-hooks-render_inventory) · [`render_mods`](#fn-hooks-render_mods) · [`render_multiplayer`](#fn-hooks-render_multiplayer) · [`render_pause_menu`](#fn-hooks-render_pause_menu) · [`render_player_list`](#fn-hooks-render_player_list) · [`render_settings`](#fn-hooks-render_settings) · [`render_texture_packs`](#fn-hooks-render_texture_packs) · [`render_world_select`](#fn-hooks-render_world_select) · [`set_world_seed`](#fn-hooks-set_world_seed) · [`toggle_main_inventory`](#fn-hooks-toggle_main_inventory) · [`update_player_animation`](#fn-hooks-update_player_animation)
@@ -2512,6 +2520,7 @@ engine.register_block(name, r, g, b, texture [, overlay [, properties]])
 | `waterloggable` | true | slabs and stairs can hold water; `false` stops it |
 | `stairs_connect` | true | stairs join into corners with the stairs around them; `false`: always straight unless a shape is set ([corners](#stair-corners)) |
 | `gravity` | false | falls like sand: with nothing solid below, it drops smoothly (speeding up as it falls) and lands on the first solid block. It falls through air, fluids and things you walk through (grass, flowers, torches are crushed). See [`world.get_falling_blocks`](#fn-world-get_falling_blocks). |
+| `slipperiness` | 0 | players slide on it, as on Minecraft's ice (`0.98`): speed builds up and dies away slowly, and carries through a jump. `0` is an ordinary block. `engine.override_block` can set it too. Creatures and dropped items don't slide. |
 | `tint` | false | tint all faces with r, g, b |
 | `in_creative` | true | listed in the creative inventory |
 | `description` | made from the name | the name players see, like Luanti's: `"Oak Log"`. It's shown above the hotbar for a moment when it's picked, in the inventory, and in `/give`'s answer. Without one, `log_oak` shows as "Log Oak". |
@@ -3332,6 +3341,7 @@ aurora.on_change(function(active) end)
 **Fog:**
 - <a id="fn-fog-set_enabled"></a><a id="fn-fog-set_exponential"></a>`fog.set_enabled(bool)`, `set_exponential(bool)`
 - <a id="fn-fog-set_density"></a><a id="fn-fog-set_rain_scale"></a><a id="fn-fog-set_range"></a>`fog.set_range(start, end)` (blocks), `fog.set_relative(startFraction, endFraction)` (fractions of the render distance, followed live: `0.75, 1.0` is Minecraft-like and makes 16 chunks a 256-block view; `set_range` switches it off), `set_density(d)`, `set_rain_scale(s)`
+- <a id="fn-fog-set_veil"></a><a id="fn-fog-clear_veil"></a>`fog.set_veil(start, end, r, g, b [, strength])`: a nearer fog laid over the game's own for a while (deep places, smoke, a sandstorm, blindness). It only ever shortens the view; `strength` (0..1) is how far the colour goes to `r, g, b`. `fog.clear_veil()` puts things back. Each player's own game shows it.
 - <a id="fn-fog-set_day_color"></a><a id="fn-fog-set_night_color"></a><a id="fn-fog-set_sunset_color"></a>`fog.set_day_color(r,g,b)`, `set_sunset_color(r,g,b)`, `set_night_color(r,g,b)`
 
 **Underwater:**
@@ -3679,10 +3689,12 @@ local cow = engine.load_model("cow.bbmodel" [, "cow.png" [, scale]])   -- .bbmod
 local id = engine.add_model(cow, x, y, z [, yaw [, scale]])          -- x, y, z = feet
 engine.move_model(id, x, y, z [, yaw])
 engine.set_model_visible(id, bool)
+engine.set_model_transform(id, { pitch = 30, stretch = { 1, 1, 4 }, glow = true, translucent = true, tint = { 1, 0.4, 1, 0.5 } })
 engine.remove_model(id)
 ```
 
 - **Units:** `yaw` is in degrees; 0 faces +x (east) and 90 faces +z.
+- <a id="fn-engine-set_model_transform"></a>**`engine.set_model_transform(id, t)`** - `pitch` tips the model about its own x axis (after the yaw), `stretch` scales its x, y and z separately (on top of `scale`), `glow` draws it at full brightness whatever the light, `translucent` blends it by its texture's alpha (after the solid things), `tint` = `{r, g, b, amount}` mixes a colour into a translucent model. Fields you leave out keep what they are. For a beam from a to b: a model one block long along z, placed at the middle, `yaw = math.deg(math.atan(dx, dz))`, `pitch = math.deg(-math.asin(dy / length))`, `stretch = { 1, 1, length }`.
 - **Texture:** for a `.bbmodel`, leave it out to use the picture saved inside the file. Give one to use another (a different skin on the same model): it replaces the file's first picture.
 - **One pose per model:** every copy placed with `add_model` shares the loaded model's pose. Load the model again for copies that animate separately.
 
@@ -3694,6 +3706,7 @@ engine.remove_model(id)
   - a head or body at +X leans or looks down;
   - the right arm goes out to the side at +Z, the left at -Z.
 - <a id="fn-bone-set_position"></a>`bone:set_position(x, y, z)`: an offset from where the model file puts the bone, in the model's own coordinates, so the model's scale applies to it. For a Blockbench/Bedrock `.json` model, 1 is one block (its cubes' pixels are already divided by 16). For a `.b3d` model it's the file's units, shrunk by the model's scale (0.1 by default, so 10 units = 1 block). `model:reset_pose()` sets it back to 0; the file's own positions are never lost.
+- <a id="fn-bone-set_visible"></a>`bone:set_visible(false)`: the bone and the bones under it are not drawn, in every view including the first-person arm (`true` shows them again). Use it to keep several shapes in one model and show one, e.g. wide and slim arms. Moving a bone far away is not enough for that: the first-person arm is drawn at rest.
 - <a id="fn-model-reset_pose"></a>`model:reset_pose()` puts every bone back to the model file's pose.
 - <a id="fn-model-is_loaded"></a>`model:is_loaded()` is false when the file was missing or couldn't be read. `engine.load_model` still returns a model then, which draws nothing, so check this before relying on it. `g_PlayerModel` is the model drawn as the player in third person (F5). If it's nil or not loaded, the console says so once: `[Player] Third person: no player model to draw: ...`.
 
@@ -3887,7 +3900,11 @@ end
 
 <a id="entity-water"></a>**In water.** A mob floats with about half its body under the surface (legs down, back and head out) and swims at about half its walking speed. In water shallower than that it just stands on the bottom. Dropped items float on top. A mob that ends up in water (knocked in, or spawned there) and calls `wander` heads for the nearest land first, which is what the cows in the `mobs` mod do.
 
-<a id="entity-spawning"></a>**Spawning by itself.** Every couple of seconds the engine tries a few spots 24–48 blocks from each player, in loaded chunks, and spawns there when all of a rule's conditions hold. There are never more than 40 spawned (`despawn = true`) mobs around one player.
+<a id="entity-spawning"></a>**Game modes and the world.** A mode that is `invisible` (spectator) is left out of `entities.get_players()` / `nearest_player`, has no hand on screen and picks nothing up; one that may not break, place or interact has no hotbar; a `noclip` one always flies; `break`, `drop` and `pickup` are enforced in singleplayer as well as on a server. The Create World screen offers the modes a game lists in `game.conf` (`modes = survival, hardcore, creative`).
+
+**How much spawns.** <a id="fn-entities-set_spawning"></a>`entities.set_spawning{ interval = 0.5, attempts = 24, min_distance = 24, max_distance = 64, cap = 40, caps = { monster = 70, creature = 10 } }` sets how hard the spawner tries. A rule with `category = "monster"` counts against that category's cap; rules without one share `cap`. Left alone: every 2 seconds, 3 spots, 24-48 blocks, 40 mobs.
+
+**Spawning by itself.** Every couple of seconds the engine tries a few spots 24–48 blocks from each player, in loaded chunks, and spawns there when all of a rule's conditions hold. There are never more than 40 spawned (`despawn = true`) mobs around one player.
 
 ```lua
 entities.register_spawn({
@@ -3966,6 +3983,7 @@ How BlockSmith UI works, compared with Luanti's formspecs, is explained in [L11]
 | [`ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])`](#fn-ui-draw_image) | a PNG/JPEG picture, stretched to `w × h`. The file is found like block textures (your mod's folder, then `textures/`), or is a path from `remote.fetch`. `u0, v0, u1, v1` (0..1) pick part of it, e.g. one icon from a sheet: `ui.draw_image("icons.png", x, y, 32, 32, 0.25, 0, 0.5, 0.25)` is the second icon of a 4 × 4 sheet. Loaded once, then cached. |
 | [`ui.draw_button(x, y, w, h [, state [, danger]])`](#fn-ui-draw_button) | a button using the game's button picture (the same one as the title screen). `state`: `"normal"`, `"hover"`, `"disabled"` or `"selected"` (a lit tab). `danger = true` tints it red, for Delete. Draw the label on top yourself. |
 | [`ui.get_button_text_color([hovered])`](#fn-ui-get_button_text_color) | `r, g, b`: the label colour the game chose for its buttons |
+| <a id="fn-ui-draw_player_preview"></a>`ui.draw_player_preview(x, y, w, h, yaw [, skin [, opts]])` | the player model in 3D inside that rectangle, turned `yaw` degrees (0 = facing you). `skin`: a file in `skins/` (nil = yours, `""` = the model's own). `opts`: `head_yaw`, `head_pitch` turn the head; `worn = true` dresses it in what you wear (`engine.set_worn`), `worn = { head = "x.png", chest = ..., legs = ..., feet = ... }` in those pictures instead. Returns `false` when the game has no player model. |
 | <a id="fn-ui-draw_block_icon"></a>`ui.draw_block_icon(name, x, y, size)` | a block or item as it looks in inventories: a 3D cube, a flat sprite, or the item's picture, chosen automatically |
 | <a id="fn-ui-draw_server_icon"></a>`ui.draw_server_icon(address, x, y, size)` | a server's icon (after `engine.ping_server`); `false` if it has none |
 | <a id="fn-engine-draw_text"></a>`engine.draw_text(text, x, y)` | old shortcut (white, scale 1); use `ui.draw_text` |
@@ -5577,6 +5595,8 @@ advancements.register("mymod:story/root", { title = "My Mod", description = "Wel
 | `advancements.completed(player)`, `advancements.list()`, `advancements.get(id)` | the ids done; every id; one definition |
 | `advancements.on_grant(function(player, id, def) end)` | runs when one is completed |
 | `advancements.open()` | the screen (in the player's own game) |
+| `advancements.set_screen(fn)` | your game draws the screen: `fn()` opens it, and `/advancements` and the pause-menu button use it |
+| `advancements.view(id)` | `{ done, have, total }` for this player's own game, joined games included: what a screen of your own shows |
 
 **Rewards.** `rewards.items = { { "bread", 3 } }` go to the local player (singleplayer or the host). `rewards.callback = function(player, id) end` runs for anyone: use it on a server.
 
@@ -6398,6 +6418,7 @@ Same priority: the one added first runs first.
 | Event | Kind | You get | Old hook | When |
 |---|---|---|---|---|
 | `before_block_edit` | veto | `player`, `x`, `y`, `z`, `old_block`, `new_block`, `old_meta`, `new_meta` | `can_edit_block` | a player wants to change a block (servers and LAN): cancel to refuse, with a reason |
+| `item_picked_up` | notify | `player`, `item`, `count` | `on_item_picked_up` | a player picked a dropped item up; it is already in their hands (runs where the world runs) |
 | `before_pick_up` | veto | `item`, `count` | `can_pick_up_item` | cancel to stop the player picking an item up now |
 | `block_broken` | notify | `x`, `y`, `z`, `block`, `meta`, `player` | `on_block_broken` | a player broke a block (it is already gone) |
 | `block_placed` | notify | `x`, `y`, `z`, `block`, `player` | `on_block_placed` | a player placed a block |
@@ -8454,6 +8475,16 @@ items, drawing a bow, ammo and fishing.
 Craft & Ruin's `ranged_weapons` mod (`games/craft_and_ruin/mods/ranged_weapons`) is the worked example: snowball throwing,
 `bow` + `arrow`, `fishing_rod`, with textures, models, sounds, particles and recipes.
 
+### Items used by holding: `consumables` (food, drinks, bandages)
+`require("consumables").register(item, def)` makes `item` take a moment of holding right-click, as food does: it is brought
+to the mouth, `on_bite` is called while it is chewed, bits fly off, the player walks slowly and can't sprint, and
+`on_finish(item, slot, count)` runs after `seconds` (default 1.6). Keep holding for the next one; letting go cancels.
+See the top of `lualib/consumables.lua` for every field.
+
+<a id="fn-engine-set_first_person_offset"></a>`engine.set_first_person_offset(x, y, z [, pitch, yaw, roll])` moves what is in the
+first-person hand from where it rests (camera units and degrees; mirrored for left-handed players). Call it with nothing to
+put it back. For your own poses: using an item, aiming, reading a map.
+
 ### Holding and letting go: `engine.register_item_release`
 
 A bow needs to know when the button is let go. The engine now has the other half of `engine.register_item_use`:
@@ -9318,6 +9349,8 @@ engine.register_block("fence", 0.4, 1.0, 0.4, "planks.png", nil, {
   (`on_state_change` / `on_neighbor_change`, `info.diagonal = true`, `info.side = "diagonal"`) about changes in those 8 cells, which is how a wire notices a piece on a step.
     give each side its own: `connect_models = { north = "...", east = "...", south = "...", west = "...", up = "...", down = "..." }`;
   a side left out uses `connect_model`.
+* A block with `collision_height` over 1 (a fence, a wall) is also solid along its arms, as wide as the post, so nothing slips
+  between two of them. Mobs never plan a path over it.
 * The arms are only *drawn*. What you aim at and bump into is still the one `selection_box` (and `collision_box`): make it the post,
   or a box as wide as the arms reach.
 * The hotbar, inventory and hand show the centre model only.
@@ -10927,3 +10960,24 @@ loading.register_dimension("mymod:caves", {
 ```
 
 A dimension without a look gets a plain dark screen saying "Entering <name>". Only a trip made in your own game shows it (a player joined to someone else's server does not yet). The Rift's look is at the end of `mods/rift/init.lua`.
+
+## Experience and critical hits
+
+Both are off until a game turns them on. Status effects (speed, poison, regeneration, your own) are in `lualib/effects.lua`.
+
+```lua
+experience.enable{ orb_model = "orb.geo.json", orb_texture = "orb.png", orb_scale = 0.3,
+    can_collect = function(player) return true end }   -- without a model, points are given directly
+experience.drop(x, y, z, 5)            -- orbs that fly to the nearest player
+experience.add(player, 10)             -- player nil = me
+local level, into, needed, total = experience.get(player)
+experience.take_levels(player, 3)      -- true if they had them
+experience.death_drop(player, x, y, z) -- loses everything; some falls as orbs
+experience.draw_bar(x, y, w, h)        -- from render_hud
+
+criticals.enable{ multiplier = 1.5, particle = "mymod:crit" }  -- hits while falling; call after your weapons are set
+```
+
+`add`, `set` and `drop` work where the world runs (singleplayer, the host, a server); `get` and `draw_bar` work in every
+player's game. The full list is at the top of `lualib/experience.lua` and `lualib/criticals.lua`.
+

@@ -147,6 +147,8 @@ local LABELS = {
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
+    anisotropic     = "Anisotropic Filtering",
+    anti_aliasing   = "Anti-Aliasing",
     waving          = "Waving Water, Leaves & Plants",
     ambient_occlusion = "Ambient Occlusion",
     auto_performance = "Auto Performance",
@@ -188,6 +190,8 @@ local function value_text(s)
     if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
     if s.id == "vsync" or s.id == "view_bobbing" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
+    if s.id == "anisotropic" then return (s.value <= 0) and "Off" or ((2 << (s.value - 1)) .. "x") end
+    if s.id == "anti_aliasing" then return ({ [0] = "Off", "FXAA", "FXAA High" })[s.value] or tostring(s.value) end
     if s.id == "render_distance" then return s.value .. " chunks" end
     if s.id == "max_fps" then return (s.value >= 260) and "Unlimited" or (s.value .. " fps") end
     if s.id == "brightness" then          -- Minecraft's words for the ends; the middle is the game's own
