@@ -113,6 +113,8 @@
   "create.creative_text": "Every block, unlimited. Fly, and never get hurt.",
   "create.button": "Create World",
   "create.mods": "Mods...",
+  "create.on": "ON",
+  "create.off": "OFF",
   "create.type": "World Type",
   "create.type_default": "Default",
   "create.type_superflat": "Superflat",

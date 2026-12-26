@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include "ModelItem.h"
 #include "ItemCooldowns.h"
 #include "RandomRotation.h"
 #include "Skins.h"
@@ -601,11 +602,13 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_LightingSystem && std::isfinite(seconds)) g_LightingSystem->clock.secondsPerDay = std::clamp(seconds, 10.0, 1.0e7);
         };
         skyTable["get_day_length"] = []() { return g_LightingSystem ? g_LightingSystem->clock.secondsPerDay : 1200.0; };
-        // Stars: sky.set_stars(density, brightness). density 0..1 (default 0.06), brightness 0 = off (default 0.9)
-        skyTable["set_stars"] = [](float density, sol::optional<float> brightness) {
+        // Stars: sky.set_stars(density, brightness, size). density 0..1 (default 0.06), brightness 0 = off (default 0.9),
+        // size 0.3..2 (default 1)
+        skyTable["set_stars"] = [](float density, sol::optional<float> brightness, sol::optional<float> size) {
             if (!g_Skybox) return;
             g_Skybox->starDensity = std::max(0.0f, std::min(1.0f, density));
             if (brightness) g_Skybox->starBrightness = std::max(0.0f, *brightness);
+            if (size && std::isfinite(*size)) g_Skybox->starSize = std::clamp(*size, 0.3f, 2.0f);
         };
         // sky.set_aurora(def): the aurora in this game's sky (like the rest of sky.*, what each
         // player's game shows; mods decide when and where). Fields, all optional - left out keeps
@@ -689,8 +692,8 @@ void registerEngineLua(EngineLuaCtx& c) {
                                         "pixels", a.pixels > 0.0f ? a.pixels : 80.0f,
                                         "haze", a.haze, "light", a.light);
         };
-        skyTable["get_stars"] = []() -> std::tuple<float, float> {
-            return g_Skybox ? std::make_tuple(g_Skybox->starDensity, g_Skybox->starBrightness) : std::make_tuple(0.0f, 0.0f);
+        skyTable["get_stars"] = []() -> std::tuple<float, float, float> {
+            return g_Skybox ? std::make_tuple(g_Skybox->starDensity, g_Skybox->starBrightness, g_Skybox->starSize) : std::make_tuple(0.0f, 0.0f, 0.0f);
         };
         // sky.set_moon_size(scale): the moon's size on screen, 1 = the usual (0.2 .. 8)
         skyTable["set_moon_size"] = [](float s) { if (g_LightingSystem) g_LightingSystem->moonScale = s; };
@@ -2488,9 +2491,10 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_PlayerInstance->velocity = glm::vec3(0.0f);
             return true;
         };
-        // engine.add_player_velocity(vx, vy, vz): a push (knockback). Singleplayer/host only.
+        // engine.add_player_velocity(vx, vy, vz): a push (knockback) to this game's own player - a joined player's
+        // game may push them too (they move themselves).
         engineTable["add_player_velocity"] = [](float x, float y, float z) {
-            if (!g_PlayerInstance || g_Client.state() == GameClient::State::Joined) return false;
+            if (!g_PlayerInstance || !std::isfinite(x + y + z)) return false;
             g_PlayerInstance->velocity += glm::vec3(x, y, z);
             return true;
         };
@@ -2549,6 +2553,48 @@ void registerEngineLua(EngineLuaCtx& c) {
         //   Minecraft's destroy stages. "" goes back to the plain darkening box.
         //   Leave out `stages` to count them from the picture (height / width), like Luanti's
         //   crack_anylength.png - which the engine also uses by itself if the game has one.
+        // engine.set_dig_delay(seconds [, instant_seconds]) - the pause before the next block can be dug: after an
+        //   ordinary block, and after one that breaks at once (both 0.25 unless changed)
+        // engine.set_dig_speed(factor) - this player digs that many times as fast (1 = normal)
+        // engine.set_icon_turn(turn) - which way block icons (hotbar, inventory, every screen) are turned:
+        // "left" = the engine's own view (a block's +Z face on the left), "right" = that face on the
+        // right, or any number of degrees. engine.set_icon_turn(turn, block) turns that one block's icon further
+        // (180 shows a face on its -Z side). engine.get_icon_turn() -> degrees. All back on leaving a world.
+        engineTable["set_icon_turn"] = [](sol::object turn, sol::optional<std::string> block) {
+            float degrees = 0.0f;
+            if (turn.get_type() == sol::type::number) degrees = turn.as<float>();
+            else if (turn.get_type() == sol::type::string && turn.as<std::string>() == "right") degrees = 90.0f;
+            else if (!(turn.get_type() == sol::type::string && turn.as<std::string>() == "left")) return false;
+            if (!std::isfinite(degrees)) return false;
+            degrees = std::fmod(degrees, 360.0f);
+            if (degrees < 0.0f) degrees += 360.0f;
+            if (!block) { modelitem::g_iconTurn = degrees; return true; }
+            const BlockId id = BlockRegistry::getInstance().getBlockId(*block);
+            if (id == 0) return false;
+            modelitem::g_blockTurns[id] = degrees;
+            return true;
+        };
+        engineTable["get_icon_turn"] = []() { return modelitem::g_iconTurn; };
+        engineTable["set_dig_speed"] = [](float factor) {
+            g_DigSpeed = std::isfinite(factor) ? std::max(0.05f, std::min(factor, 20.0f)) : 1.0f;
+        };
+        // engine.set_player_hidden(on) - this player's body and hand are drawn for nobody (armour and held things still show)
+        engineTable["set_player_hidden"] = [](bool on) {
+            if (skins::hidden() != on) { skins::hidden() = on; ++skins::revision(); }
+        };
+        engineTable["set_dig_delay"] = [](float seconds, sol::optional<float> instant) {
+            g_DigDelay = std::max(0.0f, std::min(seconds, 2.0f));
+            g_DigDelayInstant = std::max(0.0f, std::min(instant.value_or(seconds), 2.0f));
+        };
+        // engine.set_block_crack(key, x, y, z, progress [, seconds]) - show the digging cracks on a block (progress
+        //   0..1) for `seconds` (default 1); progress <= 0 takes it away. Only this player sees it.
+        engineTable["set_block_crack"] = [](const std::string& key, int x, int y, int z, float progress,
+                                            sol::optional<float> seconds) {
+            if (!(progress > 0.0f)) { g_BlockCracks.erase(key); return; }
+            if (g_BlockCracks.size() >= 64 && !g_BlockCracks.count(key)) return;
+            g_BlockCracks[key] = BlockCrack{ glm::ivec3(x, y, z), std::min(progress, 1.0f),
+                                             glfwGetTime() + std::max(0.05f, std::min(seconds.value_or(1.0f), 30.0f)) };
+        };
         engineTable["set_dig_crack_texture"] = [](const std::string& path, sol::optional<int> stages) {
             g_CrackTexture = path.empty() ? 0 : loadStandardTexture(path);
             int n = stages.value_or(0);
@@ -3241,7 +3287,11 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_Fog = g_FogAtLoad;
             g_FogVeil = FogVeil{};
             g_FirstPerson.offset = g_FirstPerson.offsetTurn = glm::vec3(0.0f);
-            if (g_Skybox) { g_Skybox->starDensity = 0.06f; g_Skybox->starBrightness = 0.9f; }
+            modelitem::g_iconTurn = 0.0f;
+            modelitem::g_blockTurns.clear();
+            g_DigSpeed = 1.0f;
+            if (skins::hidden()) { skins::hidden() = false; ++skins::revision(); }
+            if (g_Skybox) { g_Skybox->starDensity = 0.06f; g_Skybox->starBrightness = 0.9f; g_Skybox->starSize = 1.0f; }
             if (g_LightingSystem) { g_LightingSystem->resetToDefaults(); g_LightingSystem->moonScale = 1.0f; g_LightingSystem->forcedMoonPhase = -1; }
             g_Weather.setSkyTint(glm::vec4(0.0f));
             g_Weather.setLight(1.0f);
@@ -3340,6 +3390,23 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             return std::make_tuple(sol::make_object(lua, createWorld(name, seed.value_or(""), opts)), std::string());
         };
+        // engine.write_schematic_file(name, text) -> true, path  (or false, why): schematics/<game>/<name>.json, the
+        // one place a mod may write a file, so a build can be shared or shipped with a game
+        engineTable["write_schematic_file"] = [](const std::string& name, const std::string& text) {
+            const bool nameOk = !name.empty() && name.size() <= 40 &&
+                std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; });
+            if (!nameOk) return std::make_tuple(false, std::string("a name is letters, numbers, _ and -"));
+            if (text.size() > 4u * 1024u * 1024u) return std::make_tuple(false, std::string("too big (4 MB at most)"));
+            const fs::path dir = fs::path("schematics") / g_LoadedGameFolder;
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            const fs::path file = dir / (name + ".json");
+            std::ofstream out(file, std::ios::binary);
+            out << text;
+            out.close();
+            if (!out) return std::make_tuple(false, std::string("could not write the file"));
+            return std::make_tuple(true, file.generic_string());
+        };
         // engine.play_world(name) -> true, or false + error message
         engineTable["play_world"] = [window](const std::string& name) {
             // The target: a world folder directly in saves/ ...
@@ -3416,6 +3483,28 @@ void registerEngineLua(EngineLuaCtx& c) {
                 }
                 t["default_mode"] = g.defaultMode;
                 t["superflat"] = g.superflat;
+                // world_options = id:Label, ...  ->  { { id = , label = }, ... }
+                sol::table options = lua.create_table();
+                int count = 1;
+                std::string item;
+                for (char c : g.worldOptions + ",") {
+                    if (c != ',') { item += c; continue; }
+                    auto trim = [](std::string s) {
+                        s.erase(0, s.find_first_not_of(" \t"));
+                        s.erase(s.find_last_not_of(" \t") + 1);
+                        return s;
+                    };
+                    const size_t colon = item.find(':');
+                    const std::string id = trim(item.substr(0, colon));
+                    if (!id.empty()) {
+                        sol::table o = lua.create_table();
+                        o["id"] = id;
+                        o["label"] = colon == std::string::npos ? id : trim(item.substr(colon + 1));
+                        options[count++] = o;
+                    }
+                    item.clear();
+                }
+                t["world_options"] = options;
                 break;
             }
             t["modes"] = modes;
@@ -3690,7 +3779,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_Server.setEntities(&g_Entities);
             g_Server.onEntityAct = [](const std::string& name, uint32_t id, int kind, const std::string& item, const glm::vec3& at) {
                 if (kind == 0) g_EntityLua.punch(id, name, at, item);
-                else g_EntityLua.rightClick(id, name, item);
+                else if (kind == 1) g_EntityLua.rightClick(id, name, item);
+                else g_EntityLua.pick(id, name);
             };
             // Dimensions: guests may be in any of the world's dimensions (the background ones run here)
             g_Server.worldFor = [](const std::string& d) { return g_DimWorlds.get(d); };

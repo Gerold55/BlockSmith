@@ -334,7 +334,7 @@ local function make_job(s, ox, oy, oz, opts)
             local x, y, z, name, extra = c[1], c[2], c[3], c[4], c[5]
             if swap and swap[name] then name = swap[name] end
             local wx, wy, wz = ox + x, oy + y, oz + z
-            local skip = (opts.skip_air and name == "air") or (opts.check and opts.check(wx, wy, wz, name) == false)
+            local skip = name == "keep" or (opts.skip_air and name == "air") or (opts.check and opts.check(wx, wy, wz, name) == false)
             local before, bextra
             if not skip or want_undo then before, bextra = get(wx, wy, wz) end
             if not skip and only and not only[before or "air"] then skip = true end
@@ -402,10 +402,82 @@ function S.encode(s, pretty) return json.encode(s, pretty) end
 
 local function bad(why) return nil, "not a schematic: " .. why end
 
+local FACING_WORDS = { front = "north", right = "east", back = "south", left = "west" }
+
+-- "blocksmith:layers": a build written by hand. One character per block, one list of rows per layer, bottom layer first;
+-- the first row is the front. A space leaves what is already there.
+--   { "format": "blocksmith:layers", "palette": { "P": "planks", "D": { "block": "door_bottom", "facing": "back" } },
+--     "layers": [ [ "PPP", "P P" ], ... ] }
+local function from_layers(t)
+    if type(t.palette) ~= "table" or type(t.layers) ~= "table" or #t.layers == 0 then return bad("needs a palette and layers") end
+    local w, h, d = 0, #t.layers, 0
+    for y, rows in ipairs(t.layers) do
+        if type(rows) ~= "table" then return bad("layer " .. y .. " must be a list of rows") end
+        d = math.max(d, #rows)
+        for _, row in ipairs(rows) do
+            if type(row) ~= "string" then return bad("layer " .. y .. " has a row that is not text") end
+            w = math.max(w, #row)
+        end
+    end
+    if w < 1 or d < 1 or w > MAX_SIDE or h > MAX_SIDE or d > MAX_SIDE or w * h * d > MAX_VOLUME then return bad("too big or empty") end
+    local blocks, extras = {}, {}
+    for y = 0, h - 1 do
+        for z = 0, d - 1 do
+            local row = t.layers[y + 1][z + 1] or ""
+            for x = 0, w - 1 do
+                local c = row:sub(x + 1, x + 1)
+                local name, extra = "keep", nil
+                if c ~= "" and c ~= " " then
+                    local p = t.palette[c]
+                    if type(p) == "string" then name = p
+                    elseif type(p) == "table" and type(p.block) == "string" then
+                        name = p.block
+                        local facing = FACING_WORDS[p.facing] or (FACE_INDEX[p.facing] and p.facing)
+                        if facing or type(p.meta) == "number" then
+                            extra = { meta = type(p.meta) == "number" and p.meta or nil, st = facing and { facing = facing } or nil }
+                        end
+                    else
+                        return bad("layer " .. (y + 1) .. " uses '" .. c .. "', which is not in the palette")
+                    end
+                end
+                blocks[x + w * (z + d * y)] = name
+                if extra then extras[x .. "," .. y .. "," .. z] = extra end
+            end
+        end
+    end
+    return pack_dense(blocks, extras, w, h, d)
+end
+
+-- "blocksmith-region": what world.save_schematic (and WorldEdit's //save) writes
+local function from_region(t)
+    local sz = t.size
+    if type(sz) ~= "table" or type(t.palette) ~= "table" or type(t.cells) ~= "table" then return bad("needs size, palette and cells") end
+    local w, h, d = tonumber(sz[1]), tonumber(sz[2]), tonumber(sz[3])
+    if not (w and h and d) or w < 1 or h < 1 or d < 1 or w > MAX_SIDE or h > MAX_SIDE or d > MAX_SIDE or w * h * d > MAX_VOLUME then
+        return bad("bad size")
+    end
+    local blocks, extras, i = {}, {}, 0
+    for _, run in ipairs(t.cells) do
+        local name, meta = t.palette[(tonumber(run[1]) or -1) + 1], tonumber(run[2]) or 0
+        if type(name) ~= "string" then return bad("a cell points outside the palette") end
+        for _ = 1, tonumber(run[3]) or 0 do
+            if i >= w * h * d then return bad("more cells than the size holds") end
+            local x, y, z = i // (h * d), (i // d) % h, i % d
+            blocks[x + w * (z + d * y)] = name
+            if name ~= "air" then extras[x .. "," .. y .. "," .. z] = { meta = meta } end
+            i = i + 1
+        end
+    end
+    if i ~= w * h * d then return bad("the cells do not fill the size") end
+    return pack_dense(blocks, extras, math.floor(w), math.floor(h), math.floor(d))
+end
+
 function S.decode(text)
     if type(text) ~= "string" or text == "" then return bad("empty") end
     local t, err = json.decode(text)
     if type(t) ~= "table" then return bad("not JSON (" .. tostring(err or "?") .. ")") end
+    if t.format == "blocksmith:layers" then return from_layers(t) end
+    if t.format == "blocksmith-region" then return from_region(t) end
     if t.format ~= FORMAT then return bad("format is not " .. FORMAT) end
     if type(t.version) ~= "number" or t.version > 1 then return bad("version " .. tostring(t.version) .. " is newer than this game understands") end
     local sz = t.size
@@ -497,7 +569,7 @@ function S.missing(s)
     local out = {}
     if not (engine and engine.get_block_def) then return out end
     for _, n in ipairs(s.palette) do
-        if n ~= "air" then
+        if n ~= "air" and n ~= "keep" then
             local ok, def = pcall(engine.get_block_def, n)
             if not ok or def == nil then out[#out + 1] = n end
         end

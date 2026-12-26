@@ -7,6 +7,7 @@
 --       -- your own on_step, on_right_click, on_death keep working
 --   }, { seat_height = 1.3, speed = 6.5, sprint_speed = 11, jump = 9, can_ride = function(self, player, held) return held == "" end }))
 --
+--   Option control(self, rider, input, dt) -> input changes what steers it (input = player_input's table).
 --   Right-click mounts. W/S forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
 --   Options: turn_rate = degrees/second makes A/D turn the vehicle like a boat (accel/decel set how fast it speeds up and slows down).
 --   Options: pose = "chair" sits the rider (player_anim.sit) while riding; stands them up again on dismount.
@@ -184,6 +185,8 @@ function riding.apply(entdef, o)
         self.mount_t = (self.mount_t or 0) + dt
         local inp = input(self.rider)
         if not inp then riding.dismount(self) return end      -- the rider left the game
+        -- o.control(self, rider, inp) -> inp: a mod decides what steers (something held, a mount with a will of its own)
+        if o.control then inp = o.control(self, self.rider, inp, dt) or inp end
         if self.mount_t > 0.5 and inp.sneak then riding.dismount(self) return end
         local yaw = inp.yaw or 0
         local fwd = (inp.forward and 1 or 0) - (inp.back and 0.4 or 0)

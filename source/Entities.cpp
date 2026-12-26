@@ -997,6 +997,7 @@ EntityView EntityManager::view(const Entity& e) const {
     v.yaw = e.yaw;
     v.anim = e.anim;
     v.animSpeed = e.animSpeed;
+    v.bones = e.bones;
     v.animLoop = e.animLoop;
     v.nametag = e.nametag;
     v.item = e.item;

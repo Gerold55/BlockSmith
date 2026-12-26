@@ -2018,6 +2018,7 @@ int main(int argc, char** argv) {
                     swapWasDown = swapDown;
                 }
 
+                bool pickPressed = false;
                 // Pick block (middle mouse by default, Settings > Controls): the block you're looking
                 // at goes into your hand. on_pick_block(x, y, z, block, meta) -> true = a mod did it
                 // (the survival mod takes it from your inventory); otherwise, in creative, the engine
@@ -2025,9 +2026,7 @@ int main(int argc, char** argv) {
                 {
                     static bool pickWasDown = false;
                     const bool pickDown = isActionDown(window, "pick_block");
-                    if (pickDown && !pickWasDown && rayResult.hit && g_MoveKeyMask != 0) {
-                        pickBlock(lua, world, rayResult.blockPos);
-                    }
+                    pickPressed = pickDown && !pickWasDown && g_MoveKeyMask != 0;
                     pickWasDown = pickDown;
                 }
 
@@ -2079,6 +2078,11 @@ int main(int argc, char** argv) {
                             rayResult.hit = false;
                         }
                     }
+                    if (pickPressed && aimed != 0 && entityDist < blockDist) {
+                        if (entitiesHere()) g_EntityLua.pick(aimed, playerName());
+                        else g_Client.sendEntityAct(aimed, 2, activeItemName);
+                        pickPressed = false;
+                    }
                     if (aimed != 0 && entityDist < blockDist && !clickUsed) {
                         if (leftClick) {
                             if (entitiesHere()) g_EntityLua.punch(aimed, playerName(), player.position, activeItemName);
@@ -2092,6 +2096,7 @@ int main(int argc, char** argv) {
                         rayResult.hit = false;       // no block outline behind it either
                     }
                 }
+                if (pickPressed && rayResult.hit) pickBlock(lua, world, rayResult.blockPos);
 
                 auto& reg = BlockRegistry::getInstance();
                 auto spawnBreakParticles = [&](const glm::ivec3& pos, BlockId id) {
@@ -2280,7 +2285,9 @@ int main(int argc, char** argv) {
                                 // survival: hold until the block breaks
                                 digging = true;
                                 if (!g_Dig.active || g_Dig.pos != hitPos) {
-                                    g_Dig = DigState{true, hitPos, 0.0f, modapi::allowDig(hitPos.x, hitPos.y, hitPos.z, targetProp.name, activeItemName) ? digSeconds(targetProp) : -1.0f, g_Dig.cooldown, 0.0f};
+                                    float secs = modapi::allowDig(hitPos.x, hitPos.y, hitPos.z, targetProp.name, activeItemName) ? digSeconds(targetProp) : -1.0f;
+                                    if (secs > 0.0f) secs /= g_DigSpeed;
+                                    g_Dig = DigState{true, hitPos, 0.0f, secs, g_Dig.cooldown, 0.0f};
                                 }
                                 if (!g_FirstPerson.swinging()) g_FirstPerson.swing();   // keeps swinging while digging
                                 if (g_Dig.seconds >= 0.0f && g_Dig.cooldown <= 0.0f) {
@@ -2303,7 +2310,7 @@ int main(int argc, char** argv) {
                                         survivalDig(hitPos, targetBlockId);
                                         g_Dig.active = false;
                                         g_Dig.progress = 0.0f;
-                                        g_Dig.cooldown = 0.25f;   // Minecraft's short pause between blocks
+                                        g_Dig.cooldown = g_Dig.seconds <= 0.05f ? g_DigDelayInstant : g_DigDelay;   // the short pause between blocks
                                     }
                                 }
                             }
@@ -3160,6 +3167,7 @@ int main(int argc, char** argv) {
                     glm::mat4 m;
                     glm::vec3 lit;
                     bool hurt;
+                    std::vector<BoneTurn> bones;
                 };
                 std::vector<MirrorMob> mirrorMobs;
                 {
@@ -3541,7 +3549,9 @@ int main(int argc, char** argv) {
                         look.hurtCount = v.hurtCount;
                         look.pos = v.pos; look.width = v.width; look.height = v.height;
                         look.item = v.type == EntityManager::kItemType;
-                        if (!look.seen || v.anim != look.anim) { look.anim = v.anim; look.animStart = now; }
+                        if (!look.seen || v.anim != look.anim) { look.anim = v.anim; look.animStart = now; look.animSeen = now; look.animTime = 0.0; }
+                        look.animTime += std::clamp(now - look.animSeen, 0.0, 0.25) * v.animSpeed;
+                        look.animSeen = now;
                         look.seen = true;
                         const EntityVisual* visP = entityVisualFor(v.type, v.model, v.texture);
                         if (!visP || !visP->model) continue;
@@ -3552,12 +3562,15 @@ int main(int argc, char** argv) {
                         if (!v.anim.empty() && visP->anims) {
                             // the full name ("animation.cow.walk") or the short one ("walk"), like everywhere else
                             if (const auto a = visP->anims->get(v.anim)) {
-                                float t = static_cast<float>((now - look.animStart) * v.animSpeed);
+                                float t = static_cast<float>(look.animTime);
                                 if (a->length > 0.0f) t = v.animLoop ? std::fmod(std::max(t, 0.0f), a->length) : std::min(t, a->length);
                                 a->apply(model, t);
                                 poseAnim = a; poseT = t;
                             }
                         }
+                        // bones a mod has turned, on top of the animation
+                        for (const BoneTurn& turn : v.bones)
+                            if (auto bone = model.getBone(turn.bone)) bone->rotation += turn.degrees;
                         // light where it stands (sunlight in caves is dark; torches light it)
                         const glm::vec3 lit = modelLightAt(v.pos + glm::vec3(0.0f, std::min(v.height * 0.5f, 1.0f), 0.0f));
                         localLight.setVec3(lit.r, lit.g, lit.b);
@@ -3570,7 +3583,7 @@ int main(int argc, char** argv) {
                         m = glm::scale(m, glm::vec3(visP->scale * (v.scale > 0.0f ? v.scale : 1.0f)));
                         model.draw(modelShaderProgram, m);
                         // (again in a mirror, posed the same: Mirrors.h)
-                        mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil });
+                        mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil, v.bones });
                     }
                     // Placed models that are see-through: blended over everything solid, without writing depth
                     bool anySeeThrough = false;
@@ -3708,6 +3721,8 @@ int main(int argc, char** argv) {
                         for (const MirrorMob& mm : mirrorMobs) {
                             mm.model->resetPose();
                             if (mm.anim) mm.anim->apply(*mm.model, mm.t);
+                            for (const BoneTurn& turn : mm.bones)
+                                if (auto bone = mm.model->getBone(turn.bone)) bone->rotation += turn.degrees;
                             localLight.setVec3(mm.lit.r, mm.lit.g, mm.lit.b);
                             if (mm.hurt) tintLoc.setVec4(1.0f, 0.15f, 0.1f, 0.45f);
                             else tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -3893,6 +3908,71 @@ int main(int argc, char** argv) {
                     rhi::setDepthWrite(true);
                 }
 
+                // The cracks on one block: the player's own digging, and any a game shows (engine.set_block_crack)
+                auto drawCrack = [&](const glm::mat4& model, float progress) {
+                    rhi::setBlend(rhi::Blend::Alpha);
+                    rhi::setDepthTest(true);
+                    rhi::setDepthWrite(false);
+                    rhi::setCull(false);
+                        const float p = glm::clamp(progress, 0.0f, 0.999f);
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        rhi::setDepthWrite(false);
+                        if (g_CrackTexture != 0) {
+                            static unsigned int crackProg = 0;
+                            static rhi::VertexBuffer& texBuf = *new rhi::VertexBuffer;
+                            if (crackProg == 0) {
+                                const char* vs = "#version 330 core\n"
+                                    "layout (location = 0) in vec3 aPos; layout (location = 1) in vec2 aUV;\n"
+                                    "uniform mat4 u_MVP; uniform float u_Stage; uniform float u_Stages; out vec2 vUV;\n"
+                                    "void main() { vUV = vec2(aUV.x, (u_Stage + aUV.y) / u_Stages); gl_Position = u_MVP * vec4(aPos, 1.0); }\n";
+                                const char* fs = "#version 330 core\n"
+                                    "in vec2 vUV; out vec4 FragColor; uniform sampler2D u_Tex;\n"
+                                    "void main() { vec4 c = texture(u_Tex, vUV); if (c.a < 0.02) discard; FragColor = c; }\n";
+                                crackProg = rhi::createProgramHandle("crack", vs, fs);
+                                // 6 faces x 2 triangles, each face with its own 0..1 picture
+                                const float h = 0.503f;
+                                const float faces[6][4][3] = {
+                                    {{ h,-h, h},{ h,-h,-h},{ h, h,-h},{ h, h, h}}, {{-h,-h,-h},{-h,-h, h},{-h, h, h},{-h, h,-h}},
+                                    {{-h, h, h},{ h, h, h},{ h, h,-h},{-h, h,-h}}, {{-h,-h,-h},{ h,-h,-h},{ h,-h, h},{-h,-h, h}},
+                                    {{-h,-h, h},{ h,-h, h},{ h, h, h},{-h, h, h}}, {{ h,-h,-h},{-h,-h,-h},{-h, h,-h},{ h, h,-h}} };
+                                const float uv[4][2] = { {0, 1}, {1, 1}, {1, 0}, {0, 0} };
+                                const int order[6] = { 0, 1, 2, 0, 2, 3 };
+                                float v[6 * 6 * 5];
+                                int n = 0;
+                                for (int f = 0; f < 6; ++f) for (int i : order) {
+                                    v[n++] = faces[f][i][0]; v[n++] = faces[f][i][1]; v[n++] = faces[f][i][2];
+                                    v[n++] = uv[i][0]; v[n++] = uv[i][1];
+                                }
+                                texBuf.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
+                                texBuf.setData(v, sizeof(v) / sizeof(float));
+                            }
+                            const glm::mat4 mvp = proj * view * model;
+                            rhi::useProgram(crackProg);
+                            rhi::ProgramView(crackProg).setMat4("u_MVP", glm::value_ptr(mvp));
+                            rhi::ProgramView(crackProg).setFloat("u_Stage", std::floor(p * g_CrackStages));
+                            rhi::ProgramView(crackProg).setFloat("u_Stages", static_cast<float>(g_CrackStages));
+                            rhi::bindNativeTexture(0, g_CrackTexture);
+                            rhi::ProgramView(crackProg).setInt("u_Tex", 0);
+                            texBuf.drawTriangles(0, 36);
+                        } else {
+                            static rhi::VertexBuffer& crackBuf = *new rhi::VertexBuffer;
+                            if (!crackBuf.valid()) {
+                                // 36 vertices: the 6 faces of a cube, a hair bigger than the block
+                                const float h = 0.502f;
+                                const float c[8][3] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
+                                const int f[36] = { 0,1,2, 0,2,3,  4,6,5, 4,7,6,  0,4,5, 0,5,1,  3,2,6, 3,6,7,  0,3,7, 0,7,4,  1,5,6, 1,6,2 };
+                                float v[108];
+                                for (int i = 0; i < 36; ++i) for (int k = 0; k < 3; ++k) v[i * 3 + k] = c[f[i]][k];
+                                crackBuf.setLayout(3, { {0, 3, 0} });
+                                crackBuf.setData(v, sizeof(v) / sizeof(float));
+                            }
+                            const float stage = std::floor(p * 10.0f) / 10.0f;   // like Minecraft's 10 stages
+                            rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.05f, 0.04f, 0.03f, 0.08f + stage * 0.55f);
+                            crackBuf.drawTriangles(0, 36);
+                        }
+                    rhi::setDepthWrite(true);
+                };
+
                 if (isCursorDisabled && (!g_ChatSystem || !g_ChatSystem->isOpen) && rayResult.hit) {
                     rhi::useProgram(wireframeProgram);
                     // The outline fits the block's shape: a full cube, or a door's panel (DoorShape.h)
@@ -3971,68 +4051,25 @@ int main(int argc, char** argv) {
 
                     // Survival digging: the crack picture (engine.set_dig_crack_texture) grows stage by
                     // stage over the block; without one, the block darkens in steps
-                    if (g_Dig.active && g_Dig.progress > 0.0f && g_Dig.pos == glm::ivec3(rayResult.blockPos)) {
-                        const float p = glm::clamp(g_Dig.progress, 0.0f, 0.999f);
-                        rhi::setBlend(rhi::Blend::Alpha);
-                        rhi::setDepthWrite(false);
-                        if (g_CrackTexture != 0) {
-                            static unsigned int crackProg = 0;
-                            static rhi::VertexBuffer& texBuf = *new rhi::VertexBuffer;
-                            if (crackProg == 0) {
-                                const char* vs = "#version 330 core\n"
-                                    "layout (location = 0) in vec3 aPos; layout (location = 1) in vec2 aUV;\n"
-                                    "uniform mat4 u_MVP; uniform float u_Stage; uniform float u_Stages; out vec2 vUV;\n"
-                                    "void main() { vUV = vec2(aUV.x, (u_Stage + aUV.y) / u_Stages); gl_Position = u_MVP * vec4(aPos, 1.0); }\n";
-                                const char* fs = "#version 330 core\n"
-                                    "in vec2 vUV; out vec4 FragColor; uniform sampler2D u_Tex;\n"
-                                    "void main() { vec4 c = texture(u_Tex, vUV); if (c.a < 0.02) discard; FragColor = c; }\n";
-                                crackProg = rhi::createProgramHandle("crack", vs, fs);
-                                // 6 faces x 2 triangles, each face with its own 0..1 picture
-                                const float h = 0.503f;
-                                const float faces[6][4][3] = {
-                                    {{ h,-h, h},{ h,-h,-h},{ h, h,-h},{ h, h, h}}, {{-h,-h,-h},{-h,-h, h},{-h, h, h},{-h, h,-h}},
-                                    {{-h, h, h},{ h, h, h},{ h, h,-h},{-h, h,-h}}, {{-h,-h,-h},{ h,-h,-h},{ h,-h, h},{-h,-h, h}},
-                                    {{-h,-h, h},{ h,-h, h},{ h, h, h},{-h, h, h}}, {{ h,-h,-h},{-h,-h,-h},{-h, h,-h},{ h, h,-h}} };
-                                const float uv[4][2] = { {0, 1}, {1, 1}, {1, 0}, {0, 0} };
-                                const int order[6] = { 0, 1, 2, 0, 2, 3 };
-                                float v[6 * 6 * 5];
-                                int n = 0;
-                                for (int f = 0; f < 6; ++f) for (int i : order) {
-                                    v[n++] = faces[f][i][0]; v[n++] = faces[f][i][1]; v[n++] = faces[f][i][2];
-                                    v[n++] = uv[i][0]; v[n++] = uv[i][1];
-                                }
-                                texBuf.setLayout(5, { {0, 3, 0}, {1, 2, 3} });
-                                texBuf.setData(v, sizeof(v) / sizeof(float));
-                            }
-                            const glm::mat4 mvp = proj * view * model;
-                            rhi::useProgram(crackProg);
-                            rhi::ProgramView(crackProg).setMat4("u_MVP", glm::value_ptr(mvp));
-                            rhi::ProgramView(crackProg).setFloat("u_Stage", std::floor(p * g_CrackStages));
-                            rhi::ProgramView(crackProg).setFloat("u_Stages", static_cast<float>(g_CrackStages));
-                            rhi::bindNativeTexture(0, g_CrackTexture);
-                            rhi::ProgramView(crackProg).setInt("u_Tex", 0);
-                            texBuf.drawTriangles(0, 36);
-                        } else {
-                            static rhi::VertexBuffer& crackBuf = *new rhi::VertexBuffer;
-                            if (!crackBuf.valid()) {
-                                // 36 vertices: the 6 faces of a cube, a hair bigger than the block
-                                const float h = 0.502f;
-                                const float c[8][3] = { {-h,-h,-h},{h,-h,-h},{h,h,-h},{-h,h,-h},{-h,-h,h},{h,-h,h},{h,h,h},{-h,h,h} };
-                                const int f[36] = { 0,1,2, 0,2,3,  4,6,5, 4,7,6,  0,4,5, 0,5,1,  3,2,6, 3,6,7,  0,3,7, 0,7,4,  1,5,6, 1,6,2 };
-                                float v[108];
-                                for (int i = 0; i < 36; ++i) for (int k = 0; k < 3; ++k) v[i * 3 + k] = c[f[i]][k];
-                                crackBuf.setLayout(3, { {0, 3, 0} });
-                                crackBuf.setData(v, sizeof(v) / sizeof(float));
-                            }
-                            const float stage = std::floor(p * 10.0f) / 10.0f;   // like Minecraft's 10 stages
-                            rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.05f, 0.04f, 0.03f, 0.08f + stage * 0.55f);
-                            crackBuf.drawTriangles(0, 36);
-                        }
-                        rhi::setDepthWrite(true);
-                    }
-
+                    if (g_Dig.active && g_Dig.progress > 0.0f && g_Dig.pos == glm::ivec3(rayResult.blockPos))
+                        drawCrack(model, g_Dig.progress);
                     // Restore the state the rest of the frame expects (culling was off before)
                     rhi::setCull(false);
+                    rhi::setBlend(rhi::Blend::Alpha);
+                }
+                if (!g_BlockCracks.empty()) {
+                    const double now = glfwGetTime();
+                    for (auto it = g_BlockCracks.begin(); it != g_BlockCracks.end(); ) {
+                        const BlockCrack& c = it->second;
+                        if (now > c.until || world.getBlockAt(c.pos) == 0) { it = g_BlockCracks.erase(it); continue; }
+                        rhi::useProgram(wireframeProgram);
+                        rhi::ProgramView(wireframeProgram).setMat4("projection", glm::value_ptr(proj));
+                        rhi::ProgramView(wireframeProgram).setMat4("view", glm::value_ptr(view));
+                        const glm::mat4 at = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(c.pos) + glm::vec3(0.5f)), glm::vec3(1.002f));
+                        rhi::ProgramView(wireframeProgram).setMat4("model", glm::value_ptr(at));
+                        drawCrack(at, c.progress);
+                        ++it;
+                    }
                     rhi::setBlend(rhi::Blend::Alpha);
                 }
 
@@ -4372,6 +4409,30 @@ int main(int argc, char** argv) {
                             }
                         }
                         lines.push_back("Biome: " + cachedBiome);
+                    }
+
+                    // A game's own lines: get_debug_lines(x, y, z) returns a list of strings
+                    {
+                        sol::protected_function more = lua["get_debug_lines"];
+                        if (more.valid()) {
+                            static std::string lastDebugError;
+                            sol::protected_function_result result = more(static_cast<int>(std::floor(player.position.x)),
+                                                                         static_cast<int>(std::floor(player.position.y)),
+                                                                         static_cast<int>(std::floor(player.position.z)));
+                            if (!result.valid()) {
+                                sol::error err = result;
+                                if (lastDebugError != err.what()) {
+                                    lastDebugError = err.what();
+                                    std::cerr << "[Debug] get_debug_lines: " << lastDebugError << std::endl;
+                                }
+                            } else if (result.get_type() == sol::type::table) {
+                                sol::table extra = result;
+                                for (std::size_t i = 1; i <= extra.size() && i <= 32; ++i) {
+                                    sol::optional<std::string> line = extra[i];
+                                    if (line) lines.push_back(*line);
+                                }
+                            }
+                        }
                     }
 
                     // What the crosshair is on, straight from the world's block data

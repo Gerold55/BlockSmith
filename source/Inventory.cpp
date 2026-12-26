@@ -314,9 +314,11 @@ void drawCubeIcon(const BlockProperty& block, float x, float y, float s) {
     const float yTop = y;
 
     // A point of the block (0..1 each way) on the screen: +X goes right and down, +Z left and down
+    // (after engine.set_icon_turn has turned the block)
     auto corner = [&](float px, float py, float pz, int face) {
         const glm::vec2 uv = shape::faceUV(face, glm::vec3(px, py, pz));
-        return QuadCorner{ cx + (px - pz) * w * 0.5f, yTop + d * (px + pz) + edge * (1.0f - py), uv.x, uv.y };
+        const glm::vec3 r = modelitem::turned(glm::vec3(px - 0.5f, py, pz - 0.5f)) + glm::vec3(0.5f, 0.0f, 0.5f);
+        return QuadCorner{ cx + (r.x - r.z) * w * 0.5f, yTop + d * (r.x + r.z) + edge * (1.0f - r.y), uv.x, uv.y };
     };
 
     shape::Box boxes[shape::kMaxBoxes];
@@ -325,21 +327,35 @@ void drawCubeIcon(const BlockProperty& block, float x, float y, float s) {
     int n = 1;
     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     if (shape::isPartial(block)) n = shape::boxes(block, 0, none, boxes);
+    if (modelitem::g_drawingTurn != 0.0f)      // turned: draw from the bottom up and from the back to the front
+        std::stable_sort(boxes, boxes + n, [](const shape::Box& a, const shape::Box& b) {
+            if (a.mn.y != b.mn.y) return a.mn.y < b.mn.y;
+            const glm::vec3 ca = modelitem::turned((a.mn + a.mx) * 0.5f - 0.5f), cb = modelitem::turned((b.mn + b.mx) * 0.5f - 0.5f);
+            return ca.x + ca.z < cb.x + cb.z;
+        });
 
     for (int i = 0; i < n; ++i) {
         const glm::vec3 a = boxes[i].mn, b = boxes[i].mx;
         QuadCorner top[4] = {   // (+Y)
             corner(a.x, b.y, a.z, 2), corner(b.x, b.y, a.z, 2), corner(b.x, b.y, b.z, 2), corner(a.x, b.y, b.z, 2),
         };
-        QuadCorner left[4] = {  // (+Z)
-            corner(a.x, b.y, b.z, 4), corner(b.x, b.y, b.z, 4), corner(b.x, a.y, b.z, 4), corner(a.x, a.y, b.z, 4),
-        };
-        QuadCorner right[4] = { // (+X)
-            corner(b.x, b.y, b.z, 0), corner(b.x, b.y, a.z, 0), corner(b.x, a.y, a.z, 0), corner(b.x, a.y, b.z, 0),
-        };
         drawFace(pick(2), block.defaultTint, top,   1.0f);
-        drawFace(pick(4), block.defaultTint, left,  0.8f);
-        drawFace(pick(0), block.defaultTint, right, 0.6f);
+        // The sides turned towards the viewer: darker the further round to the right they face
+        const int sides[4] = { 4, 0, 5, 1 };
+        const glm::vec3 normals[4] = { {0, 0, 1}, {1, 0, 0}, {0, 0, -1}, {-1, 0, 0} };
+        for (int k = 0; k < 4; ++k) {
+            const glm::vec3 nr = modelitem::turned(normals[k]);
+            if (nr.x + nr.z <= 0.01f) continue;
+            const float left = std::max(nr.z, 0.0f), right = std::max(nr.x, 0.0f);
+            const float shade = (0.8f * left * left + 0.6f * right * right) / std::max(left * left + right * right, 0.001f);
+            const int f = sides[k];
+            QuadCorner q[4];
+            if (f == 4) { q[0] = corner(a.x, b.y, b.z, f); q[1] = corner(b.x, b.y, b.z, f); q[2] = corner(b.x, a.y, b.z, f); q[3] = corner(a.x, a.y, b.z, f); }
+            if (f == 0) { q[0] = corner(b.x, b.y, b.z, f); q[1] = corner(b.x, b.y, a.z, f); q[2] = corner(b.x, a.y, a.z, f); q[3] = corner(b.x, a.y, b.z, f); }
+            if (f == 5) { q[0] = corner(b.x, b.y, a.z, f); q[1] = corner(a.x, b.y, a.z, f); q[2] = corner(a.x, a.y, a.z, f); q[3] = corner(b.x, a.y, a.z, f); }
+            if (f == 1) { q[0] = corner(a.x, b.y, a.z, f); q[1] = corner(a.x, b.y, b.z, f); q[2] = corner(a.x, a.y, b.z, f); q[3] = corner(a.x, a.y, a.z, f); }
+            drawFace(pick(f), block.defaultTint, q, shade);
+        }
     }
 }
 
@@ -356,6 +372,7 @@ void drawItemIcon(BlockId id, float x, float y, float s) {
 
     if (id == 0) return;
     const auto& block = BlockRegistry::getInstance().getBlock(id);
+    modelitem::beginIcon(id);
 
     // a model block: its model, turned like the cubes (unless it has an inventory_image)
     if (!block.modelPath.empty() && block.inventoryLayer < 0) {

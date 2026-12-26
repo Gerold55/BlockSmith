@@ -1090,7 +1090,7 @@ local function pickups(dt)
     if #players == 0 then return end
     for _, b in ipairs(physics.body.list(function(x) return x.data and x.data.stuck end)) do
         local def = R.projectiles[b.type_name]
-        if def and def.pickup and clock - (b.data.stuck_at or 0) >= S.pickup_delay then
+        if def and def.pickup and not b.data.no_pickup and clock - (b.data.stuck_at or 0) >= S.pickup_delay then
             for _, p in ipairs(players) do
                 if (p.x - b.pos[1]) ^ 2 + (p.y + 0.9 - b.pos[2]) ^ 2 + (p.z - b.pos[3]) ^ 2 <= S.pickup_radius ^ 2 then
                     tell(p.name, "give " .. def.pickup .. " 1" .. ((b.data.pickup_meta and b.data.pickup_meta ~= "") and (" " .. b.data.pickup_meta) or ""))

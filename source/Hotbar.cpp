@@ -250,6 +250,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
 
     if (blockId == 0) return;
     const BlockProperty& prop = BlockRegistry::getInstance().getBlock(blockId);
+    modelitem::beginIcon(blockId);
     if (prop.name.empty() || prop.name == "air") return;
     if (!prop.modelPath.empty() && prop.inventoryImage.empty()) return;   // a model block: drawn from its model (render3DIcons)
 
@@ -311,7 +312,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
 
     // Rotate -45 degrees around Y (so +Z faces left, +X faces right), then tilt the top toward the viewer.
     glm::mat4 xf = glm::rotate(glm::mat4(1.0f), glm::radians(35.264f), glm::vec3(1, 0, 0));
-    xf = glm::rotate(xf, glm::radians(-45.0f), glm::vec3(0, 1, 0));
+    xf = glm::rotate(xf, glm::radians(-45.0f + modelitem::g_drawingTurn), glm::vec3(0, 1, 0));
     xf = glm::scale(xf, glm::vec3(scale));
 
     // Slabs and stairs: their boxes (BlockShape.h), the base first and the step after it, so
@@ -323,6 +324,12 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
     int boxCount = 1;
     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     if (shape::isPartial(prop)) boxCount = shape::boxes(prop, 0, none, boxes);
+    if (modelitem::g_drawingTurn != 0.0f)      // turned: draw from the bottom up and from the back to the front
+        std::stable_sort(boxes, boxes + boxCount, [](const shape::Box& a, const shape::Box& b) {
+            if (a.mn.y != b.mn.y) return a.mn.y < b.mn.y;
+            const glm::vec3 ca = modelitem::turned((a.mn + a.mx) * 0.5f - 0.5f), cb = modelitem::turned((b.mn + b.mx) * 0.5f - 0.5f);
+            return ca.x + ca.z < cb.x + cb.z;
+        });
 
     for (int bi = 0; bi < boxCount; ++bi)
     for (int face = 0; face < 6; ++face) {
@@ -339,6 +346,24 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
                                 kFaceVerts[face][v * 3 + 2]);
         }
         if ((xf * glm::vec4(centre / 6.0f, 1.0f)).z <= 0.0f) continue;
+
+        // Shaded by where the face ends up: the left side's shade, the right side's, or between them
+        float shade = kFaceShading[face];
+        if (modelitem::g_drawingTurn != 0.0f) {
+            const glm::vec3 n = glm::normalize(centre);
+            if (std::abs(n.y) < 0.5f) {
+                const glm::vec3 nr = modelitem::turned(n);
+                const float left = std::max(nr.z, 0.0f), right = std::max(nr.x, 0.0f);
+                float onLeft = shade, onRight = shade;
+                for (int other = 0; other < 6; ++other) {
+                    glm::vec3 c(0.0f);
+                    for (int v = 0; v < 6; ++v) c += glm::vec3(kFaceVerts[other][v * 3], kFaceVerts[other][v * 3 + 1], kFaceVerts[other][v * 3 + 2]);
+                    if (c.z > 1.0f) onLeft = kFaceShading[other];
+                    if (c.x > 1.0f) onRight = kFaceShading[other];
+                }
+                shade = (onLeft * left * left + onRight * right * right) / std::max(left * left + right * right, 0.001f);
+            }
+        }
 
         const float layer = static_cast<float>(fd.baseLayer);
         const float overlay = fd.overlayLayer >= 0 ? static_cast<float>(fd.overlayLayer) : -1.0f;
@@ -373,7 +398,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
             out.push_back(overlay);
             out.push_back(fd.tintBase ? 1.0f : 0.0f);
             out.push_back(fd.tintOverlay ? 1.0f : 0.0f);
-            out.push_back(kFaceShading[face]);
+            out.push_back(shade);
         }
     }
 }

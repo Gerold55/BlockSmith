@@ -140,6 +140,8 @@ function M:set_nametag(text) E._nametag(self.id, text or "") end
 -- Per-instance look: a size factor on the model (0.5 = a baby; the hitbox stays the type's), and a tilt in degrees
 -- set_scale(f, true) scales the hitbox too (a baby is smaller to hit and fits through gaps); set_scale(f) only the model
 function M:set_scale(f, hitbox) E._look(self.id, f or 1, nil, nil); if hitbox ~= nil then E._hit_scale(self.id, hitbox and (f or 1) or 1) end end
+-- Turns one bone of the model by this much (degrees), on top of whatever animation plays; 0, 0, 0 lets go
+function M:set_bone_rotation(bone, x, y, z) E._bone(self.id, bone, x or 0, y or 0, z or 0) end
 function M:set_hitbox_scale(f) E._hit_scale(self.id, f or 1) end
 function M:get_hitbox_scale() return E._get_hit_scale(self.id) end
 -- A model / texture just for this one (file names like the type's own; nil keeps what it has, "" goes back to the type's)
@@ -373,6 +375,20 @@ public:
             if (e->anim == name && e->animSpeed == speed && e->animLoop == loop) return;
             e->anim = name; e->animSpeed = std::isfinite(speed) ? speed : 1.0f; e->animLoop = loop;
             e->touch();
+        };
+        E["_bone"] = [mgr](uint32_t id, const std::string& bone, float x, float y, float z) {
+            Entity* e = mgr->get(id);
+            if (!e || bone.empty() || bone.size() > 48) return;
+            auto clean = [](float a) { return std::isfinite(a) ? std::fmod(a, 360.0f) : 0.0f; };
+            const glm::vec3 d(clean(x), clean(y), clean(z));
+            const bool none = glm::dot(d, d) < 0.01f;
+            for (auto it = e->bones.begin(); it != e->bones.end(); ++it) {
+                if (it->bone != bone) continue;
+                if (none) { e->bones.erase(it); e->touch(); }
+                else if (glm::distance(it->degrees, d) > 0.2f) { it->degrees = d; e->touch(); }
+                return;
+            }
+            if (!none && e->bones.size() < 64) { e->bones.push_back({ bone, d }); e->touch(); }
         };
         E["_get_anim"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->anim : std::string(); };
         E["_nametag"] = [mgr](uint32_t id, const std::string& text) {
@@ -690,6 +706,12 @@ public:
     void rightClick(uint32_t id, const std::string& player, const std::string& item) {
         if (!authority() || !m_host.manager->get(id)) return;
         callDef(id, "on_right_click", [](sol::protected_function_result&) {}, player, item);
+    }
+
+    // Pick block was used on it: on_entity_pick(self, player)
+    void pick(uint32_t id, const std::string& player) {
+        if (!authority() || !m_host.manager->get(id)) return;
+        callDef(id, "on_entity_pick", [](sol::protected_function_result&) {}, player);
     }
 
     // The event bus (lualib/events.lua) listens through plain global functions; call one if somebody defined it.

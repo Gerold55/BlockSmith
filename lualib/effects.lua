@@ -318,6 +318,76 @@ ev.on("player_leave", function(e)
     last_physics[e.player] = nil
 end)
 
+-- ---- icons on screen (opt-in) ------------------------------------------------------------------------------
+-- A game that wants pictures in place of the text list sets effects.show_hud = false, gives each effect an `icon`
+-- (effects.override("base:poison", { icon = "poison.png" })) and draws them itself:
+--   effects.look = { box = { image = "sheet.png", u = 0, v = 0, w = 24, h = 24, sheet = 256 },    -- behind an icon
+--                    row = { image = "sheet.png", u = 0, v = 32, w = 120, h = 32, sheet = 256 },   -- behind a list entry
+--                    icon = 18 }                                                                   -- icon size, in the same units
+--   effects.draw_icons(W, H, k)          in render_hud: top right, helpful ones above, harmful ones below (k = size of a unit)
+--   effects.draw_list(right, y, k)       beside a screen: one row each with name and time, ending at x = right
+-- Without `look` (or an icon) plain coloured boxes are drawn. An effect about to run out blinks.
+effects.look = {}
+
+local function picture(def, x, y, size, alpha)
+    if def.icon then ui.draw_image(def.icon, x, y, size, size, { alpha = alpha })
+    else
+        local c = def.color or { 0.7, 0.7, 0.7 }
+        ui.draw_rect(x, y, size, size, c[1], c[2], c[3], alpha)
+    end
+end
+
+local function backing(part, x, y, w, h)
+    if part then
+        local sheet = part.sheet or 256
+        ui.draw_image(part.image, x, y, w, h, part.u / sheet, part.v / sheet, (part.u + part.w) / sheet, (part.v + part.h) / sheet)
+    else ui.draw_rect(x, y, w, h, 0.08, 0.08, 0.08, 0.75) end
+end
+
+local function blink(remaining)
+    if remaining > 10 then return 1 end
+    local speed = 3 + (10 - remaining) * 0.5              -- faster as it runs out
+    return 0.35 + 0.65 * math.abs(math.sin((ui.get_time and ui.get_time() or 0) * speed))
+end
+
+function effects.draw_icons(W, H, k, player)
+    if not ui then return end
+    local box, size = 24 * k, (effects.look.icon or 18) * k
+    local good, bad = 0, 0
+    for _, e in ipairs(effects.list(player)) do
+        local def = Kind.get(e.id) or {}
+        local n, y
+        if def.harmful then bad = bad + 1; n, y = bad, box + 3 * k else good = good + 1; n, y = good, k end
+        local x = math.floor(W - n * (box + k))
+        backing(effects.look.box, x, y, box, box)
+        picture(def, x + (box - size) / 2, y + (box - size) / 2, size, blink(e.remaining))
+    end
+end
+
+function effects.draw_list(right, y, k, player)
+    if not (ui and ui.draw_text) then return end
+    local list = effects.list(player)
+    if #list == 0 then return end
+    local w, h, size = 120 * k, 32 * k, (effects.look.icon or 18) * k
+    local x = math.floor(right - w)
+    local scale = 7 * k / math.max(0.01, ui.text_height(1))
+    local function words(text, tx, ty, v)
+        local o = math.max(1, math.floor(k))
+        ui.draw_text(text, tx + o, ty + o, scale, 0.1, 0.07, 0.05, 1)
+        ui.draw_text(text, tx, ty, scale, v, v, v, 1)
+    end
+    local step = math.min(h + k, #list > 1 and 134 * k / (#list - 1) or h + k)   -- (many of them overlap, to fit)
+    for i, e in ipairs(list) do
+        local def = Kind.get(e.id) or {}
+        local ry = math.floor(y + (i - 1) * step)
+        backing(effects.look.row, x, ry, w, h)
+        picture(def, x + 7 * k, ry + (h - size) / 2, size, 1)
+        local name = (def.title or e.id) .. (e.level > 1 and (" " .. effects.level_text(e.level)) or "")
+        words(name, x + 30 * k, ry + 13 * k, 1)
+        words(effects.time_text(e.remaining), x + 30 * k, ry + 24 * k, 0.8)
+    end
+end
+
 -- ---- potions: bottles that carry an effect ----------------------------------------------------------------------
 --   effects.potion_meta("base:speed", { level = 2, duration = 90 }) -> the item data text of such a bottle
 --   effects.drink(player, meta) -> true: apply the effect written in that data text

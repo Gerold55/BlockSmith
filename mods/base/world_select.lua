@@ -258,7 +258,8 @@ local function block_exists(name)
     -- The game's blocks are only known once its Lua has loaded. A game that declares `superflat = true` in game.conf
     -- is trusted before that: the flat world is built after the game loads, and a missing block falls back then.
     local g = state and state.game
-    if g and g.superflat and not g.can_play then return true end
+    -- (its blocks may not be registered yet even when it can be played: then not even "stone" is known)
+    if g and g.superflat and (not g.can_play or not engine.get_block_id or (engine.get_block_id("stone") or 0) == 0) then return true end
     if not engine.get_block_id then return false end
     local id = engine.get_block_id(name)
     return type(id) == "number" and id > 0
@@ -478,10 +479,36 @@ local function open_create()
     state.message = nil
     state.game_mode = (has_game_modes() and ((survival and survival.settings and survival.settings.default_mode) or (state.game and state.game.default_mode ~= "" and state.game.default_mode))) or "survival"
     state.world_type = "default"
+    state.world_opts = {}
+    state.world_picks = {}
     state.flat_layers, state.flat_biome = flat_default()
 end
 
 local drop_pending   -- (defined below, with the Mods helpers)
+
+-- on/off switches the game declares (game.conf: world_options = id:Label, ...); a switched-on one is saved with the
+-- new world as engine.get_storage("world:<id>") == "true"
+local function game_world_options()
+    local o = state.game and state.game.world_options
+    return type(o) == "table" and o or {}
+end
+
+-- Choices with more than two settings, added by a game's menu file (or any mod's):
+--   world_select.choices = { { id = "difficulty", label = "Difficulty", default = "normal",
+--                              choices = { { id = "easy", label = "Easy", text = "..." }, ... } } }
+-- The one picked is saved with the new world as engine.get_storage("world:<id>").
+local function tr(s) if type(s) == "string" and lang and lang.gettext then return lang.gettext(s) end return s end
+local function world_choices() return (world_select and world_select.choices) or {} end
+local function choice_at(c)
+    local id = state.world_picks and state.world_picks[c.id] or c.default
+    for i, o in ipairs(c.choices) do if o.id == id then return i, o end end
+    return 1, c.choices[1]
+end
+local function next_choice(c)
+    local i = choice_at(c)
+    state.world_picks = state.world_picks or {}
+    state.world_picks[c.id] = c.choices[i % #c.choices + 1].id
+end
 
 local function create_and_play()
     local options = has_game_modes() and { game_mode = state.game_mode } or nil
@@ -496,6 +523,17 @@ local function create_and_play()
         options.mapgen_style = "superflat"
         options.mapgen_layers = flat_text(layers)
         options.mapgen_flat_biome = state.flat_biome or "plains"
+    end
+    for _, o in ipairs(game_world_options()) do
+        if state.world_opts and state.world_opts[o.id] then
+            options = options or {}
+            options[o.id] = "true"
+        end
+    end
+    for _, c in ipairs(world_choices()) do
+        local _, o = choice_at(c)
+        options = options or {}
+        options[c.id] = o.id
     end
     -- mods chosen in the dialog: carried over to the real world (the one made for choosing is deleted first, so its name is free)
     local choices = {}
@@ -795,7 +833,7 @@ end
 
 local function create_layout(L, W, H)
     local S = L.S
-    local D = dialog_layout(L, W, H, 280, (has_game_modes() and 214 or 168) + 52 + 26)
+    local D = dialog_layout(L, W, H, 280, (has_game_modes() and 214 or 168) + 52 + 26 + (#game_world_options() > 0 and 24 or 0) + #world_choices() * 24)
     local x, w = D.x + 16 * S, D.w - 32 * S
     D.nameLabelY = D.y + 40 * S
     D.nameF = { x = x, y = D.nameLabelY + 12 * S, w = w, h = 18 * S }
@@ -816,6 +854,27 @@ local function create_layout(L, W, H)
         D.custom = { x = x, y = D.typeTextY, w = w, h = 18 * S,
                      label = T2("flatc.customize", "Customize") .. "  (" .. T2("flatc.count", "%s layers", n) .. ", " .. biome_label(state.flat_biome or "plains") .. ")",
                      action = open_flatc }
+    end
+    D.options = {}
+    local list = game_world_options()
+    if #list > 0 then
+        local ow = math.floor((w - 8 * S * (#list - 1)) / #list)
+        for i, o in ipairs(list) do
+            local on = state.world_opts and state.world_opts[o.id]
+            D.options[i] = { x = x + (i - 1) * (ow + 8 * S), y = D.typeTextY + 22 * S, w = ow, h = 18 * S,
+                label = T2("create.opt_" .. o.id, o.label) .. ": " .. (on and T2("create.on", "ON") or T2("create.off", "OFF")),
+                action = function()
+                    state.world_opts = state.world_opts or {}
+                    state.world_opts[o.id] = not state.world_opts[o.id] or nil
+                end }
+        end
+    end
+    local row = D.typeTextY + 22 * S + (#list > 0 and 24 * S or 0)
+    for _, c in ipairs(world_choices()) do
+        local _, o = choice_at(c)
+        D.options[#D.options + 1] = { x = x, y = row, w = w, h = 18 * S, label = T2("create.opt_" .. c.id, c.label) .. ": " .. tr(o.label),
+                                      action = function() next_choice(c) end }
+        row = row + 24 * S
     end
     local bw = math.floor((w - 8 * S) / 2)
     D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = T("gui.cancel"),
@@ -1043,6 +1102,7 @@ local function draw_create(L, W, H, mx, my)
     if state.message then
         text(fit(state.message, D.w - 32 * S, fs * 0.66), D.x + 16 * S, D.cancel.y - 14 * S, fs * 0.66, C.error, false, S)
     end
+    for _, b in ipairs(D.options or {}) do button(b, mx, my, S, fs * 0.85) end
     if D.modsBtn then button(D.modsBtn, mx, my, S, fs * 0.85) end
     button(D.cancel, mx, my, S, fs)
     button(D.ok, mx, my, S, fs)
@@ -1342,17 +1402,117 @@ function on_world_select_opened()
     refresh_worlds()
 end
 
+-- ===========================================================================
+-- A GAME'S OWN CREATE WORLD SCREEN
+-- ===========================================================================
+-- A game may replace how this dialog looks, keeping everything it does, from games/<game>/menu/world_select.lua:
+--   world_select.create = {
+--       draw  = function(api, W, H, mx, my) end,           -- draw the whole screen
+--       click = function(api, mx, my, W, H) end,           -- a left click
+--       key   = function(api, key) return handled end,     -- optional, before the built-in Esc / Enter / typing
+--   }
+-- `api` is below. Text boxes, the Mods list, the flat world Customize screen and creating the world stay the engine's.
+world_select = world_select or {}
+
+local api = { state = state }
+function api.modes()                    -- { { id, label, text }, ... }; empty when the game has no modes
+    local out = {}
+    if has_game_modes() then
+        for _, id in ipairs(create_modes()) do out[#out + 1] = { id = id, label = mode_label(id), text = mode_text(id) } end
+    end
+    return out
+end
+function api.world_options()            -- { { id, label, on }, ... } from game.conf world_options
+    local out = {}
+    for _, o in ipairs(game_world_options()) do
+        out[#out + 1] = { id = o.id, label = T2("create.opt_" .. o.id, o.label), on = state.world_opts and state.world_opts[o.id] or false }
+    end
+    return out
+end
+function api.toggle_option(id)
+    state.world_opts = state.world_opts or {}
+    state.world_opts[id] = not state.world_opts[id] or nil
+end
+function api.world_choices()            -- { { id, label, value, value_label, text }, ... } from world_select.choices
+    local out = {}
+    for _, c in ipairs(world_choices()) do
+        local _, o = choice_at(c)
+        out[#out + 1] = { id = c.id, label = T2("create.opt_" .. c.id, c.label), value = o.id, value_label = tr(o.label), text = o.text and tr(o.text) }
+    end
+    return out
+end
+function api.cycle_choice(id)
+    for _, c in ipairs(world_choices()) do if c.id == id then next_choice(c) end end
+end
+function api.can_flat() return preset_layers(FLAT_PRESETS2[1]) ~= nil end
+function api.flat_summary() return #(state.flat_layers or {}), biome_label(state.flat_biome or "plains") end
+function api.customize_flat() open_flatc() end
+api.has_mods = engine.get_world_mods ~= nil
+function api.mod_changes() return pending_changes() end
+function api.open_mods() open_create_mods() end
+function api.create() create_and_play() end
+function api.cancel() drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil end
+-- a text box: which = "name" or "seed", f = { x, y, w, h }; S = pixels per unit, fs = text scale
+function api.field(f, which, placeholder, S, fs)
+    field(f, state[which], state.focus == which, placeholder, "world:" .. which, S, fs)
+end
+function api.focus(which, mx, f, S, fs)     -- a click in that box
+    state.focus = which
+    te.focus("world:" .. which, state[which], mx - (f.x + 5 * S), fs)
+end
+
+-- A GAME'S OWN WORLD LIST, the same way:
+--   world_select.list = {
+--       draw   = function(api, W, H, mx, my) end,   -- draw the whole page (mx, my are -1 under a dialog)
+--       click  = function(api, mx, my, W, H) end,   -- a left click
+--   }
+-- Set api.state.visible to the number of rows shown (the arrow keys keep the selection in view) and scroll with
+-- api.state.scroll. The delete question, the Mods list, Enter / Delete / the arrows and typing stay the engine's.
+function api.worlds() return shown_worlds() end          -- after the search: { { name, game_mode, played, seed }, ... }
+function api.world_count() return #state.worlds end
+function api.selected() return selected_world() end
+function api.select(name) state.selected = name end
+function api.play() play_selected() end
+function api.new_world() open_create() end
+function api.recreate()                                   -- Create World, filled in with the selected world's seed and mode
+    local w = selected_world()
+    if not w then return end
+    open_create()
+    state.name, state.seed = w.name, tostring(w.seed or "")
+    if w.game_mode and MODE_INFO[w.game_mode] then state.game_mode = w.game_mode end
+end
+function api.delete() if selected_world() then state.dialog = "delete"; state.message = nil end end
+function api.world_mods() if selected_world() then open_mods() end end
+function api.back() engine.back_to_title() end
+function api.thumbnail(world, x, y, w, h) thumbnail(world, x, y, w, h, 1) end
+function api.mode_name(id) return MODE_INFO[id] and mode_label(id) or nil end
+
+local function own_create(part) return type(world_select.create) == "table" and world_select.create[part] end
+local function own_list(part) return type(world_select.list) == "table" and world_select.list[part] end
+
 function render_world_select(W, H)
     if not ui or not ui.draw_rect then return end
     if not state.game then refresh_worlds() end
     local L = layout(W, H)
     local mx, my = ui.get_mouse()
-    rect(0, 0, W, H, C.backdrop)
-    draw_main(L, W, H, mx, my, state.dialog == nil)
+    local listed = false
+    if own_list("draw") then
+        local idle = state.dialog == nil
+        local ok, why = pcall(world_select.list.draw, api, W, H, idle and mx or -1, idle and my or -1)
+        if ok then listed = true else print("[Menu] world list: " .. tostring(why)); world_select.list = nil end
+    end
+    if not listed then
+        rect(0, 0, W, H, C.backdrop)
+        draw_main(L, W, H, mx, my, state.dialog == nil)
+    end
     if state.dialog then
         rect(0, 0, W, H, C.dim)
         if state.dialog == "create" then
-            draw_create(L, W, H, mx, my)
+            local own = own_create("draw")
+            if own then
+                local ok, why = pcall(own, api, W, H, mx, my)
+                if not ok then print("[Menu] create screen: " .. tostring(why)); world_select.create = nil end
+            else draw_create(L, W, H, mx, my) end
             if fc then rect(0, 0, W, H, { 0.02, 0.03, 0.05, 0.93 }); draw_flatc(L, W, H, mx, my) end
         elseif state.dialog == "delete" then draw_delete(L, W, H, mx, my)
         elseif state.dialog == "mods" then draw_mods(L, W, H, mx, my) end
@@ -1368,6 +1528,10 @@ function handle_world_select_click(mx, my, W, H)
     local L = layout(W, H)
     local S = L.S
     if fc then click_flatc(L, W, H, mx, my); return true end
+    if state.dialog == "create" and own_create("click") then
+        world_select.create.click(api, mx, my, W, H)
+        return true
+    end
     if state.dialog == "create" then
         local D = create_layout(L, W, H)
         if click_button(D.cancel, mx, my) or click_button(D.ok, mx, my) then return true end
@@ -1383,6 +1547,7 @@ function handle_world_select_click(mx, my, W, H)
             state.game_mode = ids[math.min(#ids, math.floor((mx - D.modes.x) / (D.modes.w / #ids)) + 1)]
         end
         if D.custom and click_button(D.custom, mx, my) then return true end
+        for _, b in ipairs(D.options or {}) do if click_button(b, mx, my) then return true end end
         if preset_layers(FLAT_PRESETS2[1]) and inside(mx, my, D.types.x, D.types.y, D.types.w, D.types.h) then
             state.world_type = (mx < D.types.x + D.types.w / 2) and "default" or "superflat"
         end
@@ -1403,6 +1568,10 @@ function handle_world_select_click(mx, my, W, H)
 
     -- The page
     state.message = nil
+    if own_list("click") then
+        world_select.list.click(api, mx, my, W, H)
+        return true
+    end
     if inside(mx, my, L.searchF.x, L.searchF.y, L.searchF.w, L.searchF.h) then
         state.focus = "search"
         te.focus("world:search", state.search, mx - (L.searchF.x + 5 * S), L.fs * 0.85)
@@ -1451,7 +1620,8 @@ local function move_selection(d)
     state.selected = list[i].name
     -- keep it in view (the list shows a few at a time)
     if i <= state.scroll then state.scroll = i - 1 end
-    if i > state.scroll + 4 then state.scroll = i - 4 end
+    local rows = own_list("draw") and state.visible or 4
+    if i > state.scroll + rows then state.scroll = i - rows end
 end
 
 function handle_world_select_key(key, action, mods)
@@ -1468,6 +1638,7 @@ function handle_world_select_key(key, action, mods)
     end
     if state.dialog == "create" then
         if not press then return true end
+        if own_create("key") and world_select.create.key(api, key) then return true end
         if key == ui.keys.ESCAPE then
             drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil
         elseif key == KEY_TAB then

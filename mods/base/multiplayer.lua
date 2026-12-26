@@ -453,8 +453,8 @@ local function joinable(e)
         end
         if st.same_game == false then
             local title = st.game_title or st.game or "another game"
-            if st.game_installed then return false, tr("It plays ") .. title .. ": select that game on the title screen to join." end
-            return false, tr("It plays ") .. title .. ", which you don't have installed."
+            -- Installed here: it is switched to when you join (join() below). Not installed: the game takes the server's own game
+            -- along with its mods (the server sends its game files; ModSync.h), so any game's player can join any server.
         end
     end
     return true
@@ -464,9 +464,21 @@ end
 -- ACTIONS
 -- ===========================================================================
 
+-- A server that plays another (installed) game: select that game first, so joining loads it (engine.join_server loads the
+-- selected game's mods, then connects). Nobody has to go back to the title screen to pick it.
+local function select_server_game(address)
+    local st = status_of(address)
+    if not (st and st.state == "online" and st.same_game == false and st.game_installed and st.game and st.game ~= "") then return end
+    if not (menu and menu.get_menu_games and menu.select_game) then return end
+    for i, g in ipairs(menu.get_menu_games()) do
+        if g.folder == st.game then menu.select_game(i); return end
+    end
+end
+
 local function join(address)
     if not address or address == "" then return end
     state.trust_error = nil
+    select_server_game(address)
     local ok, err = engine.join_server(address)
     if ok == false then state.message = err; return end
     state.message = nil
@@ -787,6 +799,8 @@ local function draw_row(e, rx, ry, rw, rh, hmx, hmy, L, selected)
         text(fit((st.error and st.error ~= "") and st.error or "Can't reach this server", dw, small), tx, y2, small, C.offline, false, S)
     elseif st and st.state == "online" and not ok then
         text(fit(why or "", dw, small), tx, y2, small, C.error, false, S)
+    elseif st and st.state == "online" and st.same_game == false then
+        text(fit(tr("Plays ") .. (st.game_title or st.game or "another game") .. (st.game_installed and tr(": joining switches to it") or tr(": joining downloads it from the server")), dw, small), tx, y2, small, C.faint, false, S)
     elseif st and st.state == "pinging" and not e.motd then
         text("Checking...", tx, y2, small, C.faint, false, S)
     else

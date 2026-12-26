@@ -479,6 +479,10 @@ public:
             if (!findPlayer(name, p) || p.mode.empty()) return sol::make_object(lv, sol::lua_nil);
             return sol::make_object(lv, p.mode);
         };
+        // engine.set_player_operator(name, true|false) - let a joined player use operator commands, until they leave
+        engine["set_player_operator"] = [this](const std::string& name, bool op) {
+            return server && server->running() && server->setPlayerOperator(name, op);
+        };
         engine["is_player_operator"] = [this](const std::string& name) {
             PlayerInfo p;
             return findPlayer(name, p) ? p.op : (isOperator && isOperator(name));
@@ -549,7 +553,7 @@ private:
                 p.dimension = place.dimension;
                 p.mode = server->playerMode(name);
                 if (p.mode.empty()) p.mode = server->defaultMode();
-                p.op = isOperator && isOperator(name);
+                p.op = place.op || (isOperator && isOperator(name));
                 out.push_back(p);
             }
         }

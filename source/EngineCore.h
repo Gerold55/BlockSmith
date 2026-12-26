@@ -304,6 +304,14 @@ struct DigState {
     float cooldown = 0.0f;   // short pause after each block, like Minecraft
     float particleTimer = 0.0f;
 }; inline DigState g_Dig;
+// The pause after a dug block (engine.set_dig_delay): after an ordinary one, and after one that breaks at once
+inline float g_DigDelay = 0.25f, g_DigDelayInstant = 0.25f;
+// How fast this player digs, as a multiple of normal (engine.set_dig_speed): a haste or a tiredness
+inline float g_DigSpeed = 1.0f;
+// Cracks a game shows on blocks the player isn't digging (engine.set_block_crack): another player's work, a door
+// being broken down. Keyed by the caller's name for it; each fades on its own unless it is set again.
+struct BlockCrack { glm::ivec3 pos{0}; float progress = 0.0f; double until = 0.0; };
+inline std::unordered_map<std::string, BlockCrack> g_BlockCracks;
 // Crack picture for survival digging (engine.set_dig_crack_texture): a vertical strip of
 // `stages` square pictures, first stage at the top. 0 = no picture: a darkening box instead.
 inline GLuint g_CrackTexture = 0;
@@ -511,6 +519,8 @@ struct EntityLook {                              // per entity, this game only: 
     bool item = false;
     std::string anim;
     double animStart = 0.0;
+    double animSeen = 0.0;    // when animTime was last moved on
+    double animTime = 0.0;    // how far into the animation (so a change of speed does not make it jump)
     bool seen = false;
 };
 inline std::unordered_map<uint32_t, EntityLook> g_EntityLooks;
@@ -679,6 +689,7 @@ struct GameInfo {
     std::string modes;                 // modes = survival, creative   (the buttons on the New World screen)
     std::string defaultMode;           // default_mode = survival
     bool superflat = false;            // superflat = true             (the game has blocks for a flat world)
+    std::string worldOptions;          // world_options = id:Label, id:Label   (on/off switches on the New World screen)
     std::string font;                  // font = fonts/MyFont.ttf      (a TrueType file in the game's folder: the game's own text font)
 };
 
@@ -719,6 +730,7 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
             else if (key == "modes") info.modes = val;
             else if (key == "default_mode") info.defaultMode = val;
             else if (key == "superflat") info.superflat = (val == "true" || val == "1" || val == "yes");
+            else if (key == "world_options") info.worldOptions = val;
             else if (key == "font") info.font = val;
         }
     }
@@ -3538,6 +3550,7 @@ local hooks = {
     { "on_shared_changed",        "(key, value)  a shared value changed (engine.set_shared; e.g. the weather)" },
     { "render_hud",               "(W, H)  draw HUD pieces every frame in game (hearts, hunger...)" },
     { "on_player_click",          "(\"left\"|\"right\") -> true if used  before digging/placing (death screen...)" },
+    { "on_entity_pick",           "(self, player) entity definition callback: pick block (middle mouse) was used on it" },
     { "on_pick_block",            "(x, y, z, item, meta, block) -> true if handled  pick block (middle mouse); else creative picks it" },
     { "handle_settings_mouse",    "(code) -> true if used  a mouse button while Settings is open (1000 + button, for keybinds)" },
     { "on_dig_block",             "(x, y, z, block, item) -> true if you handled the drops  (survival digging)" },
@@ -4634,7 +4647,16 @@ inline void registerBlockFromLua(const std::string& name, float r, float g, floa
 
 // Your skin as PNG bytes: skins/<name>.png if settings.txt has ui_skin = <name>, else the picture the player mod publishes
 // (g_PlayerSkinPath). Only files inside the game folder, only a valid small PNG ("" = the game's own skin).
+namespace skins {          // (the rest is in Skins.h)
+// engine.set_player_hidden: this player's body is shown to nobody (never saved; off again on leaving the world)
+inline bool& hidden() { static bool h = false; return h; }
+inline std::string clearSkin() {          // a 64x64 picture with nothing on it
+    static const unsigned char png[] = { 137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,64,0,0,0,64,8,6,0,0,0,170,105,113,222,0,0,0,39,73,68,65,84,120,218,237,193,1,13,0,0,0,194,160,247,79,109,14,55,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,119,3,64,64,0,1,175,122,14,232,0,0,0,0,73,69,78,68,174,66,96,130 };
+    return std::string(reinterpret_cast<const char*>(png), sizeof(png));
+}
+}
 inline std::string localSkinPng(sol::state& lua) {
+    if (skins::hidden()) return skins::clearSkin();
     std::vector<std::string> candidates;
     const auto it = g_Settings.find("ui_skin");
     if (it != g_Settings.end() && !it->second.empty() && it->second.size() <= 40) {

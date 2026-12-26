@@ -378,7 +378,7 @@ public:
     bool setPlayerDimension(const std::string& name, const std::string& dimension, const glm::vec3& pos);
     // The host's own player (hosting from the game) is in this dimension
     void setHostDimension(const std::string& dimension);
-    struct Place { std::string name, dimension; glm::vec3 pos; float yaw = 0.0f, pitch = 0.0f; };   // yaw / pitch: where they look (degrees)
+    struct Place { std::string name, dimension; glm::vec3 pos; float yaw = 0.0f, pitch = 0.0f; bool op = false; };   // yaw / pitch: where they look (degrees)
     std::vector<Place> playerPlaces() const;
     // Changes a block for a joined player with the same checks as their own edits: loaded,
     // within reach (+ slack, at most 4), undiggable blocks only in creative, then canEdit (spawn

@@ -678,6 +678,15 @@ exists only when the buckets mod has loaded. Check the table before calling it, 
 dependency in `mod.conf` when your mod requires it. The generated API reference lists the
 tables that actually loaded in that game.
 
+### Player presentation
+
+| Call | What it does |
+|---|---|
+| `engine.set_dig_speed(factor)` | How fast this player digs: 1 is normal, 1.2 is a fifth faster. Reset on leaving the world. |
+| `engine.set_player_hidden(on)` | Hides this player's body from everyone (the name tag stays). Reset on leaving the world. |
+
+`riding.apply` takes `control = function(self, rider, input, dt) return input end`, so a mod can decide what steers a mount.
+
 ### One API, different execution contexts
 
 The same mod may be loaded in the player's game, on the authority (singleplayer, LAN host or
@@ -1297,6 +1306,23 @@ entities.register_spawn({ name = "mymod:cow", on = { "grass" }, min_light = 9, s
 - **Each cow animates on its own.** Animations play from when you set them, so cows walk out of step.
 - **Spawn one yourself:** `entities.spawn("mymod:cow", x, y, z)`.
 - The example `mobs` mod in the `mods/` folder has a full cow and a zombie (one that chases you and burns in the sun) to copy from. Everything is in [Reference §13a](#13a-mobs-and-other-entities).
+
+### Turning bones from Lua, and tails that follow
+
+| Call | What it does |
+|---|---|
+| `self:set_bone_rotation(bone, x, y, z)` | Turns one bone of this mob's model by so many degrees, on top of its animation; every player sees it. `0, 0, 0` lets go. |
+| `mob_trail.record(self, dt)` | Call once a step: remembers which way the mob faced and how high it was. |
+| `mob_trail.chain(self, { "tail0", "tail1" }, options)` | Bends a chain of bones after the mob's turns and climbs (options are listed at the top of `lualib/mob_trail.lua`). |
+
+```lua
+on_step = function(self, dt)
+    mob_trail.record(self, dt)
+    mob_trail.chain(self, { "tail0", "tail1", "tail2" }, { delay = 0.05, spacing = 0.05 })
+end,
+```
+
+An animation's speed can be changed while it plays (`self:set_animation("fly", 1.5)`): it carries on from where it was.
 
 ## C15. Your own terrain
 
@@ -3287,7 +3313,7 @@ aurora.on_change(function(active) end)
 
   In chat: `/time` (what time and day it is), `/time set day|noon|night|midnight|sunrise|sunset|<hh:mm>`, `/time add <hours>`, `/time speed <x>`. On a dedicated server these go to the server (operators only); its console has the same `time` command.
 - <a id="fn-sky-get_moon_phase"></a><a id="fn-sky-set_moon_phase"></a><a id="fn-sky-set_moon_textures"></a>`sky.set_moon_phase(n)` / `get_moon_phase()`, `sky.set_moon_textures({ ... })`, `sky.set_moon_size(scale)` / `get_moon_size()` (the moon's size on screen: 1 = usual, 0.2 to 8)
-- <a id="fn-sky-set_stars"></a><a id="fn-sky-get_stars"></a>`sky.set_stars(density [, brightness])` / `get_stars()`: how starry the night is. `density` 0–1 (default 0.06), `brightness` 0 = no stars (default 0.9). Stars are fixed, steady dots that fade in at dusk.
+- <a id="fn-sky-set_stars"></a><a id="fn-sky-get_stars"></a>`sky.set_stars(density [, brightness [, size]])` / `get_stars()`: how starry the night is. `density` 0–1 (default 0.06), `brightness` 0 = no stars (default 0.9), `size` 0.3–2 (1 = normal). Stars are fixed, steady dots that fade in at dusk.
 - <a id="fn-sky-set_aurora"></a><a id="fn-sky-get_aurora"></a>**Aurora.** `sky.set_aurora(def)` puts an aurora in this game's sky, drawn the way the real thing looks: thin, see-through sheets of light hanging high over the land like curtains - a ring of them all round the sky, folding in and out, and a ribbon curling overhead. A sheet seen face on is a faint veil; where it folds and is seen edge on it glows bright, and where sheets overlap they add up. Fine streaks run up through them, shimmering slowly, and their lower edge wanders up and down. Each glows in the low colour at its bright lower edge and fades up into the high colour (teal below, violet above, by default). Like the real thing it gives off light: a soft haze glows in the sky round the curtains, and the land below, wherever it's open to the sky (snow most of all), is faintly lit in its colour, with every Lighting setting. Caves and roofed rooms stay dark. `style = "pixel"` draws it on square sky pixels in a few flat steps of colour instead, for a pixel-art sky. Like the rest of `sky.*` it's what each player's own game shows, so mods decide when and where (the [aurora mod](#aurora) is one way). Every field is optional; one left out keeps what's set:
 
   ```lua
@@ -3629,6 +3655,20 @@ engine.override_block("grass", { drops = "dirt" })           -- dug grass gives 
 <a id="fn-survival-inventory-add"></a>The survival mod has a complete one, drawn on the game's inventory picture (`survival_inventory.png`, or `inventory.png` to use your own). It has 8 equipment slots, a 2×2 crafting grid with its output, a bin, 27 storage slots and the hotbar, with click, right-click and shift-click. Other mods can use `survival.inventory.add(item, count)` (returns how many didn't fit), <a id="fn-survival-inventory-get"></a><a id="fn-survival-inventory-set"></a><a id="fn-survival-inventory-clear"></a><a id="fn-survival-inventory-size"></a><a id="fn-survival-inventory-is_open"></a>`get(i)`, `set(i, item, count)`, `clear()`, `size()` and `is_open()`. <a id="fn-survival-inventory-pick"></a>`survival.inventory.pick(item)` puts an item from the inventory in the player's hand, by the pick block rules below (returns false if they don't have it).
 
 <a id="fn-engine-set_dig_crack_texture"></a>**The crack picture:** `engine.set_dig_crack_texture(file [, stages])` takes a vertical strip of squares. Leave out `stages` to count them from the picture. A game's `crack_anylength.png`, Luanti's name for it, is used automatically.
+
+**Operators:** `engine.set_player_operator(name, true|false)` lets a joined player use operator commands until they leave (server side).
+
+**Star size:** `sky.set_stars(density, brightness, size)`: `size` 0.3..2, 1 is normal; `sky.get_stars()` returns all three.
+
+**Which way block icons face:** `engine.set_icon_turn("left"|"right"|degrees)` turns the block icons in the hotbar, inventory and every screen (`"left"`, the default: the block's +Z face on the left). `engine.set_icon_turn(degrees, block)` turns one block further: 180 shows the front of a `rotation = "facing"` block, which is on its -Z side. `engine.get_icon_turn()` gives the degrees. It goes back to `"left"` on leaving a world, so set it when yours loads; to make it a player's choice, keep it with `engine.set_ui_setting`.
+
+**The pause between blocks:** `engine.set_dig_delay(seconds [, instant_seconds])` sets the wait after an ordinary block and after one that breaks at once (both 0.25).
+
+**Cracks elsewhere:** `engine.set_block_crack(key, x, y, z, progress [, seconds])` shows the digging cracks on any block for this player (another player's work, a door being broken down); `progress <= 0` removes it.
+
+**Pick block on an entity:** an entity definition with `on_entity_pick = function(self, player)` is told when pick block is used on it (server side).
+
+**Death screen:** `local screen = require("death_screen")`, then `screen.open{ title, lines, buttons = { { label, action } }, on_close, delay, tint }` draws a full-screen tint, title, lines and buttons for any game.
 
 **Pictures are found by file name, Luanti style.** At startup the engine indexes every `.png` in the game's folder and the mods folders, so `"heart_bg.png"` works wherever that file is: any mod, any subfolder, any capitalisation. A mod's own folder is checked first, so if two mods have a file with the same name, give yours a name only your mod uses (the survival mod's defaults are `survival_*.png`).
 
@@ -9794,6 +9834,7 @@ Source: `lualib/events.lua`.
   furnaces.register_recipe({ input = "iron_ore", output = "iron_ingot", time = 10 })      -- seconds to cook one
   furnaces.register_recipe({ input = "sand", output = "glass", count = 1, time = 8 })
   furnaces.register_fuel("coal", 80)                                                      -- seconds one item burns
+  furnaces.register_fuel("lava_bucket", 1000, "bucket")                                   -- (leaves the bucket)
   furnaces.register("furnace", {                                                          -- a furnace block (and "furnace_lit")
       description = "Furnace", texture = { top = "furnace_top.png", sides = "furnace_side.png" },
       lit_texture = { top = "furnace_top.png", sides = "furnace_side_on.png" },
@@ -10981,3 +11022,81 @@ criticals.enable{ multiplier = 1.5, particle = "mymod:crit" }  -- hits while fal
 `add`, `set` and `drop` work where the world runs (singleplayer, the host, a server); `get` and `draw_bar` work in every
 player's game. The full list is at the top of `lualib/experience.lua` and `lualib/criticals.lua`.
 
+## Adding to a superflat world
+
+A superflat world is laid by the engine from the layers chosen on Create World. A game that wants more in it (villages, ruins)
+defines `decorate_flat_chunk(chunk, chunk_x, chunk_z)`, which is called after the layers are placed.
+
+## Builds as files
+
+`schematics.decode` reads three formats: its own (`blocksmith:schematic`, what WorldEdit `//save` exports), `blocksmith-region`,
+and `blocksmith:layers`, written by hand (a `palette` of one character per block and `layers` of rows, bottom first).
+`engine.write_schematic_file(name, text)` writes `schematics/<game>/<name>.json`.
+
+## A game's own Create World screen
+
+`games/<game>/menu/world_select.lua` may set `world_select.create = { draw, click, key }`. The `api` passed in is listed in
+`mods/base/world_select.lua`. A game adds on/off switches with `world_options = id:Label, ...` in `game.conf`; a switched-on one is
+`engine.get_storage("world:<id>") == "true"` in the new world.
+
+## A game's own world list
+
+The same file may set `world_select.list = { draw, click }` to draw the Singleplayer world list itself. The `api` has
+`worlds()`, `world_count()`, `selected()`, `select(name)`, `play()`, `new_world()`, `recreate()`, `delete()`,
+`world_mods()`, `back()`, `thumbnail(world, x, y, w, h)`, `mode_name(id)` and the search box (`field` / `focus` with
+`"search"`). Set `api.state.visible` to the rows you show and scroll with `api.state.scroll`. The delete question, the
+Mods list, the arrow / Enter / Delete keys and typing stay the engine's.
+
+<a id="difficulty"></a>## Difficulty: Peaceful, Easy, Normal, Hard
+
+Any game can have difficulty levels (`lualib/difficulty.lua`, the global `difficulty`). Nothing happens until a mod of the game asks:
+
+```lua
+difficulty.enable({ default = "normal" })
+difficulty.register_hostile({ "mygame:ghoul", "mygame:bat" })   -- or hostile = true in entities.register
+```
+
+After that the level is saved with the world and every player's game knows it. `entities.damage_player` is scaled (nothing on Peaceful, about half on Easy, half as much again on Hard), hostile mobs are removed on Peaceful and the `monster` spawn category stays empty, and whoever runs the world gets a **Difficulty** button in the pause menu and `/difficulty [peaceful|easy|normal|hard]` in chat. Damage from `engine.damage_player` (effects, PvP) is not scaled.
+
+| function | what it does |
+| --- | --- |
+| `difficulty.enable(options)` | turns it on: `default`, and `damage = false`, `button = false`, `command = false` to do those yourself |
+| `difficulty.get()` / `difficulty.set(id)` | the level; `set` works where the world runs and returns false otherwise or when locked |
+| `difficulty.peaceful()`, `difficulty.at_least(id)`, `difficulty.title([id])` | questions for your rules, e.g. `if difficulty.at_least("normal") then poison() end` |
+| `difficulty.damage(amount)` | what a hit becomes at this level |
+| `difficulty.register(id, def)`, `difficulty.value(key [, default])` | add a level or change one (`title`, `order`, `hostiles`, `damage`, `text`, your own fields), and read a field of the current one |
+| `difficulty.lock(fn)` | hold a level while `fn()` returns its id (a hardcore mode) |
+| `difficulty.on_change(fn)` | `fn(id)` when it changes |
+
+**On Create World.** In the game's `menu/world_select.lua`:
+
+```lua
+if difficulty then world_select.choices = { difficulty.choice("normal") } end
+```
+
+The built-in screen then has the button. A custom screen lists `api.world_choices()` (`id`, `label`, `value`, `value_label`, `text`) and calls `api.cycle_choice(id)`. `world_select.choices` works for any choice with several settings; the pick is saved as `engine.get_storage("world:<id>")`.
+
+<a id="vitals"></a>## Vitals: saturation, golden hearts and the bars
+
+`lualib/vitals.lua` (the global `vitals`) gives a game's own survival rules food with saturation, exhaustion, extra (absorption) hearts, and draws the heart and food bars. Nothing happens unless a game calls it.
+
+```lua
+local me = { hp = 20, food = 20 }
+local body = vitals.new(me)                      -- adds saturation, exhaustion, absorption to `me`
+body:eat(8, 12.8)                                -- food, saturation
+body:exhaust(0.1)                                -- every 4 costs a point of saturation, then of food
+body:absorb(4)                                   -- golden hearts; `left = body:soak(damage)` takes hits out of them
+body:tick(dt, { starve_floor = 1, starve = function(n) hurt(n) end })      -- healing and starving
+body:draw_hearts(x, y, size, look)               -- in render_hud
+body:draw_food(right, y, size, look)
+```
+
+`look.sprites` says where the pictures are on your sheet, `look.variant` picks a variant (poisoned, withered, hungry), `look.wave` shows healing. The comment at the top of the file lists every field.
+
+### Effect icons
+
+Set `effects.show_hud = false`, give effects an `icon` with `effects.override(id, { icon = "picture.png" })`, then call `effects.draw_icons(W, H, k)` from `render_hud` (top right: helpful above, harmful below, blinking as they run out) and `effects.draw_list(right, y, k)` beside a screen (name and time). `effects.look` sets the pictures behind them.
+
+## Lines of your own on the F3 screen
+
+Define `get_debug_lines(x, y, z)` (the block the player is in) and return a list of strings; they are shown under the engine's own. Chain the one before you so every mod's lines appear. `engine.is_debug_open()` says whether the screen is up.

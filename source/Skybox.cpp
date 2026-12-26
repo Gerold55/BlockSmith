@@ -34,6 +34,7 @@ in vec3 FragPos;
 uniform float u_SunPosY; // ranges from -1.0 (midnight) to +1.0 (noon)
 uniform float u_StarDensity;    // 0..1: chance that a sky cell has a star
 uniform float u_StarBrightness; // 0 = no stars, 1 = normal
+uniform float u_StarSize;       // 1 = normal, under 1 = smaller stars
 uniform vec3 u_SunDir;          // toward the sun
 uniform float u_SkyBrightness;  // 1 = as is (Lighting Low/High: a little deeper)
 uniform float u_SkyHalo;        // the soft glow around the sun (0 = none)
@@ -263,7 +264,7 @@ void main() {
             vec3 jitter = vec3(fract(h * 17.13f), fract(h * 31.71f), fract(h * 57.37f));
             vec3 starPos = cell + 0.25f + 0.5f * jitter;
             float d = length(p - starPos);
-            float size = 0.15f + 0.08f * fract(h * 91.3f); // in cells (a few pixels: big enough not to shimmer)
+            float size = (0.15f + 0.08f * fract(h * 91.3f)) * u_StarSize; // in cells (a few pixels: big enough not to shimmer)
             float dotShape = 1.0f - smoothstep(size * 0.4f, size, d);
             float brightness = 0.45f + 0.55f * fract(h * 7.77f);
             float nightIntensity = u_SkyPalette == 1 ? 1.0f : clamp((-sunFactor + 0.15f) * 2.5f, 0.0f, 1.0f);
@@ -382,6 +383,7 @@ void Skybox::render(const glm::mat4& view, const glm::mat4& projection, float su
     }
     m_sky.setFloat("u_StarDensity", starDensity);
     m_sky.setFloat("u_StarBrightness", starBrightness);
+    m_sky.setFloat("u_StarSize", starSize);
     m_sky.setFloat("u_SkyBrightness", brightness);
     m_sky.setFloat("u_SkyHalo", sunHalo);
     m_sky.setFloat("u_Aurora", aurora);

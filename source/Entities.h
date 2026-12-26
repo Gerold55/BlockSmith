@@ -44,6 +44,12 @@ struct EntityType {
     float eyeHeight = -1.0f;     // where it looks from (-1 = 85% of the height)
 };
 
+// An extra turn of one bone of a model, on top of its animation (self:set_bone_rotation): degrees, as in the model file
+struct BoneTurn {
+    std::string bone;
+    glm::vec3 degrees{0.0f};
+};
+
 // One entity in the world, on the authority
 struct Entity {
     uint32_t id = 0;
@@ -85,6 +91,7 @@ struct Entity {
     std::string nametag;
     // Per-instance look (self:set_scale / set_rotation): scale multiplies the type's, 1 = as registered; pitch and roll in degrees
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;
+    std::vector<BoneTurn> bones;     // bones a mod has turned (a neck following a turn, a turret)
     // The hitbox is the type's times this (self:set_scale(f, true) sets it with the model's size: a baby is small to hit and to fit through gaps)
     float hitScale = 1.0f;
     // Per-instance model / texture ("" = the type's own): a mob variant without registering a second type
@@ -119,6 +126,7 @@ struct EntityView {
     uint8_t hurtCount = 0;
     float width = 0.6f, height = 1.0f;   // the hitbox (clicking it; a box if the model is unknown)
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;   // per-instance look
+    std::vector<BoneTurn> bones;
     std::string model, texture;                       // per-instance model / texture overrides ("" = the type's)
     float health = 0.0f, maxHealth = 0.0f;
     uint32_t version = 0;

@@ -908,6 +908,11 @@ const GameRuleDef kGameRules[] = {
     { "fireDamage",          "true", "lava (and fire) hurts" },
     { "doMobSpawning",       "true", "mobs appear by themselves (entities.register_spawn)" },
     { "randomTickSpeed",     "3",    "random blocks per 16x16x16 section per tick: how fast grass spreads, crops grow... (0 = never)" },
+    { "doFireTick",          "true", "fire spreads and burns out (the game's mods)" },
+    { "doMobLoot",           "true", "creatures drop things when they die (the game's mods)" },
+    { "doTileDrops",         "true", "broken blocks drop things (the game's mods)" },
+    { "mobGriefing",         "true", "creatures may change the world (the game's mods)" },
+    { "commandBlockOutput",  "true", "blocks that run commands say what they did (the game's mods)" },
 };
 const GameRuleDef* findGameRule(const std::string& name) {
     for (const auto& g : kGameRules) {

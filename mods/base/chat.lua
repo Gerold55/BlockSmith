@@ -51,7 +51,7 @@ end
 -- Game rules in your own world: saved with it, and shared ("gamerule.<name>") so mods - the
 -- survival mod - follow them, the same as on a server
 local RULES = { "doDaylightCycle", "keepInventory", "naturalRegeneration", "fallDamage", "drowningDamage", "fireDamage", "doMobSpawning",
-                "randomTickSpeed" }
+                "randomTickSpeed", "doFireTick", "doMobLoot", "doTileDrops", "mobGriefing", "commandBlockOutput" }
 local NUMERIC = { randomTickSpeed = "3" }      -- rules that are numbers (their default)
 local function find_rule(n)
     for _, r in ipairs(RULES) do if r:lower() == (n or ""):lower() then return r end end

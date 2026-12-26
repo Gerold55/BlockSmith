@@ -61,7 +61,7 @@ enum Msg : uint8_t {
     C_CHAT    = 4,    // str text
     C_COMMAND = 5,    // str command (no slash) - run by the server, answered with S_CHAT
     C_COMPLETE = 7,   // str text before the cursor ("/give Al") - answered with S_COMPLETE
-    C_ENTITY_ACT = 8, // u32 id, u8 kind (0 hit, 1 right-click), str item in hand
+    C_ENTITY_ACT = 8, // u32 id, u8 kind (0 hit, 1 right-click, 2 pick), str item in hand
     C_DROP    = 9,    // str item, u16 count, f32 x y z, u8 returned [, f32 vx vy vz, f32 pickupDelay]
                       // items dropped next to the player (thrown: with a velocity)
     C_HARVEST = 10,   // str item in hand, i32 x y z   a tool used on a block (the scythe): the
@@ -1216,7 +1216,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         const uint32_t id = r.u32();
         const uint8_t kind = r.u8();
         const std::string item = r.str();
-        if (!r.ok || !c.joined || kind > 1 || item.size() > 64 || !m_entityManager || !onEntityAct) return;
+        if (!r.ok || !c.joined || kind > 2 || item.size() > 64 || !m_entityManager || !onEntityAct) return;
         const double now = net::clockSeconds();
         if (now - c.entityActWindow > 1.0) { c.entityActWindow = now; c.entityActs = 0; c.drops = 0; }
         if (++c.entityActs > 10) return;
@@ -1853,7 +1853,7 @@ std::string GameServer::playerDimension(const std::string& name) const {
 
 std::vector<GameServer::Place> GameServer::playerPlaces() const {
     std::vector<Place> out;
-    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch});
+    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch, c.op});
     return out;
 }
 
@@ -2533,6 +2533,11 @@ void GameServer::sendEntities() {
                 info.f32(v.width); info.f32(v.height);
                 info.f32(v.health); info.f32(v.maxHealth);
                 info.f32(v.scale); info.f32(v.pitch); info.f32(v.roll);
+                info.u8(static_cast<uint8_t>(std::min<size_t>(v.bones.size(), 64)));
+                for (size_t b = 0; b < v.bones.size() && b < 64; ++b) {
+                    info.str(v.bones[b].bone);
+                    info.f32(v.bones[b].degrees.x); info.f32(v.bones[b].degrees.y); info.f32(v.bones[b].degrees.z);
+                }
                 info.str(v.model); info.str(v.texture);
                 ++nInfo;
                 c.knownEntities[id] = {e.version, e.pos, e.yaw};
@@ -3606,6 +3611,12 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             v.health = r.f32();
             v.maxHealth = r.f32();
             v.scale = r.f32(); v.pitch = r.f32(); v.roll = r.f32();
+            for (uint8_t b = 0, bones = r.u8(); b < bones && r.ok; ++b) {
+                BoneTurn t;
+                t.bone = r.str();
+                t.degrees = r.vec3f();
+                if (b < 64) v.bones.push_back(std::move(t));
+            }
             v.model = r.str(); v.texture = r.str();
             if (!r.ok) break;
             auto& snaps = m_entitySnaps[v.id];
