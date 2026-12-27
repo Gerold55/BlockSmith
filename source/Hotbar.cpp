@@ -6,6 +6,7 @@
 #include "BlockShape.h"
 #include "Hotbar.h"
 #include "ItemGlint.h"
+#include "ItemTint.h"
 #include "ModelItem.h"
 #include "ItemCooldowns.h"
 #include "Block.h"
@@ -246,13 +247,13 @@ const float kFaceShading[6] = { 0.6f, 0.8f, 1.0f, 0.5f, 0.8f, 0.6f };
 // Maps kFaceVerts order -> BlockProperty::faces order (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z)
 const int kFaceToProp[6] = { 5, 4, 2, 3, 1, 0 };
 
-void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box) {
+void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box, const std::string& meta) {
 
     if (blockId == 0) return;
     const BlockProperty& prop = BlockRegistry::getInstance().getBlock(blockId);
     modelitem::beginIcon(blockId);
     if (prop.name.empty() || prop.name == "air") return;
-    if (!prop.modelPath.empty() && prop.inventoryImage.empty()) return;   // a model block: drawn from its model (render3DIcons)
+    if (!prop.itemModelPath.empty() || (!prop.modelPath.empty() && prop.inventoryImage.empty())) return;   // a model block or item: drawn from its model (render3DIcons)
 
     const float scale = box * kIconScale + kIconGrowPx;
     const glm::vec3 tint = prop.defaultTint;
@@ -262,11 +263,14 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
         const float h = scale * 0.6f;
         const float x0 = cx - h, x1 = cx + h, y0 = cy - h, y1 = cy + h;
         const float z = -5.0f;
-        const float layer = static_cast<float>(pictureLayerOf(prop));
+        glm::vec3 own(1.0f);
+        const bool dyed = prop.tintedLayer >= 0 && itemtint::fromMeta(meta, own);
+        const float layer = static_cast<float>(dyed ? prop.tintedLayer : pictureLayerOf(prop));
+        if (!dyed) own = glm::vec3(1.0f);
 
         auto pv = [&](float x, float y, float u, float v) {
-            const float vtx[13] = { x, y, z, 1.0f, 1.0f, 1.0f, u, v,
-                                    layer, -1.0f, 0.0f, 0.0f, 1.0f };
+            const float vtx[13] = { x, y, z, own.r, own.g, own.b, u, v,
+                                    layer, -1.0f, dyed ? 1.0f : 0.0f, 0.0f, 1.0f };
             out.insert(out.end(), vtx, vtx + 13);
         };
 
@@ -276,6 +280,15 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
         pv(x0, y1, 0.0f, 1.0f);
         pv(x1, y0, 1.0f, 0.0f);
         pv(x0, y0, 0.0f, 0.0f);
+        if (dyed && prop.tintedOverlayLayer >= 0) {          // the trim, over the coloured picture
+            auto top = [&](float x, float y, float u, float v) {
+                const float vtx[13] = { x, y, z, 1.0f, 1.0f, 1.0f, u, v,
+                                        static_cast<float>(prop.tintedOverlayLayer), -1.0f, 0.0f, 0.0f, 1.0f };
+                out.insert(out.end(), vtx, vtx + 13);
+            };
+            top(x0, y1, 0.0f, 1.0f); top(x1, y1, 1.0f, 1.0f); top(x1, y0, 1.0f, 0.0f);
+            top(x0, y1, 0.0f, 1.0f); top(x1, y0, 1.0f, 0.0f); top(x0, y0, 0.0f, 0.0f);
+        }
         return;
     }
 
@@ -488,13 +501,13 @@ void Hotbar::updateBuffers(int screenWidth, int screenHeight) {
     for (int i = 0; i < slotCount; ++i) {
         const glm::vec2 c = slotCenter(bar, i);
         const bool shimmer = slots[i].blockId != 0 && itemglint::forSlot(i, slots[i].blockId);
-        appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box);
+        appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box, slots[i].meta);
     }
 
     if (offhand.blockId != 0 && offhand.count > 0) {          // the offhand slot (-1), left of the bar
         const glm::vec2 c = slotCenter(bar, -1);
         const bool shimmer = itemglint::has(BlockRegistry::getInstance().getBlock(offhand.blockId).name, offhand.meta);
-        appendIcon(shimmer ? glintVerts : iconVerts, offhand.blockId, c.x, c.y, bar.box);
+        appendIcon(shimmer ? glintVerts : iconVerts, offhand.blockId, c.x, c.y, bar.box, offhand.meta);
     }
 
     // the shimmering ones: their own buffer, drawn with the glint switched on (render3DIcons)
@@ -622,8 +635,9 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
             const BarLayout bar = computeBar(hb, W, H);
             for (int i = -1; i < hb.slotCount; ++i) {
                 const BlockId id = i < 0 ? hb.getOffhandBlockId() : hb.slots[i].blockId;
-                if (id == 0 || BlockRegistry::getInstance().getBlock(id).modelPath.empty() ||
-                    !BlockRegistry::getInstance().getBlock(id).inventoryImage.empty()) continue;
+                if (id == 0) continue;
+                const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
+                if (p.itemModelPath.empty() && (p.modelPath.empty() || !p.inventoryImage.empty())) continue;
                 const glm::vec2 c = slotCenter(bar, i);
                 modelitem::drawIcon(id, c.x, c.y, bar.box * 0.62f, ortho);
             }

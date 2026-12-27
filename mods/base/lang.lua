@@ -82,12 +82,32 @@ end
 -- ---------------------------------------------------------------------------
 -- Looking up and filling in
 -- ---------------------------------------------------------------------------
+-- Resource packs may bring their own words: lang/<code>.json in a pack beats the game's text for the same key.
+local packed, packed_at = {}, nil
+local function pack_texts(code)
+    local at = engine.get_pack_generation and engine.get_pack_generation() or 0
+    if at ~= packed_at then packed, packed_at = {}, at end
+    local t = packed[code]
+    if t == nil then
+        t = {}
+        if json and engine.get_pack_files then
+            for _, text in ipairs(engine.get_pack_files("lang/" .. code .. ".json") or {}) do
+                for k, v in pairs(json.decode(text) or {}) do
+                    if type(k) == "string" and type(v) == "string" then t[k] = v end
+                end
+            end
+        end
+        packed[code] = t
+    end
+    return t
+end
+
 local function lookup(key)
     local t = texts[current]
-    local v = t and t[key]
+    local v = pack_texts(current)[key] or (t and t[key])
     if v then return v end
     t = texts[fallback]
-    return t and t[key]
+    return pack_texts(fallback)[key] or (t and t[key])
 end
 
 local function fill(s, ...)
@@ -206,6 +226,20 @@ local function apply_names()
         local want = t or original_names[name]
         if want and want ~= "" and engine.get_block_description(name) ~= want then engine.override_block(name, { description = want }) end
     end
+end
+
+-- when the packs change, names are given again with the new pack's words
+local seen_packs, pack_wait = nil, 0
+local update_before = on_update
+function on_update(dt, ...)
+    pack_wait = pack_wait + (dt or 0)
+    if pack_wait > 1 then
+        pack_wait = 0
+        local at = engine.get_pack_generation and engine.get_pack_generation() or 0
+        if seen_packs and at ~= seen_packs then lang.set(current) end
+        seen_packs = at
+    end
+    if update_before then return update_before(dt, ...) end
 end
 
 -- The title screen's buttons (drawn by the engine)

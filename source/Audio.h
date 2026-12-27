@@ -41,6 +41,12 @@ public:
     bool available() const { return m_device != nullptr; }
 
     // Folders to look for sounds in (each also gets /sounds tried). Set before playing.
+    // The folders of the resource packs in use: their sounds replace the game's. The one that wins first.
+    void setPackFolders(const std::vector<std::string>& folders) {
+        m_packFolders = folders;
+        m_resolved.clear();
+        m_resolvedSandboxed.clear();
+    }
     void setSearchFolders(const std::vector<std::string>& folders) {
         m_folders = folders;
         m_resolved.clear();
@@ -103,6 +109,7 @@ private:
     void* m_device = nullptr;
     void* m_context = nullptr;
     std::vector<std::string> m_folders;
+    std::vector<std::string> m_packFolders;
     std::unordered_map<std::string, std::vector<std::string>> m_resolved;   // name -> files
     std::unordered_map<std::string, std::vector<std::string>> m_resolvedSandboxed;   // same, for client mods
     std::unordered_map<std::string, Buffer> m_buffers;                      // path(+#mono) -> buffer

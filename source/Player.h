@@ -25,6 +25,7 @@ class Player {
 public:
     glm::vec3 position{8.0f, 20.0f, 8.0f};
     glm::vec3 velocity{0.0f};
+    glm::vec2 shove{0.0f};        // a push sideways still wearing off (MoveState::shove)
     glm::vec3 dimensions{0.6f, 1.8f, 0.6f};
 
     float yaw = -90.0f;

@@ -155,6 +155,14 @@ end
 function M:detach() E._detach(self.id) end
 function M:get_attached() local p, x, y, z = E._get_attached(self.id) if p == 0 then return nil end return p, x, y, z end
 function M:get_children() return E._children(self.id) end
+function M:set_max_drop(blocks) E._max_drop(self.id, blocks or -1) end
+function M:set_persistent(on) E._persist(self.id, on ~= false) end
+function M:set_worn(slot, picture) return E._wear(self.id, slot, picture or "") end
+function M:get_worn(slot) local p = E._worn(self.id, slot) if p == "" then return nil end return p end
+function M:set_held_item(item) E._hold(self.id, item or "") end
+function M:get_held_item() local i = E._held(self.id) if i == "" then return nil end return i end
+-- A colour washed over the model, each 0..1; a = how much (1, 1, 1, 0.7 is a white flash). a = 0 or nothing takes it off.
+function M:set_tint(r, g, b, a) E._tint(self.id, r or 0, g or 0, b or 0, a or 0) end
 function M:set_rotation(pitch, roll) E._look(self.id, nil, pitch or 0, roll or 0) end
 function M:get_scale() local s = E._get_look(self.id) return s end
 function M:get_rotation() local _, p, r = E._get_look(self.id) return p, r end
@@ -211,6 +219,24 @@ end
 function E.find_path(name, x1, y1, z1, x2, y2, z2) return E._find_path(name, x1, y1, z1, x2, y2, z2) end
 function E.damage_player(name, amount, reason) E._damage_player(name, amount or 1, reason or "") end
 function E.drop_item(item, count, x, y, z) return E._drop_item(item, count or 1, x, y, z) end
+-- The dropped items lying within r: { { id =, item =, count =, x =, y =, z = }, ... } (the authority only)
+function E.items_near(x, y, z, r)
+    local out = {}
+    for _, id in ipairs(E._in_radius(x, y, z, r, "__item")) do
+        local item, count = E._item(id)
+        if item then local ix, iy, iz = E._pos(id) out[#out + 1] = { id = id, item = item, count = count, x = ix, y = iy, z = iz } end
+    end
+    return out
+end
+-- Takes one of a dropped item away (a mob picking it up)
+function E.take_item(id)
+    local item, count = E._item(id)
+    if not item then return nil end
+    local x, y, z = E._pos(id)
+    E._remove(id)
+    if count > 1 then E.drop_item(item, count - 1, x, y, z) end
+    return item
+end
 
 -- Damage a hit does, by what's in hand (swords hit hardest, axes next). Mods may replace it.
 local tiers = { wood = 0, wooden = 0, gold = 0, golden = 0, stone = 1, iron = 2, diamond = 3, netherite = 4 }
@@ -256,6 +282,7 @@ public:
             t.pushable = def.get_or("knockback", t.pushable);
             t.solid = def.get_or("solid", t.solid);
             t.despawn = def.get_or("despawn", t.despawn);
+            t.maxDrop = std::clamp(def.get_or("max_drop", t.maxDrop), 0, 24);
             t.model = def.get_or("model", std::string());
             t.texture = def.get_or("texture", std::string());
             t.animations = def.get_or("animations", std::string());
@@ -390,6 +417,41 @@ public:
             }
             if (!none && e->bones.size() < 64) { e->bones.push_back({ bone, d }); e->touch(); }
         };
+        // armour on a mob and the item in its hand: everyone sees them (self:set_worn / set_held_item)
+        // self:set_persistent(true): a mob that would despawn stays, and is saved with the world
+        // self:set_max_drop(blocks): how far down its paths will jump (nil: the type's own max_drop, 3 unless it says)
+        E["_max_drop"] = [mgr](uint32_t id, int n) { if (Entity* e = mgr->get(id)) e->maxDrop = n < 0 ? -1 : std::min(n, 24); };
+        E["_persist"] = [mgr](uint32_t id, bool on) { if (Entity* e = mgr->get(id)) e->persistent = on; };
+        E["_wear"] = [mgr](uint32_t id, const std::string& slot, const std::string& picture) {
+            Entity* e = mgr->get(id);
+            if (!e || slot.empty() || slot.size() > 28 || picture.size() > 96) return false;
+            if (picture.empty()) { if (e->worn.erase(slot)) e->touch(); return true; }
+            if (e->worn.size() >= 8 && !e->worn.count(slot)) return false;
+            if (e->worn[slot] != picture) { e->worn[slot] = picture; e->touch(); }
+            return true;
+        };
+        E["_worn"] = [mgr](uint32_t id, const std::string& slot) {
+            const Entity* e = mgr->get(id);
+            if (!e) return std::string();
+            const auto it = e->worn.find(slot);
+            return it == e->worn.end() ? std::string() : it->second;
+        };
+        E["_hold"] = [mgr](uint32_t id, const std::string& item) {
+            Entity* e = mgr->get(id);
+            if (!e || item.size() > 64 || e->held == item) return;
+            e->held = item;
+            e->touch();
+        };
+        E["_tint"] = [mgr](uint32_t id, float r, float g, float b, float a) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            auto byte = [](float v) { return std::isfinite(v) ? static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f) : 0u; };
+            const uint32_t t = byte(a) ? (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | byte(a) : 0u;
+            if (t == e->tint) return;
+            e->tint = t;
+            e->touch();
+        };
+        E["_held"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->held : std::string(); };
         E["_get_anim"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->anim : std::string(); };
         E["_nametag"] = [mgr](uint32_t id, const std::string& text) {
             Entity* e = mgr->get(id);
@@ -422,7 +484,7 @@ public:
             Entity* e = mgr->get(id);
             if (!e) return;
             bool changed = false;
-            auto clean = [](std::string v) { if (v.size() > 200) v.resize(200); return v; };
+            auto clean = [](std::string v) { if (v.size() > 600) v.resize(600); return v; };   // (a picture name may stack layers)
             if (model && e->model != *model) { e->model = clean(*model); changed = true; }
             if (texture && e->texture != *texture) { e->texture = clean(*texture); changed = true; }
             if (changed) e->touch();
@@ -476,10 +538,13 @@ public:
             if (died) self->kill(id, attacker.value_or(""));
         };
         // entities._item(id) -> item name, count of a dropped item (nil for anything else)
-        E["_item"] = [mgr](uint32_t id, sol::this_state ts) -> sol::object {
+        E["_item"] = [mgr](uint32_t id, sol::this_state ts) {
+            sol::variadic_results out;
             const Entity* e = mgr->get(id);
-            if (!e || e->type != EntityManager::kItemType) return sol::make_object(ts, sol::lua_nil);
-            return sol::make_object(ts, sol::as_returns(std::vector<sol::object>{ sol::make_object(ts, e->item), sol::make_object(ts, e->itemCount) }));
+            if (!e || e->type != EntityManager::kItemType) { out.push_back(sol::make_object(ts, sol::lua_nil)); return out; }
+            out.push_back(sol::make_object(ts, e->item));
+            out.push_back(sol::make_object(ts, e->itemCount));
+            return out;
         };
         E["_in_radius"] = [mgr](float x, float y, float z, float r, const std::string& name) {
             std::vector<uint32_t> out;
@@ -570,6 +635,8 @@ public:
         };
 
         // entities.set_spawning{ interval, attempts, min_distance, max_distance, cap, caps = { category = n } }
+        // entities.set_sky_darkness(levels 0..15): the weather dims the sky for spawning and light checks
+        E["set_sky_darkness"] = [](int levels) { g_SkyDarkness = std::clamp(levels, 0, 15); };
         E["set_spawning"] = [mgr](sol::table def) {
             SpawnSettings& s = mgr->spawnSettings();
             s.interval = std::clamp(def.get_or("interval", s.interval), 0.1f, 60.0f);
@@ -690,10 +757,14 @@ public:
                 }
             }
         }
+        // on_punch may return true (it dealt with the blow itself) or a number (the damage to take instead: armour)
         bool handled = false;
+        float taken = damage;
         callDef(id, "on_punch", [&](sol::protected_function_result& r) {
             handled = r.get_type() == sol::type::boolean && r.get<bool>();
+            if (r.get_type() == sol::type::number) { const float n = r.get<float>(); if (std::isfinite(n)) taken = std::max(0.0f, n); }
         }, player, item, damage);
+        damage = taken;
         e = mgr.get(id);
         if (handled || !e) return;
         const std::string type = e->type;

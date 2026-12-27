@@ -71,16 +71,27 @@ function A.register(def)
         name = def.name, slot = def.slot or def.anchor or "hat", description = def.description or def.name,
         bone = def.bone or anchor.bone or "upper_body", offset = def.offset or anchor.offset or { 0, 0, 0 },
         rotation = def.rotation or anchor.rotation, scale = def.scale, texture = def.texture, source = def,
+        label = def.label or def.description or def.name:gsub("^.-:", ""):gsub("_", " "),
+        menu = def.menu,
     }
+    d.cosmetic = rawget(_G, "g_CosmeticsPath") ~= nil
+    -- registered by a cosmetics.lua (lualib/wardrobe.lua): listed on the Skins screen, files found in that mod's folder
+    local home = rawget(_G, "g_CosmeticsPath")
+    local texture = def.texture
+    if home then
+        if d.menu == nil then d.menu = true end
+        if texture then texture = home .. "/textures/" .. texture end
+        d.texture = nil                  -- (the model carries its picture)
+    end
     assert(def.model or (def.boxes and #def.boxes > 0), "accessories.register: give boxes = { { from, size, uv } } or a model")
     defs[d.name] = d
     if not A.available() then return d.name end
     local model = def.model
     if not model then
-        model = engine.load_model(geometry(def), def.texture)
+        model = engine.load_model(geometry(def), texture)
     end
     engine.register_accessory{ name = d.name, model = model, bone = d.bone, offset = d.offset, rotation = d.rotation or { 0, 0, 0 },
-                               scale = d.scale or 1, texture = def.texture }
+                               scale = d.scale or 1, texture = d.texture, swing = def.swing }
     return d.name
 end
 
@@ -149,6 +160,27 @@ function A.choose(slot, name)
     return true
 end
 
+-- what was picked on the Skins screen: the same in every world, the weakest say (a rule or choose() wins over it)
+function A.pick(slot, name)
+    if engine and engine.set_look then engine.set_look(slot, name) end
+    A.update()
+    return true
+end
+function A.picked(slot) return engine and engine.get_look and engine.get_look(slot) or nil end
+-- the slots the Skins screen offers, and what is in each
+function A.menu_slots()
+    local by = {}
+    for n, d in pairs(defs) do
+        if d.menu then by[d.slot] = by[d.slot] or {}; table.insert(by[d.slot], n) end
+    end
+    for _, list in pairs(by) do table.sort(list) end
+    return by
+end
+-- forget what cosmetics.lua files registered (the title screen changed game); what mods registered themselves stays
+function A.clear_cosmetics()
+    for n, d in pairs(defs) do if d.cosmetic then defs[n] = nil end end
+end
+
 -- (slots a rule or choice filled are `automatic`: only those are emptied again; what you wear() by hand stays until you remove() it)
 -- decide, for every slot that anything cares about, what is worn right now
 function A.update()
@@ -156,6 +188,7 @@ function A.update()
     for slot, list in pairs(binds) do seen[slot] = true end
     for slot in pairs(chosen) do seen[slot] = true end
     for slot in pairs(worn) do seen[slot] = true end
+    for _, d in pairs(defs) do if d.menu then seen[d.slot] = true end end
     for slot in pairs(seen) do
         local want
         for _, b in ipairs(binds[slot] or {}) do
@@ -163,6 +196,8 @@ function A.update()
             if ok and name and defs[name] then want = name break end
         end
         if not want and chosen[slot] and defs[chosen[slot]] then want = chosen[slot] end
+        local mine = A.picked(slot)
+        if not want and mine and defs[mine] and defs[mine].menu then want = mine end
         if want then
             if A.worn(slot) ~= want then A.wear(want, slot) end
             automatic[slot] = true

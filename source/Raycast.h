@@ -140,6 +140,8 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
                 float t; glm::ivec3 n;
                 glm::vec3 bmn = prop.selMin, bmx = prop.selMax;
                 if (!prop.modelPath.empty()) modelblock::box(prop, world.getMetadataAt({x, y, z}), bmn, bmx);
+                shape::growArms(prop, [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+                    id = world.getBlockAt({x + dx, y + dy, z + dz}); m = world.getMetadataAt({x + dx, y + dy, z + dz}); return true; }, bmn, bmx);
                 hitShape = rayEntersBox(rayOrigin, rayDir, cell + bmn, cell + bmx, t, n) && t <= maxDistance;
                 if (hitShape) { shapeT = t; shapeNormal = n == glm::ivec3(0) ? normal : n; }
             } else if (prop.isSelectable && prop.pattern == "door") {

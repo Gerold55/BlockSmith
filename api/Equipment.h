@@ -47,11 +47,12 @@ inline bool validSlot(const std::string& s) {
         for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
         return true;
     }
-    return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+    if (s == "model") return true;                                        // the body a player chose (Accessories.h)
+    return s == "hand" || s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
 }
 inline bool validTexture(const std::string& t) {
-    if (t.empty() || t.size() > 64 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-')) return false;
+    if (t.empty() || t.size() > 96 || t.find("..") != std::string::npos) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+')) return false;
     return true;
 }
 
@@ -73,9 +74,16 @@ struct ArmorModels { std::shared_ptr<AnimatedModel> outer, inner; };
 inline ArmorModels& armorModels() { static ArmorModels m; return m; }
 
 // The armour takes the player's pose: every bone the two share gets the same rotation, offset and scale
-inline void copyPose(AnimatedModel& from, AnimatedModel& to) {
+// `names`: what `from` calls the bones (armour's "arm_right" may be a mob's "arm0"); a named bone's rest turn comes too
+inline void copyPose(AnimatedModel& from, AnimatedModel& to, const std::map<std::string, std::string>* names = nullptr) {
     for (auto& [name, bone] : to.boneMap) {
         auto src = from.getBone(name);
+        bone->restRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+        if (!src && names) {
+            const auto other = names->find(name);
+            if (other != names->end()) src = from.getBone(other->second);
+        }
+        if (src && names) bone->restRotation = src->restRotation;
         if (src) { bone->rotation = src->rotation; bone->position = src->position; bone->animScale = src->animScale; }
         else { bone->rotation = glm::vec3(0.0f); bone->position = glm::vec3(0.0f); bone->animScale = glm::vec3(1.0f); }
     }
@@ -105,11 +113,12 @@ inline GLuint texture(const std::string& name) {
 // Layers that lie very close together flicker against each other ("z-fighting"), so two things keep them apart: the armour models
 // give the arms and the left side a hair more room (gen_armor_models.py), and the leggings' hip layer is not drawn at all when a
 // chestplate is worn, because the chestplate covers it completely (in Minecraft too).
-inline void drawWorn(AnimatedModel& model, GLuint shader, const glm::mat4& world, const std::map<std::string, std::string>& worn) {
+inline void drawWorn(AnimatedModel& model, GLuint shader, const glm::mat4& world, const std::map<std::string, std::string>& worn,
+                     const std::map<std::string, std::string>* names = nullptr) {
     if (worn.empty() || !model.loaded) return;
     static const char* order[] = { "legs", "feet", "chest", "glove_left", "glove_right", "head" };
     ArmorModels& am = armorModels();
-    for (AnimatedModel* m : { am.outer.get(), am.inner.get() }) if (m && m->loaded) copyPose(model, *m);
+    for (AnimatedModel* m : { am.outer.get(), am.inner.get() }) if (m && m->loaded) copyPose(model, *m, names);
     const bool chestWorn = worn.count("chest") != 0 && texture(worn.at("chest")) != 0;
     for (const char* slot : order) {
         auto w = worn.find(slot);

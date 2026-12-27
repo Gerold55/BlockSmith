@@ -846,6 +846,7 @@ std::vector<fs::path> findModFiles(const std::string& game, const std::set<std::
         }
         modorder::sortRoot(modFiles, rootStart);   // alphabetical, the same as the game
     }
+    modorder::applyReplaces(modFiles);             // mod.conf replaces = ...: stands in for other mods
     modorder::applyDepends(modFiles);              // mod.conf depends = ... loads after those mods
     modorder::dropUnmet(modFiles);                 // strict_depends = true: not loaded when something it needs is missing
 
@@ -1767,7 +1768,7 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
-    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g) { return server.setPlayerPhysics(n, s, j, g); };
+    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w) { return server.setPlayerPhysics(n, s, j, g, w); };
     ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
         return server.setPlayerDimension(name, d, pos);

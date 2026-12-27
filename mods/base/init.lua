@@ -71,6 +71,7 @@ breeding = require("breeding")            -- feed two animals, a baby appears (l
 riding = require("riding")                -- sit on a mob and steer it, also joined players (lualib/riding.lua)
 difficulty = require("difficulty")           -- Peaceful / Easy / Normal / Hard (opt-in: difficulty.enable{}) (lualib/difficulty.lua)
 vitals = require("vitals")                   -- health, food, saturation, extra hearts and their bars for a game's survival rules (lualib/vitals.lua)
+wardrobe = require("wardrobe")            -- characters, hats and capes picked on the Skins screen (lualib/wardrobe.lua)
 mob_trail = require("mob_trail")          -- necks and tails that follow a mob's turns (lualib/mob_trail.lua)
 nav = require("navigation")               -- flying and swimming helpers: nav.fly_to, nav.swim_to, nav.wander_air/water (lualib/navigation.lua)
 pinv = require("pinv")                -- the player's inventory kept by the server (opt-in: pinv.enable()) (lualib/pinv.lua)

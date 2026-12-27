@@ -18,6 +18,15 @@
 #include "SafeSpawn.h"   // v64
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
+// A game can hide a player from all but some: the shared value "unseen:<player>" = ",name,name," (the ones who still see
+// them). The player's held item and armour are drawn all the same.
+static bool hiddenFromMe(const std::string& who) {
+    std::string v;
+    if (g_Client.state() == GameClient::State::Joined) v = g_Client.getShared("unseen:" + who);
+    else if (const auto it = g_SharedValues.find("unseen:" + who); it != g_SharedValues.end()) v = it->second;
+    return !v.empty() && v.find("," + playerName() + ",") == std::string::npos;
+}
+
 int main(int argc, char** argv) {
     // Remember where the game's .exe is: BlockSmithServer is built next to it (My Servers screen)
     if (argc > 0 && argv[0]) {
@@ -375,6 +384,14 @@ int main(int argc, char** argv) {
                     return;
                 }
 
+                // F3+H: detailed item tooltips (the F3 press that began it is undone)
+                if (key == GLFW_KEY_H && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
+                    g_ShowDebugInfo = !g_ShowDebugInfo;
+                    g_AdvancedTooltips = !g_AdvancedTooltips;
+                    g_ChatSystem->addMessage(std::string("Advanced tooltips: ") + (g_AdvancedTooltips ? "shown" : "hidden"));
+                    return;
+                }
+
                 if (key == keyForAction("debug_info")) {
                     g_ShowDebugInfo = !g_ShowDebugInfo;
                     return;
@@ -539,6 +556,8 @@ int main(int argc, char** argv) {
         // The chosen texture pack must be known before mods load their textures
         g_TexturePackStack = readActiveTexturePacks();
         g_ActiveTexturePack = g_TexturePackStack.empty() ? std::string() : g_TexturePackStack.front();
+        g_OnTexturePacksChanged = [] { g_Audio.setPackFolders(packFolders()); };
+        g_OnTexturePacksChanged();
         if (!g_ActiveTexturePack.empty()) {
             std::cout << "[Texture] Using texture pack '" << g_ActiveTexturePack << "'" << std::endl;
         }
@@ -609,6 +628,7 @@ int main(int argc, char** argv) {
             }
             modorder::sortRoot(modFiles, rootStart);   // alphabetical, whatever the file system's order
         }
+        modorder::applyReplaces(modFiles);             // mod.conf replaces = ...: stands in for other mods
         modorder::applyDepends(modFiles);              // mod.conf depends = ... loads after those mods
         modorder::dropUnmet(modFiles);                 // strict_depends = true: not loaded when something it needs is missing
 
@@ -937,6 +957,23 @@ int main(int argc, char** argv) {
                   << (chunkGenerator.threadCount() == 1 ? "" : "s") << std::endl;
 
         GLuint shaderProgram = rhi::createProgramHandle("shaderProgram", vertexShaderSource, fragmentShaderSource);
+        const GLuint engineWorldProgram = shaderProgram;     // (a shader pack may draw the world with its own copy)
+        g_ShaderPacks.setWorldShader(vertexShaderSource, fragmentShaderSource, [](unsigned int program) {
+            const rhi::ProgramView p(program);
+            p.use();
+            p.setInt("textureArray", 0);
+            p.setInt("u_Voxels", 3);
+            p.setInt("u_AnimTable", 4);
+            p.setInt("u_ChunkData", 15);
+            p.setInt("u_SceneColor", 5);
+            p.setInt("u_SceneDepth", 6);
+            p.setFloat("u_WeatherLight", 1.0f);
+            p.setVec4("u_FallbackLight", 1.0f, 0.0f, 0.0f, 0.0f);
+            p.setFloat("u_MinLight", g_LightSettings.minLight);
+            p.setFloat("u_Brightness", g_LightSettings.effectiveBrightness());
+            p.setFloat("u_Gamma", g_LightSettings.gammaLift());
+            p.setFloat("u_BlockLightScale", g_LightSettings.blockLightScale);
+        });
         {
             if (!shaderProgram) std::cerr << "[Shader] the world shader failed on this graphics driver (see above)" << std::endl;
             // Every texture it reads gets its own unit right away (two kinds of texture on one
@@ -1551,6 +1588,7 @@ int main(int argc, char** argv) {
                     player.position = corrected.position;
                     player.velocity = corrected.velocity;
                     player.isGrounded = corrected.grounded;
+                    player.shove = corrected.shove;
                 }
                 for (const auto& line : g_Client.takeChat()) {
                     if (g_ChatSystem) g_ChatSystem->addMessage(line.text, line.color);
@@ -2034,7 +2072,7 @@ int main(int argc, char** argv) {
                 // uses it (right) instead, and nothing behind it is dug or placed on
                 {
                     float entityDist = 0.0f;
-                    const uint32_t aimed = raycastEntities(rayOrigin, rayDir, 4.5f, entityDist);
+                    const uint32_t aimed = raycastEntities(rayOrigin, rayDir, g_EntityReach, entityDist);
                     float blockDist = 1e9f;
                     if (rayResult.hit) {
                         const glm::vec3 mn(rayResult.blockPos), mx = mn + glm::vec3(1.0f);
@@ -2273,7 +2311,8 @@ int main(int argc, char** argv) {
                             } else if (!gamemodes::mayBreak(gamemodes::localMode(), targetProp.name)) {
                                 // (this game mode may not dig it: adventure, spectator...)
                             } else if (g_Creative) {
-                                if (leftClick && modapi::allowDig(hitPos.x, hitPos.y, hitPos.z, targetProp.name, activeItemName)) {   // creative: one click, gone
+                                if (leftClick && (!g_Hotbar || BlockRegistry::getInstance().getBlock(g_Hotbar->getActiveBlockId()).creativeDig) &&
+                                    modapi::allowDig(hitPos.x, hitPos.y, hitPos.z, targetProp.name, activeItemName)) {   // creative: one click, gone
                                     const uint8_t brokenMeta = world.getMetadataAt(hitPos);
                                     spawnBreakParticles(hitPos, targetBlockId);
                                     playBlockSound(targetBlockId, "dug", glm::vec3(hitPos) + glm::vec3(0.5f));
@@ -2636,6 +2675,18 @@ int main(int argc, char** argv) {
             leftMousePressedLast = leftPress;
             rightMousePressedLast = rightPress;
 
+            // The chosen shader pack: its copy of the world shader, and the lighting it needs (the saved setting stays)
+            {
+                syncShaderPack();
+                shaderProgram = g_ShaderPacks.worldProgram() ? g_ShaderPacks.worldProgram() : engineWorldProgram;
+                static int packLighting = 0;
+                const int want = g_ShaderPacks.lightingWanted();
+                if (want || packLighting) {
+                    g_LightQuality = std::clamp(std::max(settingInt("light_quality", 0), want), 0, g_GpuCaps.maxLightQuality);
+                    packLighting = want;
+                }
+                g_ShaderPacks.worldFrame(glm::clamp(g_LightingSystem->weatherRainIntensity, 0.0f, 1.0f));
+            }
             float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
             glm::mat4 proj = glm::perspective(glm::radians(g_FieldOfView), aspectRatio, 0.1f, 500.0f);
             glm::mat4 view = player.getViewMatrix();
@@ -2805,7 +2856,19 @@ int main(int argc, char** argv) {
                     g_Skybox->auroraPixels = g_Aurora.pixels;
                     g_Skybox->auroraHaze = g_Aurora.haze;
                     g_Skybox->time = static_cast<float>(std::fmod(glfwGetTime(), 100000.0));
+                    // (bad weather hides the sun, moon and stars: then the grey goes on the sky first, and they are
+                    // added over it as faintly as they show)
+                    const float celestial = dimType.showWeather ? g_Weather.celestial() : 1.0f;
+                    const float starsWere = g_Skybox->starBrightness;
+                    g_Skybox->starBrightness *= celestial;
                     if (dimType.showSky) g_Skybox->render(view, proj, sunDir.y);
+                    g_Skybox->starBrightness = starsWere;
+                    if (celestial < 1.0f) {
+                        g_Weather.drawSkyTint();
+                        rhi::setBlendConstant(0.0f, 0.0f, 0.0f, celestial);
+                        rhi::setBlend(rhi::Blend::ConstAlphaAdd);
+                        rhi::setDepthTest(false);
+                    }
 
                     rhi::setDepthWrite(false);
                     rhi::useProgram(sunProgram);
@@ -2827,7 +2890,7 @@ int main(int argc, char** argv) {
                         rhi::ProgramView(sunProgram).setInt("u_HasTexture", 0);
                     }
 
-                    if (dimType.showSun) sunQuad.drawIndexedTriangles(6);
+                    if (dimType.showSun && celestial > 0.0f) sunQuad.drawIndexedTriangles(6);
 
                     glm::vec3 moonDir = -sunDir;
                     glm::vec3 moonWorldPos = player.position + (moonDir * 80.0f);
@@ -2849,11 +2912,14 @@ int main(int argc, char** argv) {
                     } else {
                         rhi::ProgramView(sunProgram).setInt("u_HasTexture", 0);
                     }
-                    if (dimType.showMoon) sunQuad.drawIndexedTriangles(6);
+                    if (dimType.showMoon && celestial > 0.0f) sunQuad.drawIndexedTriangles(6);
                     rhi::setDepthWrite(true);
 
                     // Weather: greys/darkens the sky, sun and moon (sky.set_sky_tint)
-                    if (dimType.showWeather) g_Weather.drawSkyTint();
+                    if (celestial < 1.0f) {
+                        rhi::setBlend(rhi::Blend::Alpha);
+                        rhi::setDepthTest(true);
+                    } else if (dimType.showWeather) g_Weather.drawSkyTint();
                 }
 
                 rhi::useProgram(shaderProgram);
@@ -3018,7 +3084,7 @@ int main(int argc, char** argv) {
                 // mobs, items, players, particles), so whatever is in or behind the water is seen
                 // through it rather than drawn over it
                 // (Settings > Shaders > Waving: only the world's own blocks move, not held items or things in hand)
-                rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", g_WavingOn ? 1.0f : 0.0f);
+                rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", (g_WavingOn || g_ShaderPacks.wantsWaving()) ? 1.0f : 0.0f);
                 worldRenderer.renderOpaque(rhi::ProgramView(shaderProgram), proj * view, eyePos);
                 rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", 0.0f);
 
@@ -3188,6 +3254,22 @@ int main(int argc, char** argv) {
                         const uint16_t l = world.getLightAt(cell);
                         const float lv[4] = { light::sky(l) / 15.0f, light::red(l) / 15.0f, light::green(l) / 15.0f, light::blue(l) / 15.0f };
                         const BlockProperty& bp = breg.getBlock(id);
+                        // an item with its own model lies there as that model
+                        if (item && !bp.itemModelPath.empty() && modelitem::g_draw) {
+                            const float bob = std::sin(now * 2.5f + static_cast<float>(v.id)) * 0.05f;
+                            glm::mat4 unit = glm::translate(glm::mat4(1.0f), v.pos + glm::vec3(0.0f, 0.3f + bob, 0.0f));
+                            unit = glm::rotate(unit, glm::radians(v.yaw + now * 60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+                            unit = glm::scale(unit, glm::vec3(0.4f));
+                            modelitem::g_light = modelLightAt(v.pos + glm::vec3(0.0f, 0.3f, 0.0f));
+                            modelitem::beginIcon(id);
+                            modelitem::g_inWorld = true;
+                            const bool drawn = modelitem::g_draw(id, unit, view, proj);
+                            modelitem::g_inWorld = false;
+                            modelitem::g_light = glm::vec3(1.0f);
+                            rhi::useProgram(shaderProgram);
+                            if (any) { rhi::setBlend(rhi::Blend::None); rhi::setCull(false); }
+                            if (drawn) continue;
+                        }
                         const bool flat = item && (bp.inventoryLayer >= 0 || bp.pattern == "plantlike");
                         glm::mat4 model(1.0f);
                         if (flat) {
@@ -3213,8 +3295,24 @@ int main(int argc, char** argv) {
                             // one shows, and spinning items flickered
                             for (Vertex* vv : { &a, &b, &cc, &d }) vv->posZ = 0.01f;
                             for (Vertex* vv : { &a2, &b2, &c2, &d2 }) { vv->faceShading = 0.8f; vv->posZ = -0.01f; }
+                            // 3D Items: as thick as one of its pixels - slices stacked through it, the
+                            // ones inside darker, which is what its cut edges look like
+                            const glm::vec3 toEye = v.pos - glm::vec3(glm::inverse(view)[3]);
+                            if (g_Items3D && glm::dot(toEye, toEye) < 24.0f * 24.0f) {
+                                const float half = 1.0f / 32.0f;
+                                for (Vertex* vv : { &a, &b, &cc, &d }) vv->posZ = half;
+                                for (Vertex* vv : { &a2, &b2, &c2, &d2 }) vv->posZ = -half;
+                            }
                             verts = { a, b, cc, a, cc, d };
                             verts.insert(verts.end(), { b2, a2, d2, b2, d2, c2 });
+                            if (a.posZ > 0.02f) {
+                                const float half = a.posZ;
+                                for (int s = 1; s < 10; ++s) {
+                                    Vertex e = a, f = b, g = cc, h = d;
+                                    for (Vertex* vv : { &e, &f, &g, &h }) { vv->posZ = -half + half * 2.0f * s / 10.0f; vv->faceShading = 0.62f; }
+                                    verts.insert(verts.end(), { e, f, g, e, g, h });
+                                }
+                            }
                             const float bob = std::sin(now * 2.5f + static_cast<float>(v.id)) * 0.05f;
                             model = glm::translate(glm::mat4(1.0f), v.pos + glm::vec3(0.0f, 0.08f + bob, 0.0f));
                             model = glm::rotate(model, glm::radians(v.yaw + now * 60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -3287,8 +3385,9 @@ int main(int argc, char** argv) {
                                     : stbi_load_from_memory(reinterpret_cast<const unsigned char*>(png.data()), static_cast<int>(png.size()), &w, &h, &n, 4);
                                 if (px && w >= 8 && h >= 8 && w <= 256 && h <= 256) s_customTex = rhi::uploadNativeTextureRGBA8(0, w, h, px);
                                 if (px) stbi_image_free(px);
-                                pm->texture = s_customTex ? s_customTex : s_origTex;
-                                if (!pm->textures.empty()) pm->textures[0].id = s_customTex ? s_customTex : s_orig0;
+                                const bool wears = s_customTex && (skins::hidden() || accessory::takesSkin(pm.get()));
+                                pm->texture = wears ? s_customTex : s_origTex;
+                                if (!pm->textures.empty()) pm->textures[0].id = wears ? s_customTex : s_orig0;
                             }
                         }
                     }
@@ -3308,7 +3407,20 @@ int main(int argc, char** argv) {
                     static uint32_t s_equipSentVersion = 0xFFFFFFFFu;
                     static bool s_equipHosting = false;
                     static uint32_t s_equipHostVersion = 0xFFFFFFFFu;
-                    const equip::Worn& worn = equip::local();
+                    // what is worn, plus what is in the hand: "hand" = "item" or "item#tenths" while it is being drawn
+                    static equip::Worn worn;
+                    {
+                        std::map<std::string, std::string> now = equip::local().slots;
+                        const BlockId inHand = g_Hotbar ? g_Hotbar->getActiveBlockId() : 0;
+                        if (inHand != 0) {
+                            const BlockProperty& hp = BlockRegistry::getInstance().getBlock(inHand);
+                            std::string hand = hp.name;
+                            if (!hp.drawLayers.empty() && g_HeldPullSeconds > 0.02f && g_HeldPullItem == hp.name)
+                                hand += "#" + std::to_string(1 + static_cast<int>(std::min(1.0f, g_HeldPullSeconds / std::max(0.05f, hp.drawTime)) * 9.0f));
+                            if (equip::validTexture(hand)) now["hand"] = hand;
+                        }
+                        if (now != worn.slots) { worn.slots = now; ++worn.version; }
+                    }
                     if (g_Client.state() == GameClient::State::Joined) {
                         if (s_equipSentTo != g_Client.playerId() || s_equipSentVersion != worn.version) {
                             s_equipSentTo = g_Client.playerId();
@@ -3341,13 +3453,16 @@ int main(int argc, char** argv) {
                 }
                 struct RemoteLook { glm::vec3 lastPos{0.0f}; double lastTime = 0.0; float speed = 0.0f, dt = 0.0f; uint32_t skinVersion = 0; GLuint tex = 0; };
                 static std::unordered_map<uint16_t, RemoteLook> s_looks;
+                bool inMirrorPass = false;
                 auto drawRemotePlayers = [&](GLuint modelShader) {
-                    if (!remotePm) return;
                     sol::protected_function pose = lua["update_remote_player_animation"];
                     const double now = glfwGetTime();
                     const rhi::Uniform localLight = rhi::ProgramView(modelShader).find("u_LocalLight");
                     for (const auto& [id, pv] : otherPlayers) {
                         if (!pv.hasPosition) continue;
+                        const accessory::Body* chosen = accessory::bodyOf(pv.equip);
+                        const std::shared_ptr<AnimatedModel> theirs = chosen ? chosen->model : remotePm;
+                        if (!theirs) continue;
                         RemoteLook& lk = s_looks[id];
                         const float since = lk.lastTime > 0.0 ? static_cast<float>(now - lk.lastTime) : 0.0f;
                         if (lk.lastTime == 0.0 || since > 0.004f) {          // (once a frame: the mirror pass comes back to this)
@@ -3371,25 +3486,61 @@ int main(int argc, char** argv) {
                             }
                             if (px) stbi_image_free(px);
                         }
-                        remotePm->resetPose();
-                        if (pose.valid()) {
-                            sol::table info = lua.create_table();
-                            info["speed"] = lk.speed; info["dt"] = lk.dt; info["id"] = id; info["name"] = pv.name;
-                            auto r = pose(remotePm, info);
+                        theirs->resetPose();
+                        sol::table info = lua.create_table();
+                        info["speed"] = lk.speed; info["dt"] = lk.dt; info["id"] = id; info["name"] = pv.name;
+                        if (const auto held = pv.equip.find("hand"); held != pv.equip.end()) {
+                            const size_t hash = held->second.find('#');
+                            info["held"] = held->second.substr(0, hash);
+                            info["draw"] = hash == std::string::npos ? 0.0f : (std::atoi(held->second.c_str() + hash + 1)) / 10.0f;
+                        }
+                        bool posed = false;              // (a chosen body may move its own way: lualib/wardrobe.lua)
+                        if (chosen) {
+                            info["model"] = pv.equip.at("model");
+                            sol::protected_function own = lua["wardrobe_pose"];
+                            if (own.valid()) { auto r = own(theirs, info); posed = r.valid() && r.get_type() == sol::type::boolean && r.get<bool>(); }
+                        }
+                        if (!posed && pose.valid()) {
+                            auto r = pose(theirs, info);
                             if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] update_remote_player_animation: " << err.what() << std::endl; }
                         }
                         glm::mat4 mm = glm::translate(glm::mat4(1.0f), pv.position);
                         mm = glm::rotate(mm, glm::radians(-pv.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));   // (as the local model: faces where they look)
                         const glm::vec3 lit = modelLightAt(pv.position + glm::vec3(0.0f, 1.0f, 0.0f));
                         localLight.setVec3(lit.r, lit.g, lit.b);
-                        const GLuint keepTex = remotePm->texture;
-                        const GLuint keepTex0 = remotePm->textures.empty() ? 0 : remotePm->textures[0].id;
-                        if (lk.tex) { remotePm->texture = lk.tex; if (!remotePm->textures.empty()) remotePm->textures[0].id = lk.tex; }
-                        remotePm->draw(modelShader, mm);
-                        equip::drawWorn(*remotePm, modelShader, mm, pv.equip);
-                        accessory::drawAll(*remotePm, modelShader, mm, pv.equip);
-                        remotePm->texture = keepTex;
-                        if (!remotePm->textures.empty()) remotePm->textures[0].id = keepTex0;
+                        const GLuint keepTex = theirs->texture;
+                        const GLuint keepTex0 = theirs->textures.empty() ? 0 : theirs->textures[0].id;
+                        const bool wears = lk.tex && (!chosen || chosen->userSkins || pv.skin == skins::clearSkin());
+                        if (wears) { theirs->texture = lk.tex; if (!theirs->textures.empty()) theirs->textures[0].id = lk.tex; }
+                        const bool unseenByMe = hiddenFromMe(pv.name);
+                        if (!unseenByMe) theirs->draw(modelShader, mm);
+                        equip::drawWorn(*theirs, modelShader, mm, pv.equip);
+                        if (!unseenByMe && pv.skin != skins::clearSkin()) accessory::drawAll(*theirs, modelShader, mm, pv.equip, &lk);   // (a hidden player: no capes or hats)
+                        theirs->texture = keepTex;
+                        if (!theirs->textures.empty()) theirs->textures[0].id = keepTex0;
+                        // what they hold (not in a mirror)
+                        if (const auto held = pv.equip.find("hand"); held != pv.equip.end() && !inMirrorPass) {
+                            const BlockId id2 = BlockRegistry::getInstance().getBlockId(held->second.substr(0, held->second.find('#')));
+                            if (id2 != 0) {
+                                const BlockProperty& hp = BlockRegistry::getInstance().getBlock(id2);
+                                const size_t hash = held->second.find('#');
+                                const std::string keepItem = g_HeldPullItem;
+                                const float keepSeconds = g_HeldPullSeconds;
+                                g_HeldPullItem = hp.name;
+                                g_HeldPullSeconds = hash == std::string::npos ? 0.0f
+                                    : (std::atoi(held->second.c_str() + hash + 1) - 1) / 9.0f * hp.drawTime + 0.03f;
+                                static FirstPersonView theirHand;
+                                theirHand.setHeld(id2);
+                                const uint16_t at = world.getLightAt(glm::ivec3(glm::floor(pv.position + glm::vec3(0.0f, 1.0f, 0.0f))));
+                                const glm::vec4 heldLight(light::sky(at) / 15.0f, light::red(at) / 15.0f, light::green(at) / 15.0f, light::blue(at) / 15.0f);
+                                const bool blendWas = rhi::blendEnabled();
+                                theirHand.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, heldLight, theirs, mm, false);
+                                g_HeldPullItem = keepItem;
+                                g_HeldPullSeconds = keepSeconds;
+                                rhi::useProgram(modelShader);
+                                if (!blendWas) rhi::setBlend(rhi::Blend::Alpha);
+                            }
+                        }
                     }
                     for (auto it = s_looks.begin(); it != s_looks.end();) {   // players who left
                         if (otherPlayers.find(it->first) == otherPlayers.end()) { if (it->second.tex) rhi::deleteNativeTexture(it->second.tex); it = s_looks.erase(it); }
@@ -3403,15 +3554,18 @@ int main(int argc, char** argv) {
                     runAmbientEffects(world, player.position, deltaTime);   // torches smoking, lava popping...
                     particles.update(deltaTime, &world, player.position);
                 }
-                particles.render(view, proj, rhi::ProgramView(shaderProgram), g_TextureArrayID, &world, static_cast<float>(height), fogOn);
-
                 g_Clouds->update(deltaTime);
                 if (blend <= 0.5f && dimType.showClouds) {   // (a dimension may have none)
+                    // (far clouds fade into the same colour the fog does: under a weather tint, the tinted one)
+                    const glm::vec4 overcast = dimType.showWeather ? g_Weather.drawnSkyTint() : glm::vec4(0.0f);
                     g_Clouds->render(view, proj, player.position,
                                        static_cast<float>(glfwGetTime()),
                                        sunDir.y,
-                                       fogCol);
+                                       glm::mix(fogCol, glm::vec3(overcast), glm::clamp(overcast.a, 0.0f, 1.0f)));
                 }
+                // after the clouds: drawn before them, a particle up in the air (a firework) was painted over
+                rhi::useProgram(shaderProgram);
+                particles.render(view, proj, rhi::ProgramView(shaderProgram), g_TextureArrayID, &world, static_cast<float>(height), fogOn);
 
                 rhi::useProgram(modelShaderProgram);
                 rhi::ProgramView(modelShaderProgram).setMat4("projection", glm::value_ptr(proj));
@@ -3440,7 +3594,12 @@ int main(int argc, char** argv) {
                             auto model = modelObj.as<std::shared_ptr<AnimatedModel>>();
                             if (!model) problem = "g_PlayerModel is empty";
                             else if (!model->loaded) problem = "g_PlayerModel did not load (see the [Model] lines above)";
-                            else { model->draw(modelShaderProgram, modelMatrix); equip::drawWorn(*model, modelShaderProgram, modelMatrix, equip::local().slots); accessory::drawAll(*model, modelShaderProgram, modelMatrix, equip::local().slots); }
+                            else {
+                                if (equip::local().slots.count("model")) {      // a chosen body may move its own way
+                                    sol::protected_function own = lua["wardrobe_pose"];
+                                    if (own.valid()) { sol::table info = lua.create_table(); info["own"] = true; info["model"] = equip::local().slots.at("model"); own(model, info); }
+                                }
+                                model->draw(modelShaderProgram, modelMatrix); equip::drawWorn(*model, modelShaderProgram, modelMatrix, equip::local().slots); accessory::drawAll(*model, modelShaderProgram, modelMatrix, equip::local().slots, &equip::local()); }
                         } else {
                             problem = (modelObj.get_type() == sol::type::lua_nil)
                                 ? "g_PlayerModel is nil - no mod loaded a player model (the player mod's models/player_model.json missing?)"
@@ -3575,13 +3734,32 @@ int main(int argc, char** argv) {
                         const glm::vec3 lit = modelLightAt(v.pos + glm::vec3(0.0f, std::min(v.height * 0.5f, 1.0f), 0.0f));
                         localLight.setVec3(lit.r, lit.g, lit.b);
                         if (now < look.hurtUntil) tintLoc.setVec4(1.0f, 0.15f, 0.1f, 0.45f);
-                        else tintLoc.setVec4(0.0f, 0.0f, 0.0f, 0.0f);
+                        else tintLoc.setVec4(((v.tint >> 24) & 255) / 255.0f, ((v.tint >> 16) & 255) / 255.0f,
+                                             ((v.tint >> 8) & 255) / 255.0f, (v.tint & 255) / 255.0f);
                         glm::mat4 m = glm::translate(glm::mat4(1.0f), v.pos);
                         m = glm::rotate(m, glm::radians(-v.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
                         if (v.pitch != 0.0f) m = glm::rotate(m, glm::radians(v.pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+                        if (std::fabs(std::fabs(v.roll) - 180.0f) < 0.5f) m = glm::translate(m, glm::vec3(0.0f, v.height, 0.0f));   // upside down: still standing on the ground
                         if (v.roll != 0.0f) m = glm::rotate(m, glm::radians(v.roll), glm::vec3(0.0f, 0.0f, 1.0f));
                         m = glm::scale(m, glm::vec3(visP->scale * (v.scale > 0.0f ? v.scale : 1.0f)));
                         model.draw(modelShaderProgram, m);
+                        if (!v.worn.empty()) equip::drawWorn(model, modelShaderProgram, m, v.worn, &visP->boneNames);
+                        if (!v.held.empty() && !visP->handBone.empty()) {
+                            const BlockId inHand = BlockRegistry::getInstance().getBlockId(toolslua::itemName(v.held));
+                            if (inHand != 0) {
+                                static FirstPersonView mobHand;
+                                mobHand.rightHandBones = { visP->handBone };
+                                mobHand.setHeld(inHand);
+                                const uint16_t at = world.getLightAt(glm::ivec3(glm::floor(v.pos + glm::vec3(0.0f, 1.0f, 0.0f))));
+                                const glm::vec4 held(light::sky(at) / 15.0f, light::red(at) / 15.0f, light::green(at) / 15.0f, light::blue(at) / 15.0f);
+                                const float ownPull = g_HeldPullSeconds;
+                                g_HeldPullSeconds = 0.0f;          // (a mob's bow doesn't follow the player's draw)
+                                mobHand.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, held, visP->model, m, false);
+                                g_HeldPullSeconds = ownPull;
+                                rhi::useProgram(modelShaderProgram);
+                                if (!mobBlendWas) rhi::setBlend(rhi::Blend::Alpha);
+                            }
+                        }
                         // (again in a mirror, posed the same: Mirrors.h)
                         mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil, v.bones });
                     }
@@ -3702,12 +3880,12 @@ int main(int argc, char** argv) {
                                     localLight.setVec3(lit.r, lit.g, lit.b);
                                     pm->draw(modelShaderProgram, modelMatrix);
                                     equip::drawWorn(*pm, modelShaderProgram, modelMatrix, equip::local().slots);
-                                    accessory::drawAll(*pm, modelShaderProgram, modelMatrix, equip::local().slots);
+                                    accessory::drawAll(*pm, modelShaderProgram, modelMatrix, equip::local().slots, &equip::local());
                                 }
                             }
                         } catch (const std::exception&) {}
-                        drawRemotePlayers(modelShaderProgram);
-                        drawRemotePlayers(modelShaderProgram);
+                        inMirrorPass = true; drawRemotePlayers(modelShaderProgram); inMirrorPass = false;
+                        inMirrorPass = true; drawRemotePlayers(modelShaderProgram); inMirrorPass = false;
                         for (const auto& [id, inst] : g_ModelInstances) {
                             if (!inst.visible || !inst.model || inst.translucent) continue;
                             const glm::vec3 lit = inst.glow ? glm::vec3(1.0f) : modelLightAt(inst.position + glm::vec3(0.0f, 0.5f, 0.0f));
@@ -3774,7 +3952,7 @@ int main(int argc, char** argv) {
                     rhi::ProgramView(shaderProgram).setInt("u_VoxelLight", 1);
                     rhi::setDepthTest(true);
                     rhi::setDepthFuncLessEqual(false);
-                    rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", g_WavingOn ? 1.0f : 0.0f);
+                    rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", (g_WavingOn || g_ShaderPacks.wantsWaving()) ? 1.0f : 0.0f);
                     worldRenderer.renderTransparent(rhi::ProgramView(shaderProgram));
                     rhi::ProgramView(shaderProgram).setFloat("u_WaveStrength", 0.0f);
                     // See-through model blocks (glass panes, light rays, mirrors), far to near, over everything drawn so far
@@ -3999,6 +4177,9 @@ int main(int argc, char** argv) {
                             selMin = BlockRegistry::getInstance().getBlock(selId).selMin;      // selection_box (SelectionBox.h)
                             selMax = BlockRegistry::getInstance().getBlock(selId).selMax;
                             modelblock::box(BlockRegistry::getInstance().getBlock(selId), world.getMetadataAt(rayResult.blockPos), selMin, selMax);
+                            shape::growArms(BlockRegistry::getInstance().getBlock(selId), [&](int dx, int dy, int dz, BlockId& id, uint8_t& m) {
+                                const glm::ivec3 at = rayResult.blockPos + glm::ivec3(dx, dy, dz);
+                                id = world.getBlockAt(at); m = world.getMetadataAt(at); return true; }, selMin, selMax);
                         } else if (selId != 0 && shape::isPartial(BlockRegistry::getInstance().getBlock(selId))) {
                             // slabs and stairs: the box around their parts (BlockShape.h)
                             const glm::ivec3 sp = rayResult.blockPos;
@@ -4076,7 +4257,21 @@ int main(int argc, char** argv) {
                 // Weather: rain/snow around the camera (not underwater), then lightning flashes
                 // (a dimension with a ceiling, or without the overworld's sky, has no weather)
                 const bool weatherHere = dimType.showWeather;
-                g_Weather.update(g_Paused ? 0.0f : deltaTime, eyePos, world);
+                {
+                    WeatherEffects::ColumnQuery query;   // which kind of weather falls where (sky.set_precipitation column =)
+                    const sol::object fn = lua["__bs_precip_column"];
+                    if (fn.is<sol::protected_function>() && g_Weather.precipitation().intensity > 0.0f) {
+                        const sol::protected_function column = fn.as<sol::protected_function>();
+                        query = [column](int x, int z, int y) {
+                            const sol::protected_function_result r = column(x, z, y);
+                            if (!r.valid()) return 1;
+                            const sol::optional<std::string> name = r.get<sol::optional<std::string>>();
+                            if (!name) return 0;
+                            return *name == g_Weather.other().type ? 2 : *name == g_Weather.precipitation().type ? 1 : 0;
+                        };
+                    }
+                    g_Weather.update(g_Paused ? 0.0f : deltaTime, eyePos, world, query);
+                }
                 if (blend < 0.5f && weatherHere) {
                     g_Weather.drawPrecipitation(view, proj, eyePos, glm::clamp(sunDir.y * 2.0f + 0.5f, 0.0f, 1.0f));
                 }
@@ -4089,6 +4284,9 @@ int main(int argc, char** argv) {
                     if (g_Client.state() != GameClient::State::Joined) saveWorldThumbnail(width, height);
                     g_ThumbQuit = 2;
                 }
+
+                // Shader packs read how far away things are: kept now, before the hand is drawn over it
+                g_ShaderPacks.captureDepth(width, height);
 
                 // ---------------- First-person hand (FirstPerson.h) ----------------
                 {
@@ -4124,11 +4322,19 @@ int main(int argc, char** argv) {
                     if (gamemodes::local().invisible) {
                         // (an unseen player - spectator - has no hand and holds nothing)
                     } else if (!g_ThirdPerson && !g_HudHidden && !camera::director().hidesHand()) {
+                        // (a shader pack needs to know where the hand is: one depth for both hands, read before it is cleared)
+                        g_FirstPersonKeepsDepth = g_ShaderPacks.wantsDepth();
+                        if (g_FirstPersonKeepsDepth) rhi::clearDepth();
                         g_FirstPerson.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
                                              handLight, fpModel, settingInt("main_hand", 0) == 1);
                         if (g_Hotbar && g_Hotbar->getOffhandBlockId() != 0)
                             g_FirstPersonOff.render(shaderProgram, modelShaderProgram, g_TextureArrayID, width, height,
                                                     handLight, fpModel, settingInt("main_hand", 0) != 1);
+                        if (g_FirstPersonKeepsDepth) {
+                            g_ShaderPacks.captureHandDepth(width, height);
+                            rhi::clearDepth();
+                            g_FirstPersonKeepsDepth = false;
+                        }
                     } else if (fpModel) {
                         // F5: what's held, in the player model's hand (placed as the model is drawn)
                         glm::mat4 modelWorld = glm::translate(glm::mat4(1.0f), player.position);
@@ -4137,10 +4343,13 @@ int main(int argc, char** argv) {
                                                         fpModel, modelWorld, settingInt("main_hand", 0) == 1);
                         g_FirstPersonOff.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, handLight,
                                                            fpModel, modelWorld, settingInt("main_hand", 0) != 1);
+                        g_ShaderPacks.captureDepth(width, height);   // (again: what's held is part of the world here)
                     }
                 }
 
                 if (g_LightQuality > 0) g_BlockSmithShaders.apply(width, height, sunDir.y, BlockSmithShaders::lookForTier(g_LightQuality));
+                g_ShaderPacks.apply(width, height, static_cast<float>(glfwGetTime()), sunDir.y,
+                                    g_LightingSystem ? g_LightingSystem->weatherRainIntensity : 0.0f, blend, 0.1f, 500.0f);
                 if (g_AntiAlias > 0) g_Fxaa.apply(width, height, g_AntiAlias);   // v86: smooth the finished 3D picture, before the HUD
 
                 // ---------------- HUD ----------------
@@ -4153,6 +4362,18 @@ int main(int argc, char** argv) {
 
                     rhi::setLineWidth(2.0f);
                     crosshairBuf.drawLines(0, 4);
+                }
+
+                // Mod drawing that belongs behind the hotbar and HUD (something held up in front
+                // of the face): render_hud_under(W, H)
+                {
+                    sol::object under = lua["render_hud_under"];
+                    if (under.valid() && under.get_type() == sol::type::function) {
+                        g_Inventory.renderLuaScreen(window, lua, "render_hud_under", static_cast<float>(width),
+                                                    static_cast<float>(height), uiProgram, texturedUIProgram);
+                        rhi::setDepthTest(false);
+                        rhi::useProgram(uiProgram);
+                    }
                 }
 
                 // 1. Hotbar (background + 3D icons) - drawn BEFORE the inventory so the
@@ -4305,12 +4526,33 @@ int main(int argc, char** argv) {
                         const Dimensions2D screen{width, height};
                         const glm::vec3 camPos = glm::vec3(glm::inverse(view)[3]);
                         for (const auto& tag : PlayerAvatars::nameTags(others, view, proj, camPos, width, height)) {
+                            bool unseen = false;       // a hidden player (engine.set_player_hidden) has no name tag either
+                            for (const auto& [pid, pv] : others) if (pv.name == tag.text && pv.skin == skins::clearSkin()) unseen = true;
+                            if (unseen || hiddenFromMe(tag.text)) continue;
+                            // A game can colour a player's name and put a line under it: the shared value
+                            // "nametag:<player>" = "RRGGBB|line" (either part may be empty)
+                            std::string style;
+                            if (g_Client.state() == GameClient::State::Joined) style = g_Client.getShared("nametag:" + tag.text);
+                            else if (const auto it = g_SharedValues.find("nametag:" + tag.text); it != g_SharedValues.end()) style = it->second;
+                            glm::vec4 colour(1.0f);
+                            std::string under;
+                            const size_t bar = style.find('|');
+                            if (bar != std::string::npos) {
+                                under = style.substr(bar + 1);
+                                if (bar == 6) {
+                                    const unsigned long rgb = std::strtoul(style.substr(0, 6).c_str(), nullptr, 16);
+                                    colour = glm::vec4(((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, 1.0f);
+                                }
+                            }
                             const float scale = 0.5f;
-                            const float x = tag.x - tag.text.size() * 13.0f * scale * 0.5f;
-                            g_FontRenderer->renderText(fontProgram, tag.text, x + 2.0f, tag.y + 2.0f, scale, scale,
-                                                       glm::vec4(0.0f, 0.0f, 0.0f, 0.8f), screen);
-                            g_FontRenderer->renderText(fontProgram, tag.text, x, tag.y, scale, scale,
-                                                       glm::vec4(1.0f), screen);
+                            const auto line = [&](const std::string& text, float y, const glm::vec4& tint) {
+                                const float x = tag.x - text.size() * 13.0f * scale * 0.5f;
+                                g_FontRenderer->renderText(fontProgram, text, x + 2.0f, y + 2.0f, scale, scale,
+                                                           glm::vec4(0.0f, 0.0f, 0.0f, 0.8f), screen);
+                                g_FontRenderer->renderText(fontProgram, text, x, y, scale, scale, tint, screen);
+                            };
+                            line(tag.text, under.empty() ? tag.y : tag.y - 14.0f, colour);
+                            if (!under.empty()) line(under, tag.y, glm::vec4(1.0f));
                         }
                     }
                 }
@@ -4409,6 +4651,24 @@ int main(int argc, char** argv) {
                             }
                         }
                         lines.push_back("Biome: " + cachedBiome);
+                    }
+                    {   // where you stand, which way you face, the light there and what's about
+                        const glm::ivec3 at(glm::floor(player.position));
+                        auto down16 = [](int v) { return v >= 0 ? v / 16 : -((-v + 15) / 16); };
+                        char buf[160];
+                        std::snprintf(buf, sizeof(buf), "Block: %d %d %d   Chunk: %d, %d (inside it: %d %d)", at.x, at.y, at.z,
+                                      down16(at.x), down16(at.z), at.x - down16(at.x) * 16, at.z - down16(at.z) * 16);
+                        lines.push_back(buf);
+                        const float yaw = std::remainder(player.yaw, 360.0f);
+                        const char* way = (yaw >= -45.0f && yaw < 45.0f) ? "east (+X)" : (yaw >= 45.0f && yaw < 135.0f) ? "south (+Z)"
+                                        : (yaw >= -135.0f && yaw < -45.0f) ? "north (-Z)" : "west (-X)";
+                        std::snprintf(buf, sizeof(buf), "Facing: %s   (yaw %.1f, pitch %.1f)", way, yaw, player.pitch);
+                        lines.push_back(buf);
+                        const uint16_t l = world.getLightAt(at);
+                        std::snprintf(buf, sizeof(buf), "Light: sky %d, block %d   Entities nearby: %d", light::sky(l),
+                                      std::max({ light::red(l), light::green(l), light::blue(l) }), static_cast<int>(entityViews.size()));
+                        lines.push_back(buf);
+                        lines.push_back("Dimension: " + (world.dimension().empty() ? std::string("overworld") : world.dimension()));
                     }
 
                     // A game's own lines: get_debug_lines(x, y, z) returns a list of strings

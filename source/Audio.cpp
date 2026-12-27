@@ -144,6 +144,7 @@ std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sa
     // and the folder itself; then ./sounds. The first folder that has the sound wins.
     std::vector<std::string> dirs;
     if (!sandboxed) dirs.push_back("");
+    for (const auto& f : m_packFolders) { dirs.push_back(f + "/sounds/"); dirs.push_back(f + "/"); }   // (a pack's sound wins)
     for (const auto& f : m_folders) { dirs.push_back(f + "/sounds/"); dirs.push_back(f + "/"); }
     dirs.push_back("sounds/");
 
@@ -154,6 +155,7 @@ std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sa
     std::vector<fs::path> roots;
     if (sandboxed) {
         std::vector<std::string> rootDirs = m_folders;
+        rootDirs.insert(rootDirs.end(), m_packFolders.begin(), m_packFolders.end());
         rootDirs.push_back("sounds");
         for (const auto& d : rootDirs) {
             const fs::path c = fs::canonical(d, ec);

@@ -34,12 +34,18 @@ const BlockLight& blockLight(BlockId id) {
 
 void invalidateBlockLights() { g_built = false; }
 
+namespace { bool g_anySun = false; }
+bool anySunFilter() { return g_anySun; }
+
 void refreshBlockLights() {
     auto& registry = BlockRegistry::getInstance();
     g_table.assign(std::max<size_t>(256, registry.getAllBlocks().size()), BlockLight{});
+    g_anySun = false;
     for (const BlockProperty& p : registry.getAllBlocks()) {
         if (p.id == 0) continue;
         BlockLight& l = g_table[p.id];
+        l.sunFilter = p.filterSunlight;
+        g_anySun = g_anySun || p.filterSunlight;
         const bool fluid = FluidRegistry::get().forBlock(p.id) != nullptr;
         const bool plant = p.pattern == "plantlike";
         l.opaque = !p.isTransparent && !p.isCutout && !plant && !fluid && p.pattern == "cube";
@@ -123,9 +129,13 @@ void LightEngine::spread() {
             int ns = sky(cur), nr = red(cur), ng = green(cur), nb = blue(cur);
             bool changed = false;
 
+            uint8_t tint = c->getLocalSunTint(x, y, z);
             if (s > 1) {
                 const int cand = (dir == kDown && s == 15) ? 15 - bl.absorb : s - std::max(1, (int)bl.absorb);
-                if (cand > ns) { ns = cand; changed = true; }
+                const uint8_t through = throughSunFilter(n.c->getLocalSunTint(n.x, n.y, n.z), bl);
+                if (cand > ns) { ns = cand; tint = through; changed = true; }
+                // (as bright by two ways: the whiter one shows)
+                else if (cand == ns && cand > 0 && sunBrightness(through) > sunBrightness(tint)) { tint = through; changed = true; }
             }
             const int in[3] = { r, g, b };
             int* outc[3] = { &nr, &ng, &nb };
@@ -136,6 +146,7 @@ void LightEngine::spread() {
             }
             if (!changed) continue;
             c->setLocalLight(x, y, z, pack(ns, nr, ng, nb));
+            c->setLocalSunTint(x, y, z, tint);
             touch(c, x, z);
             m_add.push_back(Node{c, static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(z)});
         }
@@ -150,6 +161,7 @@ void LightEngine::remove(int ch, ChunkData& start, int sx, int sy, int sz) {
     const int level0 = channel(v0, ch);
     if (level0 == 0) return;
     start.setLocalLight(sx, sy, sz, withChannel(v0, ch, 0));
+    if (ch == 0) start.setLocalSunTint(sx, sy, sz, 0);
     touch(&start, sx, sz);
     m_remove.clear();
     m_remove.push_back(RemoveNode{&start, static_cast<int16_t>(sx), static_cast<int16_t>(sy), static_cast<int16_t>(sz),
@@ -167,6 +179,7 @@ void LightEngine::remove(int ch, ChunkData& start, int sx, int sy, int sz) {
             const bool skyColumn = ch == 0 && dir == kDown && n.level == 15 && level == 15;
             if (level < n.level || skyColumn) {
                 c->setLocalLight(x, y, z, withChannel(cur, ch, 0));
+                if (ch == 0) c->setLocalSunTint(x, y, z, 0);
                 touch(c, x, z);
                 m_remove.push_back(RemoveNode{c, static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(z),
                                               static_cast<uint8_t>(level)});
@@ -207,6 +220,7 @@ void LightEngine::blockChanged(ChunkData& chunk, int x, int y, int z) {
         }
         if (m_sky && y == CHUNK_HEIGHT - 1) {   // the top of the world is open sky
             chunk.setLocalLight(x, y, z, withChannel(chunk.getLocalLight(x, y, z), 0, std::max(0, 15 - bl.absorb)));
+            chunk.setLocalSunTint(x, y, z, throughSunFilter(0, bl));
             m_add.push_back(Node{&chunk, static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(z)});
         }
     }
@@ -215,7 +229,7 @@ void LightEngine::blockChanged(ChunkData& chunk, int x, int y, int z) {
 
 void LightEngine::chunkAdded(ChunkData& chunk) {
     refreshBlockLights();   // blocks may have been registered or overridden since
-    chunk.enableLight();
+    chunk.enableLight(anySunFilter());
     chunk.clearLight();
     m_touched.insert(&chunk);
 
@@ -225,6 +239,7 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
             int s = m_sky ? 15 : 0;   // (no skylight: the columns start dark)
             surface[x][z] = -1;
+            uint8_t tint = 0;
             for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
                 const BlockLight& bl = blockLight(chunk.getLocalBlock(x, y, z));
                 if (!bl.clear() && surface[x][z] < 0) surface[x][z] = y;
@@ -237,6 +252,8 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
                     break;
                 }
                 chunk.setLocalLight(x, y, z, pack(s, 0, 0, 0));
+                tint = throughSunFilter(tint, bl);
+                chunk.setLocalSunTint(x, y, z, s > 0 ? tint : 0);
             }
         }
     }

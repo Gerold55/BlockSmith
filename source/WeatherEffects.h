@@ -13,6 +13,7 @@
 #include "rhi/Rhi.h"
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <functional>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -52,6 +53,14 @@ public:
     glm::vec4 drawnSkyTint() const {
         return glm::vec4(glm::vec3(m_skyTint), glm::clamp(m_skyTint.a * 1.6f, 0.0f, 0.95f));
     }
+    // How much of the sun, moon and stars shows through the weather: 1 all, 0 none (sky.set_celestial)
+    void setCelestial(float v) { m_celestial = glm::clamp(v, 0.0f, 1.0f); }
+    float celestial() const { return m_celestial; }
+    // A second kind of precipitation beside the first (snow beside rain), for columns the query picks
+    void setOther(const PrecipitationSettings& s) { m_other = s; }
+    const PrecipitationSettings& other() const { return m_other; }
+    // What falls on the column x, z whose top is at y: 0 nothing, 1 the first kind, 2 the other
+    using ColumnQuery = std::function<int(int x, int z, int y)>;
     void setLight(float level) { m_light = glm::clamp(level, 0.0f, 1.5f); }
     float light() const { return m_light; }
     // Light including any lightning flash: what the shaders use
@@ -65,21 +74,23 @@ public:
     void drawBolts(const glm::mat4& view, const glm::mat4& proj, const glm::vec3& camera);
 
     // Each frame. `daylight` 0..1 darkens precipitation at night.
-    void update(float dt, const glm::vec3& camera, const World& world);
+    void update(float dt, const glm::vec3& camera, const World& world, const ColumnQuery& query = {});
     void drawSkyTint();                                        // right after the sky
     void drawPrecipitation(const glm::mat4& view, const glm::mat4& proj,
                            const glm::vec3& camera, float daylight);
     void drawFlash();                                          // after the world, before the HUD
 
 private:
-    struct Particle { glm::vec3 pos; float phase; };
+    struct Particle { glm::vec3 pos; float phase; int kind = 1; };
     struct Bolt { std::vector<glm::vec3> points; std::vector<std::pair<int, int>> segments; std::vector<float> width;
                   float age = 0.0f, life = 0.45f; };
     std::vector<Bolt> m_bolts;
     void respawn(Particle& p, const glm::vec3& camera, bool anywhereInHeight);
     int surfaceY(int x, int z, const glm::vec3& camera, const World& world);   // first block below the sky
 
-    PrecipitationSettings m_precip;
+    PrecipitationSettings m_precip, m_other;
+    std::unordered_map<int64_t, int> m_kind;      // column -> the query's answer
+    float m_celestial = 1.0f;
     std::vector<Particle> m_particles;
     std::unordered_map<int64_t, int> m_surface;   // column -> y above its highest block
     float m_surfaceAge = 0.0f;

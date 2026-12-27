@@ -253,11 +253,12 @@ static bool validEquipSlot(const std::string& s) {
         for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
         return true;
     }
-    return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+    if (s == "model") return true;
+    return s == "hand" || s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
 }
 static bool validEquipTexture(const std::string& t) {
     if (t.empty() || t.size() > 64 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-')) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#')) return false;
     return true;
 }
 static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) {
@@ -1325,7 +1326,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         std::map<std::string, std::string> eq;
         if (!c.joined || !readEquip(r, eq) || eq == c.equip) return;
         const double now = net::clockSeconds();
-        if (now - c.equipAt < 0.2) return;                        // (a change at most 5 times a second)
+        if (now - c.equipAt < 0.05) return;                       // (at most 20 a second: a held item being drawn changes quickly)
         c.equipAt = now;
         c.equip = eq;
         if (auto it = m_views.find(c.id); it != m_views.end()) { it->second.equip = eq; ++it->second.equipVersion; }  // (the host sees it too)
@@ -2051,7 +2052,8 @@ void GameServer::sendVoiceState(uint16_t to, uint16_t id, uint8_t flags) {
 bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
-        c.sim.velocity += velocity;
+        c.sim.velocity.y += velocity.y;
+        c.sim.shove += glm::vec2(velocity.x, velocity.z);    // (walking sets its own x / z: a push is kept apart)
         c.sim.grounded = false;
         c.moveBudget = std::max(c.moveBudget, 0.2f);
         return true;
@@ -2059,10 +2061,10 @@ bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) 
     return false;
 }
 
-bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity) {
+bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
-        c.sim.phys = PhysicsMul{speed, jump, gravity};
+        c.sim.phys = PhysicsMul{speed, jump, gravity, swim};
         return true;
     }
     return false;
@@ -2459,7 +2461,8 @@ void GameServer::sendPositions() {
         ack.f32(c.sim.position.x); ack.f32(c.sim.position.y); ack.f32(c.sim.position.z);
         ack.f32(c.sim.velocity.x); ack.f32(c.sim.velocity.y); ack.f32(c.sim.velocity.z);
         ack.u8(c.sim.grounded ? 1 : 0);
-        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity);
+        ack.f32(c.sim.shove.x); ack.f32(c.sim.shove.y);
+        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity); ack.f32(c.sim.phys.swim);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2539,6 +2542,10 @@ void GameServer::sendEntities() {
                     info.f32(v.bones[b].degrees.x); info.f32(v.bones[b].degrees.y); info.f32(v.bones[b].degrees.z);
                 }
                 info.str(v.model); info.str(v.texture);
+                info.u8(static_cast<uint8_t>(std::min<size_t>(v.worn.size(), 8)));
+                { size_t n = 0; for (const auto& [slot, picture] : v.worn) { if (n++ >= 8) break; info.str(slot); info.str(picture); } }
+                info.str(v.held);
+                info.u32(v.tint);
                 ++nInfo;
                 c.knownEntities[id] = {e.version, e.pos, e.yaw};
             } else if (glm::distance(known->second.pos, e.pos) > 0.002f || std::fabs(known->second.yaw - e.yaw) > 0.1f) {
@@ -3618,6 +3625,12 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
                 if (b < 64) v.bones.push_back(std::move(t));
             }
             v.model = r.str(); v.texture = r.str();
+            for (uint8_t w = 0, worn = r.u8(); w < worn && r.ok; ++w) {
+                const std::string slot = r.str(), picture = r.str();
+                if (w < 8 && slot.size() <= 28 && picture.size() <= 96 && picture.find("..") == std::string::npos) v.worn[slot] = picture;
+            }
+            v.held = r.str();
+            v.tint = r.u32();
             if (!r.ok) break;
             auto& snaps = m_entitySnaps[v.id];
             auto it = m_entityViews.find(v.id);
@@ -3670,7 +3683,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.position = r.vec3f();
         server.velocity = r.vec3f();
         server.grounded = r.u8() != 0;
-        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32();
+        server.shove.x = r.f32(); server.shove.y = r.f32();
+        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32(); server.phys.swim = r.f32();
         if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;

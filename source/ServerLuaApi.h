@@ -90,7 +90,7 @@ public:
     // Hurt a player (their game decides: the survival mod's damage) / give them a push
     std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
     std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
-    std::function<bool(const std::string& name, float speed, float jump, float gravity)> setPhysics;
+    std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim)> setPhysics;
 
     // ---- Events ----
     void playerJoined(const std::string& name, bool newAccount = false) {
@@ -265,7 +265,7 @@ public:
             if (!pushPlayer || !std::isfinite(x + y + z)) return false;
             return pushPlayer(name, glm::vec3(std::clamp(x, -40.0f, 40.0f), std::clamp(y, -40.0f, 40.0f), std::clamp(z, -40.0f, 40.0f)));
         };
-        // engine.set_player_physics(name, { speed = 1, jump = 1, gravity = 1 }): multipliers for how that player moves
+        // engine.set_player_physics(name, { speed = 1, jump = 1, gravity = 1, swim = 1 }): multipliers for how that player moves
         // (the effects library uses it). Missing fields are 1. Works for the host / single player and for joined players.
         engine["set_player_physics"] = [this](const std::string& name, sol::optional<sol::table> t) {
             if (!setPhysics) return false;
@@ -274,7 +274,7 @@ public:
                 if (t) { sol::optional<float> o = (*t)[k]; if (o && std::isfinite(*o)) v = *o; }
                 return std::clamp(v, lo, hi);
             };
-            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f));
+            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f));
         };
         // engine.set_player_params{ walk = 4.3, sprint = 7, sneak = 1.3, fly = 10.9, fly_sprint = 21.6, fly_vertical = 7.5,
         //   fly_glide = 12, jump = 8, gravity = 22, water_gravity = 4, water_drag = 0.85, swim_up = 4, swim_down = 3,

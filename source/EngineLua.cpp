@@ -2,11 +2,13 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include "ItemTint.h"
 #include "ModelItem.h"
 #include "ItemCooldowns.h"
 #include "RandomRotation.h"
 #include "Skins.h"
 #include <chrono>
+#include <ctime>
 #include "EngineCore.h"
 #include "GameModesLua.h"   // v43: game modes
 #include "BlockRulesLua.h"   // engine.add_block_rule and the rest: what the engine guesses about a block
@@ -95,8 +97,29 @@ void registerEngineLua(EngineLuaCtx& c) {
         //   ui.draw_player_preview(x, y, w, h, ui.get_time() * 40)
         uiTable["draw_player_preview"] = [&lua, window](float x, float y, float w, float h, float yaw, sol::optional<std::string> skin, sol::optional<sol::table> look) -> bool {
             sol::object mo = lua["g_PlayerModel"];
-            if (!mo.is<std::shared_ptr<AnimatedModel>>() || !g_ModelShader || w < 4.0f || h < 4.0f) return false;
-            auto pm = mo.as<std::shared_ptr<AnimatedModel>>();
+            if (look) { const sol::object other = (*look)["model"]; if (other.is<std::shared_ptr<AnimatedModel>>()) mo = other; }
+            // look.model as a file name (and look.texture): any model the game has, not only a player's body
+            std::shared_ptr<AnimatedModel> own;
+            if (look) {
+                const sol::object file = (*look)["model"];
+                if (file.is<std::string>()) {
+                    const std::string model = file.as<std::string>(), texture = (*look).get_or("texture", std::string());
+                    static std::map<std::string, std::shared_ptr<AnimatedModel>> s_models;      // (nullptr: it did not load)
+                    const std::string key = model + "\x1f" + texture + "\x1f" + std::to_string(g_TexturePackGeneration);
+                    auto found = s_models.find(key);
+                    if (found == s_models.end()) {
+                        if (s_models.size() > 200) s_models.clear();
+                        auto am = std::make_shared<AnimatedModel>();
+                        if (!model.empty() && model.find("..") == std::string::npos && loadModelRef(*am, model, "a model preview")) loadModelTextures(*am, texture);
+                        else am = nullptr;
+                        found = s_models.emplace(key, am).first;
+                    }
+                    own = found->second;
+                    if (!own) return false;
+                }
+            }
+            if ((!own && !mo.is<std::shared_ptr<AnimatedModel>>()) || !g_ModelShader || w < 4.0f || h < 4.0f) return false;
+            auto pm = own ? own : mo.as<std::shared_ptr<AnimatedModel>>();
             if (!pm || !pm->loaded) return false;
             int fbW = 0, fbH = 0;
             glfwGetFramebufferSize(window, &fbW, &fbH);
@@ -104,7 +127,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             // the skin picture (cached by name; the pick is one the player made, so it is the file now in skins/)
             static std::map<std::string, std::pair<std::string, GLuint>> s_cache;    // name -> (file stamp, texture)
             GLuint tex = 0;
-            std::string name = skin ? *skin : skins::current();
+            std::string name = own ? std::string() : skin ? *skin : skins::current();   // (another model keeps its own picture)
             if (!name.empty() && skins::nameOk(name)) {
                 const std::string file = std::string(skins::folder()) + "/" + name + ".png";
                 std::error_code ec;
@@ -137,8 +160,10 @@ void registerEngineLua(EngineLuaCtx& c) {
             rhi::setDepthTest(true);
             rhi::clearDepth();
             rhi::setCull(false);
-            const glm::mat4 proj = glm::perspective(glm::radians(28.0f), static_cast<float>(rw) / static_cast<float>(rh), 0.5f, 30.0f);
-            const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.05f, 5.5f), glm::vec3(0.0f, 1.05f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::mat4 proj = glm::perspective(glm::radians(28.0f), static_cast<float>(rw) / static_cast<float>(rh), 0.1f, 200.0f);
+            // (look.height = how tall the model is, in pixels: taller and shorter bodies are framed to fit)
+            const float tall = look ? std::clamp((*look).get_or("height", 32.0f), 4.0f, 256.0f) / 32.0f : 1.0f;
+            const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 1.05f * tall, 5.5f * tall), glm::vec3(0.0f, 1.05f * tall, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             rhi::useProgram(g_ModelShader);
             rhi::ProgramView(g_ModelShader).setMat4("view", glm::value_ptr(view));
             rhi::ProgramView(g_ModelShader).setMat4("projection", glm::value_ptr(proj));
@@ -158,7 +183,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
             const unsigned int keepTex = pm->texture;
             const unsigned int keepTex0 = pm->textures.empty() ? 0 : pm->textures[0].id;
-            if (tex) { pm->texture = tex; if (!pm->textures.empty()) pm->textures[0].id = tex; }
+            if (tex && accessory::takesSkin(pm.get())) { pm->texture = tex; if (!pm->textures.empty()) pm->textures[0].id = tex; }
             pm->draw(g_ModelShader, world);
             pm->texture = keepTex;
             if (!pm->textures.empty()) pm->textures[0].id = keepTex0;
@@ -174,6 +199,10 @@ void registerEngineLua(EngineLuaCtx& c) {
                     }
                 }
                 equip::drawWorn(*pm, g_ModelShader, world, worn);
+                const sol::object extra = (*look)["accessories"];       // { hat = "name", ... }: these on the preview
+                if (extra.is<sol::table>())
+                    for (const auto& kv : extra.as<sol::table>())
+                        if (kv.first.is<std::string>() && kv.second.is<std::string>()) worn["acc." + kv.first.as<std::string>()] = kv.second.as<std::string>();
                 accessory::drawAll(*pm, g_ModelShader, world, worn);
             }
             rhi::setScissor(false);
@@ -182,6 +211,18 @@ void registerEngineLua(EngineLuaCtx& c) {
             rhi::useProgram(prog);
             resetUIRenderState();
             return true;
+        };
+        // ui.draw_model_preview(x, y, w, h, yaw, model [, texture [, height]])  any model (a mob, a vehicle...) turned in 3D inside
+        //   that rectangle. `height` = how tall the model is in pixels, to frame it (32 = a person). false = it did not load.
+        uiTable["draw_model_preview"] = [&lua](float x, float y, float w, float h, float yaw, const std::string& model,
+                                               sol::optional<std::string> texture, sol::optional<float> height) -> bool {
+            sol::table look = lua.create_table();
+            look["model"] = model;
+            look["texture"] = texture.value_or(std::string());
+            look["height"] = height.value_or(32.0f);
+            sol::protected_function preview = lua["ui"]["draw_player_preview"];
+            sol::protected_function_result r = preview(x, y, w, h, yaw, sol::lua_nil, look);
+            return r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
         };
         // ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])
         // ui.draw_image(path, x, y, w, h, { u0, v0, u1, v1, tint = {r, g, b [, a]}, alpha,
@@ -870,9 +911,11 @@ void registerEngineLua(EngineLuaCtx& c) {
         //     height, max_particles, streaks = bool }
         //   `type` starts from that preset; other fields change only what you give, so
         //   sky.set_precipitation{ intensity = 0.3 } just thins out the current rain.
-        skyTable["set_precipitation"] = [](sol::table t) {
+        //   other = { type = "snow", ... } and column = function(x, z, y) return type end: two kinds at once,
+        //   each column (y = its top) getting the type the function names, or nothing for nil / false.
+        skyTable["set_precipitation"] = [](sol::table t, sol::this_state ts) {
             static std::unordered_map<std::string, GLuint> textures;
-            PrecipitationSettings p = g_Weather.precipitation();
+            const auto read = [](PrecipitationSettings p, const sol::table& t) {
             sol::optional<std::string> type = t["type"];
             if (type) {
                 const float keep = p.intensity;
@@ -904,8 +947,18 @@ void registerEngineLua(EngineLuaCtx& c) {
                     p.texture = it->second;
                 }
             }
-            g_Weather.setPrecipitation(p);
+            return p;
+            };
+            g_Weather.setPrecipitation(read(g_Weather.precipitation(), t));
+            if (sol::optional<sol::table> other = t["other"]) g_Weather.setOther(read(g_Weather.other(), *other));
+            const sol::object column = t["column"];
+            if (column.valid() && column != sol::lua_nil) {
+                sol::state_view lv(ts);
+                lv["__bs_precip_column"] = column.get_type() == sol::type::function ? column : sol::make_object(lv, false);
+            }
         };
+        // sky.set_celestial(v): how much of the sun, moon and stars shows (1 all, 0 none): bad weather hides them
+        skyTable["set_celestial"] = [](float v) { g_Weather.setCelestial(v); };
         // sky.get_precipitation() -> { type, intensity }
         skyTable["get_precipitation"] = [](sol::this_state ts) {
             sol::state_view lv(ts);
@@ -1902,7 +1955,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         g_ServerApi.pushPlayer = [](const std::string& name, const glm::vec3& v) {
             if (name == playerName() && !g_Client.active()) {
                 if (!g_PlayerInstance) return false;
-                g_PlayerInstance->velocity += v;
+                g_PlayerInstance->velocity.y += v.y;
+                g_PlayerInstance->shove += glm::vec2(v.x, v.z);
                 return true;
             }
             return g_Server.running() && g_Server.pushPlayer(name, v);
@@ -1910,9 +1964,9 @@ void registerEngineLua(EngineLuaCtx& c) {
         g_ServerApi.publishPhysicsParams = [](const std::string& v) {
             if (g_Server.running()) g_Server.setShared("engine:player_physics", v);   // LAN players move the same way
         };
-        g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g) {
-            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g}; return true; }
-            return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g);
+        g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g, float w) {
+            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g, w}; return true; }
+            return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g, w);
         };
         g_ServerApi.fillServerInfo = [](sol::table& t) {
             t["name"] = playerName();
@@ -1922,17 +1976,7 @@ void registerEngineLua(EngineLuaCtx& c) {
         g_ServerApi.addFunctions(engineTable);
         equip::install(engineTable);
         accessory::install(engineTable);
-        equip::loader() = [](const std::string& name) -> GLuint {      // a worn picture, found like any texture of the mods
-            const std::string file = findTextureFile(name);
-            if (file.empty()) return 0;
-            int w = 0, h = 0, n = 0;
-            stbi_set_flip_vertically_on_load(false);
-            unsigned char* px = stbi_load(file.c_str(), &w, &h, &n, 4);
-            if (!px) return 0;
-            const GLuint t = rhi::uploadNativeTextureRGBA8(0, w, h, px);
-            stbi_image_free(px);
-            return t;
-        };
+        equip::loader() = [](const std::string& name) -> GLuint { return composePicture(name); };   // a worn picture
         itemglint::install(engineTable, lua, [](BlockId id) { return BlockRegistry::getInstance().getBlock(id).name; });
         gamepad::install(engineTable);   // engine.gamepad (Gamepad.h)
         // Block text (signs): reading and setting where the world runs; this game's player's own
@@ -1991,6 +2035,15 @@ void registerEngineLua(EngineLuaCtx& c) {
         engineTable["set_fov"] = [](float fov) { g_FieldOfView = fov; };
         // engine.is_server() -> false here, true on BlockSmithServer (for mods that run on both)
         engineTable["is_server"] = []() { return false; };
+        // engine.set_picture(name, width, height, pixels): makes or replaces a picture this game draws with,
+        // from width * height * 4 bytes of red, green, blue, alpha (rows from the top). The name starts with "@".
+        engineTable["set_picture"] = [](const std::string& name, int w, int h, const std::string& pixels) {
+            if (name.size() < 2 || name[0] != '@' || w < 1 || h < 1 || w > 512 || h > 512 || pixels.size() != static_cast<size_t>(w) * h * 4) return false;
+            const GLuint t = runtimePicture(name);
+            if (!t) return false;
+            rhi::uploadNativeTextureRGBA8Into(t, w, h, reinterpret_cast<const unsigned char*>(pixels.data()));
+            return true;
+        };
         engineTable["set_sun_texture"] = [](std::string path) { if (g_LightingSystem) g_LightingSystem->setSunTexture(path); };
         engineTable["set_moon_texture"] = [](std::string path) { if (g_LightingSystem) g_LightingSystem->setMoonTexture(path); };
 
@@ -2149,7 +2202,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                 const uint16_t l = apiWorld() ? apiWorld()->getLightAt(glm::ivec3(x, y, z)) : ChunkData::kFullSky;
                 float day = 1.0f;
                 if (g_LightingSystem) day = std::max(0.0f, std::min(1.0f, g_LightingSystem->getSunDirection().y * 2.0f + 0.5f));
-                const int skyNow = std::max(0, light::sky(l) - static_cast<int>(std::lround((1.0f - day) * 11.0f)));
+                const int skyNow = std::max(0, light::sky(l) - std::max(g_SkyDarkness, static_cast<int>(std::lround((1.0f - day) * 11.0f))));
                 return std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l))));
             };
             host.isDay = [] {
@@ -2172,6 +2225,10 @@ void registerEngineLua(EngineLuaCtx& c) {
                 if (modelObj.is<sol::table>()) modelRef = "inline:" + luajson::toJson(modelObj).dump();
                 v.modelRef = modelRef;
                 v.texture = def.get_or("texture", std::string());
+                v.handBone = def.get_or("hand_bone", std::string());
+                if (const sol::optional<sol::table> names = def["bone_names"])
+                    for (const auto& kv : *names)
+                        if (kv.first.is<std::string>() && kv.second.is<std::string>()) v.boneNames[kv.first.as<std::string>()] = kv.second.as<std::string>();
                 if (!modelRef.empty()) {
                     auto am = std::make_shared<AnimatedModel>();
                     if (loadModelRef(*am, modelRef, "entity " + name)) {
@@ -2213,6 +2270,19 @@ void registerEngineLua(EngineLuaCtx& c) {
         };
         engineTable["is_hud_visible"] = []() { return !g_HudHidden; };
         engineTable["is_debug_open"] = []() { return g_ShowDebugInfo; };   // F3 info on screen
+        engineTable["advanced_tooltips"] = []() { return g_AdvancedTooltips; };   // F3+H
+        // engine.get_date() -> { year, month = 1..12, day = 1..31, hour = 0..23 }: this computer's local date
+        engineTable["get_date"] = [](sol::this_state ts) {
+            const std::time_t now = std::time(nullptr);
+            std::tm tm{};
+#if defined(_WIN32)
+            localtime_s(&tm, &now);
+#else
+            localtime_r(&now, &tm);
+#endif
+            sol::state_view lv(ts);
+            return lv.create_table_with("year", tm.tm_year + 1900, "month", tm.tm_mon + 1, "day", tm.tm_mday, "hour", tm.tm_hour);
+        };
         // engine.set_player_look(yaw, pitch): where the player looks, in degrees (yaw -90 = north,
         //   -Z; 0 = east, +X; pitch 90 = straight up). engine.get_player_look() -> yaw, pitch
         engineTable["set_player_look"] = [](float yaw, float pitch) {
@@ -2266,7 +2336,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             const uint16_t l = apiWorld() ? apiWorld()->getLightAt(glm::ivec3(x, y, z)) : ChunkData::kFullSky;
             float day = 1.0f;
             if (g_LightingSystem) day = std::max(0.0f, std::min(1.0f, g_LightingSystem->getSunDirection().y * 2.0f + 0.5f));
-            const int skyNow = std::max(0, light::sky(l) - static_cast<int>(std::lround((1.0f - day) * 11.0f)));
+            const int skyNow = std::max(0, light::sky(l) - std::max(g_SkyDarkness, static_cast<int>(std::lround((1.0f - day) * 11.0f))));
             return std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l))));
         };
         // engine.set_smooth_lighting(on) / engine.set_ambient_occlusion(on): how chunks are shaded
@@ -2419,6 +2489,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         // engine.set_place_repeat(seconds): holding right-click places / uses again this often
         // (Minecraft: 0.2). 0 = one per click.
         engineTable["set_place_repeat"] = [](float seconds) { g_PlaceRepeatSeconds = std::max(0.0f, seconds); };
+        // engine.set_entity_reach(blocks): how far this player can hit or use an entity (default 4.5; 1 .. 6)
+        engineTable["set_entity_reach"] = [](float blocks) { g_EntityReach = std::clamp(blocks, 1.0f, 6.0f); };
         // v43: game modes (GameModes.h). engine.set_game_mode("adventure"), engine.register_game_mode(...) and the rest come from
         // GameModesLua.h; set_creative(true/false) is "creative"/"survival" and keeps working.
         static const auto applyLocalMode = [](const std::string& mode) -> bool {
@@ -2579,8 +2651,20 @@ void registerEngineLua(EngineLuaCtx& c) {
             g_DigSpeed = std::isfinite(factor) ? std::max(0.05f, std::min(factor, 20.0f)) : 1.0f;
         };
         // engine.set_player_hidden(on) - this player's body and hand are drawn for nobody (armour and held things still show)
-        engineTable["set_player_hidden"] = [](bool on) {
-            if (skins::hidden() != on) { skins::hidden() = on; ++skins::revision(); }
+        engineTable["set_player_hidden"] = [](bool on, sol::optional<bool> keepSkin) {
+            const bool blank = on && !keepSkin.value_or(false);
+            if (skins::hidden() != blank) { skins::hidden() = blank; ++skins::revision(); }
+        };
+        // engine.get_last_address() / engine.set_last_address(text): what was last typed into a connect box (settings.txt)
+        engineTable["get_last_address"] = []() -> std::string {
+            const auto it = g_Settings.find("last_address");
+            return it == g_Settings.end() ? std::string() : it->second;
+        };
+        engineTable["set_last_address"] = [](const std::string& address) {
+            std::string clean;
+            for (char ch : address) if (static_cast<unsigned char>(ch) > 32 && clean.size() < 120) clean += ch;
+            g_Settings["last_address"] = clean;
+            saveSettings();
         };
         engineTable["set_dig_delay"] = [](float seconds, sol::optional<float> instant) {
             g_DigDelay = std::max(0.0f, std::min(seconds, 2.0f));
@@ -2703,7 +2787,11 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (biome) b.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -1;
             { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) b.randomRotate = randrot::parse(rr); }
             b.in_creative = props.get_or("in_creative", b.in_creative);
+            b.creativeDig = props.get_or("creative_dig", b.creativeDig);
+            b.randomOffset = props.get_or("random_offset", b.randomOffset);
+            b.filterSunlight = props.get_or("filter_sunlight", b.filterSunlight);
             b.slipperiness = std::clamp(props.get_or("slipperiness", b.slipperiness), 0.0f, 1.0f);
+            b.bounce = std::clamp(props.get_or("bounce", b.bounce), 0.0f, 1.0f);
             // description = the name players see (the language support changes it with the language)
             if (sol::optional<std::string> d = props["description"]) b.description = *d;
             reg.registerBlock(b);
@@ -2958,6 +3046,38 @@ void registerEngineLua(EngineLuaCtx& c) {
         // Skins (Skins.h): engine.list_skins() -> { names } of the PNGs in skins/;  engine.get_skin() -> the picked name ("" = the game's own);
         // engine.set_skin(name or nil) -> true, or false when there is no such skin;  engine.import_skin(path) -> name, or nil and why
         // (copies a PNG from anywhere into skins/; it does not pick it). Picking sends it to the server and shows it on your model.
+        // engine.load_cosmetics(game, mod) -> the mod's cosmetics.lua as a function and its folder, or nil. For the Skins screen on
+        // the title screen, which may show a game other than the one the menus were started with (loadfile only reaches that one).
+        engineTable["load_cosmetics"] = [&lua](const std::string& game, const std::string& mod) -> std::tuple<sol::object, std::string> {
+            const std::tuple<sol::object, std::string> none{ sol::make_object(lua, sol::lua_nil), std::string() };
+            for (const std::string* n : { &game, &mod })
+                if (n->empty() || n->find_first_of("/\\:") != std::string::npos || n->find("..") != std::string::npos) return none;
+            std::error_code ec;
+            const fs::path gameDir = findGameDir(game);
+            for (const fs::path& root : { gameDir.empty() ? fs::path() : gameDir / "mods", globalModsFolder() }) {
+                const fs::path file = root / mod / "cosmetics.lua";
+                if (root.empty() || !fs::is_regular_file(file, ec)) continue;
+                // (a mods/ folder add-on only where it is switched on for this game - the Mods screen)
+                if ((gameDir.empty() || root != gameDir / "mods") && !resolveGlobalMods(game, "").count(mod)) return none;
+                sol::load_result chunk = lua.load_file(file.generic_string(), sol::load_mode::text);
+                if (!chunk.valid()) { sol::error err = chunk; std::cerr << "[Wardrobe] " << err.what() << std::endl; return none; }
+                return { sol::make_object(lua, chunk.get<sol::protected_function>()), (root / mod).generic_string() };
+            }
+            return none;
+        };
+        // engine.get_look(key) / engine.set_look(key, name or nil): what the player picked on the Skins screen (settings.txt, every world)
+        engineTable["get_look"] = [](const std::string& key, sol::this_state ts) -> sol::object {
+            sol::state_view lv(ts);
+            const auto it = g_Settings.find("ui_look_" + key);
+            return it == g_Settings.end() ? sol::make_object(lv, sol::lua_nil) : sol::make_object(lv, it->second);
+        };
+        engineTable["set_look"] = [](const std::string& key, sol::optional<std::string> value) {
+            if (!accessory::validSlotId(key)) return false;
+            if (value && !value->empty()) { if (!equip::validTexture(*value)) return false; g_Settings["ui_look_" + key] = *value; }
+            else g_Settings.erase("ui_look_" + key);
+            saveSettings();
+            return true;
+        };
         engineTable["list_skins"] = [&lua]() { sol::table t = lua.create_table(); int i = 1; for (const auto& n : skins::list()) t[i++] = n; return t; };
         engineTable["get_skin"] = []() { return skins::current(); };
         engineTable["set_skin"] = [](sol::optional<std::string> name) { return skins::select(name ? *name : std::string()); };
@@ -3152,6 +3272,9 @@ void registerEngineLua(EngineLuaCtx& c) {
                     } else if (sid == "particles") {
                         names = { "All", "Decreased", "Minimal" };
                         note = "How many particles are made: block bits, smoke, sparks, rain and snow. Fewer is faster";
+                    } else if (sid == "items_3d") {
+                        names = { "Off", "On" };
+                        note = "Items lying on the ground are thick, not flat cards";
                     } else if (sid == "clouds") {
                         names = { "Off", "Fast", "Fancy" };
                         note = "Fast draws fewer clouds around you. Off draws none";
@@ -3277,8 +3400,12 @@ void registerEngineLua(EngineLuaCtx& c) {
         // Leaving a world takes its sky with it: a dimension (the Rift) or a mod may have set the aurora, stars, moon, palette, nebula,
         // picture layers, weather tint and light, clouds and fog, and the next world would start in them. Back to the engine's own.
         // (Mods that set a look do so again when their world loads; the weather and sky colour mods run on every load.)
-        auto resetSkyForNextWorld = []() {
+        auto resetSkyForNextWorld = [&lua]() {
+            lua["__bs_precip_column"] = false;
+            g_Weather.setCelestial(1.0f);
+            g_Weather.setOther(PrecipitationSettings{});
             g_Aurora = AuroraState{};
+            g_SkyDarkness = 0;                                   // (a storm's darkness stays behind with its world)
             g_SkyLook = SkyLook{};
             g_SkyLayers.clear();
             const float playerBrightness = g_LightSettings.playerBrightness;   // (the player's slider stays)
@@ -3363,6 +3490,9 @@ void registerEngineLua(EngineLuaCtx& c) {
                 e["name"] = w.name;
                 e["seed"] = w.seed;
                 if (!w.gameMode.empty()) e["game_mode"] = w.gameMode;
+                sol::table made = lua.create_table();            // what it was created with (for "Re-Create")
+                for (const auto& [k, v] : w.options) made[k] = v;
+                e["options"] = made;
                 e["played"] = playedAgo(w.lastPlayed);   // "2 hours ago"
                 std::error_code tec;
                 e["has_thumbnail"] = fs::exists(savesRoot() / w.name / "thumbnail.png", tec);
@@ -3460,6 +3590,16 @@ void registerEngineLua(EngineLuaCtx& c) {
         voice::installServer(lua, g_VoiceServer);
         voice::bindServerHooks(lua, g_VoiceServer, []() { return g_Lua; });
         voice::installPush(lua, g_Server);
+        // (the host and a single player are not among the server's joined players: push their own body)
+        lua["engine"]["push_player"] = [](const std::string& name, float x, float y, float z) {
+            if (name == playerName() && !g_Client.active()) {
+                if (!g_PlayerInstance) return false;
+                g_PlayerInstance->velocity.y += y;
+                g_PlayerInstance->shove += glm::vec2(x, z);
+                return true;
+            }
+            return g_Server.running() && g_Server.pushPlayer(name, glm::vec3(x, y, z));
+        };
         engineTable["set_title_labels"] = [](sol::table labels) {
             if (!g_MainMenu) return;
             for (const auto& kv : labels) {
@@ -4340,6 +4480,73 @@ void registerEngineLua(EngineLuaCtx& c) {
             openModsFolder();
         };
 
+        // ---- Shader packs (ShaderPacks.h) ----
+        // engine.list_shader_packs() -> { { id, title, author, description, version, game, active }, ... }
+        engineTable["list_shader_packs"] = [&lua]() {
+            sol::table t = lua.create_table();
+            int idx = 1;
+            for (const auto& p : shaderpacks::list(g_ActiveGameFolder)) {
+                sol::table e = lua.create_table();
+                e["id"] = p.id;
+                e["title"] = p.title;
+                e["author"] = p.author;
+                e["description"] = p.description;
+                e["version"] = p.version;
+                e["game"] = p.source;
+                e["active"] = g_ShaderPacks.id() == p.id && g_ShaderPacks.active();
+                t[idx++] = e;
+            }
+            return t;
+        };
+        // engine.get_shader_pack() -> the chosen pack's id ("" = none), and why it is not running ("" = it is)
+        engineTable["get_shader_pack"] = []() {
+            syncShaderPack();
+            const auto it = g_Settings.find("shader_pack");
+            return std::make_tuple(it == g_Settings.end() ? std::string() : it->second, g_ShaderPacks.error());
+        };
+        // engine.set_shader_pack(id) -> true, or false + the reason (a compile error). "" = none. Applies at once.
+        // (the player's choice, like the lighting: only a click in Settings changes it - mods can't, a server's included)
+        engineTable["set_shader_pack"] = [](const std::string& id) {
+            if (!g_PlayerSettingsClick) return std::make_tuple(false, std::string("Only the player can change this, in Settings"));
+            g_Settings["shader_pack"] = id;
+            saveSettings();
+            g_ShaderPackTried = id + "|" + g_ActiveGameFolder;
+            const bool ok = useShaderPack(id);
+            std::string why = g_ShaderPacks.error();
+            if (!ok && why.empty()) why = "there is no such shader pack";
+            return std::make_tuple(ok, ok ? std::string() : why);
+        };
+        // engine.get_shader_pack_options() -> the running pack's { { id, label, toggle, min, max, default, value }, ... }
+        engineTable["get_shader_pack_options"] = [&lua]() {
+            sol::table t = lua.create_table();
+            int idx = 1;
+            for (const auto& o : g_ShaderPacks.options()) {
+                sol::table e = lua.create_table();
+                e["id"] = o.id;
+                e["label"] = o.label;
+                e["toggle"] = o.toggle;
+                e["min"] = o.min;
+                e["max"] = o.max;
+                e["default"] = o.def;
+                e["value"] = o.value;
+                t[idx++] = e;
+            }
+            return t;
+        };
+        // engine.set_shader_pack_option(id, value): changes it at once (from a click in Settings, like set_shader_pack)
+        engineTable["set_shader_pack_option"] = [](const std::string& id, float value) {
+            if (!g_PlayerSettingsClick || !std::isfinite(value)) return false;
+            for (auto& o : g_ShaderPacks.options()) {
+                if (o.id != id) continue;
+                o.value = std::clamp(value, o.toggle ? 0.0f : o.min, o.toggle ? 1.0f : o.max);
+                g_Settings["shaderpack." + g_ShaderPacks.id() + "." + o.id] = std::to_string(o.value);
+                saveSettings();
+                return true;
+            }
+            return false;
+        };
+        engineTable["open_shader_packs_folder"] = []() { openFolder(shaderpacks::root()); };
+
         // ---- Texture packs (used by texture_packs.lua) ----
         // engine.list_texture_packs() -> { { id, title, author, description, path, image, images,
         //                                    replaces, active }, ... }
@@ -4389,6 +4596,23 @@ void registerEngineLua(EngineLuaCtx& c) {
             return t;
         };
         engineTable["open_texture_packs_folder"] = []() { openTexturePacksFolder(); };
+        // engine.get_pack_generation() -> a number that changes whenever the packs in use change
+        engineTable["get_pack_generation"] = []() { return g_TexturePackGeneration; };
+        // engine.get_pack_files(path) -> the text of `path` ("lang/fr_fr.json") in every pack in use that has it, the one that
+        //   wins last (so applying them in order gives the right answer). Looked for in the pack and its assets/<name>/ folders.
+        engineTable["get_pack_files"] = [&lua](const std::string& file) {
+            sol::table out = lua.create_table();
+            if (file.empty() || file.find("..") != std::string::npos || file[0] == '/' || file.find(':') != std::string::npos) return out;
+            const std::vector<std::string> folders = packFolders();
+            for (auto it = folders.rbegin(); it != folders.rend(); ++it) {
+                std::error_code ec;
+                const fs::path p = fs::path(*it) / file;
+                if (!fs::is_regular_file(p, ec) || fs::file_size(p, ec) > 4u * 1024 * 1024) continue;
+                std::ifstream in(p, std::ios::binary);
+                out.add(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()));
+            }
+            return out;
+        };
         // ---- Which mods a world runs (world list > Mods) ----
         // engine.get_world_mods(world) -> { game = "...", mods = { { id, title, description,
         //     source = "Game"|"Global", required, enabled, default, choice }, ... } }

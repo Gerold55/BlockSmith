@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
-// A .zip put in texturepacks/ is unpacked (pictures only) into a folder of the same name. For any game's packs.
+// A .zip put in texturepacks/ is unpacked (pictures, sounds and language files) into a folder of the same name. For any game's packs.
 #pragma once
 #include "ModPackage.h"
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -13,7 +14,7 @@ namespace texpacks {
 
 namespace fs = std::filesystem;
 
-// texturepacks/<name>.zip -> texturepacks/<name>/ (pictures and the pack's own notes), once.
+// texturepacks/<name>.zip -> texturepacks/<name>/ (pictures, sounds, languages and the pack's own notes), once.
 inline void unpackZips(const fs::path& root) {
     std::error_code ec;
     std::vector<fs::path> zips;
@@ -32,7 +33,9 @@ inline void unpackZips(const fs::path& root) {
         size_t count = 0, total = 0;
         for (const modpkg::Entry& e : z.entries) {
             const std::string low = modpkg::lower(e.name);
-            const bool wanted = (low.size() > 4 && low.compare(low.size() - 4, 4, ".png") == 0) || low.find("pack.mcmeta") != std::string::npos;
+            auto ends = [&low](const char* tail) { const size_t n = std::strlen(tail); return low.size() > n && low.compare(low.size() - n, n, tail) == 0; };
+            const bool wanted = ends(".png") || ends(".ogg") || ends(".wav") || low.find("pack.mcmeta") != std::string::npos
+                || (ends(".json") && (low.rfind("lang/", 0) == 0 || low.find("/lang/") != std::string::npos));
             if (!wanted || e.name.find("..") != std::string::npos || e.name[0] == '/' || e.name.find(':') != std::string::npos
                 || e.name.find('\\') != std::string::npos || e.usize > 32u * 1024 * 1024) continue;
             total += e.usize;

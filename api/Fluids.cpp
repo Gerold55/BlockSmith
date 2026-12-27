@@ -168,10 +168,12 @@ void FluidSimulator::update(float dt) {
     for (const auto& fluid : reg.fluids()) {
         if (fluid.sourceId == 0) continue;            // its blocks aren't registered
         float& timer = m_timers[fluid.name];
+        const auto pace = fluid.tickIn.find(m_world.dimensionName());
+        const float tick = pace == fluid.tickIn.end() ? fluid.tickSeconds : pace->second;
         timer += dt;
-        if (timer < fluid.tickSeconds) continue;
-        timer -= fluid.tickSeconds;
-        if (timer > fluid.tickSeconds) timer = 0.0f;   // after a long hitch: don't catch up
+        if (timer < tick) continue;
+        timer -= tick;
+        if (timer > tick) timer = 0.0f;   // after a long hitch: don't catch up
         step(fluid);
     }
 }
@@ -392,6 +394,11 @@ void addFluidLuaApi(sol::state& /*lua*/, sol::table engine, std::function<World*
         def.flowingBlock = t.get_or("flowing", std::string());
         def.spread = t.get_or("spread", 7);
         def.tickSeconds = t.get_or("tick", 0.25f);
+        if (sol::optional<sol::table> in = t.get<sol::optional<sol::table>>("tick_in")) {   // { ["mod:dim"] = seconds }
+            for (const auto& [k, v] : *in) {
+                if (k.is<std::string>() && v.is<float>()) def.tickIn[k.as<std::string>()] = std::clamp(v.as<float>(), 0.05f, 30.0f);
+            }
+        }
         def.slopeDistance = t.get_or("slope_distance", 4);
         def.infinite = t.get_or("infinite", true);
         def.swimmable = t.get_or("swimmable", true);

@@ -15,6 +15,10 @@
 
 class AnimatedModel;
 
+// The hand draws with a depth of its own, cleared before and after. While this is set the caller does the clearing, so that
+// it can read where the hand was drawn (shader packs, ShaderPacks.h) before it goes.
+inline bool g_FirstPersonKeepsDepth = false;
+
 class FirstPersonView {
 public:
     // Every frame. `held` = block id in the active hotbar slot (0 = empty hand), `slot` = which
@@ -47,6 +51,7 @@ public:
     // Lua settings
     bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
+    void setHeld(BlockId id) { m_held = id; }    // for a hand that only renderThirdPerson draws (a mob's)
     // engine.set_first_person_offset: where a game wants what is in the hand, from where it rests (right hand; mirrored for left)
     glm::vec3 offset{0.0f}, offsetTurn{0.0f};    // camera units; degrees of pitch, yaw, roll about the resting hand
     bool showInThirdPerson = true;               // engine.set_third_person_item(false) hides it

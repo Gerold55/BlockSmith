@@ -98,6 +98,7 @@ void applyLightProperties(BlockProperty& block, const sol::table& props) {
     sol::optional<int> absorb = props["light_absorb"];
     if (absorb) block.lightAbsorb = std::max(0, std::min(15, *absorb));
     float f[3];
+    block.filterSunlight = props["filter_sunlight"].get_or(block.filterSunlight);
     sol::object filterObj = props["light_filter"];
     if (readColor(filterObj, f)) {
         for (int i = 0; i < 3; ++i) block.lightFilter[i] = f[i];
@@ -355,6 +356,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
     for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
     block.itemModelPath = itemModelPath;
+    if (propsTable.has_value()) block.modelTexture = propsTable.value().get_or("model_texture", std::string());
 
     bool shouldTint = blockrules::tinted(blockrules::Query{ name, block.pattern, false });   // (a rule: BlockRules.h)
 
@@ -364,6 +366,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.isTransparent = props.get_or("transparent", hasModel);
         block.isCutout      = props.get_or("cutout", false);
         block.blendModel    = props.get_or("blend", false);
+        block.randomOffset  = props.get_or("random_offset", false);
         block.cullModel     = props.get_or("cull", false);
         block.isWalkable    = props.get_or("walkable", (name != "air" && name != "water" && name != "flowing_water" && name != "short_grass" && name != "flower_red"));
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
@@ -374,6 +377,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         }
         block.hasGravity    = props.get_or("gravity", false);
         block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
+        block.bounce        = std::clamp(props.get_or("bounce", 0.0f), 0.0f, 1.0f);
         {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
             const sol::object w = props["weather"];
             if (w.is<std::string>()) block.weatherPass = w.as<std::string>() == "pass";
@@ -402,6 +406,15 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             // rotation = "axis" (BlockShape.h): a log, lying along the face it's put against
             const std::string rot = props.get_or("rotation", std::string());
             block.rotation = rot == "axis" ? 3 : rot == "facing" ? 4 : rot == "facing_all" ? 5 : 0;
+            block.creativeDig = props.get_or("creative_dig", true);
+            block.joinsSidesOnly = props.get_or("joins_sides_only", false);
+            if (sol::optional<sol::table> aim = props["hand_aim"]) {
+                block.handAim = true;
+                block.handTurn = aim->get_or("turn", 0.0f);
+                block.handSize = aim->get_or("scale", 0.7f);
+                if (sol::optional<sol::table> grip = (*aim)["grip"]) { block.handGripX = (*grip)[1].get_or(0.0f); block.handGripY = (*grip)[2].get_or(0.0f); }
+            }
+            block.selectionArms = props.get_or("selection_arms", false);
             block.waterloggable = props.get_or("waterloggable", true);
             block.stairsConnect = props.get_or("stairs_connect", true);
             if (block.pattern == "layers") {        // layers = { max = 8, soft = true } (BlockShape.h)
@@ -448,6 +461,10 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.inventoryImage = invImage.value();
             block.inventoryLayer = loadTextureToLayer(block.inventoryImage);
         }
+        if (const sol::optional<std::string> grey = props["tinted_image"]; grey && !grey->empty())
+            block.tintedLayer = loadTextureToLayer(*grey);
+        if (const sol::optional<std::string> over = props["tinted_overlay"]; over && !over->empty())
+            block.tintedOverlayLayer = loadTextureToLayer(*over);
         {   // placeable: a block with a flat picture is an item (a stick) unless the game says it is placed (iron bars)
             sol::optional<bool> pl = props["placeable"];
             block.placeable = pl.has_value() ? *pl : block.inventoryImage.empty();

@@ -69,6 +69,7 @@ inline std::vector<Info> collect(const std::vector<fs::path>& modFiles, bool qui
     // version problems, now that every mod's version is known
     std::map<std::string, size_t> byName;
     for (size_t i = 0; i < out.size(); ++i) byName[out[i].name] = i;
+    for (const auto& [old, by] : modorder::replaced()) { const auto it = byName.find(by); if (it != byName.end()) byName[old] = it->second; }
     for (auto& m : out) {
         for (const auto& d : m.deps) {
             if (d.name == "engine") {                  // the engine's own version
@@ -103,7 +104,7 @@ inline void install(sol::state& lua, const std::vector<fs::path>& modFiles, bool
         for (const auto& m : *infos) {
             sol::table t = lua.create_table();
             t["name"] = m.name; t["path"] = m.path; t["layer"] = m.layer; t["version"] = m.version;
-            t["title"] = m.title; t["author"] = m.author; t["description"] = m.description; t["order"] = ++order;
+            t["title"] = m.title; t["author"] = m.author; t["replaces"] = modorder::confValue(fs::path(m.path), "replaces"); t["description"] = m.description; t["order"] = ++order;
             sol::table deps = lua.create_table();
             for (const auto& d : m.deps) {
                 sol::table dt = lua.create_table();

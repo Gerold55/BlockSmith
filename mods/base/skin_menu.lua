@@ -77,7 +77,7 @@ local function layout(W, H)
     L.prev = { x = x + 156 * S, y = y + 28 * S, w = 166 * S, h = 150 * S }
     local by, bw, bh = y + ph - 30 * S, 100 * S, 20 * S
     L.buttons = {
-        { id = "use",   label = "Wear this skin", x = x + 8 * S,  y = by, w = bw, h = bh },
+        { id = "use",   label = "Wear", x = x + 8 * S,  y = by, w = bw, h = bh },
         { id = "reset", label = "Game's skin",    x = x + 114 * S, y = by, w = bw, h = bh },
         { id = "back",  label = "Back",           x = x + 220 * S, y = by, w = 102 * S, h = bh },
         { id = "browse", label = "Browse files...", x = x + 8 * S, y = y + 180 * S, w = 140 * S, h = 18 * S },
@@ -85,38 +85,112 @@ local function layout(W, H)
     return L
 end
 
+-- ---- tabs: Character (when there is more than one), Skins, and one for each kind of accessory add-ons brought ----
+local tab = "skins"
+local title_game                  -- the game whose cosmetics are loaded for the title screen
+local function in_world() return engine.is_in_game and engine.is_in_game() end
+local function load_cosmetics()
+    if not wardrobe or in_world() then title_game = nil return end
+    local game = menu and menu.get_active_game and menu.get_active_game() or "craft_and_ruin"
+    if title_game ~= game then title_game = game; wardrobe.load_title(game) end
+end
+local function tabs()
+    local t = {}
+    if wardrobe and #wardrobe.models() > 0 then t[#t + 1] = { id = "model", label = "Character" } end
+    t[#t + 1] = { id = "skins", label = "Skins" }
+    local slots = {}
+    for slot in pairs(accessories and accessories.menu_slots() or {}) do slots[#slots + 1] = slot end
+    table.sort(slots)
+    for _, slot in ipairs(slots) do
+        t[#t + 1] = { id = "acc", slot = slot, label = slot:sub(1, 1):upper() .. slot:sub(2):gsub("_", " ") }
+    end
+    return t
+end
+local function tab_key(t) return t.slot and ("acc:" .. t.slot) or t.id end
+local function current_tab()
+    local all = tabs()
+    for _, t in ipairs(all) do if tab_key(t) == tab then return t end end
+    for _, t in ipairs(all) do if t.id == "skins" then tab = "skins"; return t end end
+end
+-- the rows of a tab: { id = what to pick (false = none), label }
+local function rows()
+    local t = current_tab()
+    local out = {}
+    if t.id == "skins" then
+        for _, n in ipairs(names) do out[#out + 1] = { id = n, label = n } end
+    elseif t.id == "model" then
+        local d = wardrobe.default()
+        out[1] = { id = false, label = d and d.label or "The game's own" }
+        for _, m in ipairs(wardrobe.models()) do out[#out + 1] = { id = m.name, label = m.label } end
+    else
+        out[1] = { id = false, label = "None" }
+        for _, n in ipairs(accessories.menu_slots()[t.slot] or {}) do out[#out + 1] = { id = n, label = accessories.get(n).label } end
+    end
+    return out
+end
+local function worn_now(t)        -- what is picked already
+    if t.id == "skins" then local c = engine.get_skin(); return c ~= "" and c or nil end
+    if t.id == "model" then return wardrobe.chosen() or false end
+    return accessories.picked(t.slot) or false
+end
+-- the figure as it would look: what is picked, with the row pointed at (or selected) in its place
+local function outfit(t, show)
+    local m = wardrobe and wardrobe.chosen()
+    if t.id == "model" and show ~= nil then m = show or nil end
+    local d = m and wardrobe.get(m) or (wardrobe and wardrobe.default())
+    local extra = {}
+    for slot in pairs(accessories and accessories.menu_slots() or {}) do extra[slot] = accessories.picked(slot) end
+    if t.id == "acc" and show ~= nil then extra[t.slot] = show or nil end
+    return d, extra
+end
+
 local note   -- one line under the list: what the last "Browse files..." did
 local function skin_path(name) return "skins/" .. name .. ".png" end
 
 local function render(W, H)
+    load_cosmetics()
     rescan(false)
     local L = layout(W, H)
     local mx, my, left_down = ui.get_mouse()
     rect(0, 0, W, H, 0, 0, 0, 0.6)
     rect(L.x, L.y, L.w, L.h, 0.1, 0.1, 0.12, 0.95)
-    text("Skins", L.x + 8 * L.S, L.y + 8 * L.S, 0.5 * L.S)
-    local cur = engine.get_skin()
+    local t = current_tab()
+    local tx = L.x + 8 * L.S
+    for _, one in ipairs(tabs()) do
+        local tw = ui.text_width(one.label, 0.42 * L.S) + 10 * L.S
+        local on = tab_key(one) == tab
+        rect(tx, L.y + 6 * L.S, tw, 16 * L.S, on and 0.35 or 0.22, on and 0.4 or 0.22, on and 0.7 or 0.26, 1)
+        text(one.label, tx + 5 * L.S, L.y + 10 * L.S, 0.42 * L.S, 1, 1, 1)
+        tx = tx + tw + 3 * L.S
+    end
+    local list = rows()
+    local cur = worn_now(t)
     local sc = ui.get_scroll and ui.get_scroll() or 0
     if sc ~= 0 and inside(mx, my, L.list.x, L.list.y, L.list.w, L.list.h) then scroll = scroll - (sc > 0 and 1 or -1) end
-    scroll = math.max(0, math.min(math.max(0, #names - L.rows), scroll))
+    scroll = math.max(0, math.min(math.max(0, #list - L.rows), scroll))
     rect(L.list.x, L.list.y, L.list.w, L.list.h, 0, 0, 0, 0.45)
     local hover
     for i = 1, L.rows do
-        local n = names[scroll + i]
-        if not n then break end
+        local row = list[scroll + i]
+        if not row then break end
+        local n = row.id
         local ry = L.list.y + (i - 1) * L.rowh
         if inside(mx, my, L.list.x, ry, L.list.w, L.rowh) then hover = n end
         if n == sel then rect(L.list.x, ry, L.list.w, L.rowh, 0.35, 0.4, 0.7, 0.8)
         elseif n == hover then rect(L.list.x, ry, L.list.w, L.rowh, 1, 1, 1, 0.15) end
-        text((n == cur and "> " or "") .. n, L.list.x + 4 * L.S, ry + 4 * L.S, 0.45 * L.S, n == cur and 1 or 0.9, n == cur and 1 or 0.9, n == cur and 0.6 or 0.9)
+        text((n == cur and "> " or "") .. row.label, L.list.x + 4 * L.S, ry + 4 * L.S, 0.45 * L.S, n == cur and 1 or 0.9, n == cur and 1 or 0.9, n == cur and 0.6 or 0.9)
     end
-    if #names == 0 then
+    if t.id == "skins" and #names == 0 then
         text("No skins yet.", L.list.x + 4 * L.S, L.list.y + 6 * L.S, 0.42 * L.S, 0.8, 0.8, 0.8)
         text("Use Browse files, or drop", L.list.x + 4 * L.S, L.list.y + 22 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
         text("a .png on the window.", L.list.x + 4 * L.S, L.list.y + 32 * L.S, 0.4 * L.S, 0.7, 0.7, 0.7)
     end
     -- the preview: the one you point at, else the one picked in the list, else the one you wear
-    local show = hover or sel or (cur ~= "" and cur or nil)
+    local show = hover
+    if show == nil then show = sel end
+    if show == nil then show = cur end
+    local body, extra = outfit(t, show)
+    local skin = t.id == "skins" and show or (engine.get_skin() ~= "" and engine.get_skin() or nil)
     rect(L.prev.x, L.prev.y, L.prev.w, L.prev.h, 0.2, 0.22, 0.28, 1)
     -- (nothing picked and nothing worn: the game's own skin, drawn with skin "" = the model's own picture)
     do
@@ -126,23 +200,33 @@ local function render(W, H)
         local now = ui.get_time()
         if drag and last_mx then yaw = yaw + (mx - last_mx) * 0.8 / L.S * 2 elseif not drag then yaw = yaw + (now - spin_t) * 35 end
         last_mx = drag and mx or nil; spin_t = now
-        if not (ui.draw_player_preview and (ensure_model() or true) and ui.draw_player_preview(L.prev.x, L.prev.y, L.prev.w, L.prev.h, yaw, show or "")) then
-            if show then
+        ensure_model()
+        local look = { model = body and body.model or nil, height = body and body.height or nil, accessories = extra }
+        if body and body.on_preview and body.model then body.on_preview(body.model, skin or "")
+        elseif body and body.on_preview and g_PlayerModel then body.on_preview(g_PlayerModel, skin or "") end
+        if not (ui.draw_player_preview and ui.draw_player_preview(L.prev.x, L.prev.y, L.prev.w, L.prev.h, yaw, skin or "", look)) then
+            if skin then
                 local u = math.max(1, math.floor(L.prev.h / 36 / L.S)) * L.S
                 local fx = L.prev.x + math.floor((L.prev.w - 16 * u) / 2)
-                figure(skin_path(show), fx, L.prev.y + math.floor((L.prev.h - 32 * u) / 2), u)
+                figure(skin_path(skin), fx, L.prev.y + math.floor((L.prev.h - 32 * u) / 2), u)
             end
         end
-        text(show or "The game's own skin", L.prev.x + 4 * L.S, L.prev.y + 4 * L.S, 0.42 * L.S, 1, 1, 1)
+        local caption = body and body.label or "The game's own"
+        if body and body.user_skins == false then caption = caption .. " (keeps its own skin)"
+        elseif skin then caption = caption .. " - " .. skin end
+        text(caption, L.prev.x + 4 * L.S, L.prev.y + 4 * L.S, 0.42 * L.S, 1, 1, 1)
     end
     for _, b in ipairs(L.buttons) do
-        local off = (b.id == "use" and not sel)
+        if t.id ~= "skins" and (b.id == "browse" or b.id == "reset") then goto continue end
+        local off = (b.id == "use" and sel == nil)
         local hv = inside(mx, my, b.x, b.y, b.w, b.h) and not off
         if not (ui.draw_button and ui.draw_button(b.x, b.y, b.w, b.h, off and "disabled" or (hv and "hover" or "normal"))) then
             rect(b.x, b.y, b.w, b.h, off and 0.27 or (hv and 0.5 or 0.44), off and 0.27 or (hv and 0.55 or 0.44), off and 0.27 or (hv and 0.78 or 0.44))
         end
         text(b.label, b.x + (b.w - ui.text_width(b.label, 0.42 * L.S)) / 2, b.y + (b.h - ui.text_height(0.42 * L.S)) / 2 - ui.text_height(0.42 * L.S) * 0.0, 0.42 * L.S, off and 0.6 or 1, off and 0.6 or 1, off and 0.6 or 1)
+        ::continue::
     end
+    if t.id ~= "skins" then return end
     if note then
         local sz, max_w = 0.36 * L.S, L.prev.w
         local line1, rest = note, ""
@@ -158,13 +242,24 @@ end
 
 local function click(mx, my, W, H)
     local L = layout(W, H)
+    local tx = L.x + 8 * L.S
+    for _, one in ipairs(tabs()) do
+        local tw = ui.text_width(one.label, 0.42 * L.S) + 10 * L.S
+        if inside(mx, my, tx, L.y + 6 * L.S, tw, 16 * L.S) then tab = tab_key(one); sel, scroll, note = nil, 0, nil return true end
+        tx = tx + tw + 3 * L.S
+    end
+    local t, list = current_tab(), rows()
     for i = 1, L.rows do
-        local n = names[scroll + i]
-        if n and inside(mx, my, L.list.x, L.list.y + (i - 1) * L.rowh, L.list.w, L.rowh) then sel = n; return true end
+        local row = list[scroll + i]
+        if row and inside(mx, my, L.list.x, L.list.y + (i - 1) * L.rowh, L.list.w, L.rowh) then sel = row.id; return true end
     end
     for _, b in ipairs(L.buttons) do
         if inside(mx, my, b.x, b.y, b.w, b.h) then
-            if b.id == "use" and sel then engine.set_skin(sel)
+            if t.id ~= "skins" and (b.id == "browse" or b.id == "reset") then return true end
+            if b.id == "use" and sel ~= nil then
+                if t.id == "skins" then engine.set_skin(sel)
+                elseif t.id == "model" then wardrobe.choose_model(sel or nil)
+                else accessories.pick(t.slot, sel or nil) end
             elseif b.id == "reset" then engine.set_skin(nil); sel = nil
             elseif b.id == "browse" then
                 -- The system's own Open window (engine.pick_file): the chosen PNG is copied into skins/ and picked in the list
@@ -188,7 +283,7 @@ local function click(mx, my, W, H)
 end
 
 -- hook into the menus: wrap their functions once they exist (the title screen's and the game menu's), and add the buttons
-local function opener() open = true; sel = nil; scroll = 0; note = nil; rescan(true) end
+local function opener() open = true; sel = nil; scroll = 0; note = nil; rescan(true); title_game = nil; load_cosmetics() end
 local installed_pause, installed_title = false, false
 local function install()
     if not installed_pause and render_pause_menu and handle_pause_click and pause_menu and pause_menu.add_button then

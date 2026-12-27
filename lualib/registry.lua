@@ -139,6 +139,9 @@ local function load_mods()
         mod_cache[#mod_cache + 1] = m
         mod_by_name[m.name] = m
     end
+    for _, m in ipairs(list) do          -- a mod that replaces others answers to their names too
+        for old in tostring(m.replaces or ""):gmatch("[^%s,]+") do mod_by_name[old] = mod_by_name[old] or m end
+    end
 end
 
 function mods.list() load_mods(); return mod_cache end

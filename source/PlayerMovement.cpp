@@ -150,6 +150,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         speed = pp.sprint;
     }
     speed *= std::clamp(state.phys.speed, 0.0f, 10.0f);
+    if (inWater && !flying) speed *= std::clamp(state.phys.swim, 0.0f, 10.0f);
 
     if (glm::length(moveDir) > 0.0f) {
         moveDir = glm::normalize(moveDir);
@@ -185,6 +186,12 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             velocity.x = moveDir.x * speed;
             velocity.z = moveDir.z * speed;
         }
+    }
+    if (state.shove.x != 0.0f || state.shove.y != 0.0f) {          // knockback
+        velocity.x += state.shove.x;
+        velocity.z += state.shove.y;
+        state.shove *= std::exp(-5.0f * deltaTime);
+        if (glm::length(state.shove) < 0.1f) state.shove = glm::vec2(0.0f);
     }
 
     // v43: no-clip: the glide above is all the movement there is; nothing is solid, nothing pulls down
@@ -531,7 +538,17 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             }
         }
     }
-    if (stopY) velocity.y = 0.0f;
+    if (stopY) {
+        // (register_block's bounce: a hard enough landing on it sends you back up, unless you are sneaking)
+        float spring = 0.0f;
+        if (grounded && velocity.y < -3.0f && !keySneak && !flying) {
+            const BlockId under = world.getBlockAt({static_cast<int>(std::floor(position.x)),
+                static_cast<int>(std::floor(position.y - 0.05f)), static_cast<int>(std::floor(position.z))});
+            if (under != 0) spring = BlockRegistry::getInstance().getBlock(under).bounce;
+        }
+        velocity.y = spring > 0.0f ? -velocity.y * spring : 0.0f;
+        if (spring > 0.0f) grounded = false;
+    }
 
     // What is the player standing on? An assembly carries them next step.
     // (Not by the grounded flag: it flickers while one stands still. The feet being on its top is what counts.)

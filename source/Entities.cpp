@@ -224,8 +224,9 @@ uint32_t EntityManager::dropItem(const std::string& item, int count, const glm::
 }
 
 const EntityType& EntityManager::effective(const Entity& e, const EntityType& base, EntityType& tmp) const {
-    if (e.hitScale == 1.0f) return base;
+    if (e.hitScale == 1.0f && e.maxDrop < 0) return base;
     tmp = base;
+    if (e.maxDrop >= 0) tmp.maxDrop = e.maxDrop;
     tmp.width = std::max(0.05f, base.width * e.hitScale);
     tmp.height = std::max(0.05f, base.height * e.hitScale);
     tmp.stepHeight = base.stepHeight * e.hitScale;
@@ -333,8 +334,18 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
         // Up/down first
         const float dy = sweep(world, boxMin(e.pos), boxMax(e.pos), 1, move.y);
         if (dy != move.y) {
-            if (move.y < 0.0f) e.onGround = true;
-            e.vel.y = 0.0f;
+            float spring = 0.0f;
+            if (move.y < 0.0f) {
+                e.onGround = true;
+                // (register_block's bounce: what falls on it springs back)
+                if (e.vel.y < -3.0f) {
+                    const BlockId under = world.getBlockAt({static_cast<int>(std::floor(e.pos.x)),
+                        static_cast<int>(std::floor(e.pos.y + dy - 0.05f)), static_cast<int>(std::floor(e.pos.z))});
+                    if (under != 0) spring = BlockRegistry::getInstance().getBlock(under).bounce;
+                }
+            }
+            e.vel.y = spring > 0.0f ? -e.vel.y * spring : 0.0f;
+            if (spring > 0.0f) e.onGround = false;
         }
         e.pos.y += dy;
         // Then across, each way; a low ledge is stepped up onto
@@ -411,7 +422,7 @@ void EntityManager::step(float dt, const World& world, const std::vector<glm::ve
         for (const auto& p : players) nearest = std::min(nearest, glm::distance(p, e.pos));
 
         // Despawning (mobs that don't stay, and items left lying around for 5 minutes)
-        if (t->despawn) {
+        if (t->despawn && !e.persistent) {
             if (nearest > 128.0f) { e.removed = true; continue; }
             if (nearest > 32.0f) {
                 e.noPlayerTime += dt;
@@ -671,7 +682,7 @@ std::vector<glm::vec3> EntityManager::findPath(const World& world, const EntityT
             }
             // walking off an edge: the body fits over it, then the first floor within 3 blocks
             if (columnClear(world, nx, cur.y, nz, h)) {
-                for (int drop = 1; drop <= 3; ++drop) {
+                for (int drop = 1; drop <= t.maxDrop; ++drop) {
                     if (standable(world, t, nx, cur.y - drop, nz)) { consider(cur.y - drop, base + 0.4f * drop); break; }
                     if (!passable(world, nx, cur.y - drop, nz)) break;
                 }
@@ -998,11 +1009,14 @@ EntityView EntityManager::view(const Entity& e) const {
     v.anim = e.anim;
     v.animSpeed = e.animSpeed;
     v.bones = e.bones;
+    v.worn = e.worn;
+    v.held = e.held;
     v.animLoop = e.animLoop;
     v.nametag = e.nametag;
     v.item = e.item;
     v.itemCount = e.itemCount;
     v.hurtCount = e.hurtCount;
+    v.tint = e.tint;
     v.scale = e.scale; v.pitch = e.pitch; v.roll = e.roll;
     v.model = e.model; v.texture = e.texture;
     v.health = e.health;
@@ -1029,7 +1043,7 @@ bool EntityManager::save(const std::string& worldDir, const std::function<void(E
         for (auto& [id, e] : m_entities) {
             if (e.removed) continue;
             const EntityType* t = type(e.type);
-            if (t && t->despawn) continue;          // mobs that come and go aren't kept (Minecraft)
+            if (t && t->despawn && !e.persistent) continue;          // mobs that come and go aren't kept (Minecraft)
             if (saveData && t && !t->isItem) saveData(e);
             std::snprintf(buf, sizeof(buf), "%.3f\t%.3f\t%.3f\t%.1f\t%.2f", e.pos.x, e.pos.y, e.pos.z, e.yaw, e.health);
             f << escapeField(e.type) << '\t' << buf << '\t' << escapeField(e.nametag) << '\t'

@@ -9,6 +9,8 @@
 --
 --   Option control(self, rider, input, dt) -> input changes what steers it (input = player_input's table).
 --   Right-click mounts. W/S forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
+--   speed / sprint_speed may be function(self) for mounts that differ; jumper(self, input, dt) -> upward speed or nil
+--   replaces the plain jump (a charged leap, say).
 --   Options: turn_rate = degrees/second makes A/D turn the vehicle like a boat (accel/decel set how fast it speeds up and slows down).
 --   Options: pose = "chair" sits the rider (player_anim.sit) while riding; stands them up again on dismount.
 --   riding.mount(self, player)  riding.dismount(self [, name])  riding.dismount_all(self)  riding.rider(self) -> player name or nil
@@ -71,7 +73,7 @@ local function leave(self, who, o)
     local x, y, z = self:get_pos()
     freeze(who, false)
     if o.pose and rawget(_G, "player_anim") and player_anim.stand then pcall(player_anim.stand) end   -- (the local player's own model)
-    put(who, x + 1.2, y + 0.3, z)
+    put(who, x + (o.step_off or 1.2), y + 0.3, z)
     emit("riding:dismount", { mob = self, player = who })
 end
 
@@ -192,6 +194,7 @@ function riding.apply(entdef, o)
         local fwd = (inp.forward and 1 or 0) - (inp.back and 0.4 or 0)
         local side = (inp.right and 1 or 0) - (inp.left and 1 or 0)
         local v = inp.sprint and sprint or speed
+        if type(v) == "function" then v = v(self) end
         if o.turn_rate then
             -- boat-style steering: A/D turn the vehicle, W drives it along its heading, the camera stays free; speed eases up and down
             self._hyaw = self._hyaw or (self:get_yaw() or yaw)
@@ -210,7 +213,8 @@ function riding.apply(entdef, o)
         local vx = math.cos(r) * fwd * v + (-math.sin(r)) * side * v * 0.6
         local vz = math.sin(r) * fwd * v + math.cos(r) * side * v * 0.6
         local _, vy = self:get_velocity()
-        if inp.jump and self:is_on_ground() then vy = jump end
+        if o.jumper then vy = o.jumper(self, inp, dt) or vy
+        elseif inp.jump and self:is_on_ground() then vy = jump end
         self:set_velocity(vx, vy, vz)
         if o.animate then o.animate(self, fwd, side, inp.sprint and true or false) end
         local x, y, z = self:get_pos()

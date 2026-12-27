@@ -1629,7 +1629,7 @@ int main(int argc, char** argv) {
         const DimensionType& dt = world.dimensionType();
         float day = std::clamp(dayClock.sunDirection().y * 2.0f + 0.5f, 0.0f, 1.0f);
         if (dt.fixedTime >= 0.0) day = (dt.fixedTime >= 0.25 && dt.fixedTime < 0.75) ? 1.0f : 0.0f;
-        const int dimming = static_cast<int>(std::lround((1.0f - day) * 11.0f));
+        const int dimming = std::max(g_SkyDarkness, static_cast<int>(std::lround((1.0f - day) * 11.0f)));
         if (!dt.hasSkylight && !world.lighting()) return { 0, false };
         if (world.lighting()) {
             const uint16_t l = world.getLightAt(glm::ivec3(x, y, z));

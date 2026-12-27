@@ -5,7 +5,6 @@
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.
 
 #include <cstdint>
-#include <array>
 #include <cstring>
 #include <memory>
 #include <map>
@@ -98,19 +97,23 @@ public:
     bool terrainKnown = false;   // false: saved before this was recorded (always kept as it is)
     bool built = false;
 
+    // chunk:keep_caves_out(x1, y1, z1, x2, y2, z2): cells the cave carver must leave alone (a generator's walls and
+    // floors). Only used while the chunk is being made; never saved or sent. Coordinates local to the chunk; clipped.
+    std::vector<bool> caveProof;
+    static int caveProofIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
+    void keepCavesOut(int x1, int y1, int z1, int x2, int y2, int z2) {
+        const int ax = std::max(std::min(x1, x2), 0), bx = std::min(std::max(x1, x2), CHUNK_WIDTH - 1);
+        const int ay = std::max(std::min(y1, y2), 0), by = std::min(std::max(y1, y2), CHUNK_HEIGHT - 1);
+        const int az = std::max(std::min(z1, z2), 0), bz = std::min(std::max(z1, z2), CHUNK_WIDTH - 1);
+        if (ax > bx || ay > by || az > bz) return;
+        if (caveProof.empty()) caveProof.assign(static_cast<size_t>(CHUNK_WIDTH) * CHUNK_HEIGHT * CHUNK_WIDTH, false);
+        for (int x = ax; x <= bx; ++x)
+            for (int y = ay; y <= by; ++y)
+                for (int z = az; z <= bz; ++z) caveProof[caveProofIndex(x, y, z)] = true;
+    }
+
     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
     void setBlock(int x, int y, int z, BlockId blockId);
-
-    // Caves keep out of a box (local coordinates, both corners included) while this chunk is being generated: a structure's
-    // mapgen calls chunk:keep_caves_out(x1, y1, z1, x2, y2, z2) so tunnels and caverns don't open its rooms. Not saved:
-    // it only matters between the mapgen and CaveGenerator::carveChunk.
-    void keepCavesOut(int x1, int y1, int z1, int x2, int y2, int z2) {
-        caveKeep.push_back({ std::min(x1, x2), std::min(y1, y2), std::min(z1, z2), std::max(x1, x2), std::max(y1, y2), std::max(z1, z2) });
-    }
-    bool cavesKeptOut(int x, int y, int z) const {
-        for (const auto& b : caveKeep) if (x >= b[0] && y >= b[1] && z >= b[2] && x <= b[3] && y <= b[4] && z <= b[5]) return true;
-        return false;
-    }
 
     void setBlockWithMeta(int x, int y, int z, BlockId blockId, uint8_t meta);
 
@@ -143,8 +146,16 @@ public:
     //      Worked out by the client from the blocks; never saved or sent. ----
     static constexpr uint16_t kFullSky = 0xF000;   // open sky, no block light
     bool hasLight() const { return !light.empty(); }
-    void enableLight() { if (light.empty()) light.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0); }
-    void clearLight() { std::fill(light.begin(), light.end(), uint16_t(0)); }
+    void enableLight(bool colouredSun = false) {
+        if (light.empty()) light.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
+        if (colouredSun && sunTint.empty()) sunTint.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
+    }
+    void clearLight() { std::fill(light.begin(), light.end(), uint16_t(0)); std::fill(sunTint.begin(), sunTint.end(), uint8_t(0)); }
+    // The colour of each cell's sunlight (0 = white; see light::sunColour). Only kept when some block filters sunlight.
+    bool hasSunTint() const { return !sunTint.empty(); }
+    uint8_t getLocalSunTint(int x, int y, int z) const { return sunTint.empty() ? 0 : sunTint[lightIndex(x, y, z)]; }
+    void setLocalSunTint(int x, int y, int z, uint8_t v) { if (!sunTint.empty()) sunTint[lightIndex(x, y, z)] = v; }
+    uint8_t getSunTint(int x, int y, int z) const;   // looks into neighbouring chunks like getLight
     static int lightIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
     uint16_t getLocalLight(int x, int y, int z) const { return light[lightIndex(x, y, z)]; }
     void setLocalLight(int x, int y, int z, uint16_t v) { light[lightIndex(x, y, z)] = v; }
@@ -200,7 +211,6 @@ public:
 
 private:
     ChunkBandMap bands;
-    std::vector<std::array<int, 6>> caveKeep;   // boxes caves keep out of (keepCavesOut)
     static bool insideXZ(int x, int z) { return x >= 0 && x < CHUNK_WIDTH && z >= 0 && z < CHUNK_WIDTH; }
     static bool inside(int x, int y, int z) {
         return x >= 0 && x < CHUNK_WIDTH && y >= 0 && y < CHUNK_HEIGHT && z >= 0 && z < CHUNK_WIDTH;
@@ -214,6 +224,7 @@ private:
     uint32_t tint[kTintChannels][CHUNK_WIDTH][CHUNK_WIDTH] = {};
     bool tintSet[kTintChannels] = {};
     std::vector<uint16_t> light;   // empty = no light kept
+    std::vector<uint8_t> sunTint;
     std::map<uint32_t, BlockText> texts;   // (by textKey)
     std::map<uint32_t, BlockData> datas;   // (by textKey)
 };

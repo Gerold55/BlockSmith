@@ -34,6 +34,7 @@ struct Vertex {
     // Light at this corner (0..1): sunlight, then red, green, blue block light (Light.h).
     // Smoothed over the cells around the corner. Only chunk meshes fill these in.
     float lightSky = 1.0f, lightR = 0.0f, lightG = 0.0f, lightB = 0.0f;
+    float sunTint = 0.0f;   // the sunlight's colour here (light::sunColour code; 0 = white)
 };
 
 struct FaceDefinition {
@@ -78,9 +79,12 @@ struct BlockProperty {
     glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
+    float bounce = 0.0f;         // bounce = 0.8: what lands on it springs back with that much of its speed (sneaking: none)
     float slipperiness = 0.0f;   // slipperiness = 0.98 (ice): players keep sliding on it. 0 = an ordinary block
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
     std::string pattern = "cube"; // Controls rendering style (e.g. "cube", "plantlike", "door", "custom_model")
+    // random_offset = true on a plantlike block: each one stands a little to one side, by its position
+    bool randomOffset = false;
     // register_block's `rotation` (BlockShape.h): 0 none, 3 "axis" (logs: upright or lying along
     // X or Z). Kept in the block's metadata; set when it's placed.
     uint8_t rotation = 0;
@@ -121,6 +125,7 @@ struct BlockProperty {
     uint8_t lightEmit[3] = {0, 0, 0};   // light it gives off, per colour (0..15 each)
     int lightAbsorb = -1;               // light lost per block passing through (at least 1; sunlight straight down loses only this; -1 = guess: water 1, leaves 1)
     float lightFilter[3] = {1.0f, 1.0f, 1.0f};   // colour let through (stained glass), 0..1 each
+    bool filterSunlight = false;                  // register_block's filter_sunlight: sunlight takes light_filter's colour too
     // Looking through it tints what's behind (stained glass): a see-through block drawn a second
     // time as a colour filter. register_block's tint_view; on by default with a light_filter.
     bool tintView = false;
@@ -150,6 +155,8 @@ struct BlockProperty {
     // block's 3D cube / face texture. Used for tools and items (stick, hoe, scythe...).
     std::string inventoryImage = "";
     int inventoryLayer = -1;      // texture array layer of inventoryImage (-1 = none)
+    int tintedLayer = -1;         // tinted_image: a greyscale picture for stacks with a colour of their own (ItemTint.h)
+    int tintedOverlayLayer = -1;  // tinted_overlay: drawn over it in its own colours (a trim)
     bool placeable = true;        // right-click puts it down as a block. Default: no inventory_image (an item); placeable = true/false overrides (iron bars have a flat picture and are placed)
     // draw_images = { "bow_pull_0.png", ... }, draw_time = 1.0: while this item is held with right-click (a bow being drawn)
     // the picture steps through these by how far the draw has got, in the hotbar, the hand and the dropped/third-person view.
@@ -163,6 +170,13 @@ struct BlockProperty {
     // a neighbour this block joins. connectsTo: block names, "solid" (any full opaque block) or labels other blocks carry in `joins`.
     std::vector<std::string> connectsTo;
     std::string joins;                       // the label this block carries for other blocks' connects_to
+    // hand_aim: a flat item held upright along the arm, as something aimed (a bow), in a body's hand: the picture turned by
+    // handTurn degrees, its handGrip point (picture units from the middle, -0.5..0.5) in the fist
+    bool handAim = false;
+    float handTurn = 0.0f, handSize = 0.7f, handGripX = 0.0f, handGripY = 0.0f;
+    bool creativeDig = true;                 // creative_dig = false: held in the hand, it digs nothing in creative (a sword)
+    bool joinsSidesOnly = false;             // joins_sides_only: a neighbour may only join at this block's left and right (a gate)
+    bool selectionArms = false;              // selection_arms: the outline and what you aim at take in the arms it has grown
     std::string connectModel;                // one arm, written pointing north (-z); turned for east / south / west / up / down
     std::string connectModels[6];            // an arm of its own per side: north east south west up down ("" = connect_model)
     std::string centerModels[16];            // the centre model for each combination of joined sides (bit 1 north, 2 east, 4 south, 8 west); "" = model
@@ -176,6 +190,7 @@ struct BlockProperty {
     // climbs a step meets its partner). It gets on_state_change / on_neighbor_change with info.diagonal = true and info.side = "diagonal".
     bool updateDiagonals = false;
     bool connects() const { return !connectsTo.empty(); }
+    std::string modelTexture = "";    // model_texture: the picture on `model` (else <block name>.png)
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;
 

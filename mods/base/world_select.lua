@@ -1480,6 +1480,25 @@ function api.recreate()                                   -- Create World, fille
     open_create()
     state.name, state.seed = w.name, tostring(w.seed or "")
     if w.game_mode and MODE_INFO[w.game_mode] then state.game_mode = w.game_mode end
+    local made = w.options or {}                           -- the rest of what it was made with
+    for _, o in ipairs(game_world_options()) do
+        if made[o.id] == "true" then state.world_opts[o.id] = true end
+    end
+    for _, c in ipairs(world_choices()) do
+        for _, o in ipairs(c.choices) do
+            if o.id == made[c.id] then state.world_picks[c.id] = o.id end
+        end
+    end
+    if made.mapgen_style == "superflat" then
+        local layers = {}                                  -- (saved top first: "block:depth,...")
+        for block, depth in tostring(made.mapgen_layers or ""):gmatch("([^,;]+):(%d+)") do
+            layers[#layers + 1] = { block = block, depth = tonumber(depth) }
+        end
+        if #layers > 0 then
+            state.world_type, state.flat_layers = "superflat", layers
+            state.flat_biome = made.mapgen_flat_biome or "plains"
+        end
+    end
 end
 function api.delete() if selected_world() then state.dialog = "delete"; state.message = nil end end
 function api.world_mods() if selected_world() then open_mods() end end

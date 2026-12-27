@@ -3,6 +3,7 @@
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max)
 #endif
+#include "ItemTint.h"
 #include "BlockShape.h"
 #include "Inventory.h"
 #include "ItemGlint.h"
@@ -226,6 +227,8 @@ void drawRectOutline(float x, float y, float w, float h, float t, float r, float
 }
 
 bool s_iconGlint = false;   // the icon being drawn shimmers (ui.draw_block_icon)
+bool s_iconTinted = false;  // ...and has a colour of its own (ItemTint.h)
+glm::vec3 s_iconTint(1.0f);
 
 void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float b) {
     flushBatch();                 // rectangles drawn before stay underneath
@@ -375,14 +378,14 @@ void drawItemIcon(BlockId id, float x, float y, float s) {
     modelitem::beginIcon(id);
 
     // a model block: its model, turned like the cubes (unless it has an inventory_image)
-    if (!block.modelPath.empty() && block.inventoryLayer < 0) {
+    if (!block.itemModelPath.empty() || (!block.modelPath.empty() && block.inventoryLayer < 0)) {
         flushBatch();   // the rectangles drawn before (slot backgrounds) stay underneath the model
         int vp[4]; rhi::getViewport(vp);
         const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(vp[2]), static_cast<float>(vp[3]), 0.0f, -100.0f, 100.0f);
         if (modelitem::drawIcon(id, x + s * 0.5f, y + s * 0.5f, s * 0.62f, ortho)) return;
     }
 
-    // inventory_image: flat picture, drawn as-is (no tint)
+    // inventory_image: flat picture, drawn as-is (no tint) - unless the stack has a colour and the item a picture for it
     if (block.inventoryLayer >= 0) {
         QuadCorner c[4] = {
             { x,     y,     0.0f, 0.0f },
@@ -390,7 +393,11 @@ void drawItemIcon(BlockId id, float x, float y, float s) {
             { x + s, y + s, 1.0f, 1.0f },
             { x,     y + s, 0.0f, 1.0f },
         };
-        drawTexturedQuad(c, block.inventoryLayer, 1.0f, 1.0f, 1.0f);
+        if (s_iconTinted && block.tintedLayer >= 0) {
+            drawTexturedQuad(c, block.tintedLayer, s_iconTint.r, s_iconTint.g, s_iconTint.b);
+            if (block.tintedOverlayLayer >= 0) drawTexturedQuad(c, block.tintedOverlayLayer, 1.0f, 1.0f, 1.0f);
+        }
+        else drawTexturedQuad(c, block.inventoryLayer, 1.0f, 1.0f, 1.0f);
         return;
     }
 
@@ -732,8 +739,10 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
         else if (glint.is<std::string>()) shimmer = itemglint::has(name, glint.as<std::string>());
         else shimmer = itemglint::has(name, std::string());
         s_iconGlint = shimmer;
+        s_iconTinted = glint.is<std::string>() && itemtint::fromMeta(glint.as<std::string>(), s_iconTint);
         drawItemIcon(BlockRegistry::getInstance().getBlockId(name), x, y, size);
         s_iconGlint = false;
+        s_iconTinted = false;
     });
 
     // ui.get_all_blocks() -> { "stone", "dirt", ... }  (only blocks with in_creative = true)

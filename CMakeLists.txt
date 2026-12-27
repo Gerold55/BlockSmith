@@ -169,6 +169,7 @@ add_executable(BlockSmith
     source/GpuCheck.cpp
     source/Bloom.cpp
     source/BlockSmithShaders.cpp
+    source/ShaderCompile.cpp
     source/SunShafts.cpp
     source/UdpInput.cpp
     source/Model.h
@@ -230,6 +231,31 @@ target_include_directories(BlockSmith PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/deps
     ${enet_SOURCE_DIR}/include
 )
+
+# glslang (Khronos' shader compiler): compiles shader packs for the Vulkan renderer while the game runs.
+# Downloaded and built the first time CMake configures, like ENet. -DBLOCKSMITH_SHADER_COMPILER=OFF leaves
+# it out: shader packs then work on OpenGL only.
+option(BLOCKSMITH_SHADER_COMPILER "Build glslang in, so shader packs work on Vulkan" ON)
+if (BLOCKSMITH_SHADER_COMPILER)
+    set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+    set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+    set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+    set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+    set(_bs_shared ${BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF)
+    FetchContent_Declare(glslang
+        URL https://github.com/KhronosGroup/glslang/archive/refs/tags/16.0.0.tar.gz
+        URL_HASH SHA256=172385478520335147d3b03a1587424af0935398184095f24beab128a254ecc7
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(glslang)
+    set(BUILD_SHARED_LIBS ${_bs_shared})
+    target_link_libraries(BlockSmith PRIVATE glslang::glslang glslang::SPIRV glslang::glslang-default-resource-limits)
+    target_compile_definitions(BlockSmith PRIVATE BLOCKSMITH_HAS_GLSLANG=1)
+endif()
 
 target_link_libraries(BlockSmith PRIVATE
     glfw

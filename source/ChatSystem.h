@@ -22,6 +22,10 @@ public:
     ChatSystem();
     ~ChatSystem();
 
+    // The player's own chat look (Settings; video settings chat_scale / chat_width / chat_lines / chat_opacity)
+    static inline float textSize = 1.0f, widthShare = 1.0f, opacity = 1.0f;
+    static inline int openLines = 14;
+
     // ---- Opening / input (called from the GLFW callbacks in main.cpp) ----
     void openChat(GLFWwindow* window, int triggerKey);
     // Up with the chat closed: opens it with the last thing you sent, ready to send again

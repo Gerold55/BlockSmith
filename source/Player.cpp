@@ -53,6 +53,7 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     // server can run exactly the same code.
     MoveState state{position, velocity, isGrounded};
     state.phys = g_LocalPhysics;
+    state.shove = shove;
     static uint32_t s_platform = 0;                // the assembly this player stands on (it carries them: PlayerMovement.cpp)
     static glm::vec3 s_platformPos{0.0f};
     state.platform = s_platform;
@@ -63,6 +64,7 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     s_platformPos = state.platformPos;
     position = state.position;
     velocity = state.velocity;
+    shove = state.shove;
     isGrounded = state.grounded;
     // Sneaking lowers the eyes (not while flying: there Sneak means going down). Eased over
     // about a tenth of a second, so the camera dips instead of jumping.

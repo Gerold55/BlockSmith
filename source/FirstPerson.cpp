@@ -127,7 +127,7 @@ void FirstPersonView::buildMesh(BlockId id) {
     m_meshIsFlat = false;
     if (id != 0) {
         const BlockProperty& p = reg.getBlock(id);
-        const bool flat = p.inventoryLayer >= 0 || p.pattern == "plantlike";
+        const bool flat = p.itemModelPath.empty() && (p.inventoryLayer >= 0 || p.pattern == "plantlike");
         if (flat) {
             // An item picture (stick, tool, door...) or a plant: a card, both sides
             m_meshIsFlat = true;
@@ -215,7 +215,7 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
 
     // Its own projection (the hand doesn't stretch with the field of view setting) and depth
     const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / height, 0.05f, 10.0f);
-    rhi::clearDepth();
+    if (!g_FirstPersonKeepsDepth) rhi::clearDepth();
     rhi::setDepthTest(true);
     rhi::setDepthFuncLessEqual(false);
     rhi::setDepthWrite(true);
@@ -287,7 +287,8 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
             m = glm::scale(m, glm::vec3(0.4f));   // a block: turned 45 degrees (above), 0.4 big
         }
         bool modelDrawn = false;
-        if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty())
+        const BlockProperty& heldProp = BlockRegistry::getInstance().getBlock(m_held);
+        if (!m_meshIsFlat && (!heldProp.modelPath.empty() || !heldProp.itemModelPath.empty()))
             modelDrawn = modelitem::g_draw && modelitem::g_draw(m_held, glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
         if (!modelDrawn) drawVertices(blockShader, m, proj);
         if (fogLoc.valid()) fogLoc.setInt(fogWas);
@@ -334,7 +335,7 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
         }
     }
     rhi::ProgramView(blockShader).setInt("u_Detached", 0);
-    rhi::clearDepth();   // the HUD draws on top without fighting the hand
+    if (!g_FirstPersonKeepsDepth) rhi::clearDepth();   // the HUD draws on top without fighting the hand
 }
 
 void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int textureArray, const glm::mat4& view,
@@ -372,8 +373,19 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
         // The hand bone's frame is mirrored (Bedrock models are stored mirrored on X): its X is the model's -X, its Z points to the
         // back. Mirror it back first, so that -Z is forward, +Y up and +X outward (to the player's right), a proper right-handed frame.
         m = glm::scale(m, glm::vec3(-1.0f, 1.0f, 1.0f));
-        m = glm::translate(m, glm::vec3(0.0f, -0.0625f, -0.06f));
-        if (isTool) {
+        const BlockProperty& hp = BlockRegistry::getInstance().getBlock(m_held);
+        m = glm::translate(m, glm::vec3(0.0f, hp.handAim ? 0.0f : -0.0625f, hp.handAim ? 0.0f : -0.06f));
+        if (hp.handAim) {
+            // picture x -> down the arm (-Y: forward when the arm is raised to aim), picture y -> -Z (up then)
+            glm::mat4 along(1.0f);
+            along[0] = glm::vec4(0.0f, -1.0f, 0.0f, 0.0f);
+            along[1] = glm::vec4(0.0f, 0.0f, -1.0f, 0.0f);
+            along[2] = glm::vec4(1.0f, 0.0f, 0.0f, 0.0f);
+            m = m * along;
+            m = glm::rotate(m, glm::radians(hp.handTurn), glm::vec3(0, 0, 1));
+            m = glm::scale(m, glm::vec3(hp.handSize));
+            m = glm::translate(m, glm::vec3(-hp.handGripX, -hp.handGripY, 0.0f));
+        } else if (isTool) {
             // A tool (Minecraft's "handheld"): the picture stands in the vertical plane that faces outward (its right edge forward,
             // its top edge up), so its handle-to-tip diagonal points forward and up at 45 degrees:
             // picture x -> forward (-Z), picture y -> up (+Y), picture normal -> outward (+X) = a quarter turn about Y.
@@ -384,8 +396,8 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
             m = glm::rotate(m, glm::radians(-90.0f), glm::vec3(1, 0, 0));
             m = glm::translate(m, glm::vec3(0.0f, 0.3f, 0.0f));
         }
-        m = glm::scale(m, glm::vec3(0.55f));
-        if (isTool) m = glm::translate(m, glm::vec3(0.25f, 0.25f, 0.0f));   // the handle end in the hand
+        if (!hp.handAim) m = glm::scale(m, glm::vec3(0.55f));
+        if (isTool && !hp.handAim) m = glm::translate(m, glm::vec3(0.25f, 0.25f, 0.0f));   // the handle end in the hand
     } else {
         // A block: a small cube held in the fist, turned a little
         m = glm::translate(m, glm::vec3(0.0f, -0.09f, -0.06f));
@@ -393,7 +405,7 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
         m = glm::scale(m, glm::vec3(0.3f));
     }
 
-    if (!m_meshIsFlat && !BlockRegistry::getInstance().getBlock(m_held).modelPath.empty() && modelitem::g_draw &&
+    if (!m_meshIsFlat && (!BlockRegistry::getInstance().getBlock(m_held).modelPath.empty() || !BlockRegistry::getInstance().getBlock(m_held).itemModelPath.empty()) && modelitem::g_draw &&
         modelitem::g_draw(m_held, m, view, proj)) return;
 
     const rhi::ProgramView block(blockShader);

@@ -41,6 +41,16 @@
 
 namespace shape {
 
+// random_offset = true: how far a block stands to one side of its cell. The same for every height in a column,
+// so a two-block plant stays in one piece.
+inline glm::vec3 plantShift(int wx, int wz) {
+    uint32_t h = static_cast<uint32_t>(wx) * 374761393u + static_cast<uint32_t>(wz) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return glm::vec3((static_cast<float>(h & 15u) / 15.0f - 0.5f) * 0.4f, 0.0f,
+                     (static_cast<float>((h >> 4) & 15u) / 15.0f - 0.5f) * 0.4f);
+}
+
 using Box = chisel::Box;
 constexpr int kMaxBoxes = 64;      // (a chiseled block can have this many; slabs and stairs need 3)
 
@@ -148,6 +158,26 @@ int stairShape(const BlockProperty& p, uint8_t meta, Get&& get, int& other) {
     return 0;
 }
 
+// selection_arms: stretches a connecting block's box (0..1 in its cell) over the arms towards what it joins
+template <class Get>
+void growArms(const BlockProperty& p, Get&& get, glm::vec3& mn, glm::vec3& mx) {
+    if (!p.selectionArms || !p.connects()) return;
+    static const int kOff[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
+    for (int side = 0; side < 4; ++side) {
+        BlockId id = 0; uint8_t m = 0;
+        if (!get(kOff[side][0], 0, kOff[side][1], id, m) || id == 0) continue;
+        const BlockProperty& nb = BlockRegistry::getInstance().getBlock(id);
+        bool joined = nb.id == p.id;
+        for (const std::string& c : p.connectsTo) {
+            if (joined) break;
+            joined = c == nb.name || (!nb.joins.empty() && c == nb.joins)
+                  || (c == "solid" && nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube");
+        }
+        if (!joined || (nb.joinsSidesOnly && (side & 1) == (m & 1))) continue;
+        if (side == 0) mn.z = 0.0f; else if (side == 1) mx.x = 1.0f; else if (side == 2) mx.z = 1.0f; else mn.x = 0.0f;
+    }
+}
+
 // The boxes of a block (0..1 in its cell). Returns how many (0 = nothing to touch).
 template <class Get>
 int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
@@ -199,6 +229,7 @@ int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
     if (p.collideBox && p.hasSelectionBox) {              // a model block that fills only part of its cell (a bed)
         glm::vec3 mn, mx;
         modelblock::box(p, meta, mn, mx);
+        growArms(p, get, mn, mx);
         out[0] = { mn, mx };
         return 1;
     }
@@ -244,6 +275,7 @@ int armBoxes(const W& world, const BlockProperty& p, int bx, int by, int bz, con
                   || (c == "solid" && nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube");
         }
         if (!joined) continue;
+        if (nb.joinsSidesOnly && (side & 1) == (world.getMetadataAt({bx + kOff[side][0], by, bz + kOff[side][1]}) & 1)) continue;
         glm::vec3 a(static_cast<float>(bx) + mn.x, y0, static_cast<float>(bz) + mn.z);
         glm::vec3 b(static_cast<float>(bx) + mx.x, y1, static_cast<float>(bz) + mx.z);
         if (side == 0) { b.z = a.z; a.z = static_cast<float>(bz); }

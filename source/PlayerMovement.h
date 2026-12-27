@@ -37,6 +37,7 @@ struct PhysicsMul {
     float speed = 1.0f;     // walking, sprinting, sneaking, swimming speed
     float jump = 1.0f;      // jump take-off speed
     float gravity = 1.0f;   // 0 = floats, 0.2 = slow falling
+    float swim = 1.0f;      // speed in a swimmable fluid, on top of `speed`
 };
 extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
 
@@ -79,6 +80,7 @@ struct MoveState {
     PhysicsMul phys;
     uint32_t platform = 0;          // the assembly (Assembly.h) stood on last step: it carries the player along
     glm::vec3 platformPos{0.0f};    // ...and where it was then
+    glm::vec2 shove{0.0f};          // a push sideways (x, z) still wearing off: added to whatever the keys do
 };
 
 // Longest step allowed (longer frames are cut to this, on both client and server).

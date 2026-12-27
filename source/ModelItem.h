@@ -16,6 +16,8 @@ namespace modelitem {
 inline float g_iconTurn = 0.0f;
 // ...and more for single blocks (engine.set_icon_turn(turn, block)), e.g. a block whose front faces away
 inline std::unordered_map<BlockId, float> g_blockTurns;
+inline glm::vec3 g_light{1.0f};                      // how brightly the next model item is lit (items lying in the world)
+inline bool g_inWorld = false;                     // drawn among the world's things: its depth is kept
 inline float g_drawingTurn = 0.0f;                  // the whole turn of the icon being drawn
 inline void beginIcon(BlockId id) {
     const auto it = g_blockTurns.find(id);

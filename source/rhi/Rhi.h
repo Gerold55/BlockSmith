@@ -66,6 +66,9 @@ inline void dumpShaderSources(const char* name, const char* vertexSrc, const cha
     write(".name", name ? name : "shader");
 }
 
+// What the driver said the last time a shader failed to build
+inline std::string& lastShaderError() { static std::string e; return e; }
+
 class Program {
 public:
     Program() = default;
@@ -99,6 +102,7 @@ public:
             char log[1024];
             glGetProgramInfoLog(p, sizeof(log), nullptr, log);
             std::cerr << "[" << m_name << "] link: " << log << std::endl;
+            lastShaderError() = log;
             glDeleteProgram(p);
             return false;
         }
@@ -149,6 +153,7 @@ private:
             char log[1024];
             glGetShaderInfoLog(s, sizeof(log), nullptr, log);
             std::cerr << "[" << m_name << "] shader: " << log << std::endl;
+            lastShaderError() = log;
             glDeleteShader(s);
             return 0;
         }
@@ -1126,7 +1131,15 @@ inline bool initGraphicsOnWindow(GLFWwindow* window) {
     return gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) != 0;
 }
 // Frees the graphics API's own objects (before the window goes). OpenGL needs nothing: the context dies with the window.
-inline void shutdownGraphics() { if (vk::usingVulkan()) vk::shutdown(); }
+// Called before the window closes. Some objects live in globals and are destroyed after main() returns, when OpenGL
+// (and with it the driver's library) has gone: from here on their "delete" calls do nothing.
+inline void APIENTRY ignoreDelete(GLsizei, const GLuint*) {}
+inline void APIENTRY ignoreDeleteOne(GLuint) {}
+inline void shutdownGraphics() {
+    if (vk::usingVulkan()) { vk::shutdown(); return; }
+    glad_glDeleteBuffers = ignoreDelete; glad_glDeleteTextures = ignoreDelete; glad_glDeleteVertexArrays = ignoreDelete;
+    glad_glDeleteFramebuffers = ignoreDelete; glad_glDeleteProgram = ignoreDeleteOne; glad_glDeleteShader = ignoreDeleteOne;
+}
 
 // Driver debug messages (the first few of each kind) on stderr, if the driver has them
 inline void APIENTRY driverDebugReport(GLenum, GLenum type, GLuint id, GLenum, GLsizei, const GLchar* message, const void*) {

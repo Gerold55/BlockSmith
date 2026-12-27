@@ -6,7 +6,7 @@
 --   body:absorb(amount)                    -- extra hearts that are lost first
 --   amount = body:soak(amount)             -- take a hit out of the extra hearts: what is left over
 --   body:tick(dt, { starve_floor = 1,      -- starving stops at this health (nil: nobody starves)
---                   starve = function(n) end, healed = function() end })
+--                   starve = function(n) end, healed = function() end, natural = false })  -- (no healing by itself)
 --   body:draw_hearts(x, y, size, look)     -- left to right from x
 --   body:draw_food(right, y, size, look)   -- right to left, ending at `right`
 --   body:reset()                           -- a new life
@@ -84,7 +84,8 @@ end
 -- Healing from a full stomach (quickly while there is saturation, slowly from 18 food up) and starving from an empty one
 function Body:tick(dt, o)
     local s = self.s
-    if s.hp > 0 and s.hp < s.max_hp and s.food >= s.max_food and s.saturation > 0 then
+    if o and o.natural == false then self.regen = 0
+    elseif s.hp > 0 and s.hp < s.max_hp and s.food >= s.max_food and s.saturation > 0 then
         self.regen = self.regen + dt
         local every = 3 / max(min(s.saturation, 6), 1)          -- (6 saturation: a point every half second)
         if self.regen >= every then
@@ -157,6 +158,7 @@ function Body:draw_hearts(x, y, size, look)
 
     local px = max(1, floor(size / 9 + 0.5))
     local count = ceil(s.max_hp / 2)
+    local per = min(count, 10)                              -- (more than ten hearts stack in rows)
     local low = s.hp + s.absorption <= 4
     local wave = look.wave and tick % (s.max_hp + 5)
     local set = sprites.heart
@@ -166,7 +168,7 @@ function Body:draw_hearts(x, y, size, look)
         return hx, hy
     end
     for i = 0, count - 1 do
-        local hx, hy = place(i, x + i * size, y)
+        local hx, hy = place(i, x + (i % per) * size, y - floor(i / per) * (size + px))
         icon(sprites, (lit and set.blink) or set.empty, hx, hy, size, look.row)
         if lit and self.before > i * 2 then                 -- the pale shape of what was there before
             local ghost = pick(set, look.variant, self.before >= i * 2 + 2 and "flash_full" or "flash_half")
@@ -178,7 +180,7 @@ function Body:draw_hearts(x, y, size, look)
     -- the extra hearts, in their own row above (they flash, shake and ride the wave with the rest)
     if s.absorption > 0 and sprites.absorb then
         for i = 0, ceil(s.absorption / 2) - 1 do
-            local hx, hy = place(count + i, x + (i % count) * size, y - (floor(i / count) + 1) * (size + px))
+            local hx, hy = place(count + i, x + (i % per) * size, y - (ceil(count / per) + floor(i / per)) * (size + px))
             icon(sprites, (lit and set.blink) or set.empty, hx, hy, size, look.row)
             icon(sprites, s.absorption >= i * 2 + 2 and sprites.absorb.full or sprites.absorb.half, hx, hy, size, look.row)
         end
@@ -187,7 +189,8 @@ end
 
 -- how much room the extra hearts take above the bar, for whatever is drawn over it
 function Body:extra_height(size)
-    local rows = ceil(ceil(self.s.absorption / 2) / ceil(self.s.max_hp / 2))
+    local per = min(ceil(self.s.max_hp / 2), 10)
+    local rows = ceil(ceil(self.s.absorption / 2) / per) + ceil(ceil(self.s.max_hp / 2) / per) - 1
     return rows * (size + max(1, floor(size / 9)))
 end
 

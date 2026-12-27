@@ -34,7 +34,7 @@
 --
 -- Numbers other mods can use:
 --   effects.value(player, "speed") -> 1.0 normally. Multiplies  (1 + modifiers.speed * level)  of every effect that has that key.
---   `speed`, `jump` and `gravity` are special: the engine really moves the player that way (engine.set_player_physics),
+--   `speed`, `jump`, `gravity` and `swim` are special: the engine really moves the player that way (engine.set_player_physics),
 --   in single player, hosting and on a dedicated server alike. Any other key ("dig_speed", "luck", "reach") is yours to read
 --   with effects.value() - the engine does nothing with it.
 --
@@ -107,10 +107,12 @@ local function push_physics(player)
     local s, j, g = effects.value(player, "speed"), effects.value(player, "jump"), effects.value(player, "gravity")
     local at = rawget(_G, "attributes")            -- attributes.lua: armour, enchantments... also push speed / jump / gravity
     if at and at.get then s, j, g = s * at.get(player, "speed"), j * at.get(player, "jump"), g * at.get(player, "gravity") end
-    local key = string.format("%.3f,%.3f,%.3f", s, j, g)
+    local w = effects.value(player, "swim")                              -- (speed in water and other fluids)
+    if at and at.get then w = w * (at.get(player, "swim") or 1) end
+    local key = string.format("%.3f,%.3f,%.3f,%.3f", s, j, g, w)
     if last_physics[player] == key then return end
     last_physics[player] = key
-    engine.set_player_physics(player, { speed = s, jump = j, gravity = g })
+    engine.set_player_physics(player, { speed = s, jump = j, gravity = g, swim = w })
 end
 
 effects._push_physics = push_physics   -- attributes.lua asks for a fresh push when speed / jump / gravity change

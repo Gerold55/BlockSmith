@@ -176,8 +176,12 @@ local function impact(b, def, kind, target, x, y, z)
     if kind == "entity" then
         if ctx.damage > 0 then target:damage(ctx.damage, d.owner) end
     else
-        if ctx.damage > 0 and entities.damage_player then
-            entities.damage_player(target, ctx.damage, def.reason or "projectile")
+        -- a game can spare some players (team mates): ranged.can_hit_player(owner, victim) returns false
+        local spared = R.can_hit_player and R.can_hit_player(d.owner, target) == false
+        if ctx.damage > 0 and entities.damage_player and not spared then
+            if R.on_player_hit then R.on_player_hit(d.owner, target) end
+            entities.damage_player(target, ctx.damage, R.hit_reason and R.hit_reason(d.owner, target, def.reason or "projectile")
+                or def.reason or "projectile")
         end
     end
     play(def.hit_sound, info.pos, 1, 0.9 + random() * 0.2)
@@ -871,7 +875,8 @@ end
 -- ranged.register_rod(item, {
 --     bobber = { entity = { model, texture, hitbox }, size = 0.25 },    -- looks of the float (or the same fields as a projectile)
 --     cast_speed = 14,  max_line = 30,  wait = { 5, 25 } (seconds until a bite), bite_time = { 0.8, 1.6 },
---     lure = 0 (seconds knocked off the wait),  luck = 0 (for loot.fish),
+--     lure = 0 (seconds knocked off the wait),  luck = 0 (for loot.fish) - either may be function(player) -> number,
+--     on_wait = function(player, bobber, seconds_left) every step while the float waits for a bite,
 --     loot = function(player, bobber) -> { { item, count }, ... }   (default: loot.fish)
 --     line = "core_blocks:spark" (the particle along the line), splash = particle for bites, sound_* = sound event ids
 --     on_catch = function(player, stacks) end, on_cast = function(player, bobber) end })
@@ -964,10 +969,12 @@ function R._bobber_step(b, dt, def)
         d.dry = 0
         -- waiting for a bite (the float bobs at the surface, so a moment out of the water does not count)
         if not d.wait_left and not d.bite_left then
-            d.wait_left = max(1.5, roll(def.wait[1], def.wait[2]) - def.lure)
+            local lure = type(def.lure) == "function" and (def.lure(owner) or 0) or def.lure
+            d.wait_left = max(1.5, roll(def.wait[1], def.wait[2]) - lure)
         end
         if d.wait_left then
             d.wait_left = d.wait_left - dt
+            if def.on_wait and d.wait_left > 0 then def.on_wait(owner, b, d.wait_left) end
             if d.wait_left <= 0 then
                 d.wait_left = nil
                 d.bite_left = roll(def.bite_time[1], def.bite_time[2])
@@ -1003,7 +1010,10 @@ do_rod = function(player, item, def, dir)
         local info = engine.get_player_info(player)
         if d.bite_left and info then
             local stacks
-            if def.loot then stacks = def.loot(player, bob) elseif loot and loot.fish then stacks = loot.fish({ luck = def.luck }) end
+            if def.loot then stacks = def.loot(player, bob)
+            elseif loot and loot.fish then
+                stacks = loot.fish({ luck = type(def.luck) == "function" and def.luck(player) or def.luck })
+            end
             for _, s in ipairs(stacks or {}) do
                 local id = entities.drop_item(s.item, s.count or 1, bx, by + 0.3, bz)
                 local e = id and entities.get(id)

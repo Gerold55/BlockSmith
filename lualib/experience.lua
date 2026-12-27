@@ -7,7 +7,7 @@
 --                      on_collect = function(player, points) end,
 --                      can_collect = function(player) return true end }   -- e.g. not while dead
 --   experience.drop(x, y, z, points)          -- orbs that fly to the nearest player (where the world runs)
---   experience.add(player, points)  experience.set(player, total)  experience.take_levels(player, n) -> true if they had them
+--   experience.add(player, points)  experience.add_levels(player, n)  experience.set(player, total)  experience.take_levels(player, n) -> true if they had them
 --   experience.get(player) -> level, into_level, needed_for_next, total       experience.level_of(total) -> the first three
 --   experience.death_drop(player, x, y, z)    -- loses everything; 7 points per level (at most 100) fall as orbs
 --   experience.on_change(fn(player, total, level, gained))
@@ -92,6 +92,15 @@ end
 function X.add(player, points)
     player = who(player)
     return X.set(player, total_of(player) + (tonumber(points) or 0))
+end
+-- add (or, below zero, take) whole levels; the part of the way to the next one is kept
+function X.add_levels(player, n)
+    player = who(player)
+    local level, into = X.get(player)
+    if not authority() then return false end
+    local to = math.max(0, math.min(10000, level + math.floor(tonumber(n) or 0)))
+    local need = select(3, X.level_of(points_for_level(to)))
+    return X.set(player, points_for_level(to) + math.min(into, need - 1))
 end
 function X.take_levels(player, n)
     player = who(player)
@@ -188,9 +197,10 @@ function X.draw_bar(x, y, w, h, art)
         ui.draw_rect(x, y, w * part, h, 0.45, 0.9, 0.2, 1)
     end
     if level > 0 and ui.draw_text then
-        local text, size = tostring(level), math.max(0.8, h / 7)        -- (a text scale: 1 is normal text)
+        -- (a text scale: 1 is normal text. art.text_scale makes the number bigger or smaller)
+        local text, size = tostring(level), math.max(0.6, h / 12) * (art and art.text_scale or 1)
         local tw = ui.text_width and ui.text_width(text, size) or #text * size * 9
-        local tx, ty = x + (w - tw) / 2, y - size * 12
+        local tx, ty = x + (w - tw) / 2, y - math.max(2, h * 0.2)          -- (its foot just above the bar)
         for _, o in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }) do ui.draw_text(text, tx + o[1] * 2, ty + o[2] * 2, size, 0, 0, 0, 1) end
         ui.draw_text(text, tx, ty, size, 0.5, 1.0, 0.13, 1)
     end

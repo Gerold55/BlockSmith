@@ -371,6 +371,8 @@ Look a picture up while your mod loads, and keep the result:
 local HEART = engine.find_texture("ruby_heart.png") or "ruby_heart.png"   -- full path, found now
 ```
 
+**Pictures put together.** Where a model or a creature takes a picture name, you can name several to lay over one another, each with a colour to multiply it by: `"cloth.png#b02e26+stripe.png#ffffff"`. The first is the bottom layer; all must be the same size; `#rrggbb` is optional. Each combination is made once and kept. Use it for dyed flags, team colours or layered patterns without drawing every combination.
+
 ## L7. Who decides? Singleplayer, LAN and servers
 
 The same mod runs in three situations:
@@ -1323,6 +1325,56 @@ end,
 ```
 
 An animation's speed can be changed while it plays (`self:set_animation("fly", 1.5)`): it carries on from where it was.
+
+### Characters, hats and capes on the Skins screen
+
+Put a `cosmetics.lua` in a mod and what it registers is listed on the Skins screen: a **Character** tab for player models and one
+tab for each accessory slot (`hat`, `cape`, or any name you choose). It works for any game and any model. The file is run on the
+title screen and again in the world, so use only `wardrobe.*` and `accessories.register` in it. Files are found in that mod's
+`models/` and `textures/`. An add-on in `mods/` must be switched on for the game (Mods screen).
+
+```lua
+accessories.register{ name = "mymod:top_hat", label = "Top hat", slot = "hat", texture = "top_hat.png", texture_size = { 64, 32 },
+    boxes = { { from = { -5, 0, -5 }, size = { 10, 1, 10 }, uv = { 0, 0 } },
+              { from = { -3, 1, -3 }, size = { 6, 7, 6 }, uv = { 0, 12 } } } }
+
+wardrobe.register_model{ name = "mymod:robot", label = "Robot", model = "robot.geo.json", texture = "robot.png",
+    height = 30,                                  -- pixels, so the preview frames it
+    user_skins = false,                           -- true (default): the player's skin PNG replaces the picture
+    bones = { head = "dome", upper_body = "chassis" },   -- where hats and capes go, if the bones have other names
+    shift = { dome = { 0, -4, 0 } },              -- nudge what hangs there (pixels)
+    animations = "robot.animation.json",          -- "idle" and "walk"; or animate = function(model, state) end
+    first_person_arm = { right = "arm_right", left = "arm_left" } }
+```
+
+A character without `animations` or `animate` is moved by the game's own player code, which finds bones by name.
+A game describes its own figure the same way with `default = true` (and `on_preview(model, skin)` to adjust it for a skin):
+see `games/mineclonia/mods/mcl_player/cosmetics.lua`. `mods/wardrobe_example` is a complete add-on to copy.
+
+The player's picks are kept in `settings.txt` and everyone on a server sees them; each game draws them from its own copy of the
+add-on, so a server sends it with its other mods. Hats and capes you give out yourself with `accessories.register` outside
+`cosmetics.lua` are not listed unless you add `menu = true`. A rule (`accessories.bind`) or `accessories.choose` in the same slot
+wins over the player's pick.
+
+### Replacing part of a game
+
+An add-on can stand in for a mod of the game (or another add-on): put `replaces = mcl_inventory` in its `mod.conf` (several names
+separated by commas). The replaced mod is not run, yours runs where it would have, and mods that depend on it are satisfied by
+yours. `base` can't be replaced. Easiest way to make, say, your own inventory:
+
+1. Copy `games/mineclonia/mods/mcl_inventory` to `mods/my_inventory`.
+2. Add `replaces = mcl_inventory` to its `mod.conf`.
+3. Switch it on on the Mods screen, and change what you like.
+
+The rest of the game calls functions of the mod you replace (`mcl.give`, `mcl.register_screen`, ... for the inventory), so keep
+them. To change only a little, don't replace: write `depends = mcl_inventory` and redefine or wrap just what you want.
+
+Capes and the like take `swing = 45`: how many degrees they lift away when the wearer runs.
+
+### 3D items
+
+An item (registered with `inventory_image`) can also have `item_model = "models/my_item.json"`: the hotbar, inventory, hand and
+the dropped item then show that model instead of the flat picture. It stays an item: it isn't placed as a block.
 
 ## C15. Your own terrain
 
@@ -2352,7 +2404,7 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 **sky** (38)  
 [`world.read_region`](#fn-world-read_region) · [`world.write_region`](#fn-world-write_region) · [`world.fill`](#fn-world-fill) · [`world.replace`](#fn-world-replace) · [`world.count`](#fn-world-count) · [`world.move_region`](#fn-world-move_region) · [`world.is_moving`](#fn-world-is_moving) · [`world.new_region`](#fn-world-new_region) · [`world.region_from_text`](#fn-world-region_from_text) · [`world.save_schematic`](#fn-world-save_schematic) · [`world.load_schematic`](#fn-world-load_schematic) · [`world.list_schematics`](#fn-world-list_schematics) · [`world.delete_schematic`](#fn-world-delete_schematic) · [`engine.set_outline`](#fn-engine-set_outline) · [`engine.clear_outline`](#fn-engine-clear_outline)
 
-[`sky.add_light`](#fn-sky-add_light) · [`sky.set_bloom`](#fn-sky-set_bloom) · [`sky.get_bloom`](#fn-sky-get_bloom) · [`sky.set_sun_shafts`](#fn-sky-set_sun_shafts) · [`sky.add_time`](#fn-sky-add_time) · [`sky.flash`](#fn-sky-flash) · [`sky.lightning_bolt`](#fn-sky-lightning_bolt) · [`sky.get_clock`](#fn-sky-get_clock) · [`sky.get_day`](#fn-sky-get_day) · [`sky.get_day_length`](#fn-sky-get_day_length) · [`sky.get_light`](#fn-sky-get_light) · [`sky.get_moon_phase`](#fn-sky-get_moon_phase) · [`sky.get_precipitation`](#fn-sky-get_precipitation) · [`sky.get_rain_intensity`](#fn-sky-get_rain_intensity) · [`sky.get_stars`](#fn-sky-get_stars) · [`sky.set_aurora`](#fn-sky-set_aurora) · [`sky.get_aurora`](#fn-sky-get_aurora) · [`sky.get_time`](#fn-sky-get_time) · [`sky.get_time_speed`](#fn-sky-get_time_speed) · [`sky.move_light`](#fn-sky-move_light) · [`sky.remove_light`](#fn-sky-remove_light) · [`sky.reset`](#fn-sky-reset) · [`sky.set_ambient_color`](#fn-sky-set_ambient_color) · [`sky.set_ambient_intensity`](#fn-sky-set_ambient_intensity) · [`sky.set_block_light_strength`](#fn-sky-set_block_light_strength) · [`sky.set_brightness`](#fn-sky-set_brightness) · [`sky.set_day_length`](#fn-sky-set_day_length) · [`sky.set_fog_color`](#fn-sky-set_fog_color) · [`sky.set_held_light`](#fn-sky-set_held_light) · [`sky.set_light`](#fn-sky-set_light) · [`sky.set_min_light`](#fn-sky-set_min_light) · [`sky.set_moon_phase`](#fn-sky-set_moon_phase) · [`sky.set_moon_textures`](#fn-sky-set_moon_textures) · [`sky.set_precipitation`](#fn-sky-set_precipitation) · [`sky.set_rain_intensity`](#fn-sky-set_rain_intensity) · [`sky.set_sky_tint`](#fn-sky-set_sky_tint) · [`sky.set_stars`](#fn-sky-set_stars) · [`sky.set_sun_color`](#fn-sky-set_sun_color) · [`sky.set_sun_intensity`](#fn-sky-set_sun_intensity) · [`sky.set_time`](#fn-sky-set_time) · [`sky.set_time_speed`](#fn-sky-set_time_speed)
+[`sky.add_light`](#fn-sky-add_light) · [`sky.set_bloom`](#fn-sky-set_bloom) · [`sky.get_bloom`](#fn-sky-get_bloom) · [`sky.set_sun_shafts`](#fn-sky-set_sun_shafts) · [`sky.add_time`](#fn-sky-add_time) · [`sky.flash`](#fn-sky-flash) · [`sky.lightning_bolt`](#fn-sky-lightning_bolt) · [`sky.get_clock`](#fn-sky-get_clock) · [`sky.get_day`](#fn-sky-get_day) · [`sky.get_day_length`](#fn-sky-get_day_length) · [`sky.get_light`](#fn-sky-get_light) · [`sky.get_moon_phase`](#fn-sky-get_moon_phase) · [`sky.get_precipitation`](#fn-sky-get_precipitation) · [`sky.get_rain_intensity`](#fn-sky-get_rain_intensity) · [`sky.get_stars`](#fn-sky-get_stars) · [`sky.set_aurora`](#fn-sky-set_aurora) · [`sky.get_aurora`](#fn-sky-get_aurora) · [`sky.get_time`](#fn-sky-get_time) · [`sky.get_time_speed`](#fn-sky-get_time_speed) · [`sky.move_light`](#fn-sky-move_light) · [`sky.remove_light`](#fn-sky-remove_light) · [`sky.reset`](#fn-sky-reset) · [`sky.set_ambient_color`](#fn-sky-set_ambient_color) · [`sky.set_ambient_intensity`](#fn-sky-set_ambient_intensity) · [`sky.set_block_light_strength`](#fn-sky-set_block_light_strength) · [`sky.set_brightness`](#fn-sky-set_brightness) · [`sky.set_celestial`](#fn-sky-set_celestial) · [`sky.set_day_length`](#fn-sky-set_day_length) · [`sky.set_fog_color`](#fn-sky-set_fog_color) · [`sky.set_held_light`](#fn-sky-set_held_light) · [`sky.set_light`](#fn-sky-set_light) · [`sky.set_min_light`](#fn-sky-set_min_light) · [`sky.set_moon_phase`](#fn-sky-set_moon_phase) · [`sky.set_moon_textures`](#fn-sky-set_moon_textures) · [`sky.set_precipitation`](#fn-sky-set_precipitation) · [`sky.set_rain_intensity`](#fn-sky-set_rain_intensity) · [`sky.set_sky_tint`](#fn-sky-set_sky_tint) · [`sky.set_stars`](#fn-sky-set_stars) · [`sky.set_sun_color`](#fn-sky-set_sun_color) · [`sky.set_sun_intensity`](#fn-sky-set_sun_intensity) · [`sky.set_time`](#fn-sky-set_time) · [`sky.set_time_speed`](#fn-sky-set_time_speed)
 
 **lights** (11, spotlights)  
 [`lights.add_spot`](#fn-lights-add_spot) · [`lights.set`](#fn-lights-set) · [`lights.get`](#fn-lights-get) · [`lights.aim`](#fn-lights-aim) · [`lights.remove`](#fn-lights-remove) · [`lights.list`](#fn-lights-list) · [`lights.clear`](#fn-lights-clear) · [`lights.set_haze`](#fn-lights-set_haze) · [`lights.get_haze`](#fn-lights-get_haze) · [`lights.get_quality`](#fn-lights-get_quality)
@@ -2382,7 +2434,7 @@ Every function and hook, by table, each linking to where it's explained. `lua_ap
 [`model:get_bone`](#fn-model-get_bone) · [`model:reset_pose`](#fn-model-reset_pose) · [`model:is_loaded`](#fn-model-is_loaded) · [`bone:get_rotation`](#fn-bone-get_rotation) · [`bone:set_position`](#fn-bone-set_position) · [`bone:set_rotation`](#fn-bone-set_rotation) · [`bone:set_visible`](#fn-bone-set_visible) · [`anims:get`](#fn-animationset-get) · [`anims:names`](#fn-animationset-names) · [`anim:apply`](#fn-animation-apply) · [`anim:get_length`](#fn-animation-get_length) · [`anim:get_name`](#fn-animation-get_name) · [`anim:is_looping`](#fn-animation-is_looping) · [`anim:set_loop`](#fn-animation-set_loop)
 
 **Hooks (functions you define)** (42)  
-[`can_edit_block`](#fn-hooks-can_edit_block) · [`can_edit_text`](#fn-hooks-can_edit_text) · [`generate_chunk`](#fn-hooks-generate_chunk) · [`get_dig_time`](#fn-hooks-get_dig_time) · [`get_foliage_color`](#fn-hooks-get_foliage_color) · [`get_grass_color`](#fn-hooks-get_grass_color) · [`get_water_color`](#fn-hooks-get_water_color) · [`handle_inventory_click`](#fn-hooks-handle_inventory_click) · [`handle_inventory_key`](#fn-hooks-handle_inventory_key) · [`handle_inventory_scroll`](#fn-hooks-handle_inventory_scroll) · [`handle_pause_click`](#fn-hooks-handle_pause_click) · [`handle_settings_mouse`](#fn-hooks-handle_settings_mouse) · [`on_block_broken`](#fn-hooks-on_block_broken) · [`on_block_placed`](#fn-hooks-on_block_placed) · [`on_char_input`](#fn-hooks-on_char_input) · [`can_pick_up_item`](#fn-hooks-can_pick_up_item) · [`on_chat_command`](#fn-hooks-on_chat_command) · [`on_player_drop`](#fn-hooks-on_player_drop) · [`on_chat_complete`](#fn-hooks-on_chat_complete) · [`on_dig_block`](#fn-hooks-on_dig_block) · [`on_dimension_change`](#fn-hooks-on_dimension_change) · [`on_player_change_dimension`](#fn-hooks-on_player_change_dimension) · [`on_game_mode`](#fn-hooks-on_game_mode) · [`on_hotbar_full`](#fn-hooks-on_hotbar_full) · [`on_mod_message`](#fn-hooks-on_mod_message) · [`on_pick_block`](#fn-hooks-on_pick_block) · [`on_player_chat`](#fn-hooks-on_player_chat) · [`on_player_click`](#fn-hooks-on_player_click) · [`on_player_death`](#fn-hooks-on_player_death) · [`on_player_harvest`](#fn-hooks-on_player_harvest) · [`on_player_join`](#fn-hooks-on_player_join) · [`on_player_leave`](#fn-hooks-on_player_leave) · [`on_right_click_block`](#fn-hooks-on_right_click_block) · [`on_scroll_input`](#fn-hooks-on_scroll_input) · [`on_server_message`](#fn-hooks-on_server_message) · [`on_server_start`](#fn-hooks-on_server_start) · [`on_server_stop`](#fn-hooks-on_server_stop) · [`on_shared_changed`](#fn-hooks-on_shared_changed) · [`on_update`](#fn-hooks-on_update) · [`on_use_hoe`](#fn-hooks-on_use_hoe) · [`on_use_scythe`](#fn-hooks-on_use_scythe) · [`render_creative_inventory`](#fn-hooks-render_creative_inventory) · [`render_hud`](#fn-hooks-render_hud) · [`render_inventory`](#fn-hooks-render_inventory) · [`render_mods`](#fn-hooks-render_mods) · [`render_multiplayer`](#fn-hooks-render_multiplayer) · [`render_pause_menu`](#fn-hooks-render_pause_menu) · [`render_player_list`](#fn-hooks-render_player_list) · [`render_settings`](#fn-hooks-render_settings) · [`render_texture_packs`](#fn-hooks-render_texture_packs) · [`render_world_select`](#fn-hooks-render_world_select) · [`set_world_seed`](#fn-hooks-set_world_seed) · [`toggle_main_inventory`](#fn-hooks-toggle_main_inventory) · [`update_player_animation`](#fn-hooks-update_player_animation)
+[`can_edit_block`](#fn-hooks-can_edit_block) · [`can_edit_text`](#fn-hooks-can_edit_text) · [`generate_chunk`](#fn-hooks-generate_chunk) · [`get_dig_time`](#fn-hooks-get_dig_time) · [`get_foliage_color`](#fn-hooks-get_foliage_color) · [`get_grass_color`](#fn-hooks-get_grass_color) · [`get_water_color`](#fn-hooks-get_water_color) · [`handle_inventory_click`](#fn-hooks-handle_inventory_click) · [`handle_inventory_key`](#fn-hooks-handle_inventory_key) · [`handle_inventory_scroll`](#fn-hooks-handle_inventory_scroll) · [`handle_pause_click`](#fn-hooks-handle_pause_click) · [`handle_settings_mouse`](#fn-hooks-handle_settings_mouse) · [`on_block_broken`](#fn-hooks-on_block_broken) · [`on_block_placed`](#fn-hooks-on_block_placed) · [`on_char_input`](#fn-hooks-on_char_input) · [`can_pick_up_item`](#fn-hooks-can_pick_up_item) · [`on_chat_command`](#fn-hooks-on_chat_command) · [`on_player_drop`](#fn-hooks-on_player_drop) · [`on_chat_complete`](#fn-hooks-on_chat_complete) · [`on_dig_block`](#fn-hooks-on_dig_block) · [`on_dimension_change`](#fn-hooks-on_dimension_change) · [`on_player_change_dimension`](#fn-hooks-on_player_change_dimension) · [`on_game_mode`](#fn-hooks-on_game_mode) · [`on_hotbar_full`](#fn-hooks-on_hotbar_full) · [`on_mod_message`](#fn-hooks-on_mod_message) · [`on_pick_block`](#fn-hooks-on_pick_block) · [`on_player_chat`](#fn-hooks-on_player_chat) · [`on_player_click`](#fn-hooks-on_player_click) · [`on_player_death`](#fn-hooks-on_player_death) · [`on_player_harvest`](#fn-hooks-on_player_harvest) · [`on_player_join`](#fn-hooks-on_player_join) · [`on_player_leave`](#fn-hooks-on_player_leave) · [`on_right_click_block`](#fn-hooks-on_right_click_block) · [`on_scroll_input`](#fn-hooks-on_scroll_input) · [`on_server_message`](#fn-hooks-on_server_message) · [`on_server_start`](#fn-hooks-on_server_start) · [`on_server_stop`](#fn-hooks-on_server_stop) · [`on_shared_changed`](#fn-hooks-on_shared_changed) · [`on_update`](#fn-hooks-on_update) · [`on_use_hoe`](#fn-hooks-on_use_hoe) · [`on_use_scythe`](#fn-hooks-on_use_scythe) · [`render_creative_inventory`](#fn-hooks-render_creative_inventory) · [`render_hud`](#fn-hooks-render_hud) · [`render_hud_under`](#fn-hooks-render_hud_under) · [`render_inventory`](#fn-hooks-render_inventory) · [`render_mods`](#fn-hooks-render_mods) · [`render_multiplayer`](#fn-hooks-render_multiplayer) · [`render_pause_menu`](#fn-hooks-render_pause_menu) · [`render_player_list`](#fn-hooks-render_player_list) · [`render_settings`](#fn-hooks-render_settings) · [`render_texture_packs`](#fn-hooks-render_texture_packs) · [`render_world_select`](#fn-hooks-render_world_select) · [`set_world_seed`](#fn-hooks-set_world_seed) · [`toggle_main_inventory`](#fn-hooks-toggle_main_inventory) · [`update_player_animation`](#fn-hooks-update_player_animation)
 
 **weather (mods/weather)** (11)  
 [`weather.get`](#fn-weather-get) · [`weather.get_def`](#fn-weather-get_def) · [`weather.is_cold`](#fn-weather-is_cold) · [`weather.is_cycling`](#fn-weather-is_cycling) · [`weather.list`](#fn-weather-list) · [`weather.on_change`](#fn-weather-on_change) · [`weather.on_lightning`](#fn-weather-on_lightning) · [`weather.register`](#fn-weather-register) · [`weather.set`](#fn-weather-set) · [`weather.set_cycle`](#fn-weather-set_cycle) · [`weather.time_left`](#fn-weather-time_left)
@@ -2547,6 +2599,7 @@ engine.register_block(name, r, g, b, texture [, overlay [, properties]])
 | `stairs_connect` | true | stairs join into corners with the stairs around them; `false`: always straight unless a shape is set ([corners](#stair-corners)) |
 | `gravity` | false | falls like sand: with nothing solid below, it drops smoothly (speeding up as it falls) and lands on the first solid block. It falls through air, fluids and things you walk through (grass, flowers, torches are crushed). See [`world.get_falling_blocks`](#fn-world-get_falling_blocks). |
 | `slipperiness` | 0 | players slide on it, as on Minecraft's ice (`0.98`): speed builds up and dies away slowly, and carries through a jump. `0` is an ordinary block. `engine.override_block` can set it too. Creatures and dropped items don't slide. |
+| `bounce` | 0 | how much of the speed of a fall comes back: players, creatures and dropped items bounce off it (`0.8` is very springy). Sneaking players don't bounce. `engine.override_block` can set it too. |
 | `tint` | false | tint all faces with r, g, b |
 | `in_creative` | true | listed in the creative inventory |
 | `description` | made from the name | the name players see, like Luanti's: `"Oak Log"`. It's shown above the hotbar for a moment when it's picked, in the inventory, and in `/give`'s answer. Without one, `log_oak` shows as "Log Oak". |
@@ -3251,8 +3304,9 @@ The same hook runs in server mods, where `player` is who pressed Tab (in the gam
 
 | function | |
 |---|---|
-| <a id="fn-sky-set_precipitation"></a>`sky.set_precipitation{ type, intensity, fall_speed, size, length, sway, wind_x, wind_z, color = {r,g,b,a}, texture, radius, height, max_particles, streaks }` | rain, snow or anything else (ash, leaves) with your own picture. `type = "rain"` or `"snow"` starts from a preset; other fields change only what you give. Particles stop on roofs and water. |
+| <a id="fn-sky-set_precipitation"></a>`sky.set_precipitation{ type, intensity, fall_speed, size, length, sway, wind_x, wind_z, color = {r,g,b,a}, texture, radius, height, max_particles, streaks }` | rain, snow or anything else (ash, leaves) with your own picture. `type = "rain"` or `"snow"` starts from a preset; other fields change only what you give. Particles stop on roofs and water. Two kinds at once: `other = { type = "snow", ... }` with `column = function(x, z, y) return "rain" end` picks, for each column (`y` is its top), which of the two falls there, or `nil` for neither. |
 | <a id="fn-sky-get_precipitation"></a>`sky.get_precipitation()` | `{ type, intensity }` |
+| <a id="fn-sky-set_celestial"></a>`sky.set_celestial(v)` | how much of the sun, moon and stars shows: 1 all (the start), 0 none. For bad weather, ash clouds and the like. |
 | <a id="fn-sky-set_sky_tint"></a>`sky.set_sky_tint(r, g, b, a)` | colour laid over the sky (grey rain, dark storm) |
 | <a id="fn-sky-get_light"></a><a id="fn-sky-set_light"></a>`sky.set_light(level)` / `get_light()` | sunlight on the world: 1 = normal, 0.5 = stormy |
 | <a id="fn-sky-flash"></a>`sky.flash(strength, seconds)` | a lightning flash |
@@ -3337,6 +3391,7 @@ aurora.on_change(function(active) end)
 
   With `night_only` it fades out at dawn and back in at dusk by itself. The weather's sky tint covers it (clouds hide it), and it's in mirrors too. It isn't saved: mods set it again when a world loads.
 - <a id="fn-engine-set_moon_texture"></a><a id="fn-engine-set_sun_texture"></a>`engine.set_sun_texture(path)`, `engine.set_moon_texture(path)`
+- <a id="fn-engine-set_picture"></a>`engine.set_picture(name, width, height, pixels)` makes or replaces a picture while the game runs, for model textures (maps, painted signs, screens). `name` starts with `@`; `pixels` is a string of `width * height * 4` bytes (red, green, blue, alpha, rows from the top), up to 512 x 512. Use the name as a model texture, `entity:set_model("frame.geo.json", "@mymod:board")`: it is white until you fill it and follows every later call. Each player's game makes its own, so send them the data and call this on their side.
 - <a id="fn-sky-set_ambient_color"></a><a id="fn-sky-set_fog_color"></a><a id="fn-sky-set_sun_color"></a>`sky.set_sun_color(r,g,b)`, `set_ambient_color(r,g,b)`, `set_fog_color(r,g,b)`, `sky.clear_fog_color()` (back to the engine's own fog)
 - <a id="fn-sky-set_palette"></a>`sky.set_palette({ zenith, mid, horizon, below })` - the sky's own colours from straight up down to the horizon (`"#rrggbb"` or `{r,g,b}`; fields left out keep what is set). It replaces the day/night sky **and** the colour the fog fades to, so distant land melts into the same colours. A glowing haze band is drawn along the horizon in the `horizon` colour. `sky.clear_palette()` goes back to the normal sky. Stars always show while a palette is set.
 - <a id="fn-sky-set_nebula"></a>`sky.set_nebula({ strength = 0..2, colors = { a, b }, scale = 1, speed = 1 })` - soft drifting nebula clouds in two colours (a bare number is the strength; 0 = off).
@@ -3452,7 +3507,9 @@ engine.register_block("murky_water", 1, 1, 1, "murky.png", nil, {
 | `light` | Light the block gives off: a level 0–15 (coloured by `light_color`), or `{ r, g, b }` levels. `light = 0` turns off a guessed light (below). |
 | `light_color` | Colour of `light`: `{ r, g, b }` (0–255 or 0–1) or `"#rrggbb"`. Default white. |
 | `light_filter` | Colour of light let through, for stained glass: `{ r, g, b }`. Default `{ 1, 1, 1 }`. |
-| `tint_view` | Looking through the block tints everything behind it in its picture's colour, like stained glass. Blocks, water, mobs and the sky are all tinted, at any time of day, and several panes in a row multiply. On by default for a see-through (`transparent`) block with a `light_filter`; `tint_view = false` turns it off and `true` turns it on without a filter. How strong the tint is depends on how opaque the picture is: a half-transparent picture tints fully, and white or fully clear pixels let everything through. Light passing through is only coloured by `light_filter`; sunlight isn't coloured. |
+| `filter_sunlight` | `true`: sunlight passing through takes `light_filter`'s colour too, by day, through roofs and windows, with shaders on or off. The colour fades to nothing at night with the sun. Off by default. |
+| `random_offset` | `true`: each one of this block is drawn a little to one side, by where it is (grass and flowers that don't stand in rows). |
+| `tint_view` | Looking through the block tints everything behind it in its picture's colour, like stained glass. Blocks, water, mobs and the sky are all tinted, at any time of day, and several panes in a row multiply. On by default for a see-through (`transparent`) block with a `light_filter`; `tint_view = false` turns it off and `true` turns it on without a filter. How strong the tint is depends on how opaque the picture is: a half-transparent picture tints fully, and white or fully clear pixels let everything through. Light from lamps passing through is coloured by `light_filter`; sunlight only with `filter_sunlight`. |
 | `light_absorb` | Light lost per block passing through (the block's light opacity). Sunlight going straight down loses only this; sideways, at least 1 is always lost. Default 1 for water, other fluids and leaves (sunlight reaches about 15 blocks deep), otherwise 0. Set `0` for crystal-clear water. |
 
 **Which blocks stop light:** solid, non-transparent blocks with `pattern = "cube"`. Transparent blocks, cutout blocks (leaves), plants, fluids, doors and models let light through.
@@ -3583,10 +3640,14 @@ Players choose in **Settings > Video > Lighting**:
 
 <a id="shaders"></a>### Shaders
 
-The shaders (the programs the graphics card runs to draw the world) are the engine's own. Mods don't write shader code; they control what the shaders do through the functions in this section and §9: spotlights, haze, gobos, bloom, sun shafts, fog, sky and light colours. That's deliberate:
+The shaders that draw the world are the engine's own. Mods don't write shader code; they control what those shaders do through the functions in this section and §9: spotlights, haze, gobos, bloom, sun shafts, fog, sky and light colours.
+
+Players can also choose a **shader pack**, which changes the finished picture and can change how water, waving plants and sun shadows look. A game can ship packs in `games/<game>/shaderpacks/`, but only the player can switch one on. See [SHADER_PACKS.md](SHADER_PACKS.md).
+
+Why mods don't run shader code:
 - **It works on every computer.** The engine's shaders are tested to run on any graphics card that has OpenGL 3.3, and the lighting check above keeps the heavy parts off cards that can't take them. Shader code from a mod could look fine on its author's card and fail, or overload, someone else's.
 - **Same on every card.** The tracing is plain shader work, not one company's ray-tracing hardware, so it runs the same on NVIDIA, AMD and Intel, and your mod uses the same `lights.*` functions everywhere. If the engine one day draws with hardware ray tracing, these functions stay the same and mods get it for free.
-- **The engine controls rendering.** Nothing a mod (or a server's mod) sends can run code on a player's graphics card.
+- **The player controls rendering.** Nothing a mod (or a server's mod) sends can switch on code on a player's graphics card.
 
 ## 11. Survival: health, hunger, digging
 
@@ -3644,6 +3705,7 @@ engine.override_block("grass", { drops = "dirt" })           -- dug grass gives 
 - <a id="fn-engine-get_storage"></a><a id="fn-engine-set_storage"></a>`engine.get_storage(key)` / `set_storage(key, text)` keep text with the world, like Luanti's mod storage.
 - <a id="fn-engine-find_texture"></a>`engine.find_texture(name)` returns a picture's full path (or nil) without loading it.
 - <a id="fn-hooks-render_hud"></a><a id="fn-hotbar-get_rect"></a><a id="fn-ui-draw_image"></a>`render_hud(W, H)` draws your HUD. `ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])` draws a picture, and `hotbar.get_rect(W, H)` says where the hotbar is.
+- <a id="fn-hooks-render_hud_under"></a>`render_hud_under(W, H)` draws *behind* the hotbar and everything `render_hud` draws: something held up in front of the player (a map, a tablet) that may reach the bottom of the screen. Chain it like `render_hud`.
 
 **Your own inventory screen:**
 - <a id="fn-hooks-toggle_main_inventory"></a>`toggle_main_inventory()` returns true when it's now open. While it's open the engine frees the mouse, and Escape closes it.
@@ -3941,6 +4003,8 @@ end
 <a id="entity-water"></a>**In water.** A mob floats with about half its body under the surface (legs down, back and head out) and swims at about half its walking speed. In water shallower than that it just stands on the bottom. Dropped items float on top. A mob that ends up in water (knocked in, or spawned there) and calls `wander` heads for the nearest land first, which is what the cows in the `mobs` mod do.
 
 <a id="entity-spawning"></a>**Game modes and the world.** A mode that is `invisible` (spectator) is left out of `entities.get_players()` / `nearest_player`, has no hand on screen and picks nothing up; one that may not break, place or interact has no hotbar; a `noclip` one always flies; `break`, `drop` and `pickup` are enforced in singleplayer as well as on a server. The Create World screen offers the modes a game lists in `game.conf` (`modes = survival, hardcore, creative`).
+
+<a id="fn-entities-set_sky_darkness"></a>**Storms.** `entities.set_sky_darkness(levels)` (0 to 15, 0 by default) takes light levels off the sky for mob spawning and `engine.get_light_level`: whichever is more, this or the night. A thunderstorm mod sets 10 while it rages and 0 after, on the server or host. It changes no picture (use `sky.set_light` for that).
 
 **How much spawns.** <a id="fn-entities-set_spawning"></a>`entities.set_spawning{ interval = 0.5, attempts = 24, min_distance = 24, max_distance = 64, cap = 40, caps = { monster = 70, creature = 10 } }` sets how hard the spawner tries. A rule with `category = "monster"` counts against that category's cap; rules without one share `cap`. Left alone: every 2 seconds, 3 spots, 24-48 blocks, 40 mobs.
 
@@ -7538,6 +7602,13 @@ event `riding:saddle`. The saddle state lives in `self.data.saddle`, so it is sa
 
 Right-click mounts; W/S/A/D move, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
 
+`speed` and `sprint_speed` may be `function(self)` for mounts that differ from each other, and
+`jumper = function(self, input, dt)` replaces the plain jump: return an upward speed to leap, or nil
+(a charged jump, say).
+
+A block or item registered with `creative_dig = false` digs nothing when held in creative (a sword).
+`engine.override_block(name, { creative_dig = false })` sets it on one another mod made.
+
 **On a dedicated server or a LAN host** it works the same for joined players: the server reads the rider's held keys and look direction
 (`engine.player_input(name)` -> `{ forward, back, left, right, jump, sneak, sprint, yaw, pitch }`, also usable for your own mods),
 holds the rider still (`engine.set_player_physics(name, { speed = 0, jump = 0, gravity = 0 })`; the rider's own keys still reach the server)
@@ -7871,6 +7942,7 @@ Put it in the definition, or in one `apply` call (`{ stack = "extend" }`).
 `modifiers = { speed = 0.2 }` means +20% per level. With two effects the factors multiply. Read the result with
 `effects.value(player, "speed")` (1.0 when nothing is on).
 
+* `swim` is a fourth multiplier the engine moves players by: how fast they swim. `engine.set_player_physics(name, { swim = 1.5 })`, or an attributes modifier on `base:swim` (which `effects` and `attributes` pass on for you).
 * `speed`, `jump`, `gravity` are moved by the **engine**: it calls `engine.set_player_physics(name, {speed=, jump=, gravity=})`.
   This works in single player, when hosting, and on a dedicated server (the server's own movement simulation uses the same numbers
   and tells the client with every position update, so there is no rubber-banding).
@@ -11100,3 +11172,107 @@ Set `effects.show_hud = false`, give effects an `icon` with `effects.override(id
 ## Lines of your own on the F3 screen
 
 Define `get_debug_lines(x, y, z)` (the block the player is in) and return a list of strings; they are shown under the engine's own. Chain the one before you so every mod's lines appear. `engine.is_debug_open()` says whether the screen is up.
+
+## Mobs that wear and hold things, tinted items, loose things in portals
+
+**Creatures**
+- `self:set_worn(slot, picture)` / `self:get_worn(slot)`: armour on a creature, drawn like a player's (up to 8 slots).
+- `self:set_held_item(name)` / `self:get_held_item()`: an item in its hand.
+- A creature's definition may name its model's bones: `bone_names = { head = "Head", body = "Body", arm0 = "RightArm", ... }`
+  (so worn pictures follow them) and `hand_bone = "arm0"` (where the held item goes).
+- `self:set_persistent(true)`: never despawns for being far away, and is saved.
+- `self:set_max_drop(n)` (or `max_drop` in the definition): how far it will jump down when walking a path.
+- `on_punch` may return a number: the damage it takes instead.
+- `entities.items_near(x, y, z, r)` lists dropped items; `entities.take_item(id)` removes one and returns what it was.
+
+**Pictures**
+- A worn picture may be `"base.png#rrggbb+overlay.png"`: the base is tinted, the overlay drawn over it as it is.
+- A block or item may set `tinted_image` and `tinted_overlay`; stacks with `d.color=rrggbb` in their data are
+  then drawn tinted in inventories and the hotbar.
+
+**Players**
+- A player hidden with `engine.set_player_hidden` has no name tag, capes or hats. Armour and held things still show.
+
+**Portals**
+- Registered portals carry creatures, dropped items and projectiles. Put `portals = false` in a creature's definition
+  to keep it out, or `items = false` / `projectiles = false` in the portal's definition.
+
+**Other**
+- `engine.advanced_tooltips()`: true after the player presses F3+H.
+- `experience.add_levels(player, n)`: whole levels, up or down.
+- `engine.list_worlds()` entries have `options`: everything the world was created with.
+
+## Added with the 1.4.6 work
+
+**Engine**
+- `engine.get_date()` -> `{ year, month, day, hour }`: this computer's local date (holiday textures, daily things).
+- Block property `model_texture = "file.png"`: the picture on the block's `model` (otherwise `<block name>.png`).
+- Settings > Video "3D Items" (`items_3d`): dropped flat items have thickness. The player's choice.
+- Particles are now drawn after the clouds, so effects high in the air aren't painted over.
+- `self:set_tint(r, g, b, a)` on any creature: washes a colour over its model (each 0 to 1, `a` = how much;
+  `set_tint(1, 1, 1, 0.75)` is a white flash, `a = 0` takes it off). Everyone sees it. Not shown in mirrors.
+
+**Mineclonia (for mods of this game)**
+- `entities.damage_player(name, amount, reason, attacker)`: say who did it (an entity id or a player's name) and
+  Thorns can answer.
+- `mcl.register_spawner(number, { show = "zombie", mobs = { { name, weight, data } } })`, numbers 6 to 255; then
+  `engine.set_block_meta(x, y, z, "spawner", number)`.
+- `mcl.book_meta(enchantment, level)` and `mcl.random_book_meta()`: the data of an `enchanted_book` stack.
+- `mcl.firework_star_meta(shape, extra, colours, fades)` and `mcl.launch_firework(x, y, z, rocket_data)`.
+- `mcl.armor.wear(part, uses)`: part 1 helmet to 4 boots.
+- `mcl.ghast_blast = 1.6`, or a ghast's `data.blast`: the size of fireball explosions.
+
+## Added with the 1.5 work
+
+**Engine (for every game)**
+- `engine.register_fluid{ ..., tick_in = { ["mymod:dim"] = 0.5 } }`: a fluid flows at another pace in some dimensions.
+- `engine.set_entity_reach(blocks)`: how far this player can hit or use an entity (default 4.5; 1 to 6).
+- Shared value `nametag:<player>` = `"RRGGBB|a line under the name"`: colours a player's name tag and puts a line
+  under it (`engine.set_shared`; either part may be empty, `""` takes it off).
+- `ranged.can_hit_player(owner, victim)` (return false to spare them) and `ranged.on_player_hit(owner, victim)`.
+- `register_block{ joins_sides_only = true }`: neighbours join it only at its left and right (a gate);
+  `selection_arms = true`: the outline and aim take in the arms a connecting block has grown.
+- `register_block{ draw_images = { ... }, draw_time = s }`: an item's picture while right-click is held.
+- `register_block{ hand_aim = { turn = deg, grip = { x, y }, scale = s } }`: a flat item held upright, as
+  something aimed, in a body's hand (grip in picture units from the middle).
+- Video settings `smooth_lighting`, `chat_scale`, `chat_width`, `chat_lines`, `chat_opacity`.
+- `engine.get_last_address()` / `engine.set_last_address(text)`.
+- `engine.set_player_hidden(on, keep_skin)` with shared value `unseen:<player>` = `",a,b,"`: hidden from
+  everyone but those named.
+- `ranged.hit_reason = function(owner, target, reason)`: the death message of a projectile.
+- Players see each other's held item (worn slot `hand`); `update_remote_player_animation` gets `info.held`
+  and `info.draw` (0 to 1) to pose arms. `engine.push_player` now pushes sideways too, the host included.
+
+**Mineclonia (for mods of this game)**
+- Redstone has strength: `mcl.redstone_level(x, y, z)` (0 to 15), `mcl.redstone_block_level(x, y, z)`,
+  `mcl.redstone_add(name, { kind, on, attach, analog })`, `mcl.redstone_kinds[kind] = function(x, y, z, info, name)`.
+- `mcl.hopper.any_box(x, y, z)` and `mcl.hopper.insert(box, item, meta, "above" | "side")`; `mcl.mouth(x, y, z)`
+  is the way a dispenser or dropper faces.
+- `mcl.commands.<name> = function(words, at) return worked, text end` adds a command block command.
+- `mcl.scoreboard` holds the objectives, scores and teams.
+- `mcl.fertilize(x, y, z)` (bone meal), `mcl.gear.wear(mob, item)` (dress a mob), `mcl.fullness(stacks, slots)`,
+  `mcl.block_title(x, y, z)` (the name of a renamed container), `mcl.chest_viewers(x, y, z, n)`.
+
+## Resource packs, model previews and creature attributes
+
+**Resource packs.** A pack in `texturepacks/` (a folder, or a `.zip`) may hold, besides pictures:
+
+- sounds: `sounds/<name>.ogg` (or `assets/<any>/sounds/<name>.ogg`) replaces the game's sound of that name;
+- words: `lang/<code>.json` (or `assets/<any>/lang/<code>.json`) beats the game's text for the same key,
+  for example `{ "block.stone": "Rock" }`.
+
+Files are matched by the game's own names. `engine.get_pack_generation()` changes whenever the packs in use
+change, and `engine.get_pack_files("my/file.json")` returns that file's text from every pack that has it,
+the winning one last, so a mod can let packs change its own data.
+
+**Model previews.** `ui.draw_model_preview(x, y, w, h, yaw, model [, texture [, height]])` draws any model in
+3D inside a rectangle (a mount on its inventory screen, a mob in a book). `height` is the model's height in
+pixels, to frame it (32 = a person). Returns false if the model did not load.
+
+**Attributes of creatures.** `attributes.of(self)` gives one creature's numbers, saved with it:
+`get(id, its_own_base)`, `set_base`, `add_modifier(id, source, { op, value })`, `remove_modifier`, `modifiers`.
+
+**Attributes on items.** `attributes.with_item(meta, id, op, value)` puts a modifier on an item,
+`attributes.item_modifiers(meta)` reads them, `attributes.describe_modifier(m)` words one for a tooltip, and
+`attributes.apply_items(player, source, { meta, ... })` applies what a player holds and wears. The game
+decides which items count.

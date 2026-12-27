@@ -25,6 +25,7 @@
 #include <unordered_map>
 
 inline bool  g_FastLeaves   = false;
+inline bool  g_Items3D      = true;    // Settings > Video "3D Items": dropped flat items have thickness (main.cpp)
 inline bool  g_ConnectedGlass = false;   // Settings > Video "Connected Glass": blocks with connected_texture lose their frame between neighbours
 inline bool  g_AutoPerf = true;          // Settings > Video "Auto Performance": PerfGovernor.h lowers distant detail / draw distance when frames run long
 inline int   g_ChunkBacklog = 0;         // (set by WorldRenderer) chunks waiting to be meshed or uploaded: the governor does not count frames while it is large
