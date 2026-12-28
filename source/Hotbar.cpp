@@ -639,7 +639,9 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
                 const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
                 if (p.itemModelPath.empty() && (p.modelPath.empty() || !p.inventoryImage.empty())) continue;
                 const glm::vec2 c = slotCenter(bar, i);
+                modelitem::g_look = modelitem::lookOf(i < 0 ? hb.offhand.meta : hb.slots[i].meta);
                 modelitem::drawIcon(id, c.x, c.y, bar.box * 0.62f, ortho);
+                modelitem::g_look.clear();
             }
         }
     } modelIcons{ *this, width, height, orthoProj };

@@ -26,6 +26,8 @@ const std::vector<PlayerPhysicsField>& playerPhysicsFields() {
         { "water_drag", &PlayerPhysicsParams::waterDrag, 0.0f, 1.0f }, { "swim_up", &PlayerPhysicsParams::swimUp, 0.0f, 30.0f },
         { "swim_down", &PlayerPhysicsParams::swimDown, 0.0f, 30.0f },  { "surface_kick", &PlayerPhysicsParams::surfaceKick, 0.0f, 30.0f },
         { "step_height", &PlayerPhysicsParams::stepHeight, 0.0f, 1.25f },
+        { "sneak_height", &PlayerPhysicsParams::sneakHeight, 0.5f, 1.8f },
+        { "glide_height", &PlayerPhysicsParams::glideHeight, 0.5f, 1.8f },
     };
     return f;
 }
@@ -114,6 +116,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         if (const FluidDef* f = FluidRegistry::get().forBlock(blockAtLegs)) legsInFluid = f->swimmable;
     }
 
+    const glm::vec3 startVelocity = velocity;
     // --- 2. HANDLE INPUT & MOVEMENT DIRECTION ---
     const bool keyForward = input.down(MoveInput::Forward);
     const bool keyBack    = input.down(MoveInput::Back);
@@ -187,6 +190,29 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             velocity.z = moveDir.z * speed;
         }
     }
+    // Gliding on wings (Minecraft's elytra, worked in twentieths of a second): looking down gains speed, looking
+    // up turns speed back into height, and the flight turns toward where you look
+    if (state.phys.glide && (flying || inWater || grounded)) state.phys.glide = false;
+    const bool gliding = state.phys.glide;
+    float glideY = 0.0f;
+    if (gliding) {
+        const float t = deltaTime * 20.0f;
+        glm::vec3 v = startVelocity / 20.0f;                          // blocks a tick
+        const float up = glm::radians(std::clamp(pitch, -89.9f, 89.9f));
+        const float flat = std::cos(up), c2 = flat * flat;
+        const glm::vec2 dir(std::cos(glm::radians(yaw)), std::sin(glm::radians(yaw)));
+        const float speedFlat = std::sqrt(v.x * v.x + v.z * v.z);
+        v.y += (-0.08f + c2 * 0.06f) * t;
+        if (v.y < 0.0f) { const float d = v.y * -0.1f * c2 * t; v.y += d; v.x += dir.x * d; v.z += dir.y * d; }
+        if (up > 0.0f) { const float d = speedFlat * std::sin(up) * 0.04f * t; v.y += d * 3.2f; v.x -= dir.x * d; v.z -= dir.y * d; }
+        const float turn = std::min(1.0f, 0.1f * t);
+        v.x += (dir.x * speedFlat - v.x) * turn;
+        v.z += (dir.y * speedFlat - v.z) * turn;
+        v.x *= std::pow(0.99f, t); v.y *= std::pow(0.98f, t); v.z *= std::pow(0.99f, t);
+        velocity.x = v.x * 20.0f;
+        velocity.z = v.z * 20.0f;
+        glideY = v.y * 20.0f;
+    }
     if (state.shove.x != 0.0f || state.shove.y != 0.0f) {          // knockback
         velocity.x += state.shove.x;
         velocity.z += state.shove.y;
@@ -207,6 +233,12 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     float fallShift = 0.0f;
     if (flying) {
         // no gravity: up and down come from Jump and Sneak above
+    } else if (gliding) {
+        velocity.y = glideY;
+        grounded = false;
+    } else if (state.phys.lift > 0.0f && !inWater) {
+        velocity.y += (state.phys.lift - velocity.y) * std::min(1.0f, deltaTime * 6.0f);
+        grounded = false;
     } else if (inWater) {
         float waterGravity = -pp.waterGravity;
         velocity.y += waterGravity * deltaTime;
@@ -251,6 +283,34 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         if (assemblies && n < shape::kMaxBoxes) n += assemblies->collect(x, y, z, out + n, shape::kMaxBoxes - n);     // assemblies are solid too
         return n;
     };
+
+    // Sneaking and gliding can make the player shorter (sneak_height, glide_height). There is no rising where there is
+    // no room: the player stays as tall as fits. Worked out from the position and keys alone, so server and guest agree.
+    const float sneakH = std::min(pp.sneakHeight, 1.8f), glideH = std::min(pp.glideHeight, 1.8f);
+    if (!noClip && (sneakH < 1.8f || glideH < 1.8f)) {
+        auto fits = [&](float h) {
+            const float x0 = position.x - halfWidth + skin, x1 = position.x + halfWidth - skin;
+            const float z0 = position.z - halfWidth + skin, z1 = position.z + halfWidth - skin;
+            const float y0 = position.y + skin, y1 = position.y + h - skin;
+            shape::Box boxes[shape::kMaxBoxes];
+            for (int bx = static_cast<int>(std::floor(x0)); bx <= static_cast<int>(std::floor(x1)); ++bx)
+                for (int by = static_cast<int>(std::floor(y0)) - 1; by <= static_cast<int>(std::floor(y1)); ++by)
+                    for (int bz = static_cast<int>(std::floor(z0)); bz <= static_cast<int>(std::floor(z1)); ++bz) {
+                        const int n = solidBoxes(bx, by, bz, boxes);
+                        for (int i = 0; i < n; ++i)
+                            if (x0 < boxes[i].mx.x && x1 > boxes[i].mn.x && y0 < boxes[i].mx.y && y1 > boxes[i].mn.y &&
+                                z0 < boxes[i].mx.z && z1 > boxes[i].mn.z) return false;
+                    }
+            return true;
+        };
+        playerHeight = state.phys.glide ? glideH : (keySneak && !flying && !inWater) ? sneakH : 1.8f;
+        if (!fits(playerHeight)) {
+            const float lower = std::max(sneakH, glideH), lowest = std::min(sneakH, glideH);
+            if (lower < playerHeight && fits(lower)) playerHeight = lower;
+            else if (lowest < playerHeight && fits(lowest)) playerHeight = lowest;
+        }
+    }
+    state.height = playerHeight;
 
     // An assembly that moves into the player pushes them ahead of it (its own motion decides the side); one that is not moving
     // lets them leave by the nearest side. A player standing on its top (feet on its top face) is not inside it.

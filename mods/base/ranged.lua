@@ -61,6 +61,8 @@ R.settings = R.settings or {
     pickup_delay = 0.6,      -- seconds after it sticks
     hit_radius = 0.5,        -- how close to a mob or a player centre a projectile must get
     draw_slow = true,        -- (reserved) drawing a bow slows the player
+    inherit_velocity = false,   -- a player's shot or throw carries the speed they are moving at
+    bounce_off_creative = false, -- a shot that reaches a creative player drops away instead of passing through
 }
 local S = R.settings
 
@@ -106,6 +108,23 @@ end
 -- ===========================================================================
 -- Who is where and which way they look (the world's own numbers)
 -- ===========================================================================
+-- how fast each player is moving (from where they were), for settings.inherit_velocity
+R.moving = R.moving or {}
+if events and events.on then
+    events.on("update", function(ev)
+        local dt = ev and ev.dt or 0
+        if not S.inherit_velocity or dt <= 0 or not entities.get_players then return end
+        for _, p in ipairs(entities.get_players()) do
+            local m = R.moving[p.name]
+            if m then
+                local vx, vz = (p.x - m.x) / dt, (p.z - m.z) / dt
+                if vx * vx + vz * vz > 900 then vx, vz = 0, 0 end            -- (a teleport, not a run)
+                m.vx, m.vz, m.x, m.z = vx, vz, p.x, p.z
+            else R.moving[p.name] = { x = p.x, z = p.z, vx = 0, vz = 0 } end
+        end
+    end)
+end
+
 local function pose(name, client_dir)
     local info = engine.get_player_info and engine.get_player_info(name)
     if not info then return nil end
@@ -124,6 +143,7 @@ local visual_names = {}
 
 local function find_target(b, def, x, y, z)
     local d = b.data
+    if d.spent then return nil end
     local grace = b.age < 0.25
     local r = S.hit_radius + (def.radius or 0)
     -- (looked for well beyond the hit radius: in_radius measures to a mob's feet, and tall ones are hit far above them)
@@ -156,6 +176,11 @@ local function impact(b, def, kind, target, x, y, z)
     local tid = kind == "entity" and target.id or target
     if d.hit_ids and d.hit_ids[tid] then return false end            -- (a piercing shot does not hit the same one twice)
     if kind == "entity" and target.dodge_projectile and target:dodge_projectile(b) then return false end
+    if kind == "player" and S.bounce_off_creative and engine.get_player_mode and engine.get_player_mode(target) == "creative" then
+        d.spent = true
+        b:set_velocity(-(d.dx or 0) * 2, 2, -(d.dz or 0) * 2)
+        return true
+    end
     local info = { pos = { x = x, y = y, z = z }, owner = d.owner, damage = d.damage, speed = d.speed }
     if kind == "entity" then
         if def.on_hit_entity and def.on_hit_entity(b, target, info) == false then return false end
@@ -297,9 +322,10 @@ function R.shoot(name, owner, pos, dir, opts)
         dx, dy, dz = norm(dx + (random() - 0.5) * 2 * a, dy + (random() - 0.5) * 2 * a, dz + (random() - 0.5) * 2 * a)
     end
     local speed = clamp(opts.speed or def.speed or 20, 0.5, S.max_speed)
+    local carried = S.inherit_velocity and owner and R.moving[owner]
     local b, err = physics.body.spawn(name, {
         pos = { pos[1] or pos.x, (pos[2] or pos.y) - def.size / 2, pos[3] or pos.z },
-        velocity = { dx * speed, dy * speed, dz * speed },
+        velocity = { dx * speed + (carried and carried.vx or 0), dy * speed, dz * speed + (carried and carried.vz or 0) },
         dimension = opts.dimension, saved = false,
         data = { owner = owner, owner_id = opts.owner_id, damage = clamp(opts.damage or def.damage, 0, S.max_damage),
                  speed = speed, dx = dx, dy = dy, dz = dz },
@@ -879,7 +905,8 @@ end
 --     on_wait = function(player, bobber, seconds_left) every step while the float waits for a bite,
 --     loot = function(player, bobber) -> { { item, count }, ... }   (default: loot.fish)
 --     line = "core_blocks:spark" (the particle along the line), splash = particle for bites, sound_* = sound event ids
---     on_catch = function(player, stacks) end, on_cast = function(player, bobber) end })
+--     on_catch = function(player, stacks) end, on_cast = function(player, bobber) end,
+--     cast_item = "mymod:rod_cast" (an item whose picture the rod shows while its line is out) })
 -- Using the rod casts. Using it again reels in: a catch if something bit, a mob or item that the hook caught is pulled in,
 -- or just the line. Put the rod away (change slot) and the line comes in.
 function R.register_rod(item, def)
@@ -993,7 +1020,9 @@ function R._bobber_step(b, dt, def)
         if d.dry > 0.6 then d.wait_left, d.bite_left = nil, nil end
         -- a mob under the hook gets caught (while it flies or lies there)
         for _, other in ipairs(entities.in_radius(bx, by, bz, 0.7)) do
-            if other.name ~= "__item" and not visual_names[other.name] and other.damage and other.id ~= d.owner_id then
+            -- (def.hook_items: the hook picks up dropped items too, and reeling in draws them to you)
+            if (other.name ~= "__item" and other.damage or other.name == "__item" and def.hook_items)
+               and not visual_names[other.name] and other.id ~= d.owner_id then
                 d.hooked = other.id
                 break
             end
@@ -1076,7 +1105,12 @@ handle_msg = function(text)
         if rest:sub(1, 3) == "out" then
             local active = hotbar and hotbar.get_active_slot and select(1, hotbar.get_slot(hotbar.get_active_slot()))
             rod_out = active
-        else rod_out = nil end
+            local rod = R.rods[active or ""]
+            if rod and rod.cast_item and engine.set_item_picture then engine.set_item_picture(active, rod.cast_item) end
+        else
+            if rod_out and engine.set_item_picture then engine.set_item_picture(rod_out) end
+            rod_out = nil
+        end
     elseif kind == "bite" then
         if hud and hud.show_here then
             hud.show_here("ranged:bite", { type = "actionbar", text = "Something bit!", duration = 1.2, position = "bottom" })
@@ -1194,6 +1228,7 @@ function on_update(dt, ...)
             elseif status_shown then hud.hide_here("ranged:status"); status_shown = false end
         end
         if rod_out and active ~= rod_out then
+            if engine.set_item_picture then engine.set_item_picture(rod_out) end
             rod_out = nil
             if authority() then R._act(engine.get_player_name(), "rodcancel", nil)
             elseif engine.send_to_server then engine.send_to_server("ranged:act", "rodcancel 0 0 0") end

@@ -35,6 +35,7 @@
 #include <system_error>
 #include <vector>
 #include "GamePack.h"
+#include "Product.h"
 
 namespace bsvfs {
 
@@ -84,6 +85,7 @@ struct State {
     gamepack::Reader pack;
     bool active = false;
     std::string gameId, prefix;                 // "craft_and_ruin", "games/craft_and_ruin"
+    std::set<std::string> roots;                // every folder the pack holds
     sfs::path root;                             // the working folder paths are relative to
     std::string status;                         // for the log / the menu
     std::mutex memMutex;
@@ -110,9 +112,13 @@ inline std::string keyOf(const sfs::path& p) {
     return gamepack::normalize(str);
 }
 
+// Under one of the folders the pack holds (games/<id>, and in a product mods/base, lualib ...)
 inline bool underPrefix(const std::string& k) {
     const State& s = state();
-    return s.active && (k == s.prefix || k.compare(0, s.prefix.size() + 1, s.prefix + "/") == 0);
+    if (!s.active) return false;
+    for (const std::string& r : s.roots)
+        if (k == r || (k.size() > r.size() && k[r.size()] == '/' && k.compare(0, r.size(), r) == 0)) return true;
+    return false;
 }
 
 inline bool memoryHas(const std::string& k) {
@@ -139,7 +145,7 @@ inline bool virtualFile(const sfs::path& p, std::string* out = nullptr) {
         auto it = s.memory.find(k);
         if (it != s.memory.end()) { if (out) *out = it->second; return true; }
     }
-    if (underPrefix(k) && s.pack.has(k)) {
+    if (s.active && s.pack.has(k)) {
         if (!out) return true;
         return s.pack.read(k, *out);   // (a file that fails to verify counts as missing)
     }
@@ -151,14 +157,18 @@ inline bool virtualDir(const sfs::path& p) {
     const std::string k = keyOf(p);
     if (k.empty()) return false;
     if (memoryDir(k)) return true;
-    return underPrefix(k) && s.pack.isDir(k);
+    return s.active && s.pack.isDir(k);
 }
 // Inside the packed game's folder nothing comes from the disk
 inline bool lockedPath(const sfs::path& p) {
     State& s = state();
     if (!s.active) return false;
     const std::string k = keyOf(p);
-    return !k.empty() && underPrefix(k);
+    if (!k.empty()) return underPrefix(k) || product::sealedFolder(k.substr(0, k.find('/')));
+    if (product::kBuild && p.is_relative())          // (a product also ignores "../mods" and the like)
+        for (const auto& part : p)
+            if (product::sealedFolder(part.string())) return true;
+    return false;
 }
 
 // The names the pack / memory layer adds to a directory: { name, isDirectory }
@@ -178,15 +188,10 @@ inline std::vector<std::pair<std::string, bool>> virtualList(const sfs::path& di
             if (seen.insert(name).second) out.push_back({ name, slash != std::string::npos });
         }
     }
-    if (s.active) {
-        const bool inside = underPrefix(k);
-        // above the packed folder: only the path leading to it (games -> craft_and_ruin)
-        const std::string pre = s.prefix + "/";
-        const bool above = !inside && (k.empty() || pre.compare(0, k.size() + 1, k + "/") == 0);
-        if (inside || above) {
-            for (auto& e : s.pack.list(k)) {
-                if (std::none_of(out.begin(), out.end(), [&](const auto& o) { return o.first == e.first; })) out.push_back(e);
-            }
+    // (the pack lists only what it holds: inside its folders, and the way to them)
+    if (s.active && (!k.empty() || dir.empty() || dir == ".")) {
+        for (auto& e : s.pack.list(k)) {
+            if (std::none_of(out.begin(), out.end(), [&](const auto& o) { return o.first == e.first; })) out.push_back(e);
         }
     }
     return out;
@@ -230,6 +235,14 @@ inline bool openPack(const sfs::path& file, uint64_t off, uint64_t len, const ga
     State& s = state();
     if (!s.pack.open(file.string(), off, len, key, err)) return false;
     s.active = true; s.gameId = s.pack.gameId(); s.prefix = "games/" + s.gameId;
+    s.roots = { s.prefix };
+    for (const std::string& path : s.pack.paths()) {         // games/<x>, mods/<x>: two parts; lualib, clientmods: one
+        size_t cut = path.find('/');
+        if (cut == std::string::npos) continue;
+        const std::string top = path.substr(0, cut);
+        if (top == "games" || top == "mods") cut = path.find('/', cut + 1);
+        if (cut != std::string::npos) s.roots.insert(path.substr(0, cut));
+    }
     return true;
 }
 
@@ -244,7 +257,7 @@ inline void init(const char* argv0) {
     s.root = sfs::current_path(ec);
     const sfs::path exe = exePath(argv0);
     gamepack::Key key{};
-    const bool haveKey = keyFromSlot(key) || keyFromEnv(key);
+    const bool haveKey = keyFromSlot(key) || (!product::kBuild && keyFromEnv(key));
     std::string err, where;
     // 1. fused onto the end of the exe: ... pack | "BSFUSE01" | u64 pack offset | u64 pack size
     if (!exe.empty()) {
@@ -266,7 +279,7 @@ inline void init(const char* argv0) {
         }
     }
     // 2. a *.bspak beside the exe, or in the working folder
-    if (!s.active && haveKey) {
+    if (!s.active && haveKey && !product::kBuild) {      // (a product runs only the pack fused into it)
         for (const sfs::path& dir : { exe.empty() ? sfs::path() : exe.parent_path(), s.root }) {
             if (dir.empty()) continue;
             std::vector<sfs::path> found;

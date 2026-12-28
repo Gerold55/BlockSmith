@@ -5,7 +5,9 @@
 // inventory. The engine (EngineCore.h) installs the drawing; the UI files only call it.
 #include "Types.h"
 #include <cmath>
+#include <cctype>
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -18,6 +20,27 @@ inline float g_iconTurn = 0.0f;
 inline std::unordered_map<BlockId, float> g_blockTurns;
 inline glm::vec3 g_light{1.0f};                      // how brightly the next model item is lit (items lying in the world)
 inline bool g_inWorld = false;                     // drawn among the world's things: its depth is kept
+// A stack may carry its own picture for its item_model (its data "d.look=<picture>", which may be made of others:
+// "base.png+layer.png#rrggbb"). Whoever draws such a stack sets this around the draw.
+inline std::string g_look;
+inline std::string lookOf(const std::string& meta) {
+    // (written by tools.with_data, which keeps other characters as %XX)
+    const size_t at = meta.find("d.look=");
+    if (at == std::string::npos || (at != 0 && meta[at - 1] != ',')) return "";
+    const size_t end = meta.find(',', at);
+    const std::string raw = meta.substr(at + 7, end == std::string::npos ? std::string::npos : end - at - 7);
+    std::string v;
+    auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == '%' && i + 2 < raw.size() && hex(raw[i + 1]) >= 0 && hex(raw[i + 2]) >= 0) {
+            v += static_cast<char>(hex(raw[i + 1]) * 16 + hex(raw[i + 2])); i += 2;
+        } else v += raw[i];
+    }
+    if (v.size() > 200 || v.find("..") != std::string::npos) return "";
+    for (const char c : v)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '/' || c == '-' || c == '#' || c == '+')) return "";
+    return v;
+}
 inline float g_drawingTurn = 0.0f;                  // the whole turn of the icon being drawn
 inline void beginIcon(BlockId id) {
     const auto it = g_blockTurns.find(id);

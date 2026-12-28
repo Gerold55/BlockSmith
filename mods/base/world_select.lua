@@ -690,6 +690,7 @@ local function layout(W, H)
                   action = play_selected }
     local half = math.floor((L.thumbW - 6 * S) / 2)
     L.modsBtn = { x = L.thumbX, y = by, w = half, h = 18 * S, label = T("world.mods"), action = open_mods }
+    if not product_has("mods") then L.modsBtn.x = -10000 end      -- (a single-game build without mods: not shown)
     L.delBtn = { x = L.thumbX + half + 6 * S, y = by, w = L.thumbW - half - 6 * S, h = 18 * S, label = T("world.delete"),
                  text_color = C.error, action = function() state.dialog = "delete"; state.message = nil end }
 
@@ -879,7 +880,7 @@ local function create_layout(L, W, H)
     local bw = math.floor((w - 8 * S) / 2)
     D.cancel = { x = x, y = D.y + D.h - 32 * S, w = bw, h = 20 * S, label = T("gui.cancel"),
                  action = function() drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil end }
-    if engine.get_world_mods then
+    if engine.get_world_mods and product_has("mods") then
         local n = pending_changes()
         D.modsBtn = { x = x, y = D.cancel.y - 26 * S, w = w, h = 18 * S,
                       label = T2("create.mods", "Mods...") .. (n > 0 and ("  (" .. n .. ")") or ""), action = open_create_mods }

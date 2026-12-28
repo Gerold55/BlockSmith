@@ -1376,6 +1376,20 @@ Capes and the like take `swing = 45`: how many degrees they lift away when the w
 An item (registered with `inventory_image`) can also have `item_model = "models/my_item.json"`: the hotbar, inventory, hand and
 the dropped item then show that model instead of the flat picture. It stays an item: it isn't placed as a block.
 
+`item_display` says how that model is held. Each entry is optional; `translation` is in blocks, `rotation` in degrees,
+written for the right hand (the left is mirrored). Without it the model is held as before.
+
+```lua
+item_display = {
+    first_person        = { scale = 1.7, translation = { 0.1, -0.58, -0.02 }, rotation = { 0, 8, -5 } },
+    third_person        = { scale = 1.25, translation = { 0.17, 0.22, -0.02 }, rotation = { 0, -90, 0 } },
+    third_person_raised = { scale = 1.25, translation = { -0.12, 0.30, -0.28 }, rotation = { 0, 10, 0 } },
+}
+```
+
+`third_person_raised` is what others see after `engine.set_held_item_raised(true)` (a guard being held up); call it with
+`false` when it comes down. A second argument of `true` means the offhand.
+
 ## C15. Your own terrain
 
 A complete world generator: rolling grass hills, sand beaches and a sea. It replaces the game's terrain, so put it in a new game, or in a mod that loads after the game's terrain mod.
@@ -2740,6 +2754,28 @@ Actions are kept with the world and removed when the sign is broken. Only operat
 
 `signs.register` makes two blocks: `mymod:oak_sign` (standing, the item) and `mymod:oak_sign_wall` (on a wall; it drops the item). A sign whose block underneath, or wall behind, is broken drops as its item. Other functions: `signs.open_editor(x, y, z [, side])` (opens the screen for this game's player), `signs.is_sign(block)`, `signs.get_text` / `signs.set_text`.
 
+**Sign properties.** A game decides how its signs behave. Give any of these to `signs.register`, set `signs.defaults.<name>` for every sign registered afterwards, or change a sign that already exists with `signs.set(name, { ... })`.
+
+| property | default | |
+|---|---|---|
+| `max_chars`, `lines` | 20, 4 | size of the text |
+| `floor`, `wall` | true | where it may be put |
+| `rotations` | 16 | ways a standing sign can turn: 4, 8 or 16 |
+| `replaces` | false | true: put on grass or snow, it takes its place |
+| `needs_support` | true | drops when the block under or behind it is broken |
+| `editable`, `edit_on_place` | true | whether players write on it, and the editor opening as it is placed |
+| `back` | true | the back can be written on too |
+| `owner_only` | false | only whoever placed it (or an operator) may write on it |
+| `operators_only` | false | only operators may write on it |
+| `styles` | true | dyes and the like: true, false, or a list of item names |
+| `actions` | true | operators can give it a `/sign` action |
+| `text_color`, `glowing` | | how its text starts out |
+| `light`, `hardness`, `tool`, `drops` | | the block's own |
+| `can_place(pos, floor)` | | return false to refuse the place |
+| `on_place(player, pos)` | | called where the world runs |
+| `on_edit(player, pos, side, lines)` | | return false to refuse, or new lines |
+| `on_click(player, pos, side)` | | return true: you handled the click |
+
 <a id="fn-engine-get_block_text"></a>**Block text in the engine.** Any block can hold text; signs are one use (labels, gravestones, a lectern's page). It's saved with the chunk, sent to players with it, and removed when the block there changes. A block that players may write on is registered with `text = true` (sign patterns have it).
 
 | function / hook | |
@@ -3304,7 +3340,7 @@ The same hook runs in server mods, where `player` is who pressed Tab (in the gam
 
 | function | |
 |---|---|
-| <a id="fn-sky-set_precipitation"></a>`sky.set_precipitation{ type, intensity, fall_speed, size, length, sway, wind_x, wind_z, color = {r,g,b,a}, texture, radius, height, max_particles, streaks }` | rain, snow or anything else (ash, leaves) with your own picture. `type = "rain"` or `"snow"` starts from a preset; other fields change only what you give. Particles stop on roofs and water. Two kinds at once: `other = { type = "snow", ... }` with `column = function(x, z, y) return "rain" end` picks, for each column (`y` is its top), which of the two falls there, or `nil` for neither. |
+| <a id="fn-sky-set_precipitation"></a>`sky.set_precipitation{ type, intensity, fall_speed, size, length, sway, wind_x, wind_z, color = {r,g,b,a}, texture, radius, height, max_particles, streaks, sheets, tile }` | rain, snow or anything else (ash, leaves) with your own picture. `type = "rain"` or `"snow"` starts from a preset; other fields change only what you give. Particles stop on roofs and water. Two kinds at once: `other = { type = "snow", ... }` with `column = function(x, z, y) return "rain" end` picks, for each column (`y` is its top), which of the two falls there, or `nil` for neither. `sheets = true` draws it as upright curtains, one for each column around the player, scrolling `texture` down them, instead of as particles; `tile` is how many blocks tall one copy of the picture is (default 4). |
 | <a id="fn-sky-get_precipitation"></a>`sky.get_precipitation()` | `{ type, intensity }` |
 | <a id="fn-sky-set_celestial"></a>`sky.set_celestial(v)` | how much of the sun, moon and stars shows: 1 all (the start), 0 none. For bad weather, ash clouds and the like. |
 | <a id="fn-sky-set_sky_tint"></a>`sky.set_sky_tint(r, g, b, a)` | colour laid over the sky (grey rain, dark storm) |
@@ -3972,7 +4008,7 @@ Everything else:
 | <a id="fn-entities-get_players"></a>`entities.get_players()` | `{ {name=, x=, y=, z=}, ... }`, everyone in the world |
 | <a id="fn-entities-line_of_sight"></a>`entities.line_of_sight(x1, y1, z1, x2, y2, z2)` | true if a straight line between the points passes no solid block |
 | <a id="fn-entities-find_path"></a>`entities.find_path(name, x1, y1, z1, x2, y2, z2)` | the route an entity of kind `name` would take: `{ {x=,y=,z=}, ... }` (feet positions), and whether it reaches the end |
-| <a id="fn-entities-damage_player"></a>`entities.damage_player(name, amount [, reason])` | hurts a player (their game's survival mod takes it, armour and all). `reason` is shown when they die: `"was slain by a zombie"` |
+| <a id="fn-entities-damage_player"></a>`entities.damage_player(name, amount [, reason, attacker, from])` | hurts a player (their game's survival mod takes it, armour and all). `reason` is shown when they die: `"was slain by a zombie"`. `attacker` (an entity id or player name) and `from` (`{x, y, z}`) say where it came from; a mod can use them, for example to let a shield stop it. |
 | <a id="fn-entities-drop_item"></a>`entities.drop_item(item, count, x, y, z)` | an item on the ground that players pick up by walking over it |
 | <a id="fn-entities-get_attack_damage"></a>`entities.get_attack_damage(item, player)` | how hard a hit with `item` is: swords 4 + material (stone 5, iron 6, diamond 7), axes 3 + material, a hand 1. Replace the function to change it. |
 | <a id="fn-entities-register_spawn"></a>`entities.register_spawn{ ... }` | spawning by itself (below) |
@@ -5148,6 +5184,19 @@ Mostly used by the base mod's menus. You'll only need these to replace those men
 - <a id="fn-engine-get_world_mods"></a><a id="fn-engine-set_world_mod"></a>**A world's mods:** `engine.get_world_mods(world)` returns `{ game, mods = { { id, title, description, source, required, enabled, default, choice, loaded }, ... } }`. `source` is `"Global"` (the `mods/` folder) or `"Game"` (always on). `default` is the game's choice, `choice` the world's own (`true`/`false`, nil to follow the game), `enabled` what the world runs, and `loaded` whether it's running right now. `engine.set_world_mod(world, id, on)` returns `true`, or `false` and a reason. Pass `on = nil` to follow the game again. It takes effect the next time the world is opened, reloading mods then if needed.
 - <a id="fn-engine-create_server_profile"></a><a id="fn-engine-delete_server_profile"></a><a id="fn-engine-get_server_profile"></a><a id="fn-engine-has_server_build"></a><a id="fn-engine-list_games"></a><a id="fn-engine-list_mods_for_game"></a><a id="fn-engine-list_server_profiles"></a><a id="fn-engine-open_server_profile_folder"></a><a id="fn-engine-save_server_profile"></a><a id="fn-engine-start_server_profile"></a><a id="fn-engine-stop_server_profile"></a>**Dedicated servers (My Servers):** `engine.list_games`, `list_server_profiles`, `get_server_profile`, `save_server_profile`, `create_server_profile`, `delete_server_profile`, `start_server_profile`, `stop_server_profile`, `list_mods_for_game`, `open_server_profile_folder`, `has_server_build`
 - <a id="fn-menu-get_active_game"></a><a id="fn-menu-get_games"></a><a id="fn-menu-set_active_game"></a>**Choosing a game:** `menu.get_games`, `get_active_game`, `set_active_game`
+
+### Things a game can switch
+
+| function or setting | |
+|---|---|
+| `auto_jump = on` or `off` in `game.conf`, or `engine.enable_auto_jump([default_on])` | adds the Auto-Jump setting. Without either, the game has no auto-jump and the setting isn't shown. This replaces `engine.set_auto_jump_default`. |
+| `engine.set_item_picture(item [, other])` | this player sees `item` with the picture of `other` until you call it without `other` |
+| `ranged.register_rod(item, { cast_item = "..." })` | the picture a rod shows while its line is out |
+| `engine.set_mainhand_view_hidden(on)`, `engine.set_offhand_view_hidden(on)` | leaves one hand out of your own first-person view |
+| `engine.set_third_person_crosshair(on)` | whether the crosshair shows with the camera behind the player (default on) |
+| player parameters `sneak_height`, `glide_height` | the body's height while sneaking or gliding, 0.5 to 1.8 (default 1.8). Server-side hit boxes stay 1.8. |
+
+The engine also has these debug keys: **F3+Q** lists them, **F3+F** and **F3+Shift+F** change the render distance, **F3+D** clears the chat. The base mod's `/gamerule` now answers "Game rule X has been updated to Y".
 
 ## 19. Tips
 
@@ -7943,6 +7992,7 @@ Put it in the definition, or in one `apply` call (`{ stack = "extend" }`).
 `effects.value(player, "speed")` (1.0 when nothing is on).
 
 * `swim` is a fourth multiplier the engine moves players by: how fast they swim. `engine.set_player_physics(name, { swim = 1.5 })`, or an attributes modifier on `base:swim` (which `effects` and `attributes` pass on for you).
+* A `lift` modifier raises the player: `modifiers = { lift = 0.9 }` adds 0.9 blocks a second upward (what a levitation effect uses).
 * `speed`, `jump`, `gravity` are moved by the **engine**: it calls `engine.set_player_physics(name, {speed=, jump=, gravity=})`.
   This works in single player, when hosting, and on a dedicated server (the server's own movement simulation uses the same numbers
   and tells the client with every position update, so there is no rubber-banding).
@@ -8595,7 +8645,19 @@ See the top of `lualib/consumables.lua` for every field.
 
 <a id="fn-engine-set_first_person_offset"></a>`engine.set_first_person_offset(x, y, z [, pitch, yaw, roll])` moves what is in the
 first-person hand from where it rests (camera units and degrees; mirrored for left-handed players). Call it with nothing to
-put it back. For your own poses: using an item, aiming, reading a map.
+put it back. For your own poses: using an item, aiming, reading a map. A seventh argument of `true` moves what is in the
+offhand instead.
+
+### Attack cooldown, gliding, rising and glowing
+
+All of these are off unless a game asks for them.
+
+| Call | What it does |
+|---|---|
+| `engine.set_attack_speed(item, hits_per_second)` | turns on an attack cooldown: after a swing, or changing what is held, a hit is weak until the charge is back, and a small bar under the crosshair shows it. `""` is the empty hand and everything not listed; `0` removes an item. The charge (0 to 1) is the fourth argument of `entities.get_attack_damage(item, player, id, charge)`. |
+| `engine.set_player_gliding(name, on)` | the player glides: looking down gains speed, looking up trades it for height. Ends on landing or in a fluid. `engine.get_player_state().gliding` says whether this game's own player still is. Draw the wings yourself. |
+| `engine.set_player_physics(name, { lift = 0.9 })` | a fifth field beside `speed`, `jump`, `gravity` and `swim`: rise at this many blocks a second (0 to 20) |
+| `self:set_glowing(on)` | the mob is also drawn pale over everything, so it shows through walls |
 
 ### Holding and letting go: `engine.register_item_release`
 
@@ -11276,3 +11338,31 @@ pixels, to frame it (32 = a person). Returns false if the model did not load.
 `attributes.item_modifiers(meta)` reads them, `attributes.describe_modifier(m)` words one for a tooltip, and
 `attributes.apply_items(player, source, { meta, ... })` applies what a player holds and wears. The game
 decides which items count.
+
+## Added with the 1.9 and 1.10 work
+
+All of these are the engine's and the base mods': any game can use them.
+
+**Blocks.** `hazard = true` marks a block creatures' path finding keeps off. A texture table may name `back`, `east`
+and `west` as well as `front`, `top`, `bottom` and `sides`.
+
+**Items.** A stack's data may hold `look=<item>`: it is drawn as that item (in the hotbar, the inventory and the hand).
+In item-use callbacks `pointed.point` is the exact point aimed at. `self:set_held_item("item@bone")` puts a creature's
+item on that bone. Held models are depth-tested in third person.
+
+**Spawning.** `entities.register_spawn{ ..., can_spawn = function(x, y, z) return true end }` has the last word.
+
+**Ranged.** `ranged.settings.inherit_velocity` and `ranged.settings.bounce_off_creative` (both off). A rod with
+`hook_items = true` also catches dropped items and pulls them in.
+
+**Explosions** honour a `harm` setting (false: nothing is hurt).
+
+**The player's view.**
+- `engine.set_hand_hidden(on)`: no first-person hands or held items.
+- `engine.set_auto_jump_default(on)`: whether auto-jump is on for players who haven't chosen. The setting itself is
+  `auto_jump` (get_video_settings / set_video_setting). It is off unless a game turns it on.
+
+**Debug and commands.** F3+G shows chunk borders. `/tp @e[type=name] x y z [yaw pitch]` moves every creature of a
+kind, and `/tp` takes a facing for the player too.
+
+**Signs** can be placed where a replaceable block (tall grass, snow) stands.

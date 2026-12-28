@@ -7,9 +7,31 @@
 --       texture = "oak_planks.png",          -- the board and post
 --       inventory_image = "oak_sign.png",    -- the item (default: the texture)
 --       description = "Oak Sign",
---       -- optional: max_chars = 20 (per line), lines = 4, edit_on_place = true,
---       --           glow_light = 0 (light the block gives while its text glows)
+--       -- and any of the properties below
 --   })
+--
+-- Properties (what a sign does is up to the game; these are the values when you say nothing):
+--   max_chars = 20, lines = 4        -- size of the text
+--   floor = true, wall = true        -- where it may be put: standing on a block, hanging on a side
+--   rotations = 16                   -- how many ways a standing sign can turn: 4, 8 or 16
+--   replaces = false                 -- true: put on grass or snow it takes its place (else it goes beside it)
+--   needs_support = true             -- drops when the block under or behind it is broken
+--   editable = true                  -- false: players can't write on it (code still can: signs.set_text)
+--   edit_on_place = true             -- the editor opens as it is placed
+--   back = true                      -- the back can be written on too
+--   owner_only = false               -- only whoever placed it (or an operator) may write on it
+--   operators_only = false           -- only operators may write on it
+--   styles = true                    -- dyes and the like work on it; false: none; or a list of item names
+--   actions = true                   -- operators can give it a /sign action
+--   text_color = "#rrggbb", glowing = false   -- how its text starts out
+--   light, hardness, tool, drops     -- the block's own
+--   can_place = function(pos, floor) return true end            -- have the last word on where it goes
+--   on_place = function(player, pos) end                         -- where the world runs
+--   on_edit  = function(player, pos, side, lines) end            -- return false to refuse, or new lines
+--   on_click = function(player, pos, side) return true end       -- true: you handled the click
+--
+--   signs.defaults.replaces = true            -- for every sign registered after this (your game's own rules)
+--   signs.set("mymod:oak_sign", { editable = false })            -- change one already registered
 --
 --   signs.register_style_item("mymod:red_dye", { color = "#b02e26" })   -- colours the text
 --   signs.register_style_item("mymod:glow_ink", { glowing = true })     -- makes it glow
@@ -49,6 +71,11 @@ S.item_on_sign = S.item_on_sign or {}   -- item name -> function(x, y, z, block)
 S.defs = S.defs or {}            -- sign item name -> def
 S.by_block = S.by_block or {}    -- standing / wall block name -> def
 S.style_items = S.style_items or {}
+S.defaults = S.defaults or {}
+
+local BUILT_IN = { max_chars = 20, lines = 4, floor = true, wall = true, rotations = 16, replaces = false,
+    needs_support = true, editable = true, edit_on_place = true, back = true, owner_only = false, operators_only = false,
+    styles = true, actions = true, glowing = false }
 
 local floor = math.floor
 
@@ -63,9 +90,13 @@ function S.register(name, def)
     def = def or {}
     def.name = name
     def.wall_name = def.wall_name or (name .. "_wall")
+    for k, v in pairs(BUILT_IN) do
+        if def[k] == nil then
+            if S.defaults[k] == nil then def[k] = v else def[k] = S.defaults[k] end
+        end
+    end
     def.max_chars = tonumber(def.max_chars) or 20
     def.lines = math.max(1, math.min(8, tonumber(def.lines) or 4))
-    if def.edit_on_place == nil then def.edit_on_place = true end
     local tex = def.texture or "oak_planks.png"
     local item = def.inventory_image or tex
     local common = { transparent = true, walkable = false, text = true, hardness = def.hardness or 1,
@@ -74,10 +105,11 @@ function S.register(name, def)
     for k, v in pairs(common) do standing[k] = v end
     standing.pattern = "sign"
     standing.inventory_image = item
+    standing.drops = def.drops
     local wall = {}
     for k, v in pairs(common) do wall[k] = v end
     wall.pattern = "wall_sign"
-    wall.drops = name
+    wall.drops = def.drops or name
     wall.in_creative = false
     engine.register_block(name, 1, 1, 1, tex, nil, standing)
     engine.register_block(def.wall_name, 1, 1, 1, tex, nil, wall)
@@ -89,16 +121,23 @@ function S.register(name, def)
     engine.register_item_use(name, function(pointed)
         local under, above = pointed.under, pointed.above
         if not under or not above then return false end
+        -- pointed at something that gives way (grass, a snow layer): it goes where that is, standing on what is below
+        if def.replaces and engine.is_replaceable and engine.is_replaceable(under.x, under.y, under.z) then
+            above, under = under, { x = under.x, y = under.y - 1, z = under.z }
+        end
         if engine.is_replaceable and not engine.is_replaceable(above.x, above.y, above.z) then return true end
         local dx, dy, dz = above.x - under.x, above.y - under.y, above.z - under.z
         if dy < 0 then return true end                       -- (not under a ceiling)
+        if (dy > 0 and not def.floor) or (dy == 0 and not def.wall) then return true end
+        if def.can_place and def.can_place({ x = above.x, y = above.y, z = above.z }, dy > 0) == false then return true end
         local block, meta
         if dy > 0 then
             -- standing: the front toward the player, in 16 steps
             -- (yaw 0 looks along +x, 90 along +z; the front faces back at the player)
             local yaw = engine.get_player_look and engine.get_player_look() or 0
             local back = math.atan(-math.cos(math.rad(yaw)), -math.sin(math.rad(yaw)))
-            local rot = floor(math.deg(back) / 22.5 + 0.5) % 16
+            local step = 16 // (def.rotations == 4 and 4 or def.rotations == 8 and 8 or 16)
+            local rot = (floor(math.deg(back) / (22.5 * step) + 0.5) * step) % 16
             block, meta = name, rot
         else
             -- on the wall: the front faces away from the block it's on
@@ -110,7 +149,12 @@ function S.register(name, def)
             if (pointed.count or 1) > 1 then hotbar.set_slot(pointed.slot, name, pointed.count - 1)
             else hotbar.set_slot(pointed.slot, "", 0) end
         end
-        if def.edit_on_place then S.open_editor(above.x, above.y, above.z, "front", true) end
+        if engine.send_to_server then
+            engine.send_to_server("signs:placed", string.format("%d %d %d", above.x, above.y, above.z))
+        end
+        if def.edit_on_place and def.editable and not def.operators_only then
+            S.open_editor(above.x, above.y, above.z, "front", true)
+        end
         return true
     end)
     return def
@@ -177,6 +221,8 @@ function S.open_editor(x, y, z, side, fresh)
     if not def and not fresh then return false end
     def = def or {}
     side = side or facing_side(x, y, z)
+    if def.editable == false then return false end
+    if def.back == false then side = "front" end
     local t = engine.get_block_text(x, y, z)
     if t and t.waxed then return false end
     local current = t and t[side] and t[side].lines or {}
@@ -201,7 +247,13 @@ events.on("right_click_block", function(e)
         local over = held and S.item_on_sign[held]
         if over and over(x, y, z, block) then return true end
         local style = held and S.style_items[held]
-        if style then
+        local allowed = S.by_block[block].styles
+        if type(allowed) == "table" then
+            local found = false
+            for _, n in ipairs(allowed) do if n == held then found = true end end
+            allowed = found
+        end
+        if style and allowed then
             if engine.send_to_server then
                 engine.send_to_server("signs:style", string.format("%d %d %d %s %s", x, y, z, facing_side(x, y, z), held))
             end
@@ -235,7 +287,13 @@ events.on("mod_message", function(e)
         local info = engine.get_player_info and engine.get_player_info(name)
         if not (x and style and info and (side == "front" or side == "back")) then return end
         if (x + 0.5 - info.x) ^ 2 + (y + 0.5 - info.y) ^ 2 + (z + 0.5 - info.z) ^ 2 > 8 * 8 then return end
-        if not S.by_block[engine.get_block_name(x, y, z)] then return end
+        local def = S.by_block[engine.get_block_name(x, y, z)]
+        if not def or not def.styles then return end
+        if type(def.styles) == "table" then
+            local found = false
+            for _, n in ipairs(def.styles) do if n == item then found = true end end
+            if not found then return end
+        end
         local t = engine.get_block_text(x, y, z) or { front = { lines = {} }, back = { lines = {} } }
         if t.waxed then return end
         if style.color then t[side].color = style.color end
@@ -264,8 +322,10 @@ events.on("block_broken", function(e)
                 if c[4] == false then attached = (n == def.name)
                 else attached = (n == def.wall_name) and ((engine.get_metadata(sx, sy, sz) or 0) % 4 == c[4]) end
                 if attached then
-                    engine.set_block(sx, sy, sz, "air")
-                    if engine.drop_item then engine.drop_item(def.name, 1, sx + 0.5, sy + 0.3, sz + 0.5) end
+                    if def.needs_support then
+                        engine.set_block(sx, sy, sz, "air")
+                        if engine.drop_item then engine.drop_item(def.drops or def.name, 1, sx + 0.5, sy + 0.3, sz + 0.5) end
+                    end
                 end
             end
         end
@@ -416,9 +476,11 @@ function S._click(name, data)
     if not x or (side ~= "front" and side ~= "back") then return end
     local info = engine.get_player_info and engine.get_player_info(name)
     if info and (x + 0.5 - info.x) ^ 2 + (y + 0.5 - info.y) ^ 2 + (z + 0.5 - info.z) ^ 2 > 8 * 8 then return end
-    if not S.by_block[engine.get_block_name(x, y, z)] then return end
+    local sign = S.by_block[engine.get_block_name(x, y, z)]
+    if not sign then return end
     if last_click[name] and clock - last_click[name] < 0.4 then return end
     last_click[name] = clock
+    if sign.on_click and sign.on_click(name, { x = x, y = y, z = z }, side) then return end
     local dim = dim_of_player(name)
     local k = key(dim, x, y, z)
     local reply = function(t) engine.send_to_player(name, "signs:edit", string.format("%d %d %d %s", x, y, z, side)) end
@@ -427,7 +489,9 @@ function S._click(name, data)
     local p = pending[name]
     if p then
         pending[name] = nil
-        if p.op == "set" then
+        if p.op == "set" and not sign.actions then
+            tell(name, "That sign can't be given an action", 1, 0.6, 0.5)
+        elseif p.op == "set" then
             placed[k] = { action = p.action, args = p.args }; save()
             tell(name, "This sign now runs: " .. p.action .. (p.args ~= "" and (" " .. p.args) or ""), 0.6, 1, 0.6)
         elseif p.op == "clear" then
@@ -456,6 +520,98 @@ function S._click(name, data)
     elseif type(msg) == "string" and msg ~= "" then
         tell(name, msg)
     end
+end
+
+-- ---- Who placed which sign, and who may write on it (where the world runs)
+local owners, owners_loaded = {}, false
+local function load_owners()
+    if owners_loaded or not engine.get_storage then return end
+    owners_loaded = true
+    for line in ((engine.get_storage("signs:owners") or "") .. "\n"):gmatch("(.-)\n") do
+        local k, who = line:match("^(.-)\t(.+)$")
+        if k then owners[k] = who end
+    end
+end
+local function save_owners()
+    local lines = {}
+    for k, who in pairs(owners) do lines[#lines + 1] = k .. "\t" .. who end
+    table.sort(lines)
+    engine.set_storage("signs:owners", table.concat(lines, "\n"))
+end
+local function operator(name) return engine.is_player_operator and engine.is_player_operator(name) or false end
+
+events.on("mod_message", function(e)
+    if e.channel ~= "signs:placed" then return end
+    local x, y, z = tostring(e.data):match("^(%-?%d+) (%-?%d+) (%-?%d+)$")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    local def = x and S.by_block[engine.get_block_name(x, y, z)]
+    local info = def and engine.get_player_info and engine.get_player_info(e.player)
+    if not info or (x + 0.5 - info.x) ^ 2 + (y + 0.5 - info.y) ^ 2 + (z + 0.5 - info.z) ^ 2 > 8 * 8 then return end
+    if def.owner_only then
+        load_owners()
+        owners[key(dim_of_player(e.player), x, y, z)] = e.player
+        save_owners()
+    end
+    if def.text_color or def.glowing then
+        local t = engine.get_block_text(x, y, z) or { front = { lines = {} }, back = { lines = {} } }
+        for _, side in ipairs({ "front", "back" }) do
+            t[side] = t[side] or { lines = {} }
+            if def.text_color then t[side].color = def.text_color end
+            if def.glowing then t[side].glowing = true end
+        end
+        engine.set_block_text(x, y, z, t)
+    end
+    if def.on_place then def.on_place(e.player, { x = x, y = y, z = z }) end
+end)
+
+-- may `name` write on this sign? -> false, why | a table of lines to use instead | nothing
+local function may_write(name, x, y, z, side, lines)
+    local def = S.by_block[engine.get_block_name(x, y, z)]
+    if not def then return nil end
+    if not def.editable then return false, "That sign can't be written on" end
+    if side == "back" and not def.back then return false, "That sign has nothing written on its back" end
+    if def.operators_only and not operator(name) then return false, "Only operators can write on that sign" end
+    if def.owner_only and not operator(name) then
+        load_owners()
+        local who = owners[key(dim_of_player(name), x, y, z)]
+        if who and who ~= name then return false, "That is " .. who .. "'s sign" end
+    end
+    if def.on_edit then
+        local r = def.on_edit(name, { x = x, y = y, z = z }, side, lines)
+        if r == false then return false end
+        if type(r) == "table" then return r end
+    end
+    return nil
+end
+-- (the engine asks a global hook; it is wrapped once everything has loaded, so another mod's own check still runs)
+local function guard_writing()
+    local before = rawget(_G, "can_edit_text")
+    rawset(_G, "can_edit_text", function(name, x, y, z, side, lines)
+        local verdict, why = may_write(name, x, y, z, side, lines)
+        if verdict == false then return false, why end
+        if type(verdict) == "table" then lines = verdict end
+        if before then
+            local a, b = before(name, x, y, z, side, lines)
+            if a ~= nil then return a, b end
+        end
+        return verdict
+    end)
+end
+if registry and registry.on_mods_loaded then registry.on_mods_loaded(guard_writing) else guard_writing() end
+
+events.on("block_broken", function(e)
+    if not (is_authority() and S.by_block[e.block]) then return end
+    load_owners()
+    local k = key(dim_here(), e.x, e.y, e.z)
+    if owners[k] then owners[k] = nil; save_owners() end
+end)
+
+-- signs.set(name, { property = value, ... }): change a sign that is already registered
+function S.set(name, props)
+    local def = S.defs[name]
+    if not def then return false end
+    for k, v in pairs(props) do def[k] = v end
+    return true
 end
 
 -- ---- This game's player: the answers

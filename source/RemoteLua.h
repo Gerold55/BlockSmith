@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // The `remote` Lua table: mods' online content (RemoteContent.h). Data only.
 //
 //   remote.fetch(url, callback [, { refresh = true, max_age = 30 }])  -> id | nil, error
@@ -115,7 +116,7 @@ private:
         if (it != m_mods.end()) return &it->second;
         ModInfo info;
         info.name = modDir.filename().string();
-        std::ifstream in(modDir / "mod.conf");
+        bsvfs::ifstream in(modDir / "mod.conf");
         std::string line, sources;
         while (std::getline(in, line)) {
             const size_t eq = line.find('=');

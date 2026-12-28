@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // BlockModifiers.cpp: ABMs and LBMs (see BlockModifiers.h)
 #include "BlockModifiers.h"
+#include "Vfs.h"   // v44: the game pack
 #include "Block.h"
 #include "ChunkData.h"
 #include "LuaSandbox.h"
@@ -15,7 +16,7 @@
 #include <iostream>
 #include <sstream>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 
@@ -345,7 +346,7 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
 // lbm_done.txt: "name<TAB>cx,cz;cx,cz;..." one line per once-only LBM
 void BlockModifiers::loadWorld(const std::string& worldDir) {
     clearWorld();
-    std::ifstream f(fs::path(worldDir) / "lbm_done.txt");
+    bsvfs::ifstream f(fs::path(worldDir) / "lbm_done.txt");
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -412,7 +413,7 @@ void BlockModifiers::loadDimension(const std::string& dimension, const std::stri
     select(dimension);
     m_lbmDone.clear();
     m_lbmDirty = false;
-    std::ifstream f(fs::path(dir) / "lbm_done.txt");
+    bsvfs::ifstream f(fs::path(dir) / "lbm_done.txt");
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

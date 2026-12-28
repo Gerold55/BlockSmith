@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "VfsLua.h"   // v44
+#include "AttackCharge.h"
 #include "Vfs.h"   // the game pack / memory layer (bsvfs::)
 // EngineCore.h: everything main.cpp used to define before main(): the engine's shared state and helpers.
 // main.cpp (the window, sessions and main loop) and EngineLua.cpp (the engine.* Lua API) both include it.
@@ -28,6 +30,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define STB_IMAGE_IMPLEMENTATION
 #endif
 #include <stb_image.h>
+#include "VfsStb.h"   // (stbi_load reads from the game pack too)
 
 #define SOL_ALL_SAFETIES_ON 1
 #include <sol/sol.hpp>
@@ -158,7 +161,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "ParticleSystem.h"
 #include "../api/Gamepad.h"
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
     constexpr Dimensions2D baseResolution{1920, 1080};
@@ -196,7 +199,7 @@ struct UnderwaterSettings {
 };
 
 inline std::string g_CurrentModPath = "";
-inline std::string g_ActiveGameFolder = "craft_and_ruin";
+inline std::string g_ActiveGameFolder = product::kBuild ? product::kGame : "craft_and_ruin";
 inline std::string g_ActiveWorldName = "world_alpha";
 // The first session of a launch loads only the base mod (the menus), not a game: a game (and the
 // other mods) is loaded when a world is opened. Many games installed = no slower start.
@@ -696,6 +699,7 @@ struct GameInfo {
     std::string defaultMode;           // default_mode = survival
     bool superflat = false;            // superflat = true             (the game has blocks for a flat world)
     std::string worldOptions;          // world_options = id:Label, id:Label   (on/off switches on the New World screen)
+    int autoJump = -1;                 // auto_jump = on | off     (offers the player an Auto-Jump setting, starting on or off)
     std::string font;                  // font = fonts/MyFont.ttf      (a TrueType file in the game's folder: the game's own text font)
 };
 
@@ -712,7 +716,7 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
         return info;
     }
 
-    std::ifstream file(confPath);
+    bsvfs::ifstream file(confPath);
     std::string line;
     while (std::getline(file, line)) {
         line.erase(0, line.find_first_not_of(" \t\r\n"));
@@ -738,6 +742,7 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
             else if (key == "superflat") info.superflat = (val == "true" || val == "1" || val == "yes");
             else if (key == "world_options") info.worldOptions = val;
             else if (key == "font") info.font = val;
+            else if (key == "auto_jump") info.autoJump = (val == "on" || val == "true" || val == "1" || val == "yes") ? 1 : 0;
         }
     }
     return info;
@@ -917,7 +922,7 @@ struct WorldMeta {
 };
 
 inline bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     if (!in) return false;
 
     std::string line;
@@ -1294,7 +1299,7 @@ inline bool openActiveWorld(World& world, Player& player) {
     g_ModToOwnServer.clear();
     g_ModStorage.clear();     // so does mod storage
     {
-        std::ifstream f(dir / "mod_storage.txt");
+        bsvfs::ifstream f(dir / "mod_storage.txt");
         std::string line;
         while (std::getline(f, line)) {
             const size_t tab = line.find('\t');
@@ -1513,7 +1518,7 @@ struct SavedWorldInfo {
 // The options a world was made with: its mod storage's "world:<id>" values, by id
 inline std::map<std::string, std::string> readWorldOptions(const fs::path& worldDir) {
     std::map<std::string, std::string> out;
-    std::ifstream f(worldDir / "mod_storage.txt");
+    bsvfs::ifstream f(worldDir / "mod_storage.txt");
     std::string line;
     while (std::getline(f, line)) {
         const size_t tab = line.find('\t');
@@ -1526,7 +1531,7 @@ inline std::map<std::string, std::string> readWorldOptions(const fs::path& world
 
 // One value from a world's mod storage (saves/<world>/mod_storage.txt), "" if not there
 inline std::string readWorldStorage(const fs::path& worldDir, const std::string& key) {
-    std::ifstream f(worldDir / "mod_storage.txt");
+    bsvfs::ifstream f(worldDir / "mod_storage.txt");
     std::string line;
     while (std::getline(f, line)) {
         const size_t tab = line.find('\t');
@@ -1721,7 +1726,7 @@ inline std::vector<fs::path> modWatchRoots() {
 // key = value lines (mod.conf style)
 inline std::map<std::string, std::string> readConfFile(const fs::path& file) {
     std::map<std::string, std::string> out;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -2098,6 +2103,10 @@ inline std::vector<std::string> installedGlobalModIdsAnywhere() {
 inline std::set<std::string> resolveGlobalMods(const std::string& game, const std::string& world) {
     if (g_ServerMods.active && g_ServerMods.thin) return std::set<std::string>{ "base" };   // (the engine's own screens only)
     if (g_ServerMods.active) {           // everything in the server's mirror runs
+        const auto ids = installedGlobalModIds();
+        return std::set<std::string>(ids.begin(), ids.end());
+    }
+    if (product::kBuild && !product::kMods) {     // (what was packed into the game is what runs; there is no choosing)
         const auto ids = installedGlobalModIds();
         return std::set<std::string>(ids.begin(), ids.end());
     }
@@ -2673,7 +2682,7 @@ inline void reloadAllTextures() {
 // active_pack.txt: one pack per line, the one that wins first
 inline std::vector<std::string> readActiveTexturePacks() {
     texpacks::unpackZips(texturePacksRoot());
-    std::ifstream in(texturePacksRoot() / "active_pack.txt");
+    bsvfs::ifstream in(texturePacksRoot() / "active_pack.txt");
     std::vector<std::string> packs;
     std::string name;
     while (std::getline(in, name)) {
@@ -3022,6 +3031,25 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
     if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 5) | static_cast<uint32_t>(armSide);   // (sides 0-5 are arms, 16+mask the centres)
     auto& s_BlockModels = g_BlockModelCache.block; auto& s_ItemModels = g_BlockModelCache.item;
     auto& s_FailedBlockModels = g_BlockModelCache.failedBlock; auto& s_FailedItemModels = g_BlockModelCache.failedItem;
+    // (a stack's own picture: one more copy of the item's model for each picture met)
+    if (forItem && !explicitTex.empty()) {
+        static std::map<std::string, BlockModelEntry> s_Looks;
+        static uint64_t s_LooksFor = 0;
+        const uint64_t now = static_cast<uint64_t>(s_ItemModels.size());
+        if (now == 0 && s_LooksFor != 0) s_Looks.clear();            // (the mods were reloaded)
+        const std::string lk = std::to_string(prop.id) + "|" + explicitTex;
+        if (const auto found = s_Looks.find(lk); found != s_Looks.end()) return &found->second;
+        if (s_Looks.size() >= 256) s_Looks.clear();
+        auto m = std::make_shared<AnimatedModel>();
+        if (!loadModelRef(*m, path, "block '" + prop.name + "'")) return nullptr;
+        loadModelTextures(*m, explicitTex);
+        BlockModelEntry* plain = blockModelEntry(prop, "", true);
+        if (!plain) return nullptr;
+        BlockModelEntry e = *plain;
+        e.model = std::move(m);
+        s_LooksFor = static_cast<uint64_t>(s_ItemModels.size());
+        return &(s_Looks[lk] = std::move(e));
+    }
     auto& s_BlockModelsRef = forItem ? s_ItemModels : s_BlockModels;
     auto& s_FailedRef = forItem ? s_FailedItemModels : s_FailedBlockModels;
     if (s_FailedRef.count(key)) return nullptr;
@@ -3210,7 +3238,7 @@ inline void installModelItemDrawing() {
     modelitem::g_draw = [](BlockId id, const glm::mat4& unit, const glm::mat4& view, const glm::mat4& proj) -> bool {
         if (!g_ModelShader || id == 0) return false;
         const BlockProperty& prop = BlockRegistry::getInstance().getBlock(id);
-        BlockModelEntry* e = blockModelEntry(prop, "", true);   // (an item_model if it has one)
+        BlockModelEntry* e = blockModelEntry(prop, prop.itemModelPath.empty() ? std::string() : modelitem::g_look, true);   // (an item_model if it has one)
         if (!e) return false;
         const auto& model = e->model;
         glm::vec3 lo = e->lo, hi = e->hi;
@@ -3260,6 +3288,11 @@ inline int g_NextModelInstance = 1;
 inline bool g_ThirdPerson = false;                      // F5 camera (the player model is only drawn in third person)
 inline bool g_ThirdPersonFront = false;
 inline bool g_HudHidden = false;                        // F1: no HUD, crosshair or hand (screenshots)
+inline bool g_ChunkBorders = false;                     // F3+G: the edges of the chunks about you
+inline bool g_ThirdPersonCrosshair = true;             // engine.set_third_person_crosshair(false): none behind the player
+inline bool g_MainHandViewHidden = false;             // engine.set_mainhand_view_hidden: the same for the main hand
+inline bool g_OffhandViewHidden = false;              // engine.set_offhand_view_hidden: only the off hand's own view
+inline bool g_HandHidden = false;                       // engine.set_hand_hidden: a game puts your hands out of sight
 // The name of what's held (above the hotbar, for a moment after switching)
 inline bool g_ShowBlockNames = true;                    // engine.set_block_name_display(false) hides it
 inline BlockId g_HeldNameFor = 0;                       // the held item whose name is showing
@@ -3411,7 +3444,7 @@ inline bool readHostKeyFile(const fs::path& file, std::string& secretKey, std::s
     std::error_code pe;
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, pe);
 #endif
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::getline(in, secretKey);
     if (!in && secretKey.empty()) {
         error = "Could not read the host encryption key " + file.string();
@@ -3574,7 +3607,7 @@ inline std::vector<uint8_t> loadServerIcon() {
                   << " KB - use a 64x64 image)" << std::endl;
         return bytes;
     }
-    std::ifstream in(file, std::ios::binary);
+    bsvfs::ifstream in(file, std::ios::binary);
     bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     return bytes;
 }
@@ -3853,7 +3886,7 @@ fallback(world)
 inline remote::Policy remotePolicyFromSettings() {
     remote::Policy p;
     const auto on = g_Settings.find("remote_content");
-    p.enabled = on == g_Settings.end() || (on->second != "false" && on->second != "0");
+    p.enabled = product::kOnline && (on == g_Settings.end() || (on->second != "false" && on->second != "0"));
     const auto d = g_Settings.find("remote_domains");
     if (d != g_Settings.end()) {
         std::string item;
@@ -3943,7 +3976,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
             // (a mod file that never ends is stopped here too: it would keep this thread - and so every new chunk - waiting forever)
             const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
             luasandbox::TimeLimit limit(60.0, limitName.c_str());
-            lua->safe_script_file(file.string(), sol::script_pass_on_error);
+            bsvfs::safeScriptFile(*lua, file.string());   // v44
         } catch (const std::exception&) {}
     }
     basic_mapgen::installSimpleMapgen(*lua, false);
@@ -4211,7 +4244,7 @@ struct SavedServer { std::string name, address; bool pinned = false; };
 // servers.txt: one server per line, "name|address", or "name|address|pinned" for one pinned to the top
 inline std::vector<SavedServer> loadServers() {
     std::vector<SavedServer> out;
-    std::ifstream in(serversFile());
+    bsvfs::ifstream in(serversFile());
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -4349,6 +4382,23 @@ inline void installGLErrorReporting() { rhi::installDriverDiagnostics(); }
 
 // Video settings: value limits, current value, and applying them.
 struct VideoSetting { const char* id; int minV, maxV, step; };
+inline int g_AutoJumpDefault = -1;         // engine.enable_auto_jump(on): a mod offers the setting (-1: it has not)
+// -1 when the game being played (or whose menu is open) has no auto-jump: then there is no setting and it is off.
+// Otherwise what "auto_jump" is until the player chooses. From engine.enable_auto_jump, else the game's game.conf.
+inline int gameAutoJump() {
+    if (g_AutoJumpDefault >= 0) return g_AutoJumpDefault;
+    static std::string game;
+    static int declared = -1;
+    if (game != g_ActiveGameFolder) {
+        game = g_ActiveGameFolder;
+        declared = -1;
+        for (const char* root : { "games", "../../games" }) {
+            const fs::path dir = fs::path(root) / game;
+            if (fs::exists(dir / "game.conf")) { declared = parseGameConfig(dir).autoJump; break; }
+        }
+    }
+    return declared;
+}
 inline bool g_AutoPerfDistance = false;   // v88: Auto Performance "Full" may also draw less of the view distance (the fog comes in); "Detail only" never does
 const VideoSetting kVideoSettings[] = {
     { "fov",             30, 110, 5 },
@@ -4356,6 +4406,7 @@ const VideoSetting kVideoSettings[] = {
     { "vsync",            0,   1, 1 },
     { "renderer",         0,   1, 1 },   // graphics API: 0 = OpenGL, 1 = Vulkan; read at start-up (rhi::chooseApi), so it applies after a restart
     { "main_hand",        0,   1, 1 },   // 0 = right, 1 = left (left-handed players)
+    { "auto_jump",        0,   1, 1 },   // 1 = walking into a ledge one block high jumps onto it
     { "view_bobbing",     0,   1, 1 },   // 1 = the camera and hand sway while walking (Minecraft View Bobbing); 0 = steady
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
@@ -4432,6 +4483,7 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "chat_lines") return std::clamp(settingInt(id, 14), 5, 20);
     if (id == "chat_opacity") return std::clamp(settingInt(id, 100), 10, 100);
     if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "auto_jump") return gameAutoJump() < 0 ? 0 : std::clamp(settingInt(id, gameAutoJump()), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
     // (never more than this graphics card can take: GpuCheck.h)
     // (Off unless the player chose a level: the standard look by default, the realistic one opt-in)
@@ -4845,7 +4897,7 @@ inline std::string localSkinPng(sol::state& lua) {
         if (ec || full.empty()) continue;
         const std::string a = full.generic_string(), b = here.generic_string();
         if (a.compare(0, b.size(), b) != 0) continue;                        // inside the game folder only
-        std::ifstream in(full, std::ios::binary);
+        bsvfs::ifstream in(full, std::ios::binary);
         if (!in) continue;
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (net::validSkinPng(bytes)) return bytes;
@@ -6427,6 +6479,8 @@ inline void resetForReload() {
     g_BlockMod.clear();
     g_ItemUseHandlers.clear();
     g_ItemReleaseHandlers.clear();
+    attackcharge::speeds.clear();
+    g_LocalPhysics = PhysicsMul{};
     g_ItemHoldSeconds = 0.0f;
     g_SharedValues.clear();
     g_SharedChanged.clear();
@@ -6466,6 +6520,12 @@ inline void resetForReload() {
     g_ThirdPerson = false;
     g_ThirdPersonFront = false;
     g_HudHidden = false;
+    g_HandHidden = false;
+    g_OffhandViewHidden = false;
+    g_MainHandViewHidden = false;
+    g_ThirdPersonCrosshair = true;
+    g_AutoJumpDefault = -1;
+    g_ItemPictureSwap.clear();
     g_ShowBlockNames = true;
     g_Paused = false;
     g_SettingsInGame = false;

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // RemoteContent: see RemoteContent.h. Data only - nothing downloaded is ever run.
 #include "RemoteContent.h"
+#include "Vfs.h"   // v44: the game pack
+#include "Product.h"
 #include "SafeReplace.h"
 #include "Sha256.h"
 
@@ -494,6 +496,7 @@ std::string queryHeader(HINTERNET req, DWORD what) {
 }
 
 bool httpGet(const Url& url, const std::string& etag, const std::string& lastModified, Response& r) {
+    if (!product::kOnline) { r.error = "this game has no online content"; return false; }     // (decided when it was built)
     struct Handle { HINTERNET h = nullptr; ~Handle() { if (h) WinHttpCloseHandle(h); } };
     Handle session, connect, request;
     session.h = WinHttpOpen(L"BlockSmith/1.0 (online mod content)", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -570,6 +573,7 @@ size_t onHeader(char* data, size_t size, size_t n, void* user) {
     return size * n;
 }
 bool httpGet(const Url& url, const std::string& etag, const std::string& lastModified, Response& r) {
+    if (!product::kOnline) { r.error = "this game has no online content"; return false; }     // (decided when it was built)
     static std::once_flag once;
     std::call_once(once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
     CURL* c = curl_easy_init();
@@ -655,7 +659,7 @@ void Client::setPolicy(const Policy& p) {
 std::string Client::key(const std::string& url) const { return sha256Hex(url).substr(0, 32); }
 
 bool Client::readMeta(const std::string& url, Meta& m) const {
-    std::ifstream in(m_dir / (key(url) + ".meta"));
+    bsvfs::ifstream in(m_dir / (key(url) + ".meta"));
     if (!in) return false;
     std::string line;
     while (std::getline(in, line)) {
@@ -721,7 +725,7 @@ bool Client::cached(const std::string& url, Result& out) {
     out.sha256 = m.sha256;
     out.fromCache = true;
     if (m.kind == Kind::Json || m.kind == Kind::Text) {
-        std::ifstream in(m_dir / m.file, std::ios::binary);
+        bsvfs::ifstream in(m_dir / m.file, std::ios::binary);
         std::ostringstream ss;
         ss << in.rdbuf();
         out.text = ss.str();

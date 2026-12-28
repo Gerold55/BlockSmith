@@ -3,6 +3,7 @@
 // Shader packs: a folder or .zip in shaderpacks/ (or a game's own games/<game>/shaderpacks/) whose shaders run over
 // the finished 3D picture, before the HUD. The player chooses one. See docs/SHADER_PACKS.md. Header only.
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 
 #include "ModPackage.h"
 #include "ShaderCompile.h"
@@ -24,7 +25,7 @@
 
 namespace shaderpacks {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 constexpr int kMaxPasses = 4, kMaxOptions = 16;
 
@@ -63,7 +64,7 @@ inline bool isOptionId(const std::string& n) {
 }
 
 inline bool readText(const fs::path& file, std::string& out) {
-    std::ifstream in(file, std::ios::binary);
+    bsvfs::ifstream in(file, std::ios::binary);
     if (!in) return false;
     std::ostringstream s;
     s << in.rdbuf();
@@ -74,7 +75,7 @@ inline bool readText(const fs::path& file, std::string& out) {
 // pack.conf: title, author, description, version, passes = a.glsl, b.glsl,
 // option.<id> = Label | min | max | default,  toggle.<id> = Label | on
 inline bool readInfo(const fs::path& dir, Info& p) {
-    std::ifstream in(dir / "pack.conf");
+    bsvfs::ifstream in(dir / "pack.conf");
     std::error_code ec;
     p.waving = fs::exists(dir / "waving.glsl", ec);
     p.water = fs::exists(dir / "water.glsl", ec);

@@ -18,6 +18,7 @@
 // own fields on it), with self.id, self.name and the methods listed in kEntityLuaPrelude.
 
 #include <sol/sol.hpp>
+#include "AttackCharge.h"
 #include "Entities.h"
 #include "World.h"
 #include "Dimensions.h"
@@ -162,6 +163,7 @@ function M:get_worn(slot) local p = E._worn(self.id, slot) if p == "" then retur
 function M:set_held_item(item) E._hold(self.id, item or "") end
 function M:get_held_item() local i = E._held(self.id) if i == "" then return nil end return i end
 -- A colour washed over the model, each 0..1; a = how much (1, 1, 1, 0.7 is a white flash). a = 0 or nothing takes it off.
+function M:set_glowing(on) E._glow(self.id, on ~= false) end      -- seen through walls
 function M:set_tint(r, g, b, a) E._tint(self.id, r or 0, g or 0, b or 0, a or 0) end
 function M:set_rotation(pitch, roll) E._look(self.id, nil, pitch or 0, roll or 0) end
 function M:get_scale() local s = E._get_look(self.id) return s end
@@ -451,6 +453,12 @@ public:
             e->tint = t;
             e->touch();
         };
+        E["_glow"] = [mgr](uint32_t id, bool on) {
+            Entity* e = mgr->get(id);
+            if (!e || e->glowing == on) return;
+            e->glowing = on;
+            e->touch();
+        };
         E["_held"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->held : std::string(); };
         E["_get_anim"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->anim : std::string(); };
         E["_nametag"] = [mgr](uint32_t id, const std::string& text) {
@@ -631,6 +639,15 @@ public:
             r.when = def.get_or("when", r.when);
             r.needsSky = def.get_or("sky", r.needsSky);
             r.category = def.get_or("category", std::string());
+            if (sol::optional<sol::protected_function> say = def["can_spawn"]) {   // can_spawn = function(x, y, z) -> false: not here
+                const sol::protected_function fn = *say;
+                r.canSpawn = [fn](int x, int y, int z) {
+                    const sol::protected_function_result res = fn(x, y, z);
+                    if (!res.valid()) { const sol::error e = res; std::cerr << "[Entities] can_spawn: " << e.what() << std::endl; return false; }
+                    const sol::object o = res;
+                    return !(o.is<bool>() && !o.as<bool>());
+                };
+            }
             mgr->addSpawnRule(r);
         };
 
@@ -749,7 +766,8 @@ public:
             sol::protected_function f = (*m_lua)["entities"]["get_attack_damage"];
             if (f.valid()) {
                 luasandbox::TimeLimit limit(m_host.timeLimit, "entities.get_attack_damage");
-                auto r = f(item, player, id);     // (id: what was hit, for enchantments' on_hit)
+                // (id: what was hit, for enchantments' on_hit; charge: engine.set_attack_speed's cooldown, 0..1)
+                auto r = f(item, player, id, attackcharge::current);
                 if (r.valid() && r.get_type() == sol::type::number) damage = r.get<float>();
                 else if (!r.valid()) {
                     sol::error err = r;      // (not sol::error(r): MSVC finds that ambiguous)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Audio.h"
+#include "Vfs.h"   // v44: the game pack
 
 #include <AL/al.h>
 #include <AL/alc.h>
@@ -15,7 +16,7 @@
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"   // the decoder itself is compiled in StbVorbis.cpp
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 
@@ -24,7 +25,7 @@ constexpr int kStreamBuffers = 4;
 constexpr int kStreamFrames = 16384;       // per streaming buffer (~0.37 s at 44.1 kHz)
 
 bool readFile(const std::string& path, std::vector<uint8_t>& out) {
-    std::ifstream f(path, std::ios::binary);
+    bsvfs::ifstream f(path, std::ios::binary);
     if (!f) return false;
     out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     return !out.empty();
@@ -71,6 +72,7 @@ std::string lower(std::string s) {
 } // namespace
 
 struct AudioSystem::Stream {
+    std::string pack;   // v44: the ogg's bytes when it comes from the game pack
     stb_vorbis* file = nullptr;
     int channels = 0;
     int rate = 0;
@@ -132,6 +134,12 @@ bool insideRoot(const fs::path& path, const fs::path& root) {
 }
 }
 
+// where a file really is: its canonical path, or (in the game pack, which has no links) its plain full path
+static fs::path realPath(const fs::path& p, std::error_code& ec) {
+    if (bsvfs::virtualFile(p) || bsvfs::virtualDir(p)) { const fs::path a = std::filesystem::absolute(p, ec); return a.lexically_normal(); }
+    return fs::canonical(p, ec);
+}
+
 std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sandboxed) {
     auto& cache = sandboxed ? m_resolvedSandboxed : m_resolved;
     const auto cached = cache.find(name);
@@ -158,7 +166,7 @@ std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sa
         rootDirs.insert(rootDirs.end(), m_packFolders.begin(), m_packFolders.end());
         rootDirs.push_back("sounds");
         for (const auto& d : rootDirs) {
-            const fs::path c = fs::canonical(d, ec);
+            const fs::path c = realPath(d, ec);
             if (!ec && fs::is_directory(c, ec)) roots.push_back(c);
         }
         if (name.empty() || fs::path(name).is_absolute() || fs::path(name).has_root_name()) roots.clear();
@@ -168,7 +176,7 @@ std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sa
     auto accept = [&](const std::string& candidate, const char* format) {
         if (!fs::is_regular_file(candidate, ec)) return;
         if (!sandboxed) { found.push_back(candidate); m_formats[candidate] = format; return; }
-        const fs::path real = fs::canonical(candidate, ec);
+        const fs::path real = realPath(candidate, ec);
         if (ec) return;
         for (const auto& root : roots) {
             if (insideRoot(real, root)) {
@@ -220,7 +228,10 @@ const AudioSystem::Buffer* AudioSystem::loadBuffer(const std::string& path, bool
     int channels = 0, rate = 0;
     if (formatOf(path) == ".ogg") {
         short* out = nullptr;
-        const int frames = stb_vorbis_decode_filename(path.c_str(), &channels, &rate, &out);
+        std::string packedOgg;   // v44: a sound in the game pack
+        const int frames = bsvfs::virtualFile(std::filesystem::path(path), &packedOgg)
+            ? stb_vorbis_decode_memory(reinterpret_cast<const unsigned char*>(packedOgg.data()), static_cast<int>(packedOgg.size()), &channels, &rate, &out)
+            : stb_vorbis_decode_filename(path.c_str(), &channels, &rate, &out);
         if (frames > 0 && out) {
             pcm.assign(out, out + static_cast<size_t>(frames) * channels);
             free(out);
@@ -427,13 +438,17 @@ int AudioSystem::playMusic(const std::string& name, float fadeSeconds, bool loop
         if (Voice* v = findVoice(handle)) v->music = true;
     } else {
         int error = 0;
-        stb_vorbis* vf = stb_vorbis_open_filename(file.c_str(), &error, nullptr);
+        std::string packedOgg;   // v44: music in the game pack (the decoder reads from this memory, kept in the Stream)
+        stb_vorbis* vf = bsvfs::virtualFile(std::filesystem::path(file), &packedOgg)
+            ? stb_vorbis_open_memory(reinterpret_cast<const unsigned char*>(packedOgg.data()), static_cast<int>(packedOgg.size()), &error, nullptr)
+            : stb_vorbis_open_filename(file.c_str(), &error, nullptr);
         if (!vf) { std::cerr << "[Audio] Couldn't open music " << file << std::endl; return 0; }
         Voice* v = newVoice("music");
         if (!v) { stb_vorbis_close(vf); return 0; }
         const stb_vorbis_info info = stb_vorbis_get_info(vf);
         v->music = true;
         v->stream = new Stream();
+        v->stream->pack = std::move(packedOgg);   // v44 (a heap string keeps its buffer when moved)
         v->stream->file = vf;
         v->stream->channels = std::min(info.channels, 2);
         v->stream->rate = static_cast<int>(info.sample_rate);

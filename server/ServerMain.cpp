@@ -16,6 +16,7 @@
 //   BlockSmithServer --list-games
 
 #include "World.h"
+#include "VfsLua.h"   // v44
 #include "Version.h"
 #include "UpdateCheck.h"
 #include "Diagnostics.h"
@@ -71,7 +72,7 @@
 #include "ServerShared.h"
 #include "SafeSpawn.h"   // v64: a spawn in water or lava moves to the nearest safe land
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 using namespace bssrv;
 using Clock = std::chrono::steady_clock;
 
@@ -105,7 +106,7 @@ bool toBool(const std::string& s, bool fallback) {
 
 std::map<std::string, std::string> readConfFile(const fs::path& file) {
     std::map<std::string, std::string> out;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         line = trim(line);
@@ -121,7 +122,7 @@ std::map<std::string, std::string> readConfFile(const fs::path& file) {
 void updateConfValue(const fs::path& file, const std::string& key, const std::string& value) {
     std::vector<std::string> lines;
     {
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -399,7 +400,7 @@ std::vector<uint8_t> loadIcon(const fs::path& file) {
                   << " KB) - not using it" << std::endl;
         return bytes;
     }
-    std::ifstream in(file, std::ios::binary);
+    bsvfs::ifstream in(file, std::ios::binary);
     bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     static const uint8_t pngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     if (bytes.size() < 24 || !std::equal(pngSig, pngSig + 8, bytes.begin())) {
@@ -427,7 +428,7 @@ struct NameList {
 
     void load() {
         entries.clear();
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             line = trim(line);
@@ -476,7 +477,7 @@ struct Accounts {
 
     void load() {
         entries.clear();
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             line = trim(line);
@@ -528,7 +529,7 @@ struct Accounts {
 // This server's identity (server_id.txt next to server.conf), made once: every password answer
 // is bound to it, so answers and keys from here are worthless on any other server.
 std::string loadOrCreateServerId(const fs::path& file) {
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string id;
     std::getline(in, id);
     id = trim(id);
@@ -627,7 +628,7 @@ bool loadOrCreateServerSigningKey(const fs::path& file, std::string& publicKey,
                                  std::string& secretKey, std::string& error) {
     auto useSaved = [&]() {
         if (!keyFileIsPrivate(file, error)) return false;
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::getline(in, secretKey);
         secretKey = trim(secretKey);
         if (!in && secretKey.empty()) {
@@ -733,7 +734,7 @@ struct WorldMeta {
 
 WorldMeta readWorldMeta(const fs::path& file) {
     WorldMeta m;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -776,7 +777,7 @@ fs::path playerFile(const fs::path& worldDir, const std::string& name) {
 }
 
 bool loadPlayer(const fs::path& worldDir, const std::string& name, glm::vec3& pos, std::string* dimension = nullptr) {
-    std::ifstream in(playerFile(worldDir, name));
+    bsvfs::ifstream in(playerFile(worldDir, name));
     std::string key;
     if (!((in >> key >> pos.x >> pos.y >> pos.z) && key == "pos")) return false;
     // "dim <name>": the dimension they were in (none: the overworld)
@@ -1031,7 +1032,7 @@ std::string unescapeStorage(const std::string& v) {
 }
 void loadStorage(const fs::path& file, std::map<std::string, std::string>& out) {
     out.clear();
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1075,7 +1076,7 @@ struct ReportBook {
     void load() {
         list.clear();
         nextId = 1;
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             if (line.empty() || line[0] == '#') continue;
@@ -1362,6 +1363,14 @@ static int packServer(const std::string& target, std::string game, const char* a
 // ===========================================================================
 int main(int argc, char** argv) {
     diag::init("server");   // crash reports, and (below) warning traces (Diagnostics.h)
+    product::enterExeFolder(argc > 0 ? argv[0] : nullptr);     // (a single-game build: Product.h)
+    bsvfs::init(argc > 0 ? argv[0] : nullptr);   // v44: a game pack fused into / beside the exe (Vfs.h)
+    bsvfs::reroot();
+    if (product::kBuild && (!bsvfs::active() || bsvfs::packedGameId() != product::kGame || !product::kMultiplayer)) {
+        std::cerr << product::kTitle << (product::kMultiplayer ? ": the game is missing from this program" : " has no multiplayer")
+                  << std::endl;
+        return 1;
+    }
     std::cout << "BlockSmith dedicated server " << BLOCKSMITH_VERSION << " (commit " << BLOCKSMITH_COMMIT
               << ", protocol " << net::kVersionName << ")" << std::endl;
 
@@ -1413,6 +1422,8 @@ int main(int argc, char** argv) {
     auto readSettings = [&]() {
         auto kv = readConfFile(configFile);
         for (const auto& [k, v] : overrides) kv[k] = v;
+    if (product::kBuild) kv["game"] = product::kGame;     // (the one game it was built for)
+    if (product::kBuild) kv["update_check"] = "false";   // (its players don't update BlockSmith, its maker does)
         return parseConfig(kv);
     };
     ServerConfig config = readSettings();
@@ -1671,7 +1682,7 @@ int main(int argc, char** argv) {
     for (const auto& file : serverModFiles) {
         lua["g_CurrentModPath"] = file.parent_path().string();
         try {
-            lua.script_file(file.string());
+            bsvfs::scriptFile(lua, file.string());   // v44
         } catch (const std::exception& e) {
             ++failed;
             std::cerr << "[Mod] Failed to load " << file.string() << ": " << e.what() << std::endl;
@@ -1704,7 +1715,7 @@ int main(int argc, char** argv) {
         installModInfo(*workerLua, modFiles, true);
         for (const auto& file : modFiles) {
             (*workerLua)["g_CurrentModPath"] = file.parent_path().string();
-            try { workerLua->safe_script_file(file.string(), sol::script_pass_on_error); } catch (const std::exception&) {}
+            try { bsvfs::safeScriptFile(*workerLua, file.string());   /* v44 */ } catch (const std::exception&) {}
         }
         modInfoNotifyLoaded(*workerLua);
         installSimpleMapgenFor(*workerLua, false);
@@ -1768,7 +1779,8 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
-    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w) { return server.setPlayerPhysics(n, s, j, g, w); };
+    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w, float lift) { return server.setPlayerPhysics(n, s, j, g, w, lift); };
+    ctx.api.setGliding = [&server](const std::string& n, bool on) { return server.setPlayerGliding(n, on); };
     ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
         return server.setPlayerDimension(name, d, pos);
@@ -1979,7 +1991,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     // ---- Server-provided mods (ModSync.h): joining games take the mods this server runs ----
-    const bool protectedGame = config.protectGame == "true" || (config.protectGame != "false" && bsvfs::active() && bsvfs::packedGameId() == config.game);
+    bool protectedGame = config.protectGame == "true" || (config.protectGame != "false" && bsvfs::active() && bsvfs::packedGameId() == config.game);
+    if (product::kBuild) protectedGame = false;
     if (protectedGame) {
         server.setProtectedMods(true);
         std::cout << "[Server] Protected game: players get media and block definitions only - no scripts, no data tables" << std::endl;
@@ -2049,7 +2062,7 @@ int main(int argc, char** argv) {
         auto manifest = std::make_shared<ms::Manifest>();
         std::string why;
         if (ms::build(sources, *manifest, why, protectedGame, protectedGame)) {
-            server.setModManifest(manifest);
+            if (!product::kBuild) server.setModManifest(manifest);     // (a product's players have the game already)
             // What the mods registered, as data, plus every mod's files without the scripts: for games that
             // take the server's definitions instead of running its mods
             auto defsBytes = std::make_shared<std::string>();
@@ -2080,7 +2093,7 @@ int main(int argc, char** argv) {
                 if (blob.size() <= 8u * 1024 * 1024 && ms::build(sources, *thin, whyThin, true, protectedGame)) {
                     ms::addDefs(*thin, blob);
                     *defsBytes = blob;
-                    server.setThinManifest(thin);
+                    if (!product::kBuild) server.setThinManifest(thin);
                     std::cout << "[Server] Games that ask get " << count << " block definitions and " << thin->fileCount() - 1
                               << " files without scripts (thin_clients)" << std::endl;
                 } else if (!whyThin.empty()) {

@@ -109,10 +109,11 @@ local function push_physics(player)
     if at and at.get then s, j, g = s * at.get(player, "speed"), j * at.get(player, "jump"), g * at.get(player, "gravity") end
     local w = effects.value(player, "swim")                              -- (speed in water and other fluids)
     if at and at.get then w = w * (at.get(player, "swim") or 1) end
-    local key = string.format("%.3f,%.3f,%.3f,%.3f", s, j, g, w)
+    local lift = math.max(0, effects.value(player, "lift") - 1)          -- (levitation: blocks a second upward)
+    local key = string.format("%.3f,%.3f,%.3f,%.3f,%.3f", s, j, g, w, lift)
     if last_physics[player] == key then return end
     last_physics[player] = key
-    engine.set_player_physics(player, { speed = s, jump = j, gravity = g, swim = w })
+    engine.set_player_physics(player, { speed = s, jump = j, gravity = g, swim = w, lift = lift })
 end
 
 effects._push_physics = push_physics   -- attributes.lua asks for a fresh push when speed / jump / gravity change

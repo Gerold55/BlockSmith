@@ -84,6 +84,19 @@ glm::mat4 FirstPersonView::cameraBob() const {
     return m;
 }
 
+// the held stack's own model, wearing its own picture if it has one (ModelItem.h)
+bool FirstPersonView::drawHeldModel(const glm::mat4& unit, const glm::mat4& view, const glm::mat4& proj) const {
+    modelitem::g_look = look;
+    // seen from outside (a camera of its own) it is a thing in the world: what is in front of it hides it.
+    // Only the first-person hand, drawn with no view matrix, is laid over everything.
+    const bool was = modelitem::g_inWorld;
+    modelitem::g_inWorld = view != glm::mat4(1.0f);
+    const bool drawn = modelitem::g_draw && modelitem::g_draw(m_held, unit, view, proj);
+    modelitem::g_inWorld = was;
+    modelitem::g_look.clear();
+    return drawn;
+}
+
 void FirstPersonView::update(float dt, BlockId held, int slot, float speed, bool onGround, float yaw, float pitch) {
     // Switching what's in the hand: it dips out of view and comes back up
     if (held != m_held || slot != m_slot) {
@@ -209,6 +222,12 @@ void FirstPersonView::drawVertices(unsigned int shader, const glm::mat4& model, 
     itemglint::setUniforms(shader, false);
 }
 
+static glm::mat4 poseTurn(glm::mat4 m, const BlockProperty::HandDisplay& d) {
+    m = glm::rotate(m, glm::radians(d.r[1]), glm::vec3(0, 1, 0));
+    m = glm::rotate(m, glm::radians(d.r[0]), glm::vec3(1, 0, 0));
+    return glm::rotate(m, glm::radians(d.r[2]), glm::vec3(0, 0, 1));
+}
+
 void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader, unsigned int textureArray, int width, int height,
                              const glm::vec4& light, const std::shared_ptr<AnimatedModel>& playerModel, bool leftHanded) {
     if (!enabled || width <= 0 || height <= 0) return;
@@ -288,8 +307,17 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
         }
         bool modelDrawn = false;
         const BlockProperty& heldProp = BlockRegistry::getInstance().getBlock(m_held);
-        if (!m_meshIsFlat && (!heldProp.modelPath.empty() || !heldProp.itemModelPath.empty()))
-            modelDrawn = modelitem::g_draw && modelitem::g_draw(m_held, glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
+        if (!m_meshIsFlat && heldProp.displayFirst.set && modelitem::g_draw) {      // item_display: the item's own pose
+            const BlockProperty::HandDisplay& d = heldProp.displayFirst;
+            glm::mat4 own = base * glm::translate(glm::mat4(1.0f), glm::vec3(-0.4f * fArc, 0.2f * fUp, -0.2f * fFwd));
+            own = glm::translate(own, glm::vec3(0.56f + d.t[0], -0.52f - lower + d.t[1], -0.72f + d.t[2]));
+            own = glm::rotate(own, glm::radians(-20.0f * fArc), glm::vec3(0, 0, 1));
+            own = glm::rotate(own, glm::radians(-60.0f * fArc), glm::vec3(1, 0, 0));
+            own = poseTurn(own, d);
+            modelDrawn = drawHeldModel( glm::scale(own, glm::vec3(d.s)), glm::mat4(1.0f), proj);
+        }
+        if (!modelDrawn && !m_meshIsFlat && (!heldProp.modelPath.empty() || !heldProp.itemModelPath.empty()))
+            modelDrawn = modelitem::g_draw && drawHeldModel( glm::scale(glm::translate(m, glm::vec3(-0.45f, 0.55f, 0.0f)), glm::vec3(0.6f)), glm::mat4(1.0f), proj);   // raised: a model is no cube filling its box
         if (!modelDrawn) drawVertices(blockShader, m, proj);
         if (fogLoc.valid()) fogLoc.setInt(fogWas);
     } else if (showEmptyHand) {
@@ -366,6 +394,17 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
 
     // In the arm's own frame: down the arm is -Y and the model's front is -Z, as it hangs at rest
     glm::mat4 m = arm * glm::translate(glm::mat4(1.0f), hand);
+    {   // item_display: the item's own pose (+X = the player's right, +Y up, -Z forward; mirrored for the left hand)
+        const BlockProperty& dp = BlockRegistry::getInstance().getBlock(m_held);
+        const BlockProperty::HandDisplay& d = raised && dp.displayRaised.set ? dp.displayRaised : dp.displayThird;
+        if (d.set && !m_meshIsFlat && modelitem::g_draw) {
+            BlockProperty::HandDisplay side = d;
+            if (leftHanded) { side.t[0] = -d.t[0]; side.r[1] = -d.r[1]; side.r[2] = -d.r[2]; }
+            glm::mat4 own = glm::scale(m, glm::vec3(-1.0f, 1.0f, 1.0f));
+            own = poseTurn(glm::translate(own, glm::vec3(side.t[0], side.t[1], side.t[2])), side);
+            if (drawHeldModel( glm::scale(own, glm::vec3(d.s)), view, proj)) return;
+        }
+    }
     const bool isTool = !BlockRegistry::getInstance().getBlock(m_held).toolType.empty();
     if (m_meshIsFlat) {
         // Like Minecraft: the picture stands on its edge beside the hand, the handle in the fist
@@ -406,7 +445,7 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
     }
 
     if (!m_meshIsFlat && (!BlockRegistry::getInstance().getBlock(m_held).modelPath.empty() || !BlockRegistry::getInstance().getBlock(m_held).itemModelPath.empty()) && modelitem::g_draw &&
-        modelitem::g_draw(m_held, m, view, proj)) return;
+        drawHeldModel( m, view, proj)) return;
 
     const rhi::ProgramView block(blockShader);
     block.use();

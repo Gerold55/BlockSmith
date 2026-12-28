@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // VkDraw.h - the Vulkan backend, part 2: the "set state, bind, draw" machine on top of VkCore.h.
 //
 // The engine draws the way OpenGL taught it: switch things on and off, bind a program, set uniforms by name, bind textures to units,
@@ -95,7 +96,7 @@ inline bool createCommonObjects() {
     // the pipeline cache lives on disk, so the second run does not rebuild every pipeline
     s.pipelineCachePath = pipelineCacheFile();
     std::vector<char> blob;
-    { std::ifstream in(s.pipelineCachePath, std::ios::binary); if (in) blob.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
+    { bsvfs::ifstream in(s.pipelineCachePath, std::ios::binary); if (in) blob.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
     VkPipelineCacheCreateInfo pci{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
     if (!blob.empty()) { pci.initialDataSize = blob.size(); pci.pInitialData = blob.data(); }
     if (vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache) != VK_SUCCESS) { pci.initialDataSize = 0; pci.pInitialData = nullptr; BS_VK_CHECK(vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache)); }
@@ -103,7 +104,7 @@ inline bool createCommonObjects() {
         const size_t slash = s.pipelineCachePath.find_last_of("/\\");
         D().warmPath = (slash == std::string::npos ? std::string() : s.pipelineCachePath.substr(0, slash + 1)) + "vulkan_pipekeys.txt";
         { std::error_code ec; if (slash != std::string::npos) std::filesystem::create_directories(s.pipelineCachePath.substr(0, slash), ec); }
-        std::ifstream in(D().warmPath); std::string line;
+        bsvfs::ifstream in(D().warmPath); std::string line;
         while (in && std::getline(in, line)) { if (!line.empty() && line.size() < 400 && D().warmSeen.insert(line).second) D().warmLines.push_back(line); }
     }
     // a vertex input nobody feeds reads (0,0,0,1), like an OpenGL attribute whose array is off

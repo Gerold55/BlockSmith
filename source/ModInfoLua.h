@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // What Lua can ask about the mods that are running:  engine._mod_info() -> array of
 //   { name, path, layer = "base"|"game"|"mod", version, title, author, description, order,
 //     depends = { {name=, constraint=, required=}, ... }, problems = { "text", ... } }
@@ -21,7 +22,7 @@
 
 namespace modinfo {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 struct Info {
     std::string name, path, layer, version, title, author, description;
@@ -30,7 +31,7 @@ struct Info {
 };
 
 inline std::string readKey(const fs::path& folder, const std::string& key) {
-    std::ifstream in(folder / "mod.conf");
+    bsvfs::ifstream in(folder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');

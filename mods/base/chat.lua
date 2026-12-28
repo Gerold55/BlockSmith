@@ -231,7 +231,7 @@ function on_chat_command(cmd, player, is_operator, reply)
             for k, val in pairs(rules) do parts[#parts + 1] = k .. "=" .. val end
             engine.set_storage("base:gamerules", table.concat(parts, ";"))
             apply_rules(rules)
-            reply("Game rule " .. rule .. " is now " .. v)
+            reply("Game rule " .. rule .. " has been updated to " .. v)
         elseif name == "give" then
             -- Minecraft's order: /give <who> <item> [count]; who can be left out (it's you)
             if is_target(a[1]) then
@@ -259,14 +259,34 @@ function on_chat_command(cmd, player, is_operator, reply)
         elseif name == "kill" then
             if survival and survival.kill and survival.kill("gave up") then return true end
             reply("Nothing to kill here (creative mode, or no survival mod)")
-        else -- tp <x y z>
+        else -- tp [who] <x y z> [yaw pitch]; who: @s, @p, or @e[type=name] for the creatures of one kind
             local x0, y0, z0 = engine.get_player_position()
-            local i = (a[1] == "@s") and 2 or 1
+            local kind = tostring(a[1]):match("^@e%[type=([%w_:]+)%]$")
+            local i = (kind or a[1] == "@s" or a[1] == "@p") and 2 or 1
             local x, y, z = coord(a[i], x0), coord(a[i + 1], y0), coord(a[i + 2], z0)
-            if not (x and y and z) then reply("Usage: /tp <x y z>   (~ = where you are, ~5 = 5 more)") return true end
+            if not (x and y and z) then
+                reply("Usage: /tp [@s|@e[type=name]] <x y z> [yaw pitch]   (~ = where you are, ~5 = 5 more)")
+                return true
+            end
+            local yaw, pitch = tonumber(a[i + 3]), tonumber(a[i + 4])
             if a[i]:sub(1, 1) ~= "~" and not a[i]:find("%.") then x = x + 0.5 end
             if a[i + 2]:sub(1, 1) ~= "~" and not a[i + 2]:find("%.") then z = z + 0.5 end
+            if kind then
+                local moved = 0
+                for name in pairs(entities and entities._defs or {}) do
+                    if name == kind or name:match(":(.*)$") == kind:lower() then
+                        for _, e in ipairs(entities.get_all(name)) do
+                            e:set_pos(x, y, z)
+                            if yaw then e:set_yaw(yaw) end
+                            moved = moved + 1
+                        end
+                    end
+                end
+                reply(moved > 0 and string.format("Teleported %d to %.1f, %.1f, %.1f", moved, x, y, z) or ("No " .. kind .. " about"))
+                return true
+            end
             engine.set_player_position(x, y, z)
+            if yaw and engine.set_player_look then engine.set_player_look(yaw, pitch or 0) end
             reply(string.format("Teleported to %.1f, %.1f, %.1f", x, y, z))
         end
         return true

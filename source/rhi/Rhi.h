@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // RHI: the "rendering hardware interface". A small layer between the game's drawing code and the
 // graphics API, so the same drawing code runs on OpenGL and on Vulkan.
 //
@@ -1089,7 +1090,7 @@ inline const char* apiName() { return vk::usingVulkan() ? "Vulkan" : "OpenGL"; }
 inline std::string& requestedApi() { static std::string r = "opengl"; return r; }
 inline void chooseApi(int argc, char** argv, const std::string& settingsPath) {
     std::string pick;
-    { std::ifstream in(settingsPath); std::string line;
+    { bsvfs::ifstream in(settingsPath); std::string line;
       while (std::getline(in, line)) {
           if (line.empty() || line[0] == '#') continue;
           const size_t eq = line.find('=');

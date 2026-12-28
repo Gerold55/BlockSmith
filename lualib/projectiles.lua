@@ -66,7 +66,10 @@ local function hit_check(self, def, x, y, z)
         if p.name ~= self.owner and (p.x - x) ^ 2 + (p.y + 0.9 - y) ^ 2 + (p.z - z) ^ 2 <= (def.radius + 0.4) ^ 2 then
             local keep_going = false
             if def.on_hit_player then keep_going = def.on_hit_player(self, p.name, info) == false end
-            if (self.damage or 0) > 0 then entities.damage_player(p.name, self.damage, def.reason or "projectile") end
+            if (self.damage or 0) > 0 then            -- (the fifth thing: where it came from, for shields)
+                local vx, _, vz = self:get_velocity()
+                entities.damage_player(p.name, self.damage, def.reason or "projectile", nil, { x = x - (vx or 0), y = y, z = z - (vz or 0) })
+            end
             if not keep_going then finish(self) return true end
         end
     end

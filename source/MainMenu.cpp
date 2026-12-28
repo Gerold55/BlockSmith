@@ -15,8 +15,9 @@
 #include <fstream>
 #include <iostream>
 #include <stb_image.h>
+#include "VfsStb.h"   // (stbi_load reads from the game pack too)
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 // External reference to the active game folder managed by the engine/Lua
 extern std::string g_ActiveGameFolder;
@@ -159,7 +160,7 @@ void MainMenu::scanSubgames() {
                 }
 
                 if (fs::exists(confPath)) {
-                    std::ifstream file(confPath);
+                    bsvfs::ifstream file(confPath);
                     std::string line;
                     while (std::getline(file, line)) {
                         size_t eqPos = line.find('=');
@@ -208,7 +209,7 @@ void MainMenu::scanSubgames() {
                 }
                 {
                     // menu/splashes.txt: lines shown under the logo, one picked at random
-                    std::ifstream sf(entry.path() / "menu" / "splashes.txt");
+                    bsvfs::ifstream sf(entry.path() / "menu" / "splashes.txt");
                     std::string line;
                     while (std::getline(sf, line)) {
                         if (!line.empty() && line.back() == '\r') line.pop_back();

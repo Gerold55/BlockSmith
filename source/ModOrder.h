@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 #include "Version.h"   // v59: depends = engine >= 0.1
 // The order mods run in, the same in the game and on the dedicated server:
 //   1. global mods (mods/) before the game's mods (games/<game>/mods/)
@@ -24,7 +25,7 @@
 
 namespace modorder {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 inline std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -141,7 +142,7 @@ inline bool versionSatisfies(const std::string& have, const std::string& constra
 // Every dependency a mod folder's mod.conf lists, with version tests
 inline std::vector<Dep> readDepList(const fs::path& modFolder) {
     std::vector<Dep> all;
-    std::ifstream in(modFolder / "mod.conf");
+    bsvfs::ifstream in(modFolder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
@@ -166,7 +167,7 @@ inline std::vector<std::string> readDepends(const fs::path& modFolder, std::vect
 // A mod that says `strict_depends = true` in its mod.conf is not run when something it needs (depends = ..., with its version tests, or
 // `engine >= x`) is missing or too old; mods that are strict and need THAT mod go too. Mods without strict_depends load as before.
 inline std::string confValue(const fs::path& folder, const std::string& key) {
-    std::ifstream in(folder / "mod.conf");
+    bsvfs::ifstream in(folder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');

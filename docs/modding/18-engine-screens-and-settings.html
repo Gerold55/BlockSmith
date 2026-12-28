@@ -282,6 +282,42 @@ button_text_hover_color = #ffffa0
 <li><a id="fn-engine-create_server_profile"></a><a id="fn-engine-delete_server_profile"></a><a id="fn-engine-get_server_profile"></a><a id="fn-engine-has_server_build"></a><a id="fn-engine-list_games"></a><a id="fn-engine-list_mods_for_game"></a><a id="fn-engine-list_server_profiles"></a><a id="fn-engine-open_server_profile_folder"></a><a id="fn-engine-save_server_profile"></a><a id="fn-engine-start_server_profile"></a><a id="fn-engine-stop_server_profile"></a><strong>Dedicated servers (My Servers):</strong> <code>engine.list_games</code>, <code>list_server_profiles</code>, <code>get_server_profile</code>, <code>save_server_profile</code>, <code>create_server_profile</code>, <code>delete_server_profile</code>, <code>start_server_profile</code>, <code>stop_server_profile</code>, <code>list_mods_for_game</code>, <code>open_server_profile_folder</code>, <code>has_server_build</code></li>
 <li><a id="fn-menu-get_active_game"></a><a id="fn-menu-get_games"></a><a id="fn-menu-set_active_game"></a><strong>Choosing a game:</strong> <code>menu.get_games</code>, <code>get_active_game</code>, <code>set_active_game</code></li>
 </ul>
+<h3>Things a game can switch</h3>
+<table>
+<thead>
+<tr>
+<th>function or setting</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>auto_jump = on</code> or <code>off</code> in <code>game.conf</code>, or <code>engine.enable_auto_jump([default_on])</code></td>
+<td>adds the Auto-Jump setting. Without either, the game has no auto-jump and the setting isn't shown. This replaces <code>engine.set_auto_jump_default</code>.</td>
+</tr>
+<tr>
+<td><code>engine.set_item_picture(item [, other])</code></td>
+<td>this player sees <code>item</code> with the picture of <code>other</code> until you call it without <code>other</code></td>
+</tr>
+<tr>
+<td><code>ranged.register_rod(item, { cast_item = "..." })</code></td>
+<td>the picture a rod shows while its line is out</td>
+</tr>
+<tr>
+<td><code>engine.set_mainhand_view_hidden(on)</code>, <code>engine.set_offhand_view_hidden(on)</code></td>
+<td>leaves one hand out of your own first-person view</td>
+</tr>
+<tr>
+<td><code>engine.set_third_person_crosshair(on)</code></td>
+<td>whether the crosshair shows with the camera behind the player (default on)</td>
+</tr>
+<tr>
+<td>player parameters <code>sneak_height</code>, <code>glide_height</code></td>
+<td>the body's height while sneaking or gliding, 0.5 to 1.8 (default 1.8). Server-side hit boxes stay 1.8.</td>
+</tr>
+</tbody>
+</table>
+<p>The engine also has these debug keys: <strong>F3+Q</strong> lists them, <strong>F3+F</strong> and <strong>F3+Shift+F</strong> change the render distance, <strong>F3+D</strong> clears the chat. The base mod's <code>/gamerule</code> now answers "Game rule X has been updated to Y".</p>
 
 <nav class="prevnext"><a class="prev" href="17-multiplayer-and-servers.html"><small>Previous</small>17. Multiplayer and servers</a><a class="next" href="19-tips.html"><small>Next</small>19. Tips</a></nav>
 </article>

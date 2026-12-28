@@ -95,6 +95,9 @@ local Buttons = {
     QuitButton,
     { label = "Quit Game",     action = function() engine.quit() end },
 }
+if not product_has("multiplayer") then                  -- (a single-game build without multiplayer: no hosting)
+    for i = #Buttons, 1, -1 do if Buttons[i] == HostButton then table.remove(Buttons, i) end end
+end
 
 -- Text shown under the buttons (nil = nothing)
 local function update_network_buttons()
@@ -261,7 +264,7 @@ for _, b in ipairs(Buttons) do if b.label == "Options..." then OptionsButton = b
 
 local function context()
     local status, is_error = update_network_buttons()
-    return { back = Buttons[1], host = HostButton, options = OptionsButton, quit = QuitButton, quit_game = QuitGameButton,
+    return { back = Buttons[1], host = product_has("multiplayer") and HostButton or nil, options = OptionsButton, quit = QuitButton, quit_game = QuitGameButton,
              extra = pause_menu.extra, status = status, is_error = is_error }
 end
 

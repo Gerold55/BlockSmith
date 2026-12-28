@@ -415,7 +415,7 @@ local function refresh()
     end
     -- Shader packs: which one, and whatever it offers
     state.shaderPack, state.shaderOptions = nil, {}
-    if engine and engine.list_shader_packs then
+    if engine and engine.list_shader_packs and product_has("shader_packs") then
         local id, why = engine.get_shader_pack()
         local opts = { { label = "None", value = "" } }
         local found = id == ""

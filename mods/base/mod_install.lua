@@ -18,7 +18,8 @@
 --
 -- Globals:  online_content_open([tab])   mod_install_open_file()   mod_convert_zip()   mod_install_open(path)
 --           (mod_online_open is the older name of online_content_open)
-if not (ui and ui.draw_rect and engine.modpkg_inspect) then
+if not (ui and ui.draw_rect and engine.modpkg_inspect)
+   or not (product_has("online_content") or product_has("mods") or product_has("texture_packs")) then
     -- (an engine without ModPackage.h: the buttons say so instead of failing)
     function mod_install_open_file() end
     function mod_convert_zip() end
@@ -226,6 +227,7 @@ local function load_index()
 end
 
 function online_content_open(which)
+    if not product_has("online_content") then return end     -- (a single-game build without it)
     screen = true
     if KIND_NAME[which or ""] then tab = which end
     load_index()
@@ -661,7 +663,7 @@ events.on("update", install)
 -- the "Online content" button in the bar at the top of the title screen (main_menu.lua draws the icon: icon = "online",
 -- and an `icon_only` button no label, just the icon)
 local function add_title_button()
-    if not (main_menu and main_menu.top_right) then return false end
+    if not (product_has("online_content") and main_menu and main_menu.top_right) then return false end
     for _, b in ipairs(main_menu.top_right) do if b.id == "online" then return true end end
     -- the last button is the one furthest right: an icon on its own, its name shows when you point at it
     table.insert(main_menu.top_right, { id = "online", label_key = "menu.online", label = "Online content", icon = "online", icon_only = true,

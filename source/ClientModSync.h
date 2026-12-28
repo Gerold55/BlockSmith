@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Client mods a server provides. Put mods in the dedicated server's clientmods/ folder (the same layout as a
 // player's own clientmods/: one folder per mod, with an init.lua) and every player who joins gets them for that
 // session, with nothing to install. They run in the same sandbox as the player's own client mods, under the
@@ -32,7 +33,7 @@
 
 namespace cmsync {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 constexpr size_t kMaxFiles      = 200;                    // the manifest has to fit in one message
 constexpr size_t kMaxFileBytes  = 2u * 1024 * 1024;
@@ -134,7 +135,7 @@ inline std::vector<std::string> splitBar(const std::string& s, size_t maxParts) 
     return out;
 }
 inline bool readFile(const fs::path& p, std::string& out) {
-    std::ifstream in(p, std::ios::binary);
+    bsvfs::ifstream in(p, std::ios::binary);
     if (!in) return false;
     std::ostringstream ss;
     ss << in.rdbuf();

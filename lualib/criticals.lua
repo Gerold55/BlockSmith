@@ -47,7 +47,8 @@ function C.enable(o)
     local previous = entities.get_attack_damage
     function entities.get_attack_damage(item, player, id, ...)
         local damage = previous(item, player, id, ...)
-        if type(damage) ~= "number" or not id or not C.falling(player) then return damage end
+        local charge = ...                              -- (engine.set_attack_speed: a half-recovered swing can't crit)
+        if type(damage) ~= "number" or not id or (charge or 1) < 0.9 or not C.falling(player) then return damage end
         damage = damage * (opts.multiplier or 1.5)
         local mob = entities.get(id)
         if mob then

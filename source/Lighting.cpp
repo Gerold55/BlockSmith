@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Lighting.h"
+#include "Vfs.h"   // v44: the game pack
 #include <cmath>
 #include <GLFW/glfw3.h>
 #include <iostream>
 #include <filesystem>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 extern std::string g_CurrentModPath;
 extern std::string g_ActiveGameFolder;
 extern GLuint loadStandardTexture(const std::string& path);

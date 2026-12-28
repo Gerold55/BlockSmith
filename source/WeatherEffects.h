@@ -35,6 +35,9 @@ struct PrecipitationSettings {
     float radius = 22.0f;            // area around the camera that gets particles
     float height = 20.0f;            // how far above the camera they start
     int maxParticles = 6000;
+    bool sheets = false;             // true (with a texture): a standing picture in every block column round the camera,
+                                     // sliding down at fallSpeed, instead of separate drops (length, size unused)
+    float tile = 4.0f;               // sheets: how many blocks tall one copy of the picture is (it is 1 block wide)
 };
 
 class WeatherEffects {
@@ -92,6 +95,9 @@ private:
     std::unordered_map<int64_t, int> m_kind;      // column -> the query's answer
     float m_celestial = 1.0f;
     std::vector<Particle> m_particles;
+    struct Column { int x, z; float bottom, top, reach; int kind; };   // sheets: reach 0..1 = distance from the camera
+    std::vector<Column> m_columns;
+    void drawSheets(const glm::mat4& viewProj, const glm::vec3& camera, float daylight);
     std::unordered_map<int64_t, int> m_surface;   // column -> y above its highest block
     float m_surfaceAge = 0.0f;
     float m_time = 0.0f;

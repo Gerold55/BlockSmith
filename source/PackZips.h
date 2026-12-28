@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // A .zip put in texturepacks/ is unpacked (pictures, sounds and language files) into a folder of the same name. For any game's packs.
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 #include "ModPackage.h"
 #include <cstring>
 #include <filesystem>
@@ -12,7 +13,7 @@
 
 namespace texpacks {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 // texturepacks/<name>.zip -> texturepacks/<name>/ (pictures, sounds, languages and the pack's own notes), once.
 inline void unpackZips(const fs::path& root) {

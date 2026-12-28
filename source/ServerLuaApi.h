@@ -26,6 +26,7 @@
 // Kicks from mods wait until flush() (after the network update), so a mod can never remove a
 // player while the server is still handling that player's packet.
 
+#include "AttackCharge.h"
 #include "PlayerMovement.h"
 #include "GameModesLua.h"   // v43
 #include "BlockRulesLua.h"
@@ -90,7 +91,8 @@ public:
     // Hurt a player (their game decides: the survival mod's damage) / give them a push
     std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
     std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
-    std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim)> setPhysics;
+    std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim, float lift)> setPhysics;
+    std::function<bool(const std::string& name, bool on)> setGliding;
 
     // ---- Events ----
     void playerJoined(const std::string& name, bool newAccount = false) {
@@ -119,6 +121,7 @@ public:
         sol::state_view lv(*lua);
         sol::table info = lv.create_table();
         info["item"] = item;
+        info["charge"] = attackcharge::current;
         info["dimension"] = dimension;
         info["distance"] = glm::distance(aPos, vPos);
         info["attacker_pos"] = lv.create_table_with("x", aPos.x, "y", aPos.y, "z", aPos.z);
@@ -274,8 +277,19 @@ public:
                 if (t) { sol::optional<float> o = (*t)[k]; if (o && std::isfinite(*o)) v = *o; }
                 return std::clamp(v, lo, hi);
             };
-            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f));
+            float lift = 0.0f;
+            if (t) { sol::optional<float> o = (*t)["lift"]; if (o && std::isfinite(*o)) lift = std::clamp(*o, 0.0f, 20.0f); }
+            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f), lift);
         };
+        // engine.set_attack_speed(item, hits_per_second): turns the attack cooldown on (AttackCharge.h). "" is an empty
+        // hand and everything not listed; 0 takes an item off the list.
+        engine["set_attack_speed"] = [](const std::string& item, float perSecond) {
+            if (!std::isfinite(perSecond) || perSecond <= 0.0f) attackcharge::speeds.erase(item);
+            else attackcharge::speeds[item] = std::clamp(perSecond, 0.05f, 100.0f);
+        };
+        // engine.set_player_gliding(name, on): gliding on wings (looking steers; ends on landing or in a fluid).
+        // engine.get_player_state().gliding says whether this game's own player still is.
+        engine["set_player_gliding"] = [this](const std::string& name, bool on) { return setGliding && setGliding(name, on); };
         // engine.set_player_params{ walk = 4.3, sprint = 7, sneak = 1.3, fly = 10.9, fly_sprint = 21.6, fly_vertical = 7.5,
         //   fly_glide = 12, jump = 8, gravity = 22, water_gravity = 4, water_drag = 0.85, swim_up = 4, swim_down = 3,
         //   surface_kick = 6.5, step_height = 0.6 }: the numbers behind how every player moves (PlayerMovement.h). Only the

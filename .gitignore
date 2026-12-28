@@ -8,4 +8,5 @@ game_mods_craft_and_ruin.txt
 .cache*
 cache*
 games/_servers*
-clientmods*
+clientmods*products/*.key
+ship*/

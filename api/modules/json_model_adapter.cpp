@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "ModApi.h"
+#include "Vfs.h"   // v44: the game pack
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <filesystem>
@@ -9,7 +10,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 using json = nlohmann::json;
 
 namespace {
@@ -179,7 +180,7 @@ bool load_model(const std::string& src_in, modapi::Host& host, json& out, std::s
     if (first != std::string::npos && src_in[first] == '{') {
         out = json::parse(src_in, nullptr, false, true);
     } else {
-        std::ifstream in(resolve_src(src_in, host));
+        bsvfs::ifstream in(resolve_src(src_in, host));
         if (!in.is_open()) { err = "cannot open '" + src_in + "'"; return false; }
         std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (text.size() >= 3 && (unsigned char)text[0] == 0xEF) text.erase(0, 3);   // BOM

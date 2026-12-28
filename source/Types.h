@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <glm/glm.hpp>
 #include <string>
+#include <unordered_map>
 #include <cstdint>
 #include <memory>
 
@@ -80,6 +81,7 @@ struct BlockProperty {
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
     float bounce = 0.0f;         // bounce = 0.8: what lands on it springs back with that much of its speed (sneaking: none)
+    bool hazard = false;         // hazard = true: hurts to stand on or in; mobs find their way around it
     float slipperiness = 0.0f;   // slipperiness = 0.98 (ice): players keep sliding on it. 0 = an ordinary block
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
     std::string pattern = "cube"; // Controls rendering style (e.g. "cube", "plantlike", "door", "custom_model")
@@ -172,6 +174,10 @@ struct BlockProperty {
     std::string joins;                       // the label this block carries for other blocks' connects_to
     // hand_aim: a flat item held upright along the arm, as something aimed (a bow), in a body's hand: the picture turned by
     // handTurn degrees, its handGrip point (picture units from the middle, -0.5..0.5) in the fist
+    // item_display: where a 3D item (item_model) sits in a hand, in place of a block's usual pose: moved (translate),
+    // turned (degrees: pitch, yaw, roll) and `scale` big (its longest side). Written for the right hand; the left mirrors it.
+    struct HandDisplay { bool set = false; float t[3] = { 0, 0, 0 }, r[3] = { 0, 0, 0 }, s = 1.0f; };
+    HandDisplay displayFirst, displayThird, displayRaised;      // first_person, third_person, third_person_raised
     bool handAim = false;
     float handTurn = 0.0f, handSize = 0.7f, handGripX = 0.0f, handGripY = 0.0f;
     bool creativeDig = true;                 // creative_dig = false: held in the hand, it digs nothing in creative (a sword)
@@ -212,12 +218,20 @@ using BlockType = BlockProperty;
 // What the right button is holding right now (set each frame by the game loop): the item name and for how long.
 inline std::string g_HeldPullItem;
 inline float g_HeldPullSeconds = 0.0f;
+// engine.set_item_picture(item, other): this player's game shows `item` with another item's picture (a rod with its
+// line out, a horn being blown). Item name -> picture layer. Off while someone else's hand is being drawn.
+inline std::unordered_map<std::string, int> g_ItemPictureSwap;
+inline bool g_NoPictureSwap = false;
 // The picture layer to draw for an item: its inventory image, or while it is being drawn, the matching draw stage.
 inline int pictureLayerOf(const BlockProperty& p) {
     if (!p.drawLayers.empty() && g_HeldPullSeconds > 0.02f && g_HeldPullItem == p.name) {
         const float f = std::min(1.0f, g_HeldPullSeconds / (p.drawTime > 0.05f ? p.drawTime : 1.0f));
         const int n = static_cast<int>(p.drawLayers.size());
         return p.drawLayers[std::min(n - 1, static_cast<int>(f * n))];
+    }
+    if (!g_NoPictureSwap && !g_ItemPictureSwap.empty()) {
+        const auto it = g_ItemPictureSwap.find(p.name);
+        if (it != g_ItemPictureSwap.end()) return it->second;
     }
     return p.inventoryLayer;
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "World.h"
+#include "Vfs.h"   // v44: the game pack
 #include "Light.h"
 #include "ChunkData.h"
 #include "Block.h"
@@ -676,6 +677,7 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         disableCaves = value.get_type() == sol::type::boolean && value.as<bool>();
     }
     if (caves && !disableCaves) CaveGenerator::carveChunk(chunk, cx, cz);
+    std::vector<bool>().swap(chunk.caveProof);      // (only the carver reads it)
     // Infinite height (v69): the band generators mods registered with structure.register_band_generator(min, max, fn). For each band in their range (band 0 is
     // the normal terrain above) fn(chunk, cx, cz, band, dimension, seed) fills a scratch chunk whose y 0..255 is that band's own height; whatever it
     // placed becomes the column's band. On generator threads.
@@ -779,7 +781,7 @@ World::ChunkFile World::chunkFileState(const ChunkCoord& c, std::error_code& ec)
         return ChunkFile::Missing;
     }
     if (ec) return ChunkFile::Error;                           // couldn't look: unknown
-    if (std::filesystem::is_regular_file(st)) return ChunkFile::Present;
+    if (vfsfs::is_regular_file(st)) return ChunkFile::Present;
     return ChunkFile::Missing;   // something that isn't a file (a folder...): not a saved chunk, as before
 }
 
@@ -1032,7 +1034,7 @@ bool World::saveChunkToDisk(const ChunkCoord& c, const ChunkData& chunk) const {
     const std::vector<uint8_t> out = encodeChunk(chunk);
 
     // Write to a temp file, then swap it in, so a crash mid-write can't corrupt the save
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     const std::string finalPath = chunkPath(c.first, c.second);
     const std::string tmpPath = finalPath + ".tmp";
     std::error_code ec;
@@ -1066,7 +1068,7 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
     auto fail = [&](const std::string& msg) { if (why) *why = msg; return DiskLoad::Error; };
 
     const std::string path = chunkPath(cx, cz);
-    std::ifstream f(path, std::ios::binary);
+    bsvfs::ifstream f(path, std::ios::binary);
     if (!f) {
         // Never saved - or there, but couldn't be opened. Only a confirmed absence means "generate".
         std::error_code ec;
@@ -1079,7 +1081,7 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
     // Read exactly as many bytes as the file has: a read that stops early is a disk error (try
     // again), not a damaged file (which would be regenerated and then overwritten when saved).
     std::error_code ec;
-    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    const std::uintmax_t size = vfsfs::file_size(path, ec);
     if (ec) {
         if (ec == std::errc::no_such_file_or_directory) return DiskLoad::Missing;   // deleted just now
         return fail("couldn't get its save file's size (" + ec.message() + ")");

@@ -48,11 +48,11 @@ inline bool validSlot(const std::string& s) {
         return true;
     }
     if (s == "model") return true;                                        // the body a player chose (Accessories.h)
-    return s == "hand" || s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+    return s == "hand" || s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right" || s == "offhand";
 }
 inline bool validTexture(const std::string& t) {
-    if (t.empty() || t.size() > 96 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+')) return false;
+    if (t.empty() || t.size() > 240 || t.find("..") != std::string::npos) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '!' || c == '~')) return false;
     return true;
 }
 

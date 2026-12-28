@@ -83,6 +83,7 @@ schematics = require("schematics")      -- copy part of the world as data, turn 
 worldedit = require("worldedit")          -- build tools: //set //copy //paste //undo and a Lua API (lualib/worldedit.lua)
 
 -- ---- Screens and systems (mods/base/): order matters, see the guide at the top. ----
+loadScript("product.lua")       -- single-game builds: which menu buttons are there
 loadScript("lang.lua")          -- language support (translations)
 loadScript("narrator.lua")      -- narrator: text to speech for menus, chat and events
 loadScript("keybinds.lua")      -- keybinds: controls game mods add to Settings > Controls

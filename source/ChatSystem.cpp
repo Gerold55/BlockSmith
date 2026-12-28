@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include <glad/glad.h>
+#include "Vfs.h"   // v44: the game pack
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include "ChatSystem.h"
@@ -502,7 +503,7 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
 void ChatSystem::loadHistory() {
     if (m_historyLoaded) return;
     m_historyLoaded = true;
-    std::ifstream in("chat_history.txt");
+    bsvfs::ifstream in("chat_history.txt");
     std::string line;
     while (std::getline(in, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();

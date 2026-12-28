@@ -536,3 +536,6 @@ if (WIN32)
         endif()
     endforeach()
 endif()
+
+# A single-game build of the engine: -DBS_PRODUCT=product.conf (cmake/Product.cmake)
+include(cmake/Product.cmake)

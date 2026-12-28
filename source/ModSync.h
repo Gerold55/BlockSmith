@@ -25,7 +25,7 @@
 
 namespace modsync {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 constexpr size_t kMaxMods       = 256;
 constexpr size_t kMaxFiles      = 20000;                // in all
@@ -76,7 +76,7 @@ inline bool readFile(const fs::path& p, std::string& out, size_t limit = kMaxFil
     std::error_code ec;
     const auto sz = fs::file_size(p, ec);
     if (ec || sz > limit) return false;
-    std::ifstream in(p, std::ios::binary);
+    bsvfs::ifstream in(p, std::ios::binary);
     if (!in) return false;
     out.assign(static_cast<size_t>(sz), '\0');
     in.read(out.data(), static_cast<std::streamsize>(sz));

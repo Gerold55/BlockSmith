@@ -1,0 +1,12 @@
+// Written by CMake from @BS_PRODUCT@ - do not edit.
+#pragma once
+namespace product {
+inline constexpr bool kBuild = true;
+inline constexpr const char* kGame = "@PRODUCT_game@";
+inline constexpr const char* kTitle = "@PRODUCT_title@";
+inline constexpr const char* kId = "@PRODUCT_id@";
+inline constexpr const char* kVersion = "@PRODUCT_version@";
+inline constexpr bool kMods = @PRODUCT_mods@, kClientMods = @PRODUCT_client_mods@, kOnline = @PRODUCT_online_content@,
+                      kTexturePacks = @PRODUCT_texture_packs@, kShaderPacks = @PRODUCT_shader_packs@,
+                      kMultiplayer = @PRODUCT_multiplayer@;
+}

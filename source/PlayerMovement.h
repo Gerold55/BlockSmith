@@ -38,6 +38,8 @@ struct PhysicsMul {
     float jump = 1.0f;      // jump take-off speed
     float gravity = 1.0f;   // 0 = floats, 0.2 = slow falling
     float swim = 1.0f;      // speed in a swimmable fluid, on top of `speed`
+    float lift = 0.0f;      // above 0: rises at this many blocks a second instead of falling (levitation)
+    bool glide = false;     // gliding on wings (engine.set_player_gliding): ends on landing or in a fluid
 };
 extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
 
@@ -61,6 +63,8 @@ struct PlayerPhysicsParams {
     float swimDown = 3.0f;        // Sneak in a fluid
     float surfaceKick = 6.5f;     // Jump with the legs in a fluid: climbs out onto a ledge
     float stepHeight = 0.6f;      // walks up ledges this high without jumping
+    float sneakHeight = 1.8f;     // how tall a sneaking player is (1.8 = no shorter than standing)
+    float glideHeight = 1.8f;     // ...and one gliding on wings
     // Every value is kept inside sane limits by sanitize(); encode/decode are the network form ("walk=4.3;sprint=7;...")
     void sanitize();
     std::string encode() const;
@@ -81,6 +85,7 @@ struct MoveState {
     uint32_t platform = 0;          // the assembly (Assembly.h) stood on last step: it carries the player along
     glm::vec3 platformPos{0.0f};    // ...and where it was then
     glm::vec2 shove{0.0f};          // a push sideways (x, z) still wearing off: added to whatever the keys do
+    float height = 1.8f;            // (out) how tall the player was in the last step: sneaking, gliding, or no room to rise
 };
 
 // Longest step allowed (longer frames are cut to this, on both client and server).
@@ -93,6 +98,9 @@ void stepMovement(MoveState& state, const MoveInput& input, float dt, const Worl
 // The movement keys held right now (Settings > Controls), plus the facing, plus Fly while
 // flying. Defined in Player.cpp.
 MoveInput readMoveInput(GLFWwindow* window, float yaw, float pitch);
+// Auto-jump (the "auto_jump" setting): Player::update sees that a ledge one block high is in the way and holds Jump
+// for that step, so prediction and what the server is sent agree.
+extern bool g_AutoJumpOn;
 
 // Creative flying (the player's game only; Player.cpp). updateFlight runs once per frame before
 // moving: double-tapping Jump starts or stops flying when `canFly`; landing stops it.

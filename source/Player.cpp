@@ -46,6 +46,25 @@ void Player::handleMouseLook(double xpos, double ypos) {
     if (pitch < -89.0f) pitch = -89.0f;
 }
 
+// Is walking on stopped by something that a jump would clear? Found by trying it: a moment of walking, and if that
+// gets nowhere, the same with a jump.
+static bool s_autoJump = false;
+static bool ledgeAhead(const MoveState& from, MoveInput in, const World& world) {
+    const uint8_t moving = MoveInput::Forward | MoveInput::Back | MoveInput::Left | MoveInput::Right;
+    if (!(in.keys & moving) || (in.keys & (MoveInput::Jump | MoveInput::Sneak | MoveInput::Fly))) return false;
+    const auto flat = [&from](const MoveState& s) { return glm::length(glm::vec2(s.position.x - from.position.x, s.position.z - from.position.z)); };
+    MoveState walk = from;
+    for (int i = 0; i < 6; ++i) stepMovement(walk, in, 0.03f, world);
+    const float walked = flat(walk);
+    const float speed = g_PlayerPhysics.walk * from.phys.speed;
+    if (walked > speed * 0.18f * 0.6f || walk.position.y > from.position.y + 0.1f) return false;
+    MoveState hop = from;
+    MoveInput jump = in;
+    jump.keys |= MoveInput::Jump;
+    for (int i = 0; i < 20; ++i) stepMovement(hop, i == 0 ? jump : in, 0.03f, world);
+    return flat(hop) > walked + 0.3f && hop.position.y > from.position.y + 0.6f;
+}
+
 void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol::state& lua) {
     (void)lua;
     // Keys come from Settings > Controls (defaults: W/A/S/D, Space, Left Shift, Left Ctrl).
@@ -58,6 +77,7 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     static glm::vec3 s_platformPos{0.0f};
     state.platform = s_platform;
     state.platformPos = s_platformPos;
+    s_autoJump = g_AutoJumpOn && state.grounded && ledgeAhead(state, readMoveInput(window, yaw, pitch), world);
     const MoveInput input = readMoveInput(window, yaw, pitch);
     stepMovement(state, input, deltaTime, world);
     s_platform = state.platform;
@@ -65,11 +85,14 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     position = state.position;
     velocity = state.velocity;
     shove = state.shove;
+    const float bodyHeight = state.height;
+    g_LocalPhysics.glide = state.phys.glide;      // (the flight ends by itself on landing)
     isGrounded = state.grounded;
     // Sneaking lowers the eyes (not while flying: there Sneak means going down). Eased over
     // about a tenth of a second, so the camera dips instead of jumping.
     const bool sneaking = (input.keys & MoveInput::Sneak) != 0 && !g_Flying;
-    const float target = sneaking ? kSneakingEyeHeight : kStandingEyeHeight;
+    float target = sneaking ? kSneakingEyeHeight : kStandingEyeHeight;
+    if (bodyHeight < 1.8f) target = std::min(target, std::max(0.4f, bodyHeight - 0.2f));   // the eyes stay inside a shorter body
     eyeHeight += (target - eyeHeight) * std::min(1.0f, deltaTime * 14.0f);
     if (std::fabs(target - eyeHeight) < 0.001f) eyeHeight = target;
 }
@@ -77,6 +100,7 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
 // Keys mods allow (engine.set_player_controls): hunger can stop sprinting, death can stop
 // everything. Applied here, so prediction and what the server is sent always agree.
 uint8_t g_MoveKeyMask = 0xFF;
+bool g_AutoJumpOn = false;
 
 MoveInput readMoveInput(GLFWwindow* window, float yaw, float pitch) {
     MoveInput in;
@@ -89,6 +113,7 @@ MoveInput readMoveInput(GLFWwindow* window, float yaw, float pitch) {
     if (isActionDown(window, "jump"))    in.keys |= MoveInput::Jump;
     if (isActionDown(window, "sneak"))   in.keys |= MoveInput::Sneak;
     if (isActionDown(window, "sprint"))  in.keys |= MoveInput::Sprint;
+    if (s_autoJump) in.keys |= MoveInput::Jump;
     in.keys &= g_MoveKeyMask;
     if (g_Flying) in.keys |= MoveInput::Fly;
     in.noClip = gamemodes::local().no_clip;   // v43: spectator moves through blocks

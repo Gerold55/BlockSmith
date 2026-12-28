@@ -376,6 +376,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.pattern = pat;
         }
         block.hasGravity    = props.get_or("gravity", false);
+        block.hazard        = props.get_or("hazard", false);
         block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
         block.bounce        = std::clamp(props.get_or("bounce", 0.0f), 0.0f, 1.0f);
         {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
@@ -408,6 +409,22 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.rotation = rot == "axis" ? 3 : rot == "facing" ? 4 : rot == "facing_all" ? 5 : 0;
             block.creativeDig = props.get_or("creative_dig", true);
             block.joinsSidesOnly = props.get_or("joins_sides_only", false);
+            if (sol::optional<sol::table> display = props["item_display"]) {
+                const auto pose = [&](const char* key, BlockProperty::HandDisplay& out) {
+                    sol::optional<sol::table> t = (*display)[key];
+                    if (!t) return;
+                    out.set = true;
+                    out.s = t->get_or("scale", 1.0f);
+                    const sol::optional<sol::table> move = (*t)["translation"], turn = (*t)["rotation"];
+                    for (int i = 0; i < 3; ++i) {
+                        if (move) out.t[i] = (*move)[i + 1].get_or(0.0f);
+                        if (turn) out.r[i] = (*turn)[i + 1].get_or(0.0f);
+                    }
+                };
+                pose("first_person", block.displayFirst);
+                pose("third_person", block.displayThird);
+                pose("third_person_raised", block.displayRaised);
+            }
             if (sol::optional<sol::table> aim = props["hand_aim"]) {
                 block.handAim = true;
                 block.handTurn = aim->get_or("turn", 0.0f);
@@ -513,6 +530,11 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         {   // front = the picture of the front face of a block that turns (rotation = "facing" / "facing_all")
             sol::optional<std::string> front = t["front"];
             if (front.has_value()) block.faces[5].baseLayer = loadTextureToLayer(front.value());
+            sol::optional<std::string> back = t["back"];          // and the one opposite it
+            if (back.has_value()) block.faces[4].baseLayer = loadTextureToLayer(back.value());
+            sol::optional<std::string> east = t["east"], west = t["west"];    // one side on its own (as placed, unturned)
+            if (east.has_value()) block.faces[0].baseLayer = loadTextureToLayer(east.value());
+            if (west.has_value()) block.faces[1].baseLayer = loadTextureToLayer(west.value());
         }
 
         if (shouldTint) {

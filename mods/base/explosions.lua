@@ -73,6 +73,7 @@ X.settings = X.settings or {
     damage_players    = true,
     damage_mobs       = true,
     break_blocks      = true,    -- false: no blast breaks anything (a game rule)
+    harm              = 1,       -- a factor for how hard every blast hits players and mobs (a game's balance)
     fire_block        = "fire",  -- the block fire puts down (skipped if the game has none)
     chain             = true,    -- explosive blocks reached by a blast are set off
     chain_fuse        = { 0.4, 1.4 },   -- the fuse of a block set off that way, in seconds, at most
@@ -378,7 +379,7 @@ function X.explode(x, y, z, opts)
         if dist >= reach then return false end
         local impact = (1 - dist / reach) * exposure(x, y, z, px, py, pz, height)
         if impact <= 0 then return false end
-        local dmg = floor((impact * impact + impact) / 2 * 7 * power + 1) * ctx.damage
+        local dmg = floor((impact * impact + impact) / 2 * 7 * power * (S.harm or 1) + 1) * ctx.damage
         local k = impact * 9 * ctx.knockback
         local len = math.max(dist, 0.001)
         apply(dmg, dx / len * k, (dy / len * k) + (ctx.knockback > 0 and 3 * impact or 0), dz / len * k)
@@ -400,7 +401,7 @@ function X.explode(x, y, z, opts)
         for _, p in ipairs(players_here()) do
             if hurt(p.x, p.y, p.z, 1.8, function(dmg, vx, vy, vz)
                 if dmg > 0 and entities and entities.damage_player then
-                    entities.damage_player(p.name, dmg, blame_text(ctx.source))
+                    entities.damage_player(p.name, dmg, blame_text(ctx.source), nil, { x = x, y = y, z = z })   -- (where from)
                 end
                 if ctx.knockback > 0 then push_player(p.name, vx, vy, vz) end
             end) then result.players = result.players + 1 end

@@ -229,6 +229,7 @@ void drawRectOutline(float x, float y, float w, float h, float t, float r, float
 bool s_iconGlint = false;   // the icon being drawn shimmers (ui.draw_block_icon)
 bool s_iconTinted = false;  // ...and has a colour of its own (ItemTint.h)
 glm::vec3 s_iconTint(1.0f);
+std::string s_iconLook;     // ...or a picture of its own for its model (ModelItem.h)
 
 void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float b) {
     flushBatch();                 // rectangles drawn before stay underneath
@@ -382,7 +383,10 @@ void drawItemIcon(BlockId id, float x, float y, float s) {
         flushBatch();   // the rectangles drawn before (slot backgrounds) stay underneath the model
         int vp[4]; rhi::getViewport(vp);
         const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(vp[2]), static_cast<float>(vp[3]), 0.0f, -100.0f, 100.0f);
-        if (modelitem::drawIcon(id, x + s * 0.5f, y + s * 0.5f, s * 0.62f, ortho)) return;
+        modelitem::g_look = s_iconLook;
+        const bool drew = modelitem::drawIcon(id, x + s * 0.5f, y + s * 0.5f, s * 0.62f, ortho);
+        modelitem::g_look.clear();
+        if (drew) return;
     }
 
     // inventory_image: flat picture, drawn as-is (no tint) - unless the stack has a colour and the item a picture for it
@@ -740,9 +744,11 @@ void InventorySystem::registerLuaBindings(sol::state& lua) {
         else shimmer = itemglint::has(name, std::string());
         s_iconGlint = shimmer;
         s_iconTinted = glint.is<std::string>() && itemtint::fromMeta(glint.as<std::string>(), s_iconTint);
+        s_iconLook = glint.is<std::string>() ? modelitem::lookOf(glint.as<std::string>()) : std::string();
         drawItemIcon(BlockRegistry::getInstance().getBlockId(name), x, y, size);
         s_iconGlint = false;
         s_iconTinted = false;
+        s_iconLook.clear();
     });
 
     // ui.get_all_blocks() -> { "stone", "dirt", ... }  (only blocks with in_creative = true)

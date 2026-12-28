@@ -49,6 +49,9 @@ public:
                            const glm::mat4& modelWorld, bool leftHanded);
 
     // Lua settings
+    bool raised = false;                         // engine.set_held_item_raised: an item_display's third_person_raised pose
+    std::string look;                            // the held stack's own picture for its item_model (ModelItem.h "d.look")
+    bool drawHeldModel(const glm::mat4& unit, const glm::mat4& view, const glm::mat4& proj) const;
     bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
     void setHeld(BlockId id) { m_held = id; }    // for a hand that only renderThirdPerson draws (a mob's)

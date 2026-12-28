@@ -39,6 +39,7 @@ public:
     // ---- Messages ----
     void addMessage(const std::string& message);                          // system colour
     void addMessage(const std::string& message, const glm::vec3& color);
+    void clearMessages() { m_lines.clear(); }                             // F3+D
 
     // ---- Commands ----
     // Shown in /help and the suggestion list.

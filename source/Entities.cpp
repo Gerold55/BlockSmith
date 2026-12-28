@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Dimensions.h"
+#include "Vfs.h"   // v44: the game pack
 // Entities.cpp: see Entities.h
 #include "Entities.h"
 #include "World.h"
@@ -19,7 +20,7 @@
 #include <queue>
 #include <unordered_map>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 
@@ -91,7 +92,7 @@ bool dangerousBlock(BlockId id) {
     }
     const std::string& n = BlockRegistry::getInstance().getBlock(id).name;
     return n.find("lava") != std::string::npos || n.find("fire") != std::string::npos ||
-           n.find("cactus") != std::string::npos;
+           n.find("cactus") != std::string::npos || BlockRegistry::getInstance().getBlock(id).hazard;
 }
 
 // Can a body be in this cell? (air, plants, water - not solid blocks, not lava)
@@ -1017,6 +1018,7 @@ EntityView EntityManager::view(const Entity& e) const {
     v.itemCount = e.itemCount;
     v.hurtCount = e.hurtCount;
     v.tint = e.tint;
+    v.glowing = e.glowing;
     v.scale = e.scale; v.pitch = e.pitch; v.roll = e.roll;
     v.model = e.model; v.texture = e.texture;
     v.health = e.health;
@@ -1068,7 +1070,7 @@ bool EntityManager::save(const std::string& worldDir, const std::function<void(E
 
 int EntityManager::load(const std::string& worldDir) {
     clear();
-    std::ifstream f(fs::path(worldDir) / "entities.txt", std::ios::binary);
+    bsvfs::ifstream f(fs::path(worldDir) / "entities.txt", std::ios::binary);
     if (!f) return 0;
     std::string line;
     int n = 0;
@@ -1187,6 +1189,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                 if (!room) continue;
                 const int light = lightLevel(x, y, z);
                 if (light < rule.minLight || light > rule.maxLight) continue;
+                if (rule.canSpawn && !rule.canSpawn(x, y, z)) continue;
                 if (rule.needsSky) {
                     const bool sky = skyVisible ? skyVisible(x, y, z) : light::sky(world.getLightAt({x, y, z})) >= 15;
                     if (!sky) continue;

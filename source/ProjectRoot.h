@@ -11,6 +11,7 @@
 // at most 4 levels, and makes it the current folder before anything else reads a file. Nothing changes when you already start it from the
 // right folder. BLOCKSMITH_ROOT=<folder> forces one.
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -21,12 +22,12 @@ namespace projectroot {
 
 inline bool looksLikeRoot(const std::filesystem::path& dir) {
     std::error_code ec;
-    return std::filesystem::is_directory(dir / "games", ec) && std::filesystem::is_directory(dir / "mods", ec);
+    return (bsvfs::active() || vfsfs::is_directory(dir / "games", ec)) && vfsfs::is_directory(dir / "mods", ec);   // (a packed game has no games/ folder on disk)
 }
 
 // -> the folder to work in, or empty when none was found (then nothing is changed)
 inline std::filesystem::path find(const std::filesystem::path& cwd, const std::filesystem::path& exeDir, const char* forced = nullptr) {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     std::error_code ec;
     if (forced && *forced) {
         fs::path f = fs::absolute(fs::path(forced), ec);
@@ -47,7 +48,7 @@ inline std::filesystem::path find(const std::filesystem::path& cwd, const std::f
 }
 
 inline void enter(const std::filesystem::path& exeDir) {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);
     const fs::path root = find(cwd, exeDir, std::getenv("BLOCKSMITH_ROOT"));

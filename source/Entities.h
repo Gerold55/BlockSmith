@@ -110,6 +110,7 @@ struct Entity {
     int itemCount = 0;
     uint8_t hurtCount = 0;       // goes up each time it's hit (the red flash)
     uint32_t tint = 0;           // self:set_tint: colour washed over the model, 0xRRGGBBAA (alpha 0 = none)
+    bool glowing = false;        // self:set_glowing: seen through walls
     uint32_t version = 1;
     // Saved with the world: what its mod's on_save returned (it gets it back in on_spawn)
     std::string saved;
@@ -131,6 +132,7 @@ struct EntityView {
     int itemCount = 0;
     uint8_t hurtCount = 0;
     uint32_t tint = 0;
+    bool glowing = false;
     float width = 0.6f, height = 1.0f;   // the hitbox (clicking it; a box if the model is unknown)
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;   // per-instance look
     std::vector<BoneTurn> bones;
@@ -157,6 +159,7 @@ struct SpawnRule {
     // The dimensions it spawns in ("" = the overworld; "*" = every one). Default: the overworld
     // only, so a mob written before dimensions doesn't turn up in a new one.
     std::vector<std::string> dimensions{ std::string() };
+    std::function<bool(int, int, int)> canSpawn;   // the game's own say about a spot (a biome, say); empty = any
 };
 
 // How hard the spawner tries (entities.set_spawning). A game that never calls it keeps these.
