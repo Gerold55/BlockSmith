@@ -132,9 +132,9 @@ public:
     uint8_t getLocalMetadata(int x, int y, int z) const;
 
     // Biome colours per column (0xRRGGBB), for blocks with biome_tint (Minecraft's grass and
-    // foliage colours). Channel 0 = grass, 1 = foliage. Set when the chunk is generated
+    // foliage colours). Channel 0 = grass, 1 = foliage, 2 = water. Set when the chunk is generated
     // (World::computeBiomeTint); saved and sent to players with the chunk.
-    static constexpr int kTintChannels = 2;
+    static constexpr int kTintChannels = 3;
     static constexpr uint32_t kNoTint = 0xFFFFFFFFu;
     void setColumnTint(int x, int z, uint32_t rgb, int channel = 0);
     // Looks into neighbouring chunks like getBlock; kNoTint if there's no colour there

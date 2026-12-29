@@ -136,7 +136,7 @@ struct State {
 
     // frames
     Frame frames[kFrames]; int cur = 0; bool frameOpen = false; bool acquireWaited = true; uint64_t frameSerial = 1;
-    VkDescriptorSetLayout uboLayout = VK_NULL_HANDLE; VkDescriptorSetLayout texLayouts[9] = {}; VkPipelineLayout pipeLayouts[9] = {};
+    VkDescriptorSetLayout uboLayout = VK_NULL_HANDLE; VkDescriptorSetLayout texLayouts[17] = {}; VkPipelineLayout pipeLayouts[17] = {};
 
     // recording
     bool rendering = false; bool renderingScreen = true; unsigned renderingImage = 0;

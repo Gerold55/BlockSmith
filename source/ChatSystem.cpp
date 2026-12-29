@@ -18,7 +18,7 @@
 
 namespace {
 
-constexpr size_t kMaxInputLength    = 200;
+constexpr size_t kMaxInputLength    = 256;
 constexpr size_t kWrapChars         = 56;
 constexpr size_t kInputVisibleChars = 56;
 constexpr size_t kSentHistoryMax    = 50;

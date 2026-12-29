@@ -39,11 +39,27 @@ void Player::handleMouseLook(double xpos, double ypos) {
     xoffset *= sensitivity;
     yoffset *= sensitivity;
 
+    if (smoothLook) { pendingYaw += xoffset; pendingPitch += yoffset; return; }
     yaw += xoffset;
     pitch += yoffset;
 
     if (pitch > 89.0f)  pitch = 89.0f;
     if (pitch < -89.0f) pitch = -89.0f;
+}
+
+void Player::updateLook(float deltaTime) {
+    if (pendingYaw == 0.0f && pendingPitch == 0.0f) return;
+    // The same share of what is left goes by in the same time, whatever the frame rate
+    const float share = 1.0f - std::exp(-4.0f * std::max(0.0f, deltaTime));
+    const float y = pendingYaw * share, p = pendingPitch * share;
+    yaw += y;
+    pitch += p;
+    pendingYaw -= y;
+    pendingPitch -= p;
+    if (pitch > 89.0f)  { pitch = 89.0f;  pendingPitch = 0.0f; }
+    if (pitch < -89.0f) { pitch = -89.0f; pendingPitch = 0.0f; }
+    if (std::abs(pendingYaw) < 0.001f) pendingYaw = 0.0f;
+    if (std::abs(pendingPitch) < 0.001f) pendingPitch = 0.0f;
 }
 
 // Is walking on stopped by something that a jump would clear? Found by trying it: a moment of walking, and if that
@@ -77,10 +93,14 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     static glm::vec3 s_platformPos{0.0f};
     state.platform = s_platform;
     state.platformPos = s_platformPos;
+    static bool s_swimming = false;
+    state.swimming = s_swimming;
     s_autoJump = g_AutoJumpOn && state.grounded && ledgeAhead(state, readMoveInput(window, yaw, pitch), world);
     const MoveInput input = readMoveInput(window, yaw, pitch);
     stepMovement(state, input, deltaTime, world);
     s_platform = state.platform;
+    s_swimming = state.swimming;
+    swimming = state.swimming;
     s_platformPos = state.platformPos;
     position = state.position;
     velocity = state.velocity;

@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -219,6 +222,54 @@ ranged.shoot_from_player(&quot;mymod:arrow&quot;, &quot;Alex&quot;, { speed = 40
 ranged.get_bobber(&quot;Alex&quot;)                                          -- their bobber body (or nil)
 ranged.projectiles[&quot;mymod:arrow&quot;].damage = 8                       -- everything is a plain table: tune it from another mod
 </code></pre>
+<h3 id="n16-guns-and-other-weapons-crossbows-tridents-ender-pearls">Guns and other weapons (crossbows, tridents, ender pearls...)<a class="hash" href="#n16-guns-and-other-weapons-crossbows-tridents-ender-pearls" aria-label="Link to this section">#</a></h3>
+<p>The bow is one weapon among several. A <strong>gun mod</strong> registers its guns the same way and gets ammunition, wear and enchantments for free.</p>
+<pre><code class="language-lua">ranged.register_projectile(&quot;mygun:bullet&quot;, { size = 0.08, gravity = 0, drag = 0, damage = 5, speed = 120, stick = false })
+ranged.register_ammo(&quot;bullet&quot;, { projectile = &quot;mygun:bullet&quot;, damage = 1 })
+ranged.register_gun(&quot;rifle&quot;, { ammo = { &quot;bullet&quot; }, cooldown = 0.12, auto = true, speed = 140, damage = 5, spread = 1.2,
+                               recoil = 0.8, magazine = 30, reload_time = 2.0, durability = 900 })
+ranged.register_gun(&quot;shotgun&quot;, { ammo = { &quot;shell&quot; }, pellets = 8, spread = 6, cooldown = 0.9 })
+ranged.register_crossbow(&quot;crossbow&quot;, { ammo = { &quot;arrow&quot; }, draw_time = 1.25, damage = 8 })      -- hold to load, click to fire
+ranged.register_throwable(&quot;trident&quot;, { projectile = &quot;mygun:trident&quot;, durability = 250 })        -- wears, keeps its enchantments
+</code></pre>
+<ul>
+<li><strong>Gun</strong>: a click shoots; <code>auto = true</code> keeps shooting while the button is held; <code>pellets</code> makes a shotgun; <code>recoil</code> kicks the view up (degrees).
+  <code>magazine = n</code> makes it load n rounds first (an empty magazine reloads by itself after <code>reload_time</code>; <code>ranged.reload()</code> starts one by hand,
+  bind it to a key); without a magazine every shot takes a round from the player's ammunition. The magazine is kept in the item's data.</li>
+<li><strong>Crossbow</strong>: hold to load (kept in the item's data, so it stays loaded when you change slot or save), then click to fire.</li>
+<li><strong>Trident</strong>: a throwable with <code>durability</code>. The thrown stack keeps its wear and enchantments; they travel with the projectile and come back
+  when someone picks it up (<code>pickup = "trident"</code> on its projectile).</li>
+<li><strong>Ender pearl</strong>: a throwable whose projectile moves its owner in <code>on_remove</code> (see Craft &amp; Ruin's <code>ranged_weapons/init.lua</code>).</li>
+<li>A weapon with <code>durability</code> becomes a <em>tool</em> (tools API): <code>tools.wear</code> wears it by <code>wear_per_shot</code> (1) a shot, it shows a wear bar and a tooltip,
+  Unbreaking works, and it takes enchantments. It breaks at its limit like any tool. Creative players never wear it.</li>
+</ul>
+<h4 id="n16-ammunition-from-anywhere">Ammunition from anywhere<a class="hash" href="#n16-ammunition-from-anywhere" aria-label="Link to this section">#</a></h4>
+<p>Ammunition is looked for in every <strong>ammo source</strong> in order (lower <code>priority</code> first). The hotbar is built in; Craft &amp; Ruin adds the offhand (10),
+the survival inventory (60) and the worn backpack (70). Add your own (a quiver, a magazine pouch, a bandolier):</p>
+<pre><code class="language-lua">ranged.add_ammo_source(&quot;mymod:quiver&quot;, {
+    priority = 30,
+    find  = function(wanted) ... return &quot;arrow&quot;, token end,   -- wanted = { &quot;arrow&quot;, ... }; nil when you have none
+    take  = function(token) ... return true end,              -- use one up
+    count = function(wanted) return 12 end,                   -- (optional) the number shown in the ammunition line
+})
+</code></pre>
+<p><code>ranged.find_ammo(list)</code> and <code>ranged.count_ammo(list)</code> give any mod the same answer. A line at the bottom right shows the ammunition (or <code>12 / 30</code>, <code>Reloading...</code>,
+<code>Loaded</code>) while a ranged weapon is in the hand (<code>ranged.status_text = false</code> turns it off).</p>
+<h4 id="n16-enchantments">Enchantments<a class="hash" href="#n16-enchantments" aria-label="Link to this section">#</a></h4>
+<pre><code class="language-lua">ranged.register_enchant(&quot;power&quot;, { max_level = 5, types = { &quot;bow&quot;, &quot;crossbow&quot; },
+    modify   = function(ctx, level) ctx.damage = ctx.damage * (1 + 0.25 * (level + 1)) end,     -- before the shot (ctx.speed, damage, spread, pellets, pierce, power, ammo...)
+    on_shoot = function(ctx, level, shot) end,                                                   -- each projectile made
+    on_hit   = function(ctx) ctx.target:set_fire(5) end,                                         -- a projectile hit (ctx.damage can be changed)
+    keeps_ammo = function(level, ammo) return ammo == &quot;arrow&quot; end,                               -- Infinity
+    draw_time  = function(level) return 1 - 0.2 * level end,                                     -- Quick Charge (bows and crossbows)
+    reload_time = function(level) return 0.8 end })                                              -- guns
+</code></pre>
+<p>This also makes the <code>enchantments</code> library entry (so <code>/enchant power 3</code> works on the weapon in hand; tool types are <code>bow</code>, <code>crossbow</code>, <code>gun</code>, <code>thrown</code>).
+Craft &amp; Ruin ships Power, Punch, Flame, Infinity, Quick Charge, Multishot and Piercing (<code>mods/ranged_weapons/enchants.lua</code>).</p>
+<p><strong>What is trusted.</strong> The player's game reads its own item (wear, enchantments, ammunition) and tells the world what was fired; the world makes
+the shot. The world checks the weapon exists, the ammunition fits it, the rate, and that every enchantment exists and its level is within its
+maximum; it never takes the ammunition or wear itself. This is the same trust the rest of the inventory has (the inventory lives in the player's game).</p>
+<p>Example: <code>examples/gun_mod</code>. Tests: <code>tests/ranged_weapons_test.lua</code>.</p>
 <h3 id="n16-how-a-shot-happens">How a shot happens<a class="hash" href="#n16-how-a-shot-happens" aria-label="Link to this section">#</a></h3>
 <div class="table-wrap"><table>
 <thead>

@@ -797,7 +797,7 @@ local function add_ui()
     ui_added = true
     if chat and chat.register_command then
         chat.register_command("advancements", "/advancements", "Shows your advancements")
-        chat.register_command("advancement", "/advancement <grant|revoke|reset|list> <player> [id|all]", "Gives, takes back or lists advancements (operators)")
+        chat.register_command("advancement", "/advancement <grant|revoke|test|list|reset> <player> [everything|only|from|until|through] [id]", "Gives, takes back or checks advancements (operators)")
     end
     pause_menu = pause_menu or {}
     pause_menu.extra = pause_menu.extra or {}
@@ -813,6 +813,85 @@ function advancements.register(id, def)
     return ok, err
 end
 
+-- /advancement <grant|revoke> <player> everything|only <id> [criterion]|from <id>|until <id>|through <id>
+-- /advancement test <player> <id> [criterion],  list <player>,  reset <player>
+-- from: it and everything after it; until: it and everything before it; through: both
+local USAGE = "/advancement <grant|revoke|test|list|reset> <player> [everything|only|from|until|through] [id]"
+local function with_children(id, out)
+    out[#out + 1] = id
+    for _, c in ipairs(order) do if defs[c].parent == id then with_children(c, out) end end
+    return out
+end
+local function with_parents(id)
+    local out = {}
+    while id and defs[id] do table.insert(out, 1, id); id = defs[id].parent end
+    return out
+end
+-- an id may leave off its "mod:" when only one has that name
+local function find_id(word)
+    if not word then return nil end
+    if defs[word] then return word end
+    local found
+    for _, id in ipairs(order) do
+        if id:match(":(.*)$") == word or id:match("[/:]([^/:]+)$") == word then if found then return nil end found = id end
+    end
+    return found
+end
+function advancements.command(rest, player, reply)
+    local function say(t) if reply then reply(t) end end
+    local a = {}
+    for w in tostring(rest or ""):gmatch("%S+") do a[#a + 1] = w end
+    local sub, target = a[1], a[2]
+    if not sub or not target then return say("Usage: " .. USAGE) end
+    if target == "@s" or target == "@p" then target = who(player) end
+    local targets = { target }
+    if target == "@a" then
+        targets = {}
+        for _, p in ipairs((engine.get_online_players and engine.get_online_players()) or {}) do
+            targets[#targets + 1] = type(p) == "table" and p.name or p
+        end
+        if #targets == 0 then targets = { who(player) } end
+    end
+    if sub == "list" then
+        for _, t in ipairs(targets) do
+            local done = advancements.completed(t)
+            say(t .. ": " .. #done .. " of " .. #order .. " done" .. (#done > 0 and (" (" .. table.concat(done, ", ") .. ")") or ""))
+        end
+    elseif sub == "reset" then
+        for _, t in ipairs(targets) do advancements.reset(t); say("Reset " .. t) end
+    elseif sub == "test" then
+        local id = find_id(a[3])
+        if not id then return say("No advancement " .. tostring(a[3])) end
+        for _, t in ipairs(targets) do
+            local yes = advancements.has(t, id)
+            if a[4] then local st = state_of(t)[id]; yes = st ~= nil and st.crit[a[4]] == true end
+            say(t .. (yes and " has " or " does not have ") .. (a[4] and (a[4] .. " of ") or "") .. "[" .. title_of(defs[id]) .. "]")
+        end
+    elseif sub == "grant" or sub == "revoke" then
+        local mode, ids, crit = a[3] or "everything", nil, nil
+        if mode == "everything" or mode == "all" or mode == "*" then ids = order
+        else
+            local id = find_id(a[4])
+            if mode == "only" and id then ids, crit = { id }, a[5]
+            elseif mode == "from" and id then ids = with_children(id, {})
+            elseif mode == "until" and id then ids = with_parents(id)
+            elseif mode == "through" and id then
+                ids = with_parents(id); table.remove(ids)
+                for _, c in ipairs(with_children(id, {})) do ids[#ids + 1] = c end
+            elseif mode == "only" or mode == "from" or mode == "until" or mode == "through" then
+                return say("No advancement " .. tostring(a[4]))
+            elseif find_id(mode) then ids, crit = { find_id(mode) }, a[4]      -- (the short form: grant <player> <id>)
+            else return say("Usage: " .. USAGE) end
+        end
+        for _, t in ipairs(targets) do
+            for _, id in ipairs(ids) do
+                if sub == "grant" then advancements.grant(t, id, crit) else advancements.revoke(t, id, crit) end
+            end
+            say((sub == "grant" and "Granted " or "Revoked ") .. #ids .. " advancement(s) " .. (sub == "grant" and "to " or "from ") .. t)
+        end
+    else say("Usage: " .. USAGE) end
+end
+
 local previous_command = on_chat_command
 function on_chat_command(text, player, is_operator, reply, ...)
     local cmd, rest = (text or ""):match("^/?(%S+)%s*(.*)$")
@@ -821,24 +900,7 @@ function on_chat_command(text, player, is_operator, reply, ...)
         return true
     elseif #order > 0 and cmd == "advancement" then
         if not is_operator then if reply then reply("Only operators can change advancements.") end return true end
-        local sub, target, id = rest:match("^(%S+)%s+(%S+)%s*(.*)$")
-        local function say(t) if reply then reply(t) end end
-        if not sub then say("Usage: /advancement <grant|revoke|reset|list> <player> [id|all]") return true end
-        if sub == "list" then
-            local done = advancements.completed(target)
-            say(target .. ": " .. #done .. " of " .. #order .. " done" .. (#done > 0 and (" (" .. table.concat(done, ", ") .. ")") or ""))
-        elseif sub == "reset" then advancements.reset(target); say("Reset " .. target)
-        elseif sub == "grant" or sub == "revoke" then
-            local ids = (id == "all" or id == "") and order or { id }
-            local n = 0
-            for _, one in ipairs(ids) do
-                if defs[one] then
-                    if sub == "grant" then advancements.grant(target, one) else advancements.revoke(target, one) end
-                    n = n + 1
-                else say("No advancement " .. one) end
-            end
-            say(sub .. ": " .. n .. " advancement(s) for " .. target)
-        else say("Usage: /advancement <grant|revoke|reset|list> <player> [id|all]") end
+        advancements.command(rest, player, reply)
         return true
     end
     if previous_command then return previous_command(text, player, is_operator, reply, ...) end

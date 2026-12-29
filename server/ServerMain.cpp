@@ -915,6 +915,12 @@ const GameRuleDef kGameRules[] = {
     { "doTileDrops",         "true", "broken blocks drop things (the game's mods)" },
     { "mobGriefing",         "true", "creatures may change the world (the game's mods)" },
     { "commandBlockOutput",  "true", "blocks that run commands say what they did (the game's mods)" },
+    { "doWeatherCycle",      "true", "rain and thunder come and go by themselves (the game's mods)" },
+    { "maxEntityCramming",   "24",   "a creature crowded by more than this many others is hurt (0 = never; the game's mods)" },
+    { "announceAdvancements","true", "everyone hears of each advancement (the game's mods)" },
+    { "doLimitedCrafting",   "false","players craft only what they have unlocked (the game's mods)" },
+    { "maxCommandChainLength", "65536", "the most commands one chain or function runs (the game's mods)" },
+    { "gameLoopFunction",    "",     "a function run every tick, as space:path (the game's mods)" },
 };
 const GameRuleDef* findGameRule(const std::string& name) {
     for (const auto& g : kGameRules) {
@@ -1463,6 +1469,7 @@ int main(int argc, char** argv) {
 
     const fs::path worldDir = findFolder("saves") / safeName(config.world);
     dimWorlds.worldDir = worldDir.string();   // (dimensions/<name>/ inside it)
+    ctx.worldDir = worldDir.string();
     chunktickets::Registry::get().setFile((worldDir / "chunk_tickets.txt").string());   // v66: chunks mods keep loaded
     fs::create_directories(worldDir / "chunks", ec);
     WorldMeta meta = readWorldMeta(worldDir / "world.dat");
@@ -1779,7 +1786,7 @@ int main(int argc, char** argv) {
     server.isOperator = [&](const std::string& name) { return ops.has(name); };
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
-    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w, float lift) { return server.setPlayerPhysics(n, s, j, g, w, lift); };
+    ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w, float lift, float maxFall) { return server.setPlayerPhysics(n, s, j, g, w, lift, maxFall); };
     ctx.api.setGliding = [&server](const std::string& n, bool on) { return server.setPlayerGliding(n, on); };
     ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
@@ -2823,8 +2830,11 @@ int main(int argc, char** argv) {
             const std::string v = lower(a[1]);
             const bool numeric = std::isdigit(static_cast<unsigned char>(g->defaultValue[0])) != 0;
             if (numeric) {
-                bool ok = v == "default" || (!v.empty() && v.size() <= 4 && std::all_of(v.begin(), v.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; }));
-                if (!ok) { reply(std::string(g->name) + " is a number (0 to 9999) or default"); return; }
+                bool ok = v == "default" || (!v.empty() && v.size() <= 6 && std::all_of(v.begin(), v.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)) != 0; }));
+                if (!ok) { reply(std::string(g->name) + " is a number (0 to 999999) or default"); return; }
+            } else if (std::string(g->name) == "gameLoopFunction") {
+                const bool ok = !v.empty() && v.size() <= 120 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_:/.-") == std::string::npos;
+                if (!ok) { reply(std::string(g->name) + " is a name like space:path, or default"); return; }
             } else if (v != "true" && v != "false" && v != "default") { reply("A game rule is true, false or default"); return; }
             if (v == "default") gameRules.erase(g->name); else gameRules[g->name] = v;
             saveGameRules();

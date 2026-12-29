@@ -379,6 +379,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.hazard        = props.get_or("hazard", false);
         block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
         block.bounce        = std::clamp(props.get_or("bounce", 0.0f), 0.0f, 1.0f);
+        block.waterlog      = props.get_or("waterlog", false);
+        block.alwaysWet     = props.get_or("always_wet", false);
+        block.current       = std::clamp(props.get_or("current", 0.0f), -20.0f, 20.0f);
         {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
             const sol::object w = props["weather"];
             if (w.is<std::string>()) block.weatherPass = w.as<std::string>() == "pass";
@@ -469,7 +472,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.isCutout = true;
         }
         sol::optional<std::string> biome = props["biome_tint"];
-        if (biome) block.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -2;   // -2 = "none" (chosen)
+        if (biome) block.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : (*biome == "water") ? 2 : -2;   // -2 = "none" (chosen)
         { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) block.randomRotate = randrot::parse(rr); }   // true | "top" | "all" ...
 
         // inventory_image = "stick.png" shows a flat picture in the inventory/hotbar instead of a cube

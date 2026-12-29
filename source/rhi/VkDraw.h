@@ -41,7 +41,7 @@ struct ProgramObj {
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
     std::vector<uint8_t> shadow;                              // the uniform block as the engine has set it so far
     std::unordered_map<std::string, int> members, samplerIdx; // name -> index in blob->uniforms / blob->samplers
-    int unit[8] = {};                                         // texture unit each sampler reads (what setInt("sampler", n) sets)
+    int unit[16] = {};                                         // texture unit each sampler reads (what setInt("sampler", n) sets)
     bool dirty = true; uint64_t ringSerial = 0; VkBuffer ringBuf = VK_NULL_HANDLE; VkDeviceSize ringOff = 0; VkDescriptorSet ringSet = VK_NULL_HANDLE;
     int clipMember = -1;
 };
@@ -82,8 +82,8 @@ inline bool createCommonObjects() {
     VkDescriptorSetLayoutBinding ub{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
     VkDescriptorSetLayoutCreateInfo li{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; li.bindingCount = 1; li.pBindings = &ub;
     BS_VK_CHECK(vkCreateDescriptorSetLayout(s.dev, &li, nullptr, &s.uboLayout));
-    for (int n = 0; n <= 8; ++n) {
-        VkDescriptorSetLayoutBinding b[8];
+    for (int n = 0; n <= 16; ++n) {
+        VkDescriptorSetLayoutBinding b[16];
         for (int i = 0; i < n; ++i) b[i] = { uint32_t(i), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
         VkDescriptorSetLayoutCreateInfo tl{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; tl.bindingCount = uint32_t(n); tl.pBindings = n ? b : nullptr;
         BS_VK_CHECK(vkCreateDescriptorSetLayout(s.dev, &tl, nullptr, &s.texLayouts[n]));
@@ -145,7 +145,7 @@ inline bool createCommonObjects() {
         if (d.timerPool) vkDestroyQueryPool(s.dev, d.timerPool, nullptr);
         d.timerPool = VK_NULL_HANDLE;
         if (s.pipelineCache) vkDestroyPipelineCache(s.dev, s.pipelineCache, nullptr);
-        for (int n = 0; n <= 8; ++n) { if (s.pipeLayouts[n]) vkDestroyPipelineLayout(s.dev, s.pipeLayouts[n], nullptr); if (s.texLayouts[n]) vkDestroyDescriptorSetLayout(s.dev, s.texLayouts[n], nullptr); }
+        for (int n = 0; n <= 16; ++n) { if (s.pipeLayouts[n]) vkDestroyPipelineLayout(s.dev, s.pipeLayouts[n], nullptr); if (s.texLayouts[n]) vkDestroyDescriptorSetLayout(s.dev, s.texLayouts[n], nullptr); }
         if (s.uboLayout) vkDestroyDescriptorSetLayout(s.dev, s.uboLayout, nullptr);
     });
     return true;
@@ -229,7 +229,7 @@ inline int uniformLoc(unsigned prog, const char* n) {
 }
 inline void setLoc(unsigned prog, int loc, const void* src, int comps, int count, bool isInt) {
     ProgramObj* p = programAt(prog); if (!p || loc == -1) return;
-    if (loc <= -2) { if (isInt && comps == 1) { int sIdx = -(2 + loc); if (sIdx < 8) p->unit[sIdx] = *static_cast<const int*>(src); } return; }
+    if (loc <= -2) { if (isInt && comps == 1) { int sIdx = -(2 + loc); if (sIdx < 16) p->unit[sIdx] = *static_cast<const int*>(src); } return; }
     if (loc >= p->blob->uniformCount) return;
     const ShaderUniform& u = p->blob->uniforms[loc];
     const int n = u.count ? std::min(count, u.count) : 1;
@@ -244,7 +244,7 @@ inline void setLoc(unsigned prog, int loc, const void* src, int comps, int count
 inline void setNamed(unsigned prog, const char* n, const void* src, int comps, int count, bool isInt) { setLoc(prog, uniformLoc(prog, n), src, comps, count, isInt); }
 inline int getIntLoc(unsigned prog, int loc) {
     ProgramObj* p = programAt(prog); if (!p) return 0;
-    if (loc <= -2) { int sIdx = -(2 + loc); return sIdx < 8 ? p->unit[sIdx] : 0; }
+    if (loc <= -2) { int sIdx = -(2 + loc); return sIdx < 16 ? p->unit[sIdx] : 0; }
     if (loc < 0 || loc >= p->blob->uniformCount) return 0;
     int v = 0; std::memcpy(&v, p->shadow.data() + p->blob->uniforms[loc].offset, 4); return v;
 }
@@ -347,7 +347,7 @@ inline const Pipe* getPipeline(const PipeKey& key, ProgramObj& prog) {
     VkGraphicsPipelineCreateInfo gi{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; gi.pNext = &ri;
     gi.stageCount = 2; gi.pStages = stages; gi.pVertexInputState = &vi; gi.pInputAssemblyState = &ia; gi.pViewportState = &vp; gi.pRasterizationState = &rs;
     gi.pMultisampleState = &ms; gi.pDepthStencilState = &ds; gi.pColorBlendState = &cb; gi.pDynamicState = &dy;
-    gi.layout = s.pipeLayouts[std::min(prog.blob->samplerCount, 8)];
+    gi.layout = s.pipeLayouts[std::min(prog.blob->samplerCount, 16)];
     const double pt0 = stats().on ? nowMs() : 0.0;
     VkResult r = vkCreateGraphicsPipelines(s.dev, s.pipelineCache, 1, &gi, nullptr, &out.pipeline);
     if (stats().on) { const double dt = nowMs() - pt0; ++stats().pipes; stats().pipeMs += dt; stats().pipeWorst = std::max(stats().pipeWorst, dt); }
@@ -445,7 +445,7 @@ inline VkDescriptorSet textureSet(ProgramObj& prog, const VkDescriptorImageInfo*
     VkDescriptorSet set = VK_NULL_HANDLE;
     for (int attempt = 0; attempt < 2 && !set; ++attempt) {
         if (f.descPoolCur >= f.descPools.size()) {
-            VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096 * 4 };
+            VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096 * 12 };
             VkDescriptorPoolCreateInfo pi{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; pi.maxSets = 4096; pi.poolSizeCount = 1; pi.pPoolSizes = &ps;
             VkDescriptorPool np; if (vkCreateDescriptorPool(s.dev, &pi, nullptr, &np) != VK_SUCCESS) return VK_NULL_HANDLE;
             f.descPools.push_back(np);
@@ -456,7 +456,7 @@ inline VkDescriptorSet textureSet(ProgramObj& prog, const VkDescriptorImageInfo*
         if (r != VK_SUCCESS) { set = VK_NULL_HANDLE; ++f.descPoolCur; }
     }
     if (!set) return VK_NULL_HANDLE;
-    VkWriteDescriptorSet w[8];
+    VkWriteDescriptorSet w[16];
     for (int i = 0; i < n; ++i) { w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w[i].dstSet = set; w[i].dstBinding = uint32_t(i); w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &infos[i]; }
     vkUpdateDescriptorSets(s.dev, uint32_t(n), w, 0, nullptr);
     f.descCache[h] = set;
@@ -472,8 +472,8 @@ inline bool prepareDraw(int topo, int layoutId) {
     if (!prog) return false;
     const ShaderBlob& blob = *prog->blob;
     // textures: every sampler needs an image that is readable right now; a late fix-up ends the pass (rare)
-    const int ns = std::min(blob.samplerCount, 8);
-    unsigned imgs[8];
+    const int ns = std::min(blob.samplerCount, 16);
+    unsigned imgs[16];
     for (int i = 0; i < ns; ++i) {
         const ShaderSampler& sm = blob.samplers[i];
         const int unit = prog->unit[sm.binding];
@@ -538,7 +538,7 @@ inline bool prepareDraw(int topo, int layoutId) {
     }
     // textures
     if (ns > 0) {
-        VkDescriptorImageInfo infos[8];
+        VkDescriptorImageInfo infos[16];
         for (int i = 0; i < ns; ++i) { const Image& im = s.images[imgs[i]]; infos[i] = { samplerFor(im), im.view, sampledLayout(im) }; }
         VkDescriptorSet set = textureSet(*prog, infos, ns);
         if (!set) return false;

@@ -115,7 +115,7 @@ bool columnClear(const World& world, int x, int y, int z, int cells) {
 bool isWaterAt(const World& world, int x, int y, int z) {
     const BlockId id = world.getBlockAt({x, y, z});
 
-    const FluidDef* f = FluidRegistry::get().forBlock(id);
+    const FluidDef* f = FluidRegistry::get().cell(id, world.getMetadataAt({x, y, z})).fluid;     // (waterlogged too)
     return f && !dangerousBlock(id);
 }
 
@@ -276,7 +276,7 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
     {
         const int cx = static_cast<int>(std::floor(e.pos.x)), cz = static_cast<int>(std::floor(e.pos.z));
         const int feet = static_cast<int>(std::floor(e.pos.y));
-        auto fluidAt = [&](int y) { return FluidRegistry::get().forBlock(world.getBlockAt({cx, y, cz})) != nullptr; };
+        auto fluidAt = [&](int y) { return FluidRegistry::get().cell(world.getBlockAt({cx, y, cz}), world.getMetadataAt({cx, y, cz})).fluid != nullptr; };
         int y = feet;
         if (!fluidAt(y) && fluidAt(y - 1) && e.pos.y - feet < 0.05f) y = feet - 1;   // (feet right on the surface)
         if (fluidAt(y)) {
@@ -284,6 +284,12 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
             submerged = std::clamp(static_cast<float>(y + 1) - e.pos.y, 0.0f, t.height);
         }
         e.inWater = submerged > 0.05f;
+    }
+    // Water that carries things (a block's `current`)
+    float current = 0.0f;
+    {
+        const BlockId at = world.getBlockAt({static_cast<int>(std::floor(e.pos.x)), static_cast<int>(std::floor(e.pos.y + 0.1f)), static_cast<int>(std::floor(e.pos.z))});
+        if (at != 0) current = BlockRegistry::getInstance().getBlock(at).current;
     }
 
     // Walking: the speed it wants, reached quickly on the ground and slowly in the air
@@ -301,13 +307,15 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
     }
 
     if (t.gravity) {
-        if (e.inWater) {
+        if (e.inWater && t.sinks) {      // heavy: it drifts down and stands on the bottom
+            e.vel.y += (-3.0f - e.vel.y) * std::min(1.0f, 3.0f * dt);
+        } else if (e.inWater) {
             // Floats with about half its body under the water (legs down, head and back out),
             // like Minecraft's animals; dropped items float on top. In water shallower than that
             // it just stands on the bottom.
             const float floatDepth = t.isItem ? t.height * 0.4f : std::min(t.height * 0.55f, 1.0f);
             const float target = std::clamp((submerged - floatDepth) * 4.0f, -2.0f, 2.5f);
-            e.vel.y += (target - e.vel.y) * std::min(1.0f, 5.0f * dt);
+            e.vel.y += ((current != 0.0f ? current : target) - e.vel.y) * std::min(1.0f, 5.0f * dt);
         } else {
             e.vel.y -= 24.0f * world.dimensionType().gravity * dt;   // (a dimension's own gravity)
             e.vel.y = std::clamp(e.vel.y, -50.0f, 50.0f);
@@ -1012,6 +1020,7 @@ EntityView EntityManager::view(const Entity& e) const {
     v.bones = e.bones;
     v.worn = e.worn;
     v.held = e.held;
+    v.offhand = e.offhand;
     v.animLoop = e.animLoop;
     v.nametag = e.nametag;
     v.item = e.item;

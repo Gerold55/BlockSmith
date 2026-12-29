@@ -3,6 +3,7 @@
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max)
 #endif
+#include "BlockTextures.h"
 #include "ItemTint.h"
 #include "BlockShape.h"
 #include "Inventory.h"
@@ -81,6 +82,8 @@ rhi::Program& getIconProgram() {
     const char* fs = R"(#version 330 core
         in vec3 vUVL;
         uniform sampler2DArray uTex;
+        #define BS_PAGE0 uTex
+)" BLOCKSMITH_BLOCKTEX_GLSL R"(
         uniform vec4 uTint;
         uniform int uGlint;
         uniform vec3 uGlintColor;
@@ -89,7 +92,7 @@ rhi::Program& getIconProgram() {
         uniform float uGlintTime;
         out vec4 FragColor;
         void main() {
-            vec4 c = texture(uTex, vUVL) * uTint;
+            vec4 c = blockTex(vUVL.xy, vUVL.z) * uTint;
             if (c.a < 0.1) discard;
             if (uGlint == 1) {     // the enchantment glint (ItemGlint.h)
                 float t = uGlintTime * uGlintSpeed;
@@ -260,6 +263,7 @@ void drawTexturedQuad(const QuadCorner c[4], int layer, float r, float g, float 
     prog.use();
     rhi::bindNativeTextureArray(0, g_TextureArrayID);
     prog.setInt("uTex", 0);
+    useBlockPages(prog);
     prog.setVec4("uTint", r, g, b, 1.0f);
     prog.setInt("uGlint", s_iconGlint ? 1 : 0);
     if (s_iconGlint) {

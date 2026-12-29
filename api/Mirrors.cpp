@@ -3,6 +3,7 @@
 #include "Mirrors.h"
 #include "MirrorShape.h"
 #include "../source/rhi/Rhi.h"
+#include "../source/BlockTextures.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -43,6 +44,8 @@ flat in vec4 TintClarity;
 flat in vec3 Glass;
 out vec4 FragColor;
 uniform sampler2DArray u_Frame;
+#define BS_PAGE0 u_Frame
+)" BLOCKSMITH_BLOCKTEX_GLSL R"(
 uniform sampler2D u_Reflection;
 uniform vec2 u_ScreenSize;
 void main() {
@@ -53,7 +56,7 @@ void main() {
     if ((Joined & 2) != 0) uv.x = min(uv.x, 0.5);
     if ((Joined & 4) != 0) uv.y = min(uv.y, 0.5);
     if ((Joined & 8) != 0) uv.y = max(uv.y, 0.5);
-    if (UvLayer.z >= 0.0 && texture(u_Frame, vec3(uv, UvLayer.z)).a >= 0.5) discard;
+    if (UvLayer.z >= 0.0 && blockTex(uv, UvLayer.z).a >= 0.5) discard;
     vec3 c = texture(u_Reflection, gl_FragCoord.xy / u_ScreenSize).rgb;
     // a misted mirror (clarity under 1): the reflection fades toward the glass's own colour
     c = mix(Glass * 0.75, c, TintClarity.a);
@@ -336,6 +339,7 @@ void Mirrors::composite(const glm::mat4& viewProj, unsigned int textureArray) {
     p.setVec2("u_ScreenSize", static_cast<float>(m_w), static_cast<float>(m_h));
     rhi::bindNativeTexture(7, m_gpu->color.nativeGL());
     rhi::bindNativeTextureArray(0, textureArray);
+    useBlockPages(p);
     rhi::setBlend(rhi::Blend::None);
     rhi::setCull(false);
     rhi::setDepthTest(true);

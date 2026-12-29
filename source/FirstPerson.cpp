@@ -3,6 +3,7 @@
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max)
 #endif
+#include "BlockTextures.h"
 #include "BlockShape.h"
 #include "FirstPerson.h"
 #include "Equipment.h"
@@ -283,6 +284,7 @@ void FirstPersonView::render(unsigned int blockShader, unsigned int modelShader,
         block.use();
         rhi::bindNativeTextureArray(0, textureArray);
         block.setInt("textureArray", 0);
+        useBlockPages(block);
         setHandUniforms(block, light);
         const rhi::Uniform fogLoc = block.find("u_FogEnabled");
         const int fogWas = block.getInt(fogLoc);
@@ -413,7 +415,8 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
         // back. Mirror it back first, so that -Z is forward, +Y up and +X outward (to the player's right), a proper right-handed frame.
         m = glm::scale(m, glm::vec3(-1.0f, 1.0f, 1.0f));
         const BlockProperty& hp = BlockRegistry::getInstance().getBlock(m_held);
-        m = glm::translate(m, glm::vec3(0.0f, hp.handAim ? 0.0f : -0.0625f, hp.handAim ? 0.0f : -0.06f));
+        if (gripMiddle) m = glm::translate(m, glm::vec3(0.0f, 0.09f, 0.0f));   // (a little up the arm, so the fingers close round it)
+        else m = glm::translate(m, glm::vec3(0.0f, hp.handAim ? 0.0f : -0.0625f, hp.handAim ? 0.0f : -0.06f));
         if (hp.handAim) {
             // picture x -> down the arm (-Y: forward when the arm is raised to aim), picture y -> -Z (up then)
             glm::mat4 along(1.0f);
@@ -433,7 +436,7 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
             // Any other flat item (food, a bucket, a stick...): lies flat in the fist, its face up, its top edge pointing forward -
             // picture y -> forward (-Z), picture normal -> up (+Y) = a quarter turn about X; shifted so its bottom edge is in the hand
             m = glm::rotate(m, glm::radians(-90.0f), glm::vec3(1, 0, 0));
-            m = glm::translate(m, glm::vec3(0.0f, 0.3f, 0.0f));
+            if (!gripMiddle) m = glm::translate(m, glm::vec3(0.0f, 0.3f, 0.0f));
         }
         if (!hp.handAim) m = glm::scale(m, glm::vec3(0.55f));
         if (isTool && !hp.handAim) m = glm::translate(m, glm::vec3(0.25f, 0.25f, 0.0f));   // the handle end in the hand
@@ -451,6 +454,7 @@ void FirstPersonView::renderThirdPerson(unsigned int blockShader, unsigned int t
     block.use();
     rhi::bindNativeTextureArray(0, textureArray);
     block.setInt("textureArray", 0);
+    useBlockPages(block);
     setHandUniforms(block, light);
     const bool cullWas = rhi::cullEnabled();
     rhi::setCull(false);

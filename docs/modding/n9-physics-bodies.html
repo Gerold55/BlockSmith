@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -288,6 +291,29 @@ ball:remove()   physics.body.remove(id)   physics.body.get(id)   physics.body.li
 <li>They are pushed apart through the blocks, so a crate pushed into a wall stops at the wall and the other body takes up the rest of the gap. A body dropped onto a sleeping one lands on it and wakes it.</li>
 <li>Bodies in different dimensions never meet; bodies without <code>collide</code> are ghosts to the others. At most 200 bodies can collide. Boxes are axis-aligned (they do not tumble), so use <code>rotation</code> for looks only.</li>
 </ul>
+<h3 id="n9-friction-between-bodies">Friction between bodies<a class="hash" href="#n9-friction-between-bodies" aria-label="Link to this section">#</a></h3>
+<p>Bodies that collide rub against each other. <code>grip</code> (0 ice ... 1 rubber, default 0.5) says how rough a body's surface is; two touching bodies use
+the square root of their two values. It is Coulomb friction: the force that can stop the sliding is limited by how hard the surfaces press together
+(a hit, or the weight of the body on top), so a light slide over a heavy crate is slowed, a fast one is not stopped dead, and a stack of crates stays a stack.
+A sleeping or frozen body is a wall that keeps its own grip. (<code>friction</code> is a different number: how fast a body slows on the <em>ground</em>.)</p>
+<pre><code class="language-lua">local crate = { size = 0.9, mass = 4, collide = true, grip = 0.8 }
+local ice   = { size = 0.9, mass = 4, collide = true, grip = 0.02 }   -- slides over anything
+</code></pre>
+<h3 id="n9-tumbling-boxes">Tumbling boxes<a class="hash" href="#n9-tumbling-boxes" aria-label="Link to this section">#</a></h3>
+<p><code>tumble = 1</code> makes the rotation react to what happens to the body instead of only following <code>spin</code>/<code>align</code>/<code>rolling</code>:
+* landing or hitting a wall scrapes it and knocks it off its middle, so it topples and spins;
+* rubbing against another body (friction above) turns both;
+* on the ground it comes to rest lying flat: pitch and roll settle to the nearest quarter turn (half turn for a box that is not a cube), then it sleeps.</p>
+<p><code>tumble</code> scales how lively it is (0.5 heavy and stiff, 2 wild). Spin is capped at 1080 degrees a second per axis.
+<code>physics.add_world_spin(body, wx, wy, wz)</code> adds an angular velocity about the world axes in radians a second (an explosion, a kick);
+<code>body:add_spin(p, y, r)</code> and <code>body:get_spin()</code> work in degrees a second like <code>spin</code>.</p>
+<p><strong>Honest limit:</strong> the collision shape stays an upright box of <code>w x h</code>. The turning is physically driven, but the world and other bodies still
+see the upright box, so it looks right for cubes and crates and wrong for long things (use <code>align = "velocity"</code> for arrows, <code>rolling</code> for balls).
+Entities show the rotation through <code>pitch</code>/<code>roll</code>; make the model's turning point its middle.</p>
+<pre><code class="language-lua">physics.body.register(&quot;mymod:crate&quot;, { size = 1, mass = 4, collide = true, grip = 0.8, tumble = 1.2, bounce = 0.2, entity_type = &quot;mymod:crate&quot; })
+physics.body.spawn(&quot;mymod:crate&quot;, { pos = { x, y + 3, z }, velocity = { 2, 3, 0 } })
+</code></pre>
+<p>Example: <code>examples/physics_tumble</code>. Test: <code>tests/physics_tumble_test.lua</code>.</p>
 <h3 id="n9-rotation">Rotation<a class="hash" href="#n9-rotation" aria-label="Link to this section">#</a></h3>
 <p>Degrees; yaw 0 faces +x like entities (<code>yaw = atan(z, x)</code>).</p>
 <div class="table-wrap"><table>

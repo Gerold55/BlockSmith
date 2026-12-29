@@ -31,6 +31,7 @@ struct EntityType {
     float stepHeight = 0.6f;     // walks up ledges this high without jumping
     int maxDrop = 3;             // the furthest down its paths will step off an edge, in blocks
     bool gravity = true;
+    bool sinks = false;          // goes to the bottom of water and walks there instead of floating
     bool collides = true;        // stopped by blocks (false: flies through everything)
     bool autoJump = true;        // walking into a 1-block step jumps it
     bool pushable = true;        // knocked back when hit
@@ -95,6 +96,7 @@ struct Entity {
     std::vector<BoneTurn> bones;     // bones a mod has turned (a neck following a turn, a turret)
     std::map<std::string, std::string> worn;   // armour: slot -> picture (self:set_worn), drawn like a player's
     std::string held;                          // the item in its hand (self:set_held_item)
+    std::string offhand;                       // and in its other hand, "item@bone" (self:set_offhand_item)
     bool persistent = false;                   // never despawns, and is saved (self:set_persistent)
     int maxDrop = -1;                          // self:set_max_drop (-1 = the type's)
     // The hitbox is the type's times this (self:set_scale(f, true) sets it with the model's size: a baby is small to hit and to fit through gaps)
@@ -138,6 +140,7 @@ struct EntityView {
     std::vector<BoneTurn> bones;
     std::map<std::string, std::string> worn;
     std::string held;
+    std::string offhand;
     std::string model, texture;                       // per-instance model / texture overrides ("" = the type's)
     float health = 0.0f, maxHealth = 0.0f;
     uint32_t version = 0;

@@ -159,6 +159,7 @@ local LABELS = {
     auto_performance = "Auto Performance",
     distant_detail  = "Distant Detail",
     connected_glass = "Connected Glass",
+    items_3d        = "3D Items",
     leaves          = "Leaves",
     particles       = "Particles",
     clouds          = "Clouds",
@@ -185,7 +186,7 @@ local CONTROL_SECTIONS = {
     { "Movement", { forward = 1, back = 2, left = 3, right = 4, jump = 5, sneak = 6, sprint = 7 } },
     { "Actions", { pick_block = 1, drop = 2, swap_offhand = 3, inventory = 4 } },
     { "Chat & Multiplayer", { chat = 1, command = 2, player_list = 3 } },
-    { "View", { third_person = 1, hide_hud = 2, debug_info = 3 } },
+    { "View", { third_person = 1, cinematic = 2, hide_hud = 3, debug_info = 4 } },
     { "Hotbar", nil },          -- hotbar1..9
     { "Mod Controls", false },  -- anything else (controls mods add, engine.register_keybind)
 }
@@ -968,7 +969,7 @@ local function draw_list(L, mx, my)
             local hov = inside(mx, my, wdg.x, wdg.y, wdg.w, wdg.h)
             if wdg.kind == "key" then
                 local waiting = state.waiting == item.action
-                local conflict = (counts[item.key] or 0) > 1
+                local conflict = item.key ~= -1 and (counts[item.key] or 0) > 1
                 box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control)
                 rect(wdg.x + S, wdg.y + wdg.h - S, wdg.w - 2 * S, S, { 0, 0, 0, 0.35 })      -- the cap's lower edge
                 local edge = waiting and C.waiting or (conflict and C.conflict or (hov and C.control_hover or C.control_edge))

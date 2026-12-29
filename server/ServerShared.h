@@ -91,6 +91,7 @@ struct ServerContext {
     std::map<std::string, std::string> storage;
     std::map<std::string, std::string> generatorStorage;
     bool storageDirty = false;
+    std::string worldDir;                      // the world's folder (engine.read_world_data)
     ServerLuaApi api;
 };
 

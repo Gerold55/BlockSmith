@@ -51,14 +51,16 @@ end
 -- Game rules in your own world: saved with it, and shared ("gamerule.<name>") so mods - the
 -- survival mod - follow them, the same as on a server
 local RULES = { "doDaylightCycle", "keepInventory", "naturalRegeneration", "fallDamage", "drowningDamage", "fireDamage", "doMobSpawning",
-                "randomTickSpeed", "doFireTick", "doMobLoot", "doTileDrops", "mobGriefing", "commandBlockOutput" }
-local NUMERIC = { randomTickSpeed = "3" }      -- rules that are numbers (their default)
+                "randomTickSpeed", "doFireTick", "doMobLoot", "doTileDrops", "mobGriefing", "commandBlockOutput",
+                "doWeatherCycle", "maxEntityCramming", "announceAdvancements", "doLimitedCrafting", "maxCommandChainLength", "gameLoopFunction" }
+local TEXT = { gameLoopFunction = true }                                  -- rules that name something
+local NUMERIC = { randomTickSpeed = "3", maxEntityCramming = "24", maxCommandChainLength = "65536" }      -- rules that are numbers (their default)
 local function find_rule(n)
     for _, r in ipairs(RULES) do if r:lower() == (n or ""):lower() then return r end end
 end
 local function load_rules()
     local out = {}
-    for k, v in ((engine.get_storage("base:gamerules") or "") .. ";"):gmatch("(%w+)=(%w+);") do out[k] = v end
+    for k, v in ((engine.get_storage("base:gamerules") or "") .. ";"):gmatch("(%w+)=([%w_:/%.%-]+);") do out[k] = v end
     return out
 end
 local function apply_rules(rules)
@@ -224,7 +226,9 @@ function on_chat_command(cmd, player, is_operator, reply)
             if not a[2] then reply(rule .. " = " .. (rules[rule] or "default")) return true end
             local v = a[2]:lower()
             if NUMERIC[rule] then
-                if v ~= "default" and not v:match("^%d%d?%d?%d?$") then reply(rule .. " is a number (0 to 9999) or default") return true end
+                if v ~= "default" and not (v:match("^%d+$") and #v <= 6) then reply(rule .. " is a number (0 to 999999) or default") return true end
+            elseif TEXT[rule] then
+                if not v:match("^[%w_:/%.%-]+$") then reply(rule .. " is a name like space:path, or default") return true end
             elseif v ~= "true" and v ~= "false" and v ~= "default" then reply("A game rule is true, false or default") return true end
             rules[rule] = (v ~= "default") and v or nil
             local parts = {}

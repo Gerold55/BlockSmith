@@ -3,6 +3,7 @@
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max)
 #endif
+#include "BlockTextures.h"
 #include "BlockShape.h"
 #include "Hotbar.h"
 #include "ItemGlint.h"
@@ -665,6 +666,7 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
 
     rhi::bindNativeTextureArray(0, textureArrayID);
     voxel.setInt("textureArray", 0);
+    useBlockPages(voxel);
 
     voxel.setMat4("model", glm::value_ptr(identity));
     voxel.setMat4("view", glm::value_ptr(identity));

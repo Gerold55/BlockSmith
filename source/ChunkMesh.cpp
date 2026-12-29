@@ -373,7 +373,7 @@ inline bool canWaterlog(const BlockProperty& p) {
     // (doors, tanks and mirrors use their metadata for other things: facing, how full; a mirror
     // facing east or west has bit 0 set, which isn't water)
     return (isPlantLike(p) || p.isTransparent) && !fluidOf(p.id) && p.pattern != "door" && p.pattern != "tank"
-        && p.pattern != "mirror"
+        && p.pattern != "mirror" && !p.waterlog && !p.alwaysWet      // (those two: bit 7, BlockShape.h)
         && !shape::isPartial(p);   // (slabs and stairs use bit 7: BlockShape.h)
 }
 // Does the block hold water: a waterlogged plant (bit 0) or slab / stairs (bit 7)?
@@ -846,17 +846,19 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
         const float minZ = fz + kPlantInset + shiftZ, maxZ = fz + 1.0f - kPlantInset + shiftZ;
         const float minY = fy, maxY = fy + 1.0f;
 
+        // (not 0: the picture repeats, so the very top edge would show the bottom row - a floating cross over every plant)
+        const float topV = 0.03f;
         Vertex p1[4] = {
             makeVertex(minX, minY, minZ, 0.0f, 1.0f, style),
             makeVertex(maxX, minY, maxZ, 1.0f, 1.0f, style),
-            makeVertex(maxX, maxY, maxZ, 1.0f, 0.0f, style),
-            makeVertex(minX, maxY, minZ, 0.0f, 0.0f, style),
+            makeVertex(maxX, maxY, maxZ, 1.0f, topV, style),
+            makeVertex(minX, maxY, minZ, 0.0f, topV, style),
         };
         Vertex p2[4] = {
             makeVertex(minX, minY, maxZ, 0.0f, 1.0f, style),
             makeVertex(maxX, minY, minZ, 1.0f, 1.0f, style),
-            makeVertex(maxX, maxY, minZ, 1.0f, 0.0f, style),
-            makeVertex(minX, maxY, maxZ, 0.0f, 0.0f, style),
+            makeVertex(maxX, maxY, minZ, 1.0f, topV, style),
+            makeVertex(minX, maxY, maxZ, 0.0f, topV, style),
         };
 
         applyBiomeTint(p1, 4, prop.biomeTint);
@@ -1351,7 +1353,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             }
             const bool blended = renderProp.isTransparent && !isCutout(renderProp);
             auto& buf = blended ? cpuTransparentVertices : cpuOpaqueVertices;
-            if (!renderingWater) applyBiomeTint(q, 4, renderProp.biomeTint);
+            if (!renderingWater || renderProp.biomeTint == 2) applyBiomeTint(q, 4, renderProp.biomeTint);
             if (selfProp.pattern == "cube" || renderingWater) lightFace(q, f, x, y, z);
             else lightCell(q, 4, x, y, z);
             // See-through blocks are drawn with the faces turned away culled (WorldRenderer), so
@@ -1394,6 +1396,13 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                 }
                 if (!prop.modelPath.empty()) {   // a model block: no cube here, the model is drawn on its own
                     cpuModelBlocks.push_back(glm::ivec4(x, y, z, data.getLocalMetadata(x, y, z)));
+                    if (!waterlogged) continue;          // (waterlogged: its water below)
+                    emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
+                    continue;
+                }
+                if (waterlogged && (prop.pattern == "sign" || prop.pattern == "wall_sign")) {
+                    emitSign(x, y, z, prop, prop.pattern == "wall_sign");
+                    emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
                     continue;
                 }
                 if (prop.pattern == "door") {

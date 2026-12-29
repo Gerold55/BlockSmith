@@ -17,6 +17,7 @@
 #include "ModApi.h"
 #include "MultiblockLua.h"
 #include "BlockUpdates.h"
+#include "WorldFiles.h"
 
 #include <sol/sol.hpp>
 #include <cstdio>
@@ -262,6 +263,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
             ctx.storageDirty = true;
         };
         ctx.api.addFunctions(engine);             // players: get_online_players, kick_player...
+        worldfiles::install(engine, [&ctx]() { return ctx.worldDir; });
         // block text (signs): get / set where the world runs; the server has no player of its own
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h

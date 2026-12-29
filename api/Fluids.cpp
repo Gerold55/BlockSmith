@@ -185,7 +185,7 @@ bool FluidSimulator::canReplace(const glm::ivec3& p) const {
     if (FluidRegistry::get().forBlock(id)) return false;
     const auto& prop = BlockRegistry::getInstance().getBlock(id);
     // Dry plants get washed away; waterlogged ones (metadata bit 0) already hold water
-    return prop.pattern == "plantlike" && (m_world.getMetadataAt(p) & 1) == 0;
+    return prop.pattern == "plantlike" && (m_world.getMetadataAt(p) & 1) == 0 && !shape::isWaterlogged(prop, m_world.getMetadataAt(p));
 }
 
 bool FluidSimulator::isHole(const glm::ivec3& p, const FluidDef& fluid) const {
@@ -276,9 +276,7 @@ void FluidSimulator::step(const FluidDef& fluid) {
         // 1. Flowing: what should this cell be, given its neighbours?
         if (!self.source) {
             BlockId wantId = flowingId; uint8_t wantMeta = 0;
-            if (isSame(cellAt({p.x, p.y + 1, p.z}))) {
-                wantMeta = kFallingBit;                          // a fall keeps falling
-            } else {
+            {
                 int best = 99, sources = 0;
                 for (const auto& d : kHorizontal) {
                     const FluidCell n = cellAt({p.x + d[0], p.y, p.z + d[1]});
@@ -290,7 +288,9 @@ void FluidSimulator::step(const FluidDef& fluid) {
                 const FluidCell under = cellAt(below);
                 const bool solidBelow = !under && !canReplace(below) && m_world.isLoaded(below);
                 if (fluid.infinite && sources >= 2 && (solidBelow || (isSame(under) && under.source))) {
-                    wantId = fluid.sourceId;                     // infinite source
+                    wantId = fluid.sourceId;                     // infinite source (under water too)
+                } else if (isSame(cellAt({p.x, p.y + 1, p.z}))) {
+                    wantMeta = kFallingBit;                      // a fall keeps falling
                 } else if (best + 1 > fluid.spread) {
                     wantId = 0;                                  // nothing feeds it: dry up
                 } else {
@@ -446,6 +446,7 @@ void addFluidLuaApi(sol::state& /*lua*/, sol::table engine, std::function<World*
         const glm::ivec3 p(x, y, z);
         return FluidRegistry::get().cell(w->getBlockAt(p), w->getMetadataAt(p)).source;
     };
+    engine["set_fluid_settling"] = [](bool on) { FluidRegistry::get().settleNewChunks = on; };
     engine["list_fluids"] = [](sol::this_state s) {
         sol::state_view lua(s);
         sol::table list = lua.create_table();

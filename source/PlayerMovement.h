@@ -39,6 +39,7 @@ struct PhysicsMul {
     float gravity = 1.0f;   // 0 = floats, 0.2 = slow falling
     float swim = 1.0f;      // speed in a swimmable fluid, on top of `speed`
     float lift = 0.0f;      // above 0: rises at this many blocks a second instead of falling (levitation)
+    float maxFall = 0.0f;   // above 0: never falls faster than this (blocks a second)
     bool glide = false;     // gliding on wings (engine.set_player_gliding): ends on landing or in a fluid
 };
 extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
@@ -63,8 +64,11 @@ struct PlayerPhysicsParams {
     float swimDown = 3.0f;        // Sneak in a fluid
     float surfaceKick = 6.5f;     // Jump with the legs in a fluid: climbs out onto a ledge
     float stepHeight = 0.6f;      // walks up ledges this high without jumping
+    float sneakDrop = 0.0f;       // sneaking still lets you off a ledge no deeper than this (0 = no ledge at all)
     float sneakHeight = 1.8f;     // how tall a sneaking player is (1.8 = no shorter than standing)
     float glideHeight = 1.8f;     // ...and one gliding on wings
+    float swimSprint = 0.0f;      // above 0: Sprint + Forward in deep water swims this fast, where you look
+    float swimHeight = 1.8f;      // how tall a player swimming that way is
     // Every value is kept inside sane limits by sanitize(); encode/decode are the network form ("walk=4.3;sprint=7;...")
     void sanitize();
     std::string encode() const;
@@ -85,6 +89,7 @@ struct MoveState {
     uint32_t platform = 0;          // the assembly (Assembly.h) stood on last step: it carries the player along
     glm::vec3 platformPos{0.0f};    // ...and where it was then
     glm::vec2 shove{0.0f};          // a push sideways (x, z) still wearing off: added to whatever the keys do
+    bool swimming = false;          // sprint-swimming (swim_sprint)
     float height = 1.8f;            // (out) how tall the player was in the last step: sneaking, gliding, or no room to rise
 };
 

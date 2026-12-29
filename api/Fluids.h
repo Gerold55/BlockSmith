@@ -95,6 +95,10 @@ public:
     // each level lower by an even share, falling fluid as high as a source.
     static float surfaceHeight(const FluidCell& c);
 
+    // engine.set_fluid_settling(true): in newly generated terrain, renewable fluids (water) flow into any
+    // gap left beside or under them (a cave or a building cut into the sea), as Minecraft does
+    bool settleNewChunks = false;
+
 private:
     FluidRegistry();
     std::vector<FluidDef> m_fluids;

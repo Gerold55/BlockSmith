@@ -162,6 +162,9 @@ function M:set_worn(slot, picture) return E._wear(self.id, slot, picture or "") 
 function M:get_worn(slot) local p = E._worn(self.id, slot) if p == "" then return nil end return p end
 function M:set_held_item(item) E._hold(self.id, item or "") end
 function M:get_held_item() local i = E._held(self.id) if i == "" then return nil end return i end
+-- the other hand: "item@bone", where bone is the model's arm that does not hold the first item
+function M:set_offhand_item(item) E._hold_off(self.id, item or "") end
+function M:get_offhand_item() local i = E._held_off(self.id) if i == "" then return nil end return i end
 -- A colour washed over the model, each 0..1; a = how much (1, 1, 1, 0.7 is a white flash). a = 0 or nothing takes it off.
 function M:set_glowing(on) E._glow(self.id, on ~= false) end      -- seen through walls
 function M:set_tint(r, g, b, a) E._tint(self.id, r or 0, g or 0, b or 0, a or 0) end
@@ -279,6 +282,7 @@ public:
             t.maxHealth = std::max(1.0f, def.get_or("health", t.maxHealth));
             t.stepHeight = std::clamp(def.get_or("step_height", t.stepHeight), 0.0f, 2.0f);
             t.gravity = def.get_or("gravity", t.gravity);
+            t.sinks = def.get_or("sinks", t.sinks);
             t.collides = def.get_or("collides", t.collides);
             t.autoJump = def.get_or("auto_jump", t.autoJump);
             t.pushable = def.get_or("knockback", t.pushable);
@@ -444,6 +448,13 @@ public:
             e->held = item;
             e->touch();
         };
+        E["_hold_off"] = [mgr](uint32_t id, const std::string& item) {
+            Entity* e = mgr->get(id);
+            if (!e || item.size() > 64 || e->offhand == item || item.find('\n') != std::string::npos) return;
+            e->offhand = item;
+            e->touch();
+        };
+        E["_held_off"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->offhand : std::string(); };
         E["_tint"] = [mgr](uint32_t id, float r, float g, float b, float a) {
             Entity* e = mgr->get(id);
             if (!e) return;

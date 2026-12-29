@@ -37,6 +37,11 @@ local function vec(v, lim)
     local x, y, z = fxnet.num(v[1], -lim, lim, nil), fxnet.num(v[2], -lim, lim, nil), fxnet.num(v[3], -lim, lim, nil)
     if x and y and z then return { x, y, z } end
 end
+-- (spread and velocity_spread: a single number means the same in every direction)
+local function around(v, lim)
+    if type(v) == "number" then v = { v, v, v } end
+    return vec(v, lim)
+end
 local function range(v, lo, hi)          -- a number, or { min, max }
     if type(v) == "number" then return fxnet.num(v, lo, hi, nil) end
     if type(v) == "table" then
@@ -58,8 +63,8 @@ local function check(spec)
     c.pos = vec(spec.pos, 1e7)
     c.velocity = vec(spec.velocity, spec.sky == true and 600 or 200)
     c.acceleration = vec(spec.acceleration, 200)
-    c.spread = vec(spec.spread, 64)
-    c.velocity_spread = vec(spec.velocity_spread, 64)
+    c.spread = around(spec.spread, 64)
+    c.velocity_spread = around(spec.velocity_spread, 64)
     c.gravity = fxnet.num(spec.gravity, -100, 100, nil)
     c.drag = fxnet.num(spec.drag, 0, 50, nil)
     c.life = range(spec.life, 0.05, 60)

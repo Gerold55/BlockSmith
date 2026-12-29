@@ -80,8 +80,8 @@ inline bool splice(std::string& vs, std::string& fs, const WorldHooks& hooks, co
     if (!hooks.water.empty()) {
         fragmentPart += around(hooks.water, optionIds);
         ok = insertBefore(fs, "if (u_Unlit == 0) {\n        shadedColor *= mix(vec3(1.0f), u_UnderwaterTint",
-            "if (u_Unlit == 0 && u_Detached == 0 && BaseLayer >= 0.0 && texelFetch(u_AnimTable, ivec2(int(BaseLayer + 0.5), 0), 0).b > 0.5) {\n"
-            "        vec3 bs_raw = textureLod(textureArray, vec3(0.3, 0.3, BaseLayer), 0.0).rgb * (TintBase > 0.5 ? TintColor : vec3(1.0));\n"
+            "if (u_Unlit == 0 && u_Detached == 0 && BaseLayer >= 0.0 && texelFetch(u_AnimTable, ivec2(int(BaseLayer + 0.5) & 2047, int(BaseLayer + 0.5) >> 11), 0).b > 0.5) {\n"
+            "        vec3 bs_raw = blockTex(vec2(0.3, 0.3), BaseLayer).rgb * (TintBase > 0.5 ? TintColor : vec3(1.0));\n"
             "        if (bs_raw.b > bs_raw.r) {          // (water; lava flows too, but it is red)\n"
             "            vec3 bs_eye = normalize(u_CameraPos - WorldPos);\n"
             "            vec3 bs_r = reflect(-bs_eye, faceN);\n"

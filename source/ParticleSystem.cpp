@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
+#include "BlockTextures.h"
 #include "ParticleSystem.h"
 #include "Block.h"
 #include "ChunkMesh.h"
@@ -225,6 +226,7 @@ void ParticleSystem::render(const glm::mat4& view, const glm::mat4& proj, const 
 
     rhi::bindNativeTextureArray(0, textureArrayID);
     shaderProgram.setInt("textureArray", 0);
+    useBlockPages(shaderProgram);
 
     // Camera axes from the view matrix (same for every particle)
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);

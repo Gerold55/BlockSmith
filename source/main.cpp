@@ -386,6 +386,12 @@ int main(int argc, char** argv) {
                     return;
                 }
 
+                if (key != GLFW_KEY_UNKNOWN && key == keyForAction("cinematic")) {
+                    EngineContext* cine = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+                    if (cine && cine->player) cine->player->setSmoothLook(!cine->player->isSmoothLook());
+                    return;
+                }
+
                 if (key == keyForAction("third_person")) {
                     // Like Minecraft: first person -> behind the player -> in front of them -> first person
                     if (!g_ThirdPerson) { g_ThirdPerson = true; g_ThirdPersonFront = false; }
@@ -401,6 +407,8 @@ int main(int argc, char** argv) {
                         for (const char* line : { "F3 + Q: this list", "F3 + H: detailed item tooltips", "F3 + G: chunk borders",
                                                   "F3 + F: render distance up (Shift: down)", "F3 + D: clear the chat" })
                             g_ChatSystem->addMessage(line);
+                        if (c && c->lua && (*c->lua)["on_debug_key"].get_type() == sol::type::function)
+                            g_ChatSystem->addMessage("F3 + I: copy what you look at (Shift: without its data)");
                     } else if (key == GLFW_KEY_D) {
                         g_ChatSystem->clearMessages();
                     } else {
@@ -428,6 +436,17 @@ int main(int argc, char** argv) {
                     g_ChunkBorders = !g_ChunkBorders;
                     g_ChatSystem->addMessage(std::string("Chunk borders: ") + (g_ChunkBorders ? "shown" : "hidden"));
                     return;
+                }
+
+                // F3+I (with Shift too): a game may copy what you're looking at - on_debug_key("i", shift)
+                if (key == GLFW_KEY_I && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS && c && c->lua) {
+                    sol::protected_function hook = (*c->lua)["on_debug_key"];
+                    if (hook.valid()) {
+                        g_ShowDebugInfo = !g_ShowDebugInfo;
+                        const auto r = hook("i", (mods & GLFW_MOD_SHIFT) != 0);
+                        if (!r.valid()) { sol::error err = r; std::cerr << "[Debug] on_debug_key: " << err.what() << std::endl; }
+                        return;
+                    }
                 }
 
                 if (key == keyForAction("debug_info")) {
@@ -1001,6 +1020,7 @@ int main(int argc, char** argv) {
             const rhi::ProgramView p(program);
             p.use();
             p.setInt("textureArray", 0);
+            useBlockPages(p);
             p.setInt("u_Voxels", 3);
             p.setInt("u_AnimTable", 4);
             p.setInt("u_ChunkData", 15);
@@ -1019,6 +1039,7 @@ int main(int argc, char** argv) {
             // unit - as they all are, on 0, until set - and strict drivers refuse every draw)
             rhi::useProgram(shaderProgram);
             rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
+            useBlockPages(rhi::ProgramView(shaderProgram));
             rhi::ProgramView(shaderProgram).setInt("u_Voxels", 3);
             rhi::ProgramView(shaderProgram).setInt("u_AnimTable", 4);
             rhi::ProgramView(shaderProgram).setInt("u_ChunkData", 15);   // (batched chunk drawing: its own unit, never shared with a sampler of another type)
@@ -1308,6 +1329,10 @@ int main(int argc, char** argv) {
             float currentFrameTime = static_cast<float>(glfwGetTime());
             float deltaTime = currentFrameTime - lastFrameTime;
             lastFrameTime = currentFrameTime;
+            if (g_CurrentGameState == GameState::PLAYING && !g_Paused) {   // cinematic camera: glide on
+                EngineContext* cine = static_cast<EngineContext*>(glfwGetWindowUserPointer(window));
+                if (cine && cine->player) cine->player->updateLook(std::min(deltaTime, 0.1f));
+            }
             // Auto Performance (PerfGovernor.h): too many long frames -> draw less far away; calm for a while -> draw more again
             {
                 static PerfGovernor perf;
@@ -2983,6 +3008,7 @@ int main(int argc, char** argv) {
 
                 rhi::useProgram(shaderProgram);
                 rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                useBlockPages(rhi::ProgramView(shaderProgram));
                 rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
                 rhi::ProgramView(shaderProgram).setVec3("u_SunDir", sunDir.x, sunDir.y, sunDir.z);
                 rhi::ProgramView(shaderProgram).setFloat("u_Time", static_cast<float>(glfwGetTime()));
@@ -3154,6 +3180,7 @@ int main(int argc, char** argv) {
                                   glm::clamp(sunDir.y * 2.0f + 0.5f, 0.15f, 1.0f));
                     rhi::useProgram(shaderProgram);
                     rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                    useBlockPages(rhi::ProgramView(shaderProgram));
                 }
 
                 // Falling blocks (sand, gravel): drawn where they are this frame, as the same
@@ -3857,6 +3884,26 @@ int main(int argc, char** argv) {
                                 if (!mobBlendWas) rhi::setBlend(rhi::Blend::Alpha);
                             }
                         }
+                        if (!v.offhand.empty() && !visP->handBone.empty()) {     // self:set_offhand_item("item@bone")
+                            const size_t at_ = v.offhand.find('@');
+                            const BlockId inHand = BlockRegistry::getInstance().getBlockId(toolslua::itemName(v.offhand.substr(0, at_)));
+                            if (inHand != 0 && at_ != std::string::npos) {
+                                static FirstPersonView mobOtherHand;
+                                mobOtherHand.gripMiddle = true;           // (an arrow in the fist, not standing out from it)
+                                const std::string bone = v.offhand.substr(at_ + 1);
+                                const bool mirrored = bone != visP->handBone;     // (the other side of the body)
+                                (mirrored ? mobOtherHand.leftHandBones : mobOtherHand.rightHandBones) = { bone };
+                                mobOtherHand.setHeld(inHand);
+                                const uint16_t at = world.getLightAt(glm::ivec3(glm::floor(v.pos + glm::vec3(0.0f, 1.0f, 0.0f))));
+                                const glm::vec4 lit_(light::sky(at) / 15.0f, light::red(at) / 15.0f, light::green(at) / 15.0f, light::blue(at) / 15.0f);
+                                const float ownPull = g_HeldPullSeconds;
+                                g_HeldPullSeconds = 0.0f;
+                                mobOtherHand.renderThirdPerson(shaderProgram, g_TextureArrayID, view, proj, lit_, visP->model, m, mirrored);
+                                g_HeldPullSeconds = ownPull;
+                                rhi::useProgram(modelShaderProgram);
+                                if (!mobBlendWas) rhi::setBlend(rhi::Blend::Alpha);
+                            }
+                        }
                         if (v.glowing) glowers.push_back({ visP->model, poseAnim, poseT, m, v.bones });
                         // (again in a mirror, posed the same: Mirrors.h)
                         mirrorMobs.push_back({ visP->model, poseAnim, poseT, m, lit, now < look.hurtUntil, v.bones });
@@ -3962,6 +4009,7 @@ int main(int argc, char** argv) {
                         // the blocks (solid, then see-through)
                         rhi::useProgram(shaderProgram);
                         rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                        useBlockPages(rhi::ProgramView(shaderProgram));
                         rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(mproj));
                         rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(mview));
                         rhi::ProgramView(shaderProgram).setVec3("u_CameraPos", mcam.x, mcam.y, mcam.z);
@@ -4061,6 +4109,7 @@ int main(int argc, char** argv) {
                         rhi::ProgramView(shaderProgram).setMat4("u_ViewProj", glm::value_ptr(vp));
                     }
                     rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                    useBlockPages(rhi::ProgramView(shaderProgram));
                     rhi::ProgramView(shaderProgram).setMat4("projection", glm::value_ptr(proj));
                     rhi::ProgramView(shaderProgram).setMat4("view", glm::value_ptr(view));
                     rhi::ProgramView(shaderProgram).setInt("u_IsGUI", 0);
@@ -4542,6 +4591,7 @@ int main(int argc, char** argv) {
                 rhi::useProgram(shaderProgram);
                 rhi::ProgramView(shaderProgram).setInt("u_Unlit", 1);
                 rhi::bindNativeTextureArray(0, g_TextureArrayID);
+                useBlockPages(rhi::ProgramView(shaderProgram));
                 rhi::ProgramView(shaderProgram).setInt("textureArray", 0);
 
                 g_Hotbar->render3DIcons(shaderProgram, g_TextureArrayID);
@@ -5108,6 +5158,8 @@ int main(int argc, char** argv) {
         g_DimWorlds.generator = nullptr;
         dims::currentRef().clear();
         world.setGenerator(nullptr);   // the generator's threads stop at the end of this block
+        g_ModelReplacements.clear();
+        g_TextureReplacements.clear();
         g_ItemUseHandlers.clear();     // Lua functions: must go before the Lua state does
         g_ItemReleaseHandlers.clear();
         g_Pinger.clear();

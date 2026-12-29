@@ -26,8 +26,11 @@ const std::vector<PlayerPhysicsField>& playerPhysicsFields() {
         { "water_drag", &PlayerPhysicsParams::waterDrag, 0.0f, 1.0f }, { "swim_up", &PlayerPhysicsParams::swimUp, 0.0f, 30.0f },
         { "swim_down", &PlayerPhysicsParams::swimDown, 0.0f, 30.0f },  { "surface_kick", &PlayerPhysicsParams::surfaceKick, 0.0f, 30.0f },
         { "step_height", &PlayerPhysicsParams::stepHeight, 0.0f, 1.25f },
+        { "sneak_drop", &PlayerPhysicsParams::sneakDrop, 0.0f, 1.25f },
         { "sneak_height", &PlayerPhysicsParams::sneakHeight, 0.5f, 1.8f },
         { "glide_height", &PlayerPhysicsParams::glideHeight, 0.5f, 1.8f },
+        { "swim_sprint", &PlayerPhysicsParams::swimSprint, 0.0f, 20.0f },
+        { "swim_height", &PlayerPhysicsParams::swimHeight, 0.5f, 1.8f },
     };
     return f;
 }
@@ -97,10 +100,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     int headX = static_cast<int>(std::floor(position.x));
     int headY = static_cast<int>(std::floor(position.y + 1.0f));
     int headZ = static_cast<int>(std::floor(position.z));
-    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
 
     FluidRegistry::get().ensureFresh();
-    if (const FluidDef* fluid = FluidRegistry::get().forBlock(blockAtHead)) {
+    // (a cell of fluid, or a block holding it: waterlogged)
+    auto fluidIn = [&](int y) { return FluidRegistry::get().cell(world.getBlockAt({headX, y, headZ}), world.getMetadataAt({headX, y, headZ})).fluid; };
+    auto swimmableAt = [&](float y) { const FluidDef* f = fluidIn(static_cast<int>(std::floor(position.y + y))); return f && f->swimmable; };
+    if (state.swimming) headY = static_cast<int>(std::floor(position.y + 0.3f));     // (lying flat: the body is low)
+    if (const FluidDef* fluid = fluidIn(headY)) {
         if (fluid->swimmable) {
             inWater = true;
             swimSpeed = fluid->swimSpeed;
@@ -112,8 +118,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     // above the feet, so at the surface it already says "not in water" while the feet are still a block below it.)
     bool legsInFluid = false;
     if (!inWater) {
-        const BlockId blockAtLegs = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
-        if (const FluidDef* f = FluidRegistry::get().forBlock(blockAtLegs)) legsInFluid = f->swimmable;
+        legsInFluid = swimmableAt(0.3f);
     }
 
     const glm::vec3 startVelocity = velocity;
@@ -159,6 +164,10 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         moveDir = glm::normalize(moveDir);
     }
 
+    // Sprint-swimming: started with the head under, kept up while both keys are held and there is water to be in
+    state.swimming = pp.swimSprint > 0.0f && !flying && keySprint && keyForward && (inWater || (state.swimming && legsInFluid));
+    const bool swimming = state.swimming;
+
     if (flying) {
         // Flying glides: speed builds up and dies away quickly instead of snapping
         const float k = 1.0f - std::exp(-pp.flyGlide * deltaTime);
@@ -189,6 +198,14 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             velocity.x = moveDir.x * speed;
             velocity.z = moveDir.z * speed;
         }
+    }
+    if (swimming) {
+        const float up = glm::radians(std::clamp(pitch, -89.0f, 89.0f));
+        const float s = pp.swimSprint * std::clamp(state.phys.speed, 0.0f, 10.0f) * std::clamp(state.phys.swim, 0.0f, 10.0f);
+        velocity.x = forward.x * std::cos(up) * s;
+        velocity.z = forward.z * std::cos(up) * s;
+        velocity.y = std::sin(up) * s;
+        if (velocity.y > 0.0f && !swimmableAt(0.55f)) velocity.y = 0.0f;      // (stays at the surface)
     }
     // Gliding on wings (Minecraft's elytra, worked in twentieths of a second): looking down gains speed, looking
     // up turns speed back into height, and the flight turns toward where you look
@@ -239,6 +256,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     } else if (state.phys.lift > 0.0f && !inWater) {
         velocity.y += (state.phys.lift - velocity.y) * std::min(1.0f, deltaTime * 6.0f);
         grounded = false;
+    } else if (swimming) {
+        // (no sinking: the way you look is the way you go)
     } else if (inWater) {
         float waterGravity = -pp.waterGravity;
         velocity.y += waterGravity * deltaTime;
@@ -269,6 +288,18 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         }
     }
 
+    // Water that carries you (a block's `current`), and a limit on how fast you fall (slow falling)
+    if (!flying) {
+        const BlockId at = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
+        const float current = at != 0 ? BlockRegistry::getInstance().getBlock(at).current : 0.0f;
+        if (current != 0.0f) {
+            velocity.y += (current - velocity.y) * std::min(1.0f, deltaTime * 8.0f);
+            fallShift = 0.0f;
+            grounded = false;
+        }
+        if (state.phys.maxFall > 0.0f && velocity.y < -state.phys.maxFall && !gliding) { velocity.y = -state.phys.maxFall; fallShift = 0.0f; }
+    }
+
     // --- 4. AXIS-SEPARATED AABB COLLISION RESOLUTION ---
     float playerWidth = 0.52f; // Slim profile to easily navigate caves and 1x1 shafts
     float playerHeight = 1.8f;
@@ -287,7 +318,8 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     // Sneaking and gliding can make the player shorter (sneak_height, glide_height). There is no rising where there is
     // no room: the player stays as tall as fits. Worked out from the position and keys alone, so server and guest agree.
     const float sneakH = std::min(pp.sneakHeight, 1.8f), glideH = std::min(pp.glideHeight, 1.8f);
-    if (!noClip && (sneakH < 1.8f || glideH < 1.8f)) {
+    const float swimH = std::min(pp.swimHeight, 1.8f);
+    if (!noClip && (sneakH < 1.8f || glideH < 1.8f || swimH < 1.8f)) {
         auto fits = [&](float h) {
             const float x0 = position.x - halfWidth + skin, x1 = position.x + halfWidth - skin;
             const float z0 = position.z - halfWidth + skin, z1 = position.z + halfWidth - skin;
@@ -303,11 +335,11 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
                     }
             return true;
         };
-        playerHeight = state.phys.glide ? glideH : (keySneak && !flying && !inWater) ? sneakH : 1.8f;
+        playerHeight = state.phys.glide ? glideH : swimming ? swimH : (keySneak && !flying && !inWater) ? sneakH : 1.8f;
         if (!fits(playerHeight)) {
-            const float lower = std::max(sneakH, glideH), lowest = std::min(sneakH, glideH);
-            if (lower < playerHeight && fits(lower)) playerHeight = lower;
-            else if (lowest < playerHeight && fits(lowest)) playerHeight = lowest;
+            float lower[3] = { sneakH, glideH, swimH };
+            std::sort(lower, lower + 3, std::greater<float>());
+            for (float h : lower) if (h < playerHeight && fits(h)) { playerHeight = h; break; }
         }
     }
     state.height = playerHeight;
@@ -354,18 +386,18 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     //     would leave nothing under the player's feet is cut back, one axis at a time, so you can
     //     stand at the very edge of a block (and build out from it). ---
     // Is there something solid just under the player's feet if they stood at (px, pz)?
-    auto supported = [&](float px, float pz) {
+    auto supported = [&](float px, float pz, float depth) {
         const float x0 = px - halfWidth + skin, x1 = px + halfWidth - skin;
         const float z0 = pz - halfWidth + skin, z1 = pz + halfWidth - skin;
-        const float yb = position.y - 0.06f;    // just below the feet
-        const int y = static_cast<int>(std::floor(yb));
-        for (int x = static_cast<int>(std::floor(x0)); x <= static_cast<int>(std::floor(x1)); ++x) {
+        const float yb = position.y - depth;    // the lowest a floor may be
+        const int yLo = static_cast<int>(std::floor(yb)), yHi = static_cast<int>(std::floor(position.y - 0.001f));
+        for (int y = yLo; y <= yHi; ++y) for (int x = static_cast<int>(std::floor(x0)); x <= static_cast<int>(std::floor(x1)); ++x) {
             for (int z = static_cast<int>(std::floor(z0)); z <= static_cast<int>(std::floor(z1)); ++z) {
                 shape::Box bs[shape::kMaxBoxes];
                 const int nb = solidBoxes(x, y, z, bs);
                 for (int bi = 0; bi < nb; ++bi) {
                 const glm::vec3 mn = bs[bi].mn, mx = bs[bi].mx;
-                if (x0 < mx.x && x1 > mn.x && z0 < mx.z && z1 > mn.z && yb < mx.y && yb >= mn.y - 0.001f) return true;
+                if (x0 < mx.x && x1 > mn.x && z0 < mx.z && z1 > mn.z && yb < mx.y && position.y - 0.001f >= mn.y) return true;
                 }
             }
         }
@@ -373,16 +405,17 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     };
     // (Standing on something right now - checked directly: the grounded flag alternates while
     // standing still)
-    if (keySneak && !inWater && !flying && velocity.y <= 0.0f && supported(position.x, position.z)) {
+    if (keySneak && !inWater && !flying && velocity.y <= 0.0f && supported(position.x, position.z, 0.06f)) {
+        const float drop = std::max(0.06f, g_PlayerPhysics.sneakDrop + 0.01f);
         float dx = velocity.x * deltaTime, dz = velocity.z * deltaTime;
         constexpr float kStep = 0.05f;
         auto shrink = [&](float d) {
             if (std::fabs(d) <= kStep) return 0.0f;
             return d > 0.0f ? d - kStep : d + kStep;
         };
-        while (dx != 0.0f && !supported(position.x + dx, position.z)) dx = shrink(dx);
-        while (dz != 0.0f && !supported(position.x, position.z + dz)) dz = shrink(dz);
-        while (dx != 0.0f && dz != 0.0f && !supported(position.x + dx, position.z + dz)) {
+        while (dx != 0.0f && !supported(position.x + dx, position.z, drop)) dx = shrink(dx);
+        while (dz != 0.0f && !supported(position.x, position.z + dz, drop)) dz = shrink(dz);
+        while (dx != 0.0f && dz != 0.0f && !supported(position.x + dx, position.z + dz, drop)) {
             dx = shrink(dx);
             dz = shrink(dz);
         }

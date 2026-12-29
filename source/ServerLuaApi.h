@@ -91,7 +91,7 @@ public:
     // Hurt a player (their game decides: the survival mod's damage) / give them a push
     std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
     std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
-    std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim, float lift)> setPhysics;
+    std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim, float lift, float maxFall)> setPhysics;
     std::function<bool(const std::string& name, bool on)> setGliding;
 
     // ---- Events ----
@@ -279,7 +279,9 @@ public:
             };
             float lift = 0.0f;
             if (t) { sol::optional<float> o = (*t)["lift"]; if (o && std::isfinite(*o)) lift = std::clamp(*o, 0.0f, 20.0f); }
-            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f), lift);
+            float maxFall = 0.0f;
+            if (t) { sol::optional<float> o = (*t)["max_fall"]; if (o && std::isfinite(*o)) maxFall = std::clamp(*o, 0.0f, 100.0f); }
+            return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f), lift, maxFall);
         };
         // engine.set_attack_speed(item, hits_per_second): turns the attack cooldown on (AttackCharge.h). "" is an empty
         // hand and everything not listed; 0 takes an item off the list.

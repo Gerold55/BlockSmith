@@ -84,6 +84,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "SignShape.h"
 #include "MirrorShape.h"
 #include "Mirrors.h"
+#include "BlockTextures.h"
 #include "SignText.h"
 #include "BlockTextLua.h"
 #include "BlockDataLua.h"
@@ -519,6 +520,8 @@ struct EntityVisual {                            // a registered type's looks (l
 inline std::map<std::string, EntityVisual> g_EntityVisuals;
 // A model / texture chosen for one entity (self:set_model): built on first use, then kept. Defined in EngineLua.cpp.
 const EntityVisual* entityVisualFor(const std::string& type, const std::string& model, const std::string& texture);
+inline std::map<std::string, std::string> g_ModelReplacements;   // engine.set_model_replacement: this game only
+inline std::map<std::string, std::string> g_TextureReplacements; // engine.set_texture_replacement: creature skins, likewise
 struct EntityLook {                              // per entity, this game only: animation clock, red flash
     uint8_t hurtCount = 0;
     double hurtUntil = 0.0;
@@ -2174,8 +2177,8 @@ struct EngineContext {
 };
 
 const int TEX_SIZE = 16;
-// Layers in the block texture array: up to 8192 (animated pictures take one per frame), or what the
-// graphics card allows if that's fewer (OpenGL 3.3 promises at least 256)
+// Layers for block pictures (animated pictures take one per frame): eight array textures of 2048 (BlockTextures.h),
+// or one array of what the graphics card allows if it can't do 2048 (OpenGL 3.3 promises at least 256)
 inline int MAX_TEXTURE_LAYERS = 256;
 inline GLuint g_TextureArrayID = 0;
 inline int g_NextTextureLayer = 0;
@@ -2202,15 +2205,30 @@ inline void uploadAnimTable() {
     }
     {   // (a new table each time: the layer count can change)
         unsigned int old = g_AnimTableTex;
-        g_AnimTableTex = rhi::createNativeTextureRGBA32F(MAX_TEXTURE_LAYERS, 1, row.data());
+        const int wide = std::min(MAX_TEXTURE_LAYERS, 2048);           // (2048 to a row: a card may not do 16384 wide)
+        g_AnimTableTex = rhi::createNativeTextureRGBA32F(wide, MAX_TEXTURE_LAYERS / wide, row.data());
         rhi::deleteNativeTexture(old);
     }
 }
 
+inline int g_BlockPageSize = 256;        // layers in each page
+// The array holding `page`, made the first time it is needed
+inline GLuint blockPage(int page) {
+    if (!g_BlockPage[page]) {
+        g_BlockPage[page] = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, g_BlockPageSize);
+        rhi::setTextureArrayAnisotropy(g_BlockPage[page], g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0);   // (v86: the saved choice, for a new array)
+        if (page > 0) rhi::bindNativeTextureArray(kBlockPageUnit + page - 1, g_BlockPage[page]);
+        if (page > 0 && g_BlockPage[0]) rhi::bindNativeTextureArray(0, g_BlockPage[0]);
+    }
+    return g_BlockPage[page];
+}
+
 inline void initTextureArray() {
-    MAX_TEXTURE_LAYERS = std::clamp(rhi::maxArrayTextureLayers(), 256, 8192);
-    g_TextureArrayID = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS);
-    rhi::setTextureArrayAnisotropy(g_TextureArrayID, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0);   // (v86: the saved choice, for a new array)
+    const int card = std::max(256, rhi::maxArrayTextureLayers());
+    g_BlockPageSize = std::min(card, kBlockPageLayers);
+    MAX_TEXTURE_LAYERS = card >= kBlockPageLayers ? kBlockPageLayers * kBlockPages : g_BlockPageSize;
+    for (unsigned int& p : g_BlockPage) p = 0;
+    g_TextureArrayID = blockPage(0);
 }
 
 // ===========================================================================
@@ -2390,7 +2408,7 @@ inline void uploadLayer(int layer, const TextureSource& src) {
     if (src.connMask) clearConnectedEdges(px, TEX_SIZE, src.connMask);
     bleedIntoClear(px, TEX_SIZE);
 
-    rhi::updateNativeTextureArrayLayer(g_TextureArrayID, layer, TEX_SIZE, TEX_SIZE, px.data());
+    rhi::updateNativeTextureArrayLayer(blockPage(layer / g_BlockPageSize), layer % g_BlockPageSize, TEX_SIZE, TEX_SIZE, px.data());
 }
 
 // Every .png in the game's folder and the mods folders, by file name (lower case), like
@@ -3110,6 +3128,10 @@ inline int blockConnectSide(const BlockProperty& prop, int bx, int by, int bz, i
     auto& reg = BlockRegistry::getInstance();
     const int sx = bx + kOffH[side][0], sz = bz + kOffH[side][2];
     const BlockId flat = blockAt(sx, by, sz);
+    // the back of a stair is a whole face: what joins "solid" blocks joins it too
+    if (flat != 0 && g_WorldInstance && shape::isStairs(reg.getBlock(flat)) &&
+        std::find(prop.connectsTo.begin(), prop.connectsTo.end(), "solid") != prop.connectsTo.end() &&
+        (g_WorldInstance->getMetadataAt({sx, by, sz}) & 3) == ((side + 2) & 3)) return 1;
     if (flat != 0 && blockConnectsTo(prop, reg.getBlock(flat))) {
         const BlockProperty& nb = reg.getBlock(flat);
         // (joins_sides_only: its front and back stay bare; meta 0 / 2 = its sides are east and west)
@@ -3343,6 +3365,7 @@ inline const std::vector<KeyAction>& keyActions() {
         { "chat",      "Open Chat",      GLFW_KEY_T },
         { "command",   "Open Command",   GLFW_KEY_SLASH },
         { "third_person", "Toggle Camera View", GLFW_KEY_F5 },
+        { "cinematic",    "Cinematic Camera",   GLFW_KEY_UNKNOWN },     // (on/off; no key until the player gives it one)
         { "hide_hud",    "Hide HUD",       GLFW_KEY_F1 },
         { "debug_info",  "Show FPS / Network Info", GLFW_KEY_F3 },
         { "player_list", "List Players",  GLFW_KEY_TAB },
@@ -4542,7 +4565,7 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "chat_width") ChatSystem::widthShare = value / 100.0f;
     else if (id == "chat_lines") ChatSystem::openLines = value;
     else if (id == "chat_opacity") ChatSystem::opacity = value / 100.0f;
-    else if (id == "anisotropic") { g_Anisotropy = std::clamp(value, 0, 4); rhi::setTextureArrayAnisotropy(g_TextureArrayID, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0); }
+    else if (id == "anisotropic") { g_Anisotropy = std::clamp(value, 0, 4); for (unsigned int page : g_BlockPage) if (page) rhi::setTextureArrayAnisotropy(page, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0); }
     else if (id == "anti_aliasing") g_AntiAlias = std::clamp(value, 0, 2);
     else if (id == "auto_performance") { g_AutoPerf = value != 0; g_AutoPerfDistance = value >= 2; if (!g_AutoPerfDistance) g_PerfDrawScale = 1.0f; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
     else if (id == "distant_detail") g_DistantDetail = value != 0;   // (WorldRenderer sees it next frame and meshes the chunks that cross the line)
@@ -4980,8 +5003,9 @@ inline float underwaterDepth(const World& world, const glm::vec3& eye) {
 
     auto isWaterAt = [&](int y) {
         const BlockId id = world.getBlockAt(glm::ivec3(bx, y, bz));
-
-        return id != 0 && isWaterBlockName(BlockRegistry::getInstance().getBlock(id).name);
+        if (id == 0) return false;
+        const BlockProperty& prop = BlockRegistry::getInstance().getBlock(id);
+        return isWaterBlockName(prop.name) || shape::isWaterlogged(prop, world.getMetadataAt(glm::ivec3(bx, y, bz)));
     };
 
     if (!isWaterAt(by)) return -1.0f;
@@ -5122,6 +5146,16 @@ inline bool readParticleVec(const sol::object& o, glm::vec3& out, float limit) {
     out = glm::vec3(v[0], v[1], v[2]);
     return true;
 }
+// spread / velocity_spread: {x,y,z}, or one number for the same in every direction
+inline bool readParticleSpread(const sol::object& o, glm::vec3& out, float limit) {
+    if (o.is<double>()) {
+        const double n = o.as<double>();
+        if (!std::isfinite(n)) return false;
+        out = glm::vec3(std::clamp(static_cast<float>(n), -limit, limit));
+        return true;
+    }
+    return readParticleVec(o, out, limit);
+}
 inline bool readParticleColor(const sol::object& o, glm::vec3& out) {
     if (o.is<std::string>()) {
         std::string hex = o.as<std::string>();
@@ -5192,8 +5226,8 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
     }
     if (s.frames.empty()) return false;
     amount = std::clamp(def.get_or("amount", 1), 1, 512);
-    readParticleVec(def["spread"], spread, 64.0f);
-    readParticleVec(def["velocity_spread"], velSpread, 100.0f);
+    readParticleSpread(def["spread"], spread, 64.0f);
+    readParticleSpread(def["velocity_spread"], velSpread, 100.0f);
     spread = glm::abs(spread); velSpread = glm::abs(velSpread);
     return true;
 }
@@ -5364,7 +5398,7 @@ void main() {
 
     vec4 viewPos;
     if (u_WaveStrength > 0.0 && u_Unlit == 0 && aBaseLayer >= 0.0) {
-        vec4 row = texelFetch(u_AnimTable, ivec2(int(aBaseLayer + 0.5), 0), 0);
+        vec4 row = texelFetch(u_AnimTable, ivec2(int(aBaseLayer + 0.5) & 2047, int(aBaseLayer + 0.5) >> 11), 0);
         float kind = row.b > 0.5 ? 1.0 : row.a;               // (a fluid layer is water whatever else is set)
         vec3 off = waveOffset(WorldPos, kind, aTexCoord.y, aTintOverlay) * u_WaveStrength;
         viewPos = view * vec4(WorldPos + off, 1.0);          // (the model matrix of the world's chunks is a plain move)
@@ -5394,6 +5428,8 @@ in vec4 VoxelLight;
 
 out vec4 FragColorOut;
 uniform sampler2DArray textureArray;
+#define BS_PAGE0 textureArray
+)" BLOCKSMITH_BLOCKTEX_GLSL R"(
 // Animated pictures (TextureAnim.h): per layer, (frames, seconds a frame); 1 frame = still
 uniform sampler2D u_AnimTable;
 uniform int u_IsGUI;
@@ -5527,7 +5563,7 @@ float waterCaustic(vec2 p, float t) {
 // The layer showing now: an animated picture's first layer + the frame it's on
 float animLayer(float l) {
     if (l < 0.0) return l;
-    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
+    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).rg;
     if (abs(a.x) > 1.5) l += mod(floor(u_Time / max(a.y, 0.001)), abs(a.x));
     return l;
 }
@@ -5536,7 +5572,7 @@ float animLayer(float l) {
 float animNext(float l, out float t) {
     t = 0.0;
     if (l < 0.0) return l;
-    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
+    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).rg;
     if (a.x < -1.5) {
         float n = -a.x, s = u_Time / max(a.y, 0.001);
         t = fract(s);
@@ -5548,7 +5584,7 @@ float animNext(float l, out float t) {
 // 1 when the layer belongs to a fluid (water): only those slide like water, whatever a block's colour is
 float layerFluid(float l) {
     if (l < 0.0) return 0.0;
-    return texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).b;
+    return texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).b;
 }
 
 void main() {
@@ -5597,8 +5633,8 @@ void main() {
             animatedUV.x += sin(u_Time * 1.2f + WorldPos.z * 0.5f) * 0.02f;
         }
 
-        vec4 baseTex = texture(textureArray, vec3(animatedUV, baseL));
-        if (baseT > 0.0) baseTex = mix(baseTex, texture(textureArray, vec3(animatedUV, baseL2)), baseT);
+        vec4 baseTex = blockTex(animatedUV, baseL);
+        if (baseT > 0.0) baseTex = mix(baseTex, blockTex(animatedUV, baseL2), baseT);
         // A mirror's front (MirrorShape.h, overlay layer -2): where its picture is see-through,
         // silvered glass (the reflection is laid over it afterwards: Mirrors.h); the rest is its frame
         if (OverlayLayer < -1.5) {
@@ -5610,7 +5646,7 @@ void main() {
             if ((joined & 2) != 0) juv.x = min(juv.x, 0.5);
             if ((joined & 4) != 0) juv.y = min(juv.y, 0.5);
             if ((joined & 8) != 0) juv.y = max(juv.y, 0.5);
-            baseTex = texture(textureArray, vec3(juv, baseL));
+            baseTex = blockTex(juv, baseL);
             if (baseTex.a < 0.5) {
                 vec3 V = normalize(u_CameraPos - WorldPos);
                 float sheen = 0.5 + 0.5 * sin((WorldPos.x + WorldPos.z) * 1.7 + WorldPos.y * 0.9 + V.x * 2.0 + V.z * 2.0);
@@ -5623,10 +5659,10 @@ void main() {
         if (farLod > 0.0 && baseTex.a > 0.95 && OverlayLayer > -1.5 && layerFluid(BaseLayer) < 0.5) {
             // far off a block's texture is far smaller than a pixel: the average of a few taps
             // instead of one that shimmers (there are no mip levels on the block array)
-            vec4 avg = 0.25 * (texture(textureArray, vec3(vec2(0.25, 0.25), baseL))
-                             + texture(textureArray, vec3(vec2(0.75, 0.25), baseL))
-                             + texture(textureArray, vec3(vec2(0.25, 0.75), baseL))
-                             + texture(textureArray, vec3(vec2(0.75, 0.75), baseL)));
+            vec4 avg = 0.25 * (blockTex(vec2(0.25, 0.25), baseL)
+                             + blockTex(vec2(0.75, 0.25), baseL)
+                             + blockTex(vec2(0.25, 0.75), baseL)
+                             + blockTex(vec2(0.75, 0.75), baseL));
             if (avg.a > 0.95) baseTex.rgb = mix(baseTex.rgb, avg.rgb, farLod * 0.85);
         }
         if (baseTex.a < 0.05) discard;
@@ -5635,7 +5671,7 @@ void main() {
         finalColor = vec4(baseRgb, baseTex.a);
 
         if (OverlayLayer >= 0.0) {
-            vec4 overlayTex = texture(textureArray, vec3(TexCoord, overL));
+            vec4 overlayTex = blockTex(TexCoord, overL);
             if (overlayTex.a > 0.05) {
                 vec3 overlayRgb = (TintOverlay > 0.5) ? (overlayTex.rgb * TintColor) : overlayTex.rgb;
                 finalColor.rgb = mix(finalColor.rgb, overlayRgb, overlayTex.a);
@@ -6456,6 +6492,8 @@ inline void resetForReload() {
 
     std::cout << "[ReloadDiag] resetForReload cleared block/fluid/light/cave" << std::endl; std::cout.flush();
     // Textures: the block texture array and every picture loaded by name
+    for (int i = 1; i < kBlockPages; ++i) if (g_BlockPage[i]) rhi::deleteNativeTextureArray(g_BlockPage[i]);
+    g_BlockPage[0] = 0;
     rhi::deleteNativeTextureArray(g_TextureArrayID);
     layerAnimations().clear(); layerFluids().clear(); layerWaves().clear();          // (the layers are given out again)
     layerAnimationsChanged() = true;

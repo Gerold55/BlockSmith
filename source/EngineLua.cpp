@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include "WorldFiles.h"
 #include "ItemTint.h"
 #include "Vfs.h"   // v44: the game pack
 #include "ModelItem.h"
@@ -1968,9 +1969,9 @@ void registerEngineLua(EngineLuaCtx& c) {
         g_ServerApi.publishPhysicsParams = [](const std::string& v) {
             if (g_Server.running()) g_Server.setShared("engine:player_physics", v);   // LAN players move the same way
         };
-        g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g, float w, float lift) {
-            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g, w, lift, g_LocalPhysics.glide}; return true; }
-            return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g, w, lift);
+        g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g, float w, float lift, float maxFall) {
+            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g, w, lift, maxFall, g_LocalPhysics.glide}; return true; }
+            return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g, w, lift, maxFall);
         };
         g_ServerApi.setGliding = [](const std::string& name, bool on) {
             if (name == playerName() && !g_Client.active()) { g_LocalPhysics.glide = on; return true; }
@@ -2327,6 +2328,27 @@ void registerEngineLua(EngineLuaCtx& c) {
         engineTable["get_camera_mode"] = []() -> std::string {
             return !g_ThirdPerson ? "first" : (g_ThirdPersonFront ? "front" : "back");
         };
+        // engine.set_clipboard(text): puts text on this computer's clipboard
+        engineTable["set_clipboard"] = [](const std::string& text) {
+            if (text.size() > 32 * 1024) return false;
+            glfwSetClipboardString(nullptr, text.c_str());
+            return true;
+        };
+        // engine.set_model_replacement(model, other): creatures using `model` are drawn with `other` in THIS game
+        // (a player's own preference: nobody else sees it). Without `other` it goes back to the real one.
+        engineTable["set_model_replacement"] = [](const std::string& model, sol::optional<std::string> other) {
+            if (model.empty() || model.size() > 200) return false;
+            if (other && !other->empty() && other->size() <= 200) g_ModelReplacements[model] = *other;
+            else g_ModelReplacements.erase(model);
+            return true;
+        };
+        // engine.set_texture_replacement(texture, other): the same for a creature's skin
+        engineTable["set_texture_replacement"] = [](const std::string& texture, sol::optional<std::string> other) {
+            if (texture.empty() || texture.size() > 200) return false;
+            if (other && !other->empty() && other->size() <= 200) g_TextureReplacements[texture] = *other;
+            else g_TextureReplacements.erase(texture);
+            return true;
+        };
         engineTable["set_camera_mode"] = [](const std::string& mode) {
             if (mode == "first")      { g_ThirdPerson = false; g_ThirdPersonFront = false; }
             else if (mode == "back")  { g_ThirdPerson = true;  g_ThirdPersonFront = false; }
@@ -2573,6 +2595,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             t["yaw"] = p->yaw; t["pitch"] = p->pitch;
             t["on_ground"] = p->isGrounded;
             t["gliding"] = g_LocalPhysics.glide;
+            t["swimming"] = p->swimming;
             const uint8_t k = g_LastMoveKeys;
             const bool moving = (k & (MoveInput::Forward | MoveInput::Back | MoveInput::Left | MoveInput::Right)) != 0;
             t["moving"] = moving;
@@ -2583,8 +2606,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (apiWorld()) {
                 auto fluidAt = [](const glm::vec3& v) -> const FluidDef* {
                     FluidRegistry::get().ensureFresh();
-                    return FluidRegistry::get().forBlock(apiWorld()->getBlockAt(glm::ivec3(
-                        static_cast<int>(std::floor(v.x)), static_cast<int>(std::floor(v.y)), static_cast<int>(std::floor(v.z)))));
+                    const glm::ivec3 c(static_cast<int>(std::floor(v.x)), static_cast<int>(std::floor(v.y)), static_cast<int>(std::floor(v.z)));
+                    return FluidRegistry::get().cell(apiWorld()->getBlockAt(c), apiWorld()->getMetadataAt(c)).fluid;     // (waterlogged too)
                 };
                 if (const FluidDef* f = fluidAt(p->position + glm::vec3(0.0f, 0.1f, 0.0f))) t["feet_fluid"] = f->name;
                 if (const FluidDef* f = fluidAt(p->eyePosition())) t["head_fluid"] = f->name;
@@ -2807,7 +2830,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             return { g_Dig.progress, g_Dig.pos.x, g_Dig.pos.y, g_Dig.pos.z };
         };
         // engine.override_block(name, { hardness, tool, needs_tool, drops, tool_type, tool_speed,
-        //   in_creative }) - change a block another mod registered (like Luanti's override_item)
+        //   in_creative, waterlog, always_wet, current }) - change a block another mod registered (like Luanti's override_item)
         engineTable["override_block"] = [](const std::string& name, sol::table props) {
             auto& reg = BlockRegistry::getInstance();
             const BlockId id = reg.getBlockId(name);
@@ -2819,7 +2842,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             applyLightProperties(b, props);
             applySelectionBox(b, props);
             sol::optional<std::string> biome = props["biome_tint"];
-            if (biome) b.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -1;
+            if (biome) b.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : (*biome == "water") ? 2 : -1;
             { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) b.randomRotate = randrot::parse(rr); }
             b.in_creative = props.get_or("in_creative", b.in_creative);
             b.creativeDig = props.get_or("creative_dig", b.creativeDig);
@@ -2827,6 +2850,9 @@ void registerEngineLua(EngineLuaCtx& c) {
             b.filterSunlight = props.get_or("filter_sunlight", b.filterSunlight);
             b.slipperiness = std::clamp(props.get_or("slipperiness", b.slipperiness), 0.0f, 1.0f);
             b.bounce = std::clamp(props.get_or("bounce", b.bounce), 0.0f, 1.0f);
+            b.waterlog = props.get_or("waterlog", b.waterlog);
+            b.alwaysWet = props.get_or("always_wet", b.alwaysWet);
+            b.current = std::clamp(props.get_or("current", b.current), -20.0f, 20.0f);
             // description = the name players see (the language support changes it with the language)
             if (sol::optional<std::string> d = props["description"]) b.description = *d;
             reg.registerBlock(b);
@@ -3589,6 +3615,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!out) return std::make_tuple(false, std::string("could not write the file"));
             return std::make_tuple(true, file.generic_string());
         };
+        // engine.read_world_data / list_world_data: the files a world carries in its data/ folder
+        worldfiles::install(engineTable, []() { return g_WorldDir; });
         // engine.play_world(name) -> true, or false + error message
         engineTable["play_world"] = [window](const std::string& name) {
             // The target: a world folder directly in saves/ ...
@@ -4762,13 +4790,23 @@ std::string blockFullName(const BlockProperty& b) {
 
 
 // A per-entity model / texture (Entity::model / texture; "" keeps the type's): one cached visual per combination
-const EntityVisual* entityVisualFor(const std::string& type, const std::string& model, const std::string& texture) {
+const EntityVisual* entityVisualFor(const std::string& type, const std::string& wanted, const std::string& texture) {
     auto base = g_EntityVisuals.find(type);
     if (base == g_EntityVisuals.end()) return nullptr;
-    if (model.empty() && texture.empty()) return &base->second;
+    std::string model = wanted;
+    if (!g_ModelReplacements.empty()) {          // the player would rather see another shape
+        const auto r = g_ModelReplacements.find(model.empty() ? base->second.modelRef : model);
+        if (r != g_ModelReplacements.end()) model = r->second;
+    }
+    std::string skin = texture;
+    if (!g_TextureReplacements.empty()) {
+        const auto r = g_TextureReplacements.find(skin.empty() ? base->second.texture : skin);
+        if (r != g_TextureReplacements.end()) skin = r->second;
+    }
+    if (model.empty() && skin.empty()) return &base->second;
     static std::map<std::string, EntityVisual> cache;
     static size_t generation = 0;
-    const std::string key = type + "\x1f" + model + "\x1f" + texture;
+    const std::string key = type + "\x1f" + model + "\x1f" + skin;
     auto it = cache.find(key);
     if (it != cache.end() && it->second.model) return &it->second;
     if (it != cache.end()) return &base->second;             // it failed to load once: the type's own
@@ -4776,7 +4814,7 @@ const EntityVisual* entityVisualFor(const std::string& type, const std::string& 
     (void)generation;
     EntityVisual v = base->second;
     v.modelRef = model.empty() ? base->second.modelRef : model;
-    v.texture = texture.empty() ? base->second.texture : texture;
+    v.texture = skin.empty() ? base->second.texture : skin;
     auto am = std::make_shared<AnimatedModel>();
     if (!v.modelRef.empty() && loadModelRef(*am, v.modelRef, "entity " + type + " (per-mob model)")) {
         v.model = am;

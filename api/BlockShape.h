@@ -83,10 +83,11 @@ inline int layerCount(const BlockProperty& p, uint8_t meta) { return std::min<in
 // ---- Waterlogging (slabs, stairs) ----
 constexpr uint8_t kWaterlogged = 0x80;
 inline bool canWaterlog(const BlockProperty& p, uint8_t meta) {
+    if (p.waterlog) return true;
     return isPartial(p) && p.waterloggable && !(isSlab(p) && (meta & 3) == kSlabDouble);
 }
 inline bool isWaterlogged(const BlockProperty& p, uint8_t meta) {
-    return (meta & kWaterlogged) != 0 && canWaterlog(p, meta);
+    return p.alwaysWet || ((meta & kWaterlogged) != 0 && canWaterlog(p, meta));
 }
 // Is the bottom of the block solid all over (water held in it can't fall out)?
 inline bool fullBottom(const BlockProperty& p, uint8_t meta) {

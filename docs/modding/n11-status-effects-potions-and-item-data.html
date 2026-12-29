@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -251,7 +254,7 @@ effects.has(&quot;Alex&quot;, id) -&gt; level | nil   effects.remaining(&quot;Al
 numbers: use an effect instead.</p>
 <h4 id="n11-saving-and-showing">Saving and showing<a class="hash" href="#n11-saving-and-showing" aria-label="Link to this section">#</a></h4>
 <p>Effects are saved with the world (<code>engine.set_storage("effects:&lt;name&gt;")</code>) when they change and when the player leaves, and come back
-when they join. If the <code>hud</code> library is there, a small "Effects" list shows level and time left; <code>effects.show_hud = false</code> turns it off.</p>
+when they join. If the <code>hud</code> library is there, a small "Effects" list shows level and time left; <code>effects.show_hud = false</code> turns it off (Craft &amp; Ruin does, and draws Minecraft-style icons and an inventory panel instead: see <code>magic.md</code>).</p>
 <h4 id="n11-health-effects">Health effects<a class="hash" href="#n11-health-effects" aria-label="Link to this section">#</a></h4>
 <p><code>regeneration</code> and <code>poison</code> call <code>effects.heal_fn(player, n)</code> and <code>effects.damage_fn(player, n, reason)</code>. By default heal goes to
 <code>survival.heal</code> (when survival is installed) and damage to <code>engine.damage_player</code>. Replace either function to plug in your own health.</p>

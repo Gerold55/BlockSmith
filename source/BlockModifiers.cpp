@@ -85,12 +85,13 @@ void BlockModifiers::bind(sol::state& lua, sol::table engine) {
         self->m_abms.push_back(std::move(a));
         self->m_resolvedFor = 0;
     };
-    // engine.register_lbm{ name, nodenames, run_at_every_load, action = function(x, y, z, name, meta) end }
+    // engine.register_lbm{ name, nodenames, run_at_every_load, run_on_generate, action = function(x, y, z, name, meta) end }
     engine["register_lbm"] = [self](sol::table def) {
         LBM l;
         l.name = def.get_or("name", std::string());
         l.nodes = nameList(def["nodenames"]);
         l.everyLoad = def.get_or("run_at_every_load", false);
+        l.onNew = def.get_or("run_on_generate", false);
         sol::object action = def["action"];
         if (l.name.empty() || l.nodes.empty() || action.get_type() != sol::type::function) {
             std::cerr << "[LBM] needs a name (\"mymod:what_it_does\"), nodenames and an action function" << std::endl;
@@ -311,14 +312,14 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
     std::vector<LBM*> run;
     for (auto& l : m_lbms) {
         if (l.everyLoad) {
-            if (fromDisk) run.push_back(&l);            // (a brand-new chunk has nothing to catch up on)
+            if (fromDisk || l.onNew) run.push_back(&l);  // (a brand-new chunk has nothing to catch up on)
             continue;
         }
         auto& done = m_lbmDone[l.name];
         if (done.count(key)) continue;
         done.insert(key);
         m_lbmDirty = true;
-        if (fromDisk) run.push_back(&l);               // new chunks never need upgrading: just noted
+        if (fromDisk || l.onNew) run.push_back(&l);    // new chunks never need upgrading: just noted
     }
     if (run.empty()) return;
     struct Hit { LBM* lbm; int x, y, z; };

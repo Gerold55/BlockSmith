@@ -2097,11 +2097,11 @@ bool GameServer::setPlayerGliding(const std::string& name, bool on) {
     return false;
 }
 
-bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim, float lift) {
+bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim, float lift, float maxFall) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         const bool glide = c.sim.phys.glide;
-        c.sim.phys = PhysicsMul{speed, jump, gravity, swim, lift, glide};
+        c.sim.phys = PhysicsMul{speed, jump, gravity, swim, lift, maxFall, glide};
         return true;
     }
     return false;
@@ -2500,7 +2500,7 @@ void GameServer::sendPositions() {
         ack.u8(c.sim.grounded ? 1 : 0);
         ack.f32(c.sim.shove.x); ack.f32(c.sim.shove.y);
         ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity); ack.f32(c.sim.phys.swim);
-        ack.f32(c.sim.phys.lift); ack.u8(c.sim.phys.glide ? 1 : 0);
+        ack.f32(c.sim.phys.lift); ack.u8(c.sim.phys.glide ? 1 : 0); ack.f32(c.sim.phys.maxFall);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2582,7 +2582,7 @@ void GameServer::sendEntities() {
                 info.str(v.model); info.str(v.texture);
                 info.u8(static_cast<uint8_t>(std::min<size_t>(v.worn.size(), 8)));
                 { size_t n = 0; for (const auto& [slot, picture] : v.worn) { if (n++ >= 8) break; info.str(slot); info.str(picture); } }
-                info.str(v.held);
+                info.str(v.offhand.empty() ? v.held : v.held + "\n" + v.offhand);     // (both hands in the one string)
                 info.u32(v.tint);
                 info.u8(v.glowing ? 1 : 0);
                 ++nInfo;
@@ -3678,6 +3678,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
                 if (w < 8 && slot.size() <= 28 && picture.size() <= 96 && picture.find("..") == std::string::npos) v.worn[slot] = picture;
             }
             v.held = r.str();
+            if (const size_t cut = v.held.find('\n'); cut != std::string::npos) { v.offhand = v.held.substr(cut + 1); v.held.resize(cut); }
             v.tint = r.u32();
             v.glowing = m_serverProtocol >= 20 && r.u8() != 0;
             if (!r.ok) break;
@@ -3734,7 +3735,8 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.grounded = r.u8() != 0;
         server.shove.x = r.f32(); server.shove.y = r.f32();
         server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32(); server.phys.swim = r.f32();
-        if (m_serverProtocol >= 20) { server.phys.lift = r.f32(); server.phys.glide = r.u8() != 0; }   // (an older server has neither)
+        if (m_serverProtocol >= 20) { server.phys.lift = r.f32(); server.phys.glide = r.u8() != 0; }
+        if (m_serverProtocol >= 21) server.phys.maxFall = r.f32();   // (an older server has neither)
         if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;

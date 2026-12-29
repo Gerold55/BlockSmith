@@ -110,10 +110,15 @@ local function push_physics(player)
     local w = effects.value(player, "swim")                              -- (speed in water and other fluids)
     if at and at.get then w = w * (at.get(player, "swim") or 1) end
     local lift = math.max(0, effects.value(player, "lift") - 1)          -- (levitation: blocks a second upward)
-    local key = string.format("%.3f,%.3f,%.3f,%.3f,%.3f", s, j, g, w, lift)
+    local max_fall                                                       -- (an effect may cap how fast you fall)
+    for id in pairs(active[player] or {}) do
+        local def = Kind.get(id)
+        if def and def.max_fall then max_fall = math.min(max_fall or math.huge, def.max_fall) end
+    end
+    local key = string.format("%.3f,%.3f,%.3f,%.3f,%.3f,%.3f", s, j, g, w, lift, max_fall or 0)
     if last_physics[player] == key then return end
     last_physics[player] = key
-    engine.set_player_physics(player, { speed = s, jump = j, gravity = g, swim = w, lift = lift })
+    engine.set_player_physics(player, { speed = s, jump = j, gravity = g, swim = w, lift = lift, max_fall = max_fall or 0 })
 end
 
 effects._push_physics = push_physics   -- attributes.lua asks for a fresh push when speed / jump / gravity change
@@ -441,7 +446,7 @@ local function builtin(id, def) def.stack = def.stack or "stronger"; Kind.regist
 builtin("speed",        { title = "Speed",        color = { 0.5, 0.8, 1.0 }, modifiers = { speed = 0.2 } })
 builtin("slowness",     { title = "Slowness",     color = { 0.4, 0.4, 0.6 }, harmful = true, modifiers = { speed = -0.15 } })
 builtin("jump_boost",   { title = "Jump Boost",   color = { 0.6, 1.0, 0.6 }, modifiers = { jump = 0.25 } })
-builtin("slow_falling", { title = "Slow Falling", color = { 0.9, 0.9, 1.0 }, modifiers = { gravity = -0.8 } })
+builtin("slow_falling", { title = "Slow Falling", color = { 0.9, 0.9, 1.0 }, max_fall = 3, modifiers = { gravity = -0.8 } })
 builtin("haste",        { title = "Haste",        color = { 1.0, 0.9, 0.4 }, modifiers = { dig_speed = 0.2 } })
 builtin("regeneration", { title = "Regeneration", color = { 1.0, 0.5, 0.6 }, tick_every = 2,
     on_tick = function(c) effects.heal_fn(c.player, c.level) end })

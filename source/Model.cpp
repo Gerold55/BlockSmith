@@ -932,6 +932,7 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
                         float su = u1 - u0, sv = v1 - v0;
                         const std::string fn = fname;
                         if (fn == "up" || fn == "down") { u0 += su; v0 += sv; su = -su; sv = -sv; }
+                        else { u0 += su; su = -su; }       // (and each side's picture left to right, or it shows mirrored)
                         // in this texture's UV size, scaled to the size the cube code divides by
                         const glm::vec2 own = uvSizeOf(tex);
                         const float kx = resW / own.x, ky = resH / own.y;
@@ -939,7 +940,9 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
                         fj["uv"] = json::array({ u0 * kx, v0 * ky });
                         fj["uv_size"] = json::array({ su * kx, sv * ky });
                         if (f.contains("rotation") && f["rotation"].is_number()) fj["uv_rotation"] = f["rotation"];
-                        perTex[tex]["uv"][fname] = fj;
+                        // (the X mirror above turns east and west round: their pictures go across with them, or a
+                        // block's east picture shows on its west side)
+                        perTex[tex]["uv"][fn == "east" ? "west" : fn == "west" ? "east" : fn.c_str()] = fj;
                     }
                 }
                 for (auto& [tex, faces] : perTex) {

@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -227,6 +230,10 @@ the metadata changed (a door opened, a lever flipped). A bud/observer block uses
 <tr>
 <td><code>engine.notify_state_change(x,y,z)</code></td>
 <td>tell them as if its state changed (after you changed its block data)</td>
+</tr>
+<tr>
+<td>block option <code>update_diagonals = true</code></td>
+<td>this block also hears about changes in the 8 cells one step up/down on its four sides (<code>info.diagonal = true</code>, <code>info.side = "diagonal"</code>): for wires that climb steps</td>
 </tr>
 <tr>
 <td><code>engine.without_updates(function() ... end)</code></td>

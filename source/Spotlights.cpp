@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Spotlights.h"
 #include "VoxelVolume.h"
+#include "BlockTextures.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
@@ -108,6 +109,7 @@ const char* kBeamFSHead = R"(
 in vec3 WorldPos;
 out vec4 FragColor;
 uniform sampler2DArray textureArray;
+#define BS_PAGE0 textureArray
 uniform vec3 u_CameraPos;
 uniform int u_Spot;            // which of the uploaded spots
 uniform float u_Haze;
@@ -179,12 +181,13 @@ void main() {
 bool Spotlights::initBeams() {
     if (m_beamProgram.valid()) return true;
     if (!m_beamProgram.create("Spotlights beams", kBeamVS,
-                              (std::string(kBeamFSHead) + BLOCKSMITH_VOXEL_TRACE_GLSL + BLOCKSMITH_SPOT_GLSL + kBeamFSMain).c_str()))
+                              (std::string(kBeamFSHead) + BLOCKSMITH_BLOCKTEX_GLSL + BLOCKSMITH_VOXEL_TRACE_GLSL + BLOCKSMITH_SPOT_GLSL + kBeamFSMain).c_str()))
         return false;
     // (each texture it reads on its own unit from the start: strict drivers refuse draws where
     // two kinds of texture share one)
     m_beamProgram.use();
     m_beamProgram.setInt("textureArray", 0);
+    useBlockPages(m_beamProgram);
     m_beamProgram.setInt("u_Voxels", 3);
     // A cone: the tip at the origin, opening along +Z to a circle of radius 1 at z = 1, closed
     // at the wide end. Wound so its outside faces out.
@@ -214,7 +217,7 @@ void Spotlights::drawBeams(const glm::mat4& viewProj, const glm::vec3& camera, c
     m_beamProgram.setInt("u_BeamSamples", beamSamples);
     m_beamProgram.setInt("u_BeamTrace", beamTraceSteps);
     rhi::bindNativeTextureArray(0, textureArray);
-    m_beamProgram.setInt("textureArray", 0);
+    m_beamProgram.setInt("textureArray", 0); useBlockPages(m_beamProgram);
     m_beamProgram.setMat4("u_ViewProj", glm::value_ptr(viewProj));
     m_beamProgram.setVec3("u_CameraPos", camera.x, camera.y, camera.z);
     m_beamProgram.setFloat("u_Haze", haze);

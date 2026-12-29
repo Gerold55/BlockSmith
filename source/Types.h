@@ -95,6 +95,12 @@ struct BlockProperty {
     // Slabs and stairs can hold water (Minecraft's waterlogging, BlockShape.h): register_block's
     // `waterloggable = false` stops it
     bool waterloggable = true;
+    // `waterlog = true`: any other block can hold water the same way (a chest, a fence, a ladder): bit 7 of its metadata,
+    // so whatever else the block keeps there must stay below 128. `always_wet = true`: it is always in water (a water plant).
+    bool waterlog = false;
+    bool alwaysWet = false;
+    // current = 6 (or -3): water in this block carries what is in it up (or down) at about that many blocks a second
+    float current = 0.0f;
     // pattern = "layers" (BlockShape.h): up to maxLayers thin layers on top of each other (snow); the metadata's bits 0-3 are
     // the count minus one, each layer is 1/maxLayers of a block high. layersSoft: you sink into it - the top layer has no
     // collision (so one layer doesn't stop you), like Minecraft's snow.
@@ -110,7 +116,7 @@ struct BlockProperty {
     std::string drops;            // item it drops when dug ("" = nothing)
     std::string pick;             // item pick block gives ("" = the block itself), e.g. crops -> seeds
     // --- Biome colour: -1 none, 0 grass colours, 1 foliage colours (register_block's
-    //     biome_tint = "grass" | "foliage" | "none"). Replaces the tint colour where the
+    //     biome_tint = "grass" | "foliage" | "water" | "none"; 2 = water colours). Replaces the tint colour where the
     //     block is tinted. ---
     int biomeTint = -1;
     // --- Random texture rotation (api/RandomRotation.h): bits 1 top, 2 bottom, 4 sides get a quarter turn chosen from the position ---

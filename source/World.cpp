@@ -476,6 +476,7 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     linkChunk(cx, cz);
     lightChunkAdded(added);
     repairMultiparts(added);
+    if (!fromDisk && !m_remote && FluidRegistry::get().settleNewChunks) settleNewChunk(cx, cz, added);
     // The new chunk and its neighbors need (re)meshing so border faces cull correctly.
     markDirty(cx, cz);
     markDirty(cx - 1, cz);
@@ -487,6 +488,48 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     markDirty(cx + 1, cz - 1);
     markDirty(cx - 1, cz + 1);
     markDirty(cx + 1, cz + 1);
+}
+
+// Wakes the renewable fluid next to any gap in newly made terrain (FluidRegistry::settleNewChunks):
+// inside the chunk, and across its borders in both directions
+void World::settleNewChunk(int cx, int cz, const ChunkData& chunk) {
+    auto& reg = FluidRegistry::get();
+    reg.ensureFresh();
+    const int ox = cx * CHUNK_WIDTH, oz = cz * CHUNK_WIDTH;
+    auto source = [&](BlockId id, const glm::ivec3& p) {
+        const FluidDef* f = id ? reg.forBlock(id) : nullptr;
+        return f && f->infinite && reg.cell(id, getMetadataAt(p)).source;
+    };
+    static const int side[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    for (int x = 0; x < CHUNK_WIDTH; ++x) {
+        for (int z = 0; z < CHUNK_WIDTH; ++z) {
+            for (int y = 1; y < CHUNK_HEIGHT; ++y) {
+                const BlockId id = chunk.getLocalBlock(x, y, z);
+                const glm::ivec3 p(ox + x, y, oz + z);
+                const bool edge = x == 0 || z == 0 || x == CHUNK_WIDTH - 1 || z == CHUNK_WIDTH - 1;
+                if (id == 0) {
+                    if (!edge) continue;
+                    for (const auto& d : side) {          // water next door, facing a gap here
+                        const int nx = x + d[0], nz = z + d[1];
+                        if (nx >= 0 && nx < CHUNK_WIDTH && nz >= 0 && nz < CHUNK_WIDTH) continue;
+                        const glm::ivec3 n(ox + nx, y, oz + nz);
+                        if (isLoaded(n) && source(getBlockAt(n), n)) m_fluids->noteChange(p);
+                    }
+                    continue;
+                }
+                const FluidDef* f = reg.forBlock(id);
+                if (!f || !f->infinite) continue;
+                bool gap = chunk.getLocalBlock(x, y - 1, z) == 0;
+                for (const auto& d : side) {
+                    if (gap) break;
+                    const int nx = x + d[0], nz = z + d[1];
+                    if (nx >= 0 && nx < CHUNK_WIDTH && nz >= 0 && nz < CHUNK_WIDTH) gap = chunk.getLocalBlock(nx, y, nz) == 0;
+                    else { const glm::ivec3 n(ox + nx, y, oz + nz); gap = isLoaded(n) && getBlockAt(n) == 0; }
+                }
+                if (gap) m_fluids->noteChange(p);
+            }
+        }
+    }
 }
 
 void World::update(const glm::vec3& playerPos, sol::state& lua) {
@@ -594,7 +637,7 @@ bool World::loadChunk(int chunkX, int chunkZ, sol::state& lua) {
 // chunk instead of 256, and smooth changes between biomes.
 void World::computeBiomeTint(ChunkData& chunk, int cx, int cz, sol::state* lua) {
     if (!lua) return;
-    const char* hooks[ChunkData::kTintChannels] = { "get_grass_color", "get_foliage_color" };
+    const char* hooks[ChunkData::kTintChannels] = { "get_grass_color", "get_foliage_color", "get_water_tint" };
     for (int c = 0; c < ChunkData::kTintChannels; ++c) {
         if (chunk.hasTint(c)) continue;                 // the mapgen set them itself
         sol::protected_function fn = (*lua)[hooks[c]];
