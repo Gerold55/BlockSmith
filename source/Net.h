@@ -38,7 +38,7 @@ typedef struct _ENetPacket ENetPacket;
 namespace net {
 
 constexpr uint16_t kDefaultPort      = 30000;
-constexpr uint32_t kProtocolVersion  = 15;   // 15: entities carry a model and texture override;  14: the position ack carries physics multipliers (speed, jump, gravity); 13: entities carry scale, pitch and roll; 12: block ids are 16 bits (region palettes)
+constexpr uint32_t kProtocolVersion  = 21;   // 21: the position ack carries the fall-speed limit; 20: the position ack carries lift and gliding, entities carry a glow, hits carry the attack charge; 19: the physics multipliers include swimming; 18: the position ack carries a push still wearing off; 17: entities carry a tint (self:set_tint);  16: entities carry worn armour and a held item;  15: entities carry a model and texture override;  14: the position ack carries physics multipliers (speed, jump, gravity); 13: entities carry scale, pitch and roll; 12: block ids are 16 bits (region palettes)
                                             // 7: the server decides each player's game mode
                                             // 8: passwords by per-server challenge-response (Auth.h)
                                             // 9: dimensions (S_DIMENSION, S_PLAYER_DIM), mod messages
@@ -350,7 +350,8 @@ public:
     std::function<void(uint16_t id, uint8_t flags)> onHostVoiceState;
     // Gives a player's movement a push (explosions, knockback): their next ACK carries the new speed
     bool pushPlayer(const std::string& name, const glm::vec3& velocity);
-    bool setPlayerPhysics(const std::string& name, float speed, float jump, float gravity);
+    bool setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim = 1.0f, float lift = 0.0f, float maxFall = 0.0f);
+    bool setPlayerGliding(const std::string& name, bool on);
 
     // Dimensions (Dimensions.h). The world's dimensions are shared by everyone on it; each
     // player is in one of them. The owner gives the world of a dimension ("" = the overworld;
@@ -378,7 +379,7 @@ public:
     bool setPlayerDimension(const std::string& name, const std::string& dimension, const glm::vec3& pos);
     // The host's own player (hosting from the game) is in this dimension
     void setHostDimension(const std::string& dimension);
-    struct Place { std::string name, dimension; glm::vec3 pos; float yaw = 0.0f, pitch = 0.0f; };   // yaw / pitch: where they look (degrees)
+    struct Place { std::string name, dimension; glm::vec3 pos; float yaw = 0.0f, pitch = 0.0f; bool op = false; };   // yaw / pitch: where they look (degrees)
     std::vector<Place> playerPlaces() const;
     // Changes a block for a joined player with the same checks as their own edits: loaded,
     // within reach (+ slack, at most 4), undiggable blocks only in creative, then canEdit (spawn

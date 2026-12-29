@@ -5,6 +5,7 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <deque>
 namespace rhi {
 
 // One loose GLSL "uniform" turned into a member of the std140 block.
@@ -37,7 +38,11 @@ struct ShaderBlob {
 inline const ShaderBlob*& shaderBlobTable() { static const ShaderBlob* t = nullptr; return t; }
 inline int& shaderBlobCount() { static int n = 0; return n; }
 inline void registerShaderBlobs(const ShaderBlob* t, int n) { shaderBlobTable() = t; shaderBlobCount() = n; }
+// Blobs made while the game runs (shader packs); a deque, so they never move.
+inline std::deque<ShaderBlob>& runtimeShaderBlobs() { static std::deque<ShaderBlob> b; return b; }
+inline void addShaderBlob(const ShaderBlob& b) { runtimeShaderBlobs().push_back(b); }
 inline const ShaderBlob* findShaderBlob(unsigned long long hash) {
+    for (const ShaderBlob& b : runtimeShaderBlobs()) if (b.hash == hash) return &b;
     for (int i = 0; i < shaderBlobCount(); ++i) if (shaderBlobTable()[i].hash == hash) return &shaderBlobTable()[i];
     return nullptr;
 }

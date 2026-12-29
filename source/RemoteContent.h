@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // RemoteContent: mods' online content - DATA ONLY.
 //
 // Mods can show content that lives on GitHub (raw files or GitHub Pages) or on domains the
@@ -40,7 +41,7 @@
 
 namespace remote {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 enum class Kind { None, Json, Text, Image, Audio };
 const char* kindName(Kind k);

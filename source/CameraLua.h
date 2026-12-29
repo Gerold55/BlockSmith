@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // The `camera` Lua API on top of CameraDirector.h. Install once per Lua state: camera_lua::install(lua).
 //
 //   camera.play{ keys = { {t = 0, pos = {x, y, z}, look = {x, y, z}, fov = 70, ease = "in_out_sine"},
@@ -317,7 +318,7 @@ inline void install(sol::state_view lua) {
         sol::state_view lv(ts);
         const std::string path = shotPath(name);
         if (path.empty()) return { sol::make_object(lv, sol::lua_nil), sol::make_object(lv, "a shot's file name is 1-64 letters, digits, _ or -") };
-        std::ifstream f(path, std::ios::binary);
+        bsvfs::ifstream f(path, std::ios::binary);
         if (!f) return { sol::make_object(lv, sol::lua_nil), sol::make_object(lv, "no file " + path) };
         std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         if (text.size() > 4u * 1024 * 1024) return { sol::make_object(lv, sol::lua_nil), sol::make_object(lv, "that shot is bigger than 4 MB") };
@@ -327,7 +328,7 @@ inline void install(sol::state_view lua) {
         sol::table t = sol::state_view(ts).create_table();
         std::error_code ec;
         std::vector<std::string> names;
-        for (const auto& e : std::filesystem::directory_iterator("camera_shots", ec))
+        for (const auto& e : vfsfs::directory_iterator("camera_shots", ec))
             if (e.path().extension() == ".json") names.push_back(e.path().stem().string());
         std::sort(names.begin(), names.end());
         int i = 1;

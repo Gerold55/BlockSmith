@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -437,6 +440,103 @@ signs.set_action(x, y, z, &quot;warp&quot;, &quot;market&quot;)    -- (nil remov
 </code></pre>
 <p>Actions are kept with the world and removed when the sign is broken. Only operators can give signs actions (in singleplayer, you are one).</p>
 <p><code>signs.register</code> makes two blocks: <code>mymod:oak_sign</code> (standing, the item) and <code>mymod:oak_sign_wall</code> (on a wall; it drops the item). A sign whose block underneath, or wall behind, is broken drops as its item. Other functions: <code>signs.open_editor(x, y, z [, side])</code> (opens the screen for this game's player), <code>signs.is_sign(block)</code>, <code>signs.get_text</code> / <code>signs.set_text</code>.</p>
+<p><strong>Sign properties.</strong> A game decides how its signs behave. Give any of these to <code>signs.register</code>, set <code>signs.defaults.&lt;name&gt;</code> for every sign registered afterwards, or change a sign that already exists with <code>signs.set(name, { ... })</code>.</p>
+<table>
+<thead>
+<tr>
+<th>property</th>
+<th>default</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max_chars</code>, <code>lines</code></td>
+<td>20, 4</td>
+<td>size of the text</td>
+</tr>
+<tr>
+<td><code>floor</code>, <code>wall</code></td>
+<td>true</td>
+<td>where it may be put</td>
+</tr>
+<tr>
+<td><code>rotations</code></td>
+<td>16</td>
+<td>ways a standing sign can turn: 4, 8 or 16</td>
+</tr>
+<tr>
+<td><code>replaces</code></td>
+<td>false</td>
+<td>true: put on grass or snow, it takes its place</td>
+</tr>
+<tr>
+<td><code>needs_support</code></td>
+<td>true</td>
+<td>drops when the block under or behind it is broken</td>
+</tr>
+<tr>
+<td><code>editable</code>, <code>edit_on_place</code></td>
+<td>true</td>
+<td>whether players write on it, and the editor opening as it is placed</td>
+</tr>
+<tr>
+<td><code>back</code></td>
+<td>true</td>
+<td>the back can be written on too</td>
+</tr>
+<tr>
+<td><code>owner_only</code></td>
+<td>false</td>
+<td>only whoever placed it (or an operator) may write on it</td>
+</tr>
+<tr>
+<td><code>operators_only</code></td>
+<td>false</td>
+<td>only operators may write on it</td>
+</tr>
+<tr>
+<td><code>styles</code></td>
+<td>true</td>
+<td>dyes and the like: true, false, or a list of item names</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>true</td>
+<td>operators can give it a <code>/sign</code> action</td>
+</tr>
+<tr>
+<td><code>text_color</code>, <code>glowing</code></td>
+<td></td>
+<td>how its text starts out</td>
+</tr>
+<tr>
+<td><code>light</code>, <code>hardness</code>, <code>tool</code>, <code>drops</code></td>
+<td></td>
+<td>the block's own</td>
+</tr>
+<tr>
+<td><code>can_place(pos, floor)</code></td>
+<td></td>
+<td>return false to refuse the place</td>
+</tr>
+<tr>
+<td><code>on_place(player, pos)</code></td>
+<td></td>
+<td>called where the world runs</td>
+</tr>
+<tr>
+<td><code>on_edit(player, pos, side, lines)</code></td>
+<td></td>
+<td>return false to refuse, or new lines</td>
+</tr>
+<tr>
+<td><code>on_click(player, pos, side)</code></td>
+<td></td>
+<td>return true: you handled the click</td>
+</tr>
+</tbody>
+</table>
 <p><a id="fn-engine-get_block_text"></a><strong>Block text in the engine.</strong> Any block can hold text; signs are one use (labels, gravestones, a lectern's page). It's saved with the chunk, sent to players with it, and removed when the block there changes. A block that players may write on is registered with <code>text = true</code> (sign patterns have it).</p>
 <div class="table-wrap"><table>
 <thead>

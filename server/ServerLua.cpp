@@ -17,6 +17,7 @@
 #include "ModApi.h"
 #include "MultiblockLua.h"
 #include "BlockUpdates.h"
+#include "WorldFiles.h"
 
 #include <sol/sol.hpp>
 #include <cstdio>
@@ -130,7 +131,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
     lua.new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -239,6 +240,17 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
         };
     }
     engine["is_server"] = []() { return true; };
+    engine["get_date"] = [](sol::this_state ts) {                 // (this computer's local date)
+        const std::time_t now = std::time(nullptr);
+        std::tm tm{};
+#if defined(_WIN32)
+        localtime_s(&tm, &now);
+#else
+        localtime_r(&now, &tm);
+#endif
+        sol::state_view lv(ts);
+        return lv.create_table_with("year", tm.tm_year + 1900, "month", tm.tm_mon + 1, "day", tm.tm_mday, "hour", tm.tm_hour);
+    };
     if (!worker) {
         // Mod storage, saved with the world (like engine.get_storage in singleplayer)
         engine["get_storage"] = [&ctx](const std::string& key, sol::this_state ts) -> sol::object {
@@ -251,6 +263,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
             ctx.storageDirty = true;
         };
         ctx.api.addFunctions(engine);             // players: get_online_players, kick_player...
+        worldfiles::install(engine, [&ctx]() { return ctx.worldDir; });
         // block text (signs): get / set where the world runs; the server has no player of its own
         blocktext::install(engine, [&ctx]() { return ctx.here(); }, []() { return true; }, nullptr);
         blockstate::install(engine, [&ctx]() { return ctx.here(); });   // BlockStateLua.h

@@ -13,6 +13,13 @@
 -- C++ calls:
 --   render_pause_menu(width, height)
 --   handle_pause_click(mx, my, width, height)
+--
+-- A game that wants another look (games/<game>/menu/pause_menu.lua) sets these two instead of replacing the functions
+-- above, so that screens other mods put over the pause menu (Skins) still work:
+--   pause_menu.render(W, H, ctx)          draws it
+--   pause_menu.click(mx, my, W, H, ctx)   handles a click; returns true if it used it
+-- ctx = { back, host, options, quit, quit_game, extra = { buttons other mods added }, status, is_error }.
+-- Each button is { label, action, disabled }.
 -- ---------------------------------------------------------------------------
 
 print("[UI] pause_menu.lua loaded")
@@ -88,6 +95,9 @@ local Buttons = {
     QuitButton,
     { label = "Quit Game",     action = function() engine.quit() end },
 }
+if not product_has("multiplayer") then                  -- (a single-game build without multiplayer: no hosting)
+    for i = #Buttons, 1, -1 do if Buttons[i] == HostButton then table.remove(Buttons, i) end end
+end
 
 -- Text shown under the buttons (nil = nothing)
 local function update_network_buttons()
@@ -248,8 +258,19 @@ end
 -- RENDER / INPUT
 -- ===========================================================================
 
+local QuitGameButton = Buttons[#Buttons]
+local OptionsButton
+for _, b in ipairs(Buttons) do if b.label == "Options..." then OptionsButton = b end end
+
+local function context()
+    local status, is_error = update_network_buttons()
+    return { back = Buttons[1], host = product_has("multiplayer") and HostButton or nil, options = OptionsButton, quit = QuitButton, quit_game = QuitGameButton,
+             extra = pause_menu.extra, status = status, is_error = is_error }
+end
+
 function render_pause_menu(W, H)
     if not ui or not ui.draw_rect then return end
+    if pause_menu.render then return pause_menu.render(W, H, context()) end
 
     local L = compute_layout(W, H)
     local mx, my = ui.get_mouse()
@@ -272,6 +293,7 @@ function render_pause_menu(W, H)
 end
 
 function handle_pause_click(mx, my, W, H)
+    if pause_menu.click then return pause_menu.click(mx, my, W, H, context()) end
     local L = compute_layout(W, H)
     for _, it in ipairs(L.items) do
         local b = it.button

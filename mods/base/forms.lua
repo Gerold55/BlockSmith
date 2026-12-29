@@ -789,7 +789,7 @@ function F.open(player, def, ctx)
     inst.ids, inst.actions = index(tree)
     instances[inst.id] = inst
     by_player[player] = inst
-    send(player, { op = "open", fid = inst.id, title = def.title and tostring(def.title):sub(1, 200) or nil, body = wire_tree(tree), closable = def.closable ~= false })
+    send(player, { op = "open", fid = inst.id, title = def.title and tostring(def.title):sub(1, 200) or nil, body = wire_tree(tree), closable = def.closable ~= false, background = def.background == false and false or nil })
     return inst
 end
 
@@ -1029,7 +1029,7 @@ local function open_client(msg)
     local width = math.max(cl.w, title_w)
     cl.form = kit.form{
         id = "forms:" .. cl.fid, width = width, height = cl.h, title = cl.title,
-        close_on_click_outside = false,
+        close_on_click_outside = false, background = msg.background,
         draw = function(f)
             if client ~= cl then return end
             local st = make_state(cl, f, kit)

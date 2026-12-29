@@ -50,6 +50,8 @@ loot = require("loot")                    -- what blocks, mobs and chests drop: 
 events = require("events")                  -- listen to what happens: events.on("block_broken", function(e) ... end) (lualib/events.lua)
 itemdata = require("itemdata")              -- names, lore and your own numbers on one item: itemdata.with_name(meta, "Excalibur") (lualib/itemdata.lua)
 effects = require("effects")                -- status effects: effects.apply("Alex", "speed", { duration = 30, level = 2 }) (lualib/effects.lua)
+experience = require("experience")          -- experience points, levels, orbs, the bar (opt-in: experience.enable{}) (lualib/experience.lua)
+criticals = require("criticals")            -- harder hits while falling (opt-in: criticals.enable{}) (lualib/criticals.lua)
 biomes = require("biomes")                  -- what biomes exist and what they are like: climate, tags (lualib/biomes.lua)
 particles_ext = require("particles_ext")    -- named particle types + particles from the server: particles.register / emit (lualib/particles_ext.lua)
 sounds = require("sounds")                  -- named sound events for the players who should hear them: sounds.register / play (lualib/sounds.lua)
@@ -67,6 +69,10 @@ require("entity_ext")                     -- self.data (saved), self:set_scale /
 projectiles = require("projectiles")      -- arrows, fireballs: projectiles.register / shoot (lualib/projectiles.lua)
 breeding = require("breeding")            -- feed two animals, a baby appears (lualib/breeding.lua)
 riding = require("riding")                -- sit on a mob and steer it, also joined players (lualib/riding.lua)
+difficulty = require("difficulty")           -- Peaceful / Easy / Normal / Hard (opt-in: difficulty.enable{}) (lualib/difficulty.lua)
+vitals = require("vitals")                   -- health, food, saturation, extra hearts and their bars for a game's survival rules (lualib/vitals.lua)
+wardrobe = require("wardrobe")            -- characters, hats and capes picked on the Skins screen (lualib/wardrobe.lua)
+mob_trail = require("mob_trail")          -- necks and tails that follow a mob's turns (lualib/mob_trail.lua)
 nav = require("navigation")               -- flying and swimming helpers: nav.fly_to, nav.swim_to, nav.wander_air/water (lualib/navigation.lua)
 pinv = require("pinv")                -- the player's inventory kept by the server (opt-in: pinv.enable()) (lualib/pinv.lua)
 assembly_persist = require("assembly_persist"); assembly_persist.enable()   -- assemblies survive restarts (lualib/assembly_persist.lua)
@@ -77,6 +83,7 @@ schematics = require("schematics")      -- copy part of the world as data, turn 
 worldedit = require("worldedit")          -- build tools: //set //copy //paste //undo and a Lua API (lualib/worldedit.lua)
 
 -- ---- Screens and systems (mods/base/): order matters, see the guide at the top. ----
+loadScript("product.lua")       -- single-game builds: which menu buttons are there
 loadScript("lang.lua")          -- language support (translations)
 loadScript("narrator.lua")      -- narrator: text to speech for menus, chat and events
 loadScript("keybinds.lua")      -- keybinds: controls game mods add to Settings > Controls
@@ -111,6 +118,7 @@ loadScript("legacy_prompt.lua")   -- the question for older servers without encr
 loadScript("pause_menu.lua")       -- the Esc menu in a world
 loadScript("player_list.lua")      -- the Tab list of players
 loadScript("server_manager.lua")   -- starting and managing a hosted server from the menu
+loadScript("menu_games.lua")      -- a game's own title / settings screens on top of these (games/<game>/menu/*.lua)
 
 -- ---- Built-in chat commands. They show the two ways to add a command: ----
 --   (a) chain the old global hook `on_chat_command` (the /explain example), or

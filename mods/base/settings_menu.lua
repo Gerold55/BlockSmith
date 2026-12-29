@@ -147,11 +147,19 @@ local LABELS = {
     filmic          = "Filmic Look",
     mirrors         = "Mirror Reflections",
     water_reflections = "Water Reflections",
+    anisotropic     = "Anisotropic Filtering",
+    anti_aliasing   = "Anti-Aliasing",
     waving          = "Waving Water, Leaves & Plants",
     ambient_occlusion = "Ambient Occlusion",
+    smooth_lighting = "Smooth Lighting",
+    chat_scale = "Chat Text Size",
+    chat_width = "Chat Width",
+    chat_lines = "Chat Lines When Open",
+    chat_opacity = "Chat Opacity",
     auto_performance = "Auto Performance",
     distant_detail  = "Distant Detail",
     connected_glass = "Connected Glass",
+    items_3d        = "3D Items",
     leaves          = "Leaves",
     particles       = "Particles",
     clouds          = "Clouds",
@@ -178,16 +186,22 @@ local CONTROL_SECTIONS = {
     { "Movement", { forward = 1, back = 2, left = 3, right = 4, jump = 5, sneak = 6, sprint = 7 } },
     { "Actions", { pick_block = 1, drop = 2, swap_offhand = 3, inventory = 4 } },
     { "Chat & Multiplayer", { chat = 1, command = 2, player_list = 3 } },
-    { "View", { third_person = 1, hide_hud = 2, debug_info = 3 } },
+    { "View", { third_person = 1, cinematic = 2, hide_hud = 3, debug_info = 4 } },
     { "Hotbar", nil },          -- hotbar1..9
     { "Mod Controls", false },  -- anything else (controls mods add, engine.register_keybind)
 }
 
 local function value_text(s)
+    if s.option then
+        if s.option.toggle then return (s.value ~= 0) and "On" or "Off" end
+        return s.value .. "%"
+    end
     if s.gp and s.suffix then return tostring(s.value) .. s.suffix end
     if s.client and s.suffix and s.suffix ~= "" then return tostring(s.value) .. s.suffix end
     if s.id == "vsync" or s.id == "view_bobbing" then return (s.value ~= 0) and "On" or "Off" end
     if s.id == "main_hand" then return (s.value ~= 0) and "Left" or "Right" end
+    if s.id == "anisotropic" then return (s.value <= 0) and "Off" or ((2 << (s.value - 1)) .. "x") end
+    if s.id == "anti_aliasing" then return ({ [0] = "Off", "FXAA", "FXAA High" })[s.value] or tostring(s.value) end
     if s.id == "render_distance" then return s.value .. " chunks" end
     if s.id == "max_fps" then return (s.value >= 260) and "Unlimited" or (s.value .. " fps") end
     if s.id == "brightness" then          -- Minecraft's words for the ends; the middle is the game's own
@@ -400,6 +414,27 @@ local function refresh()
         state.preset = { id = "graphics_preset", options = opts, value = current,
             note = "Sets the view distance, leaves, particles, clouds and shaders together. Fast is for older computers, Low-end for the oldest (short view, no shaders or corner shading). You can still change each one below" }
     end
+    -- Shader packs: which one, and whatever it offers
+    state.shaderPack, state.shaderOptions = nil, {}
+    if engine and engine.list_shader_packs and product_has("shader_packs") then
+        local id, why = engine.get_shader_pack()
+        local opts = { { label = "None", value = "" } }
+        local found = id == ""
+        for _, p in ipairs(engine.list_shader_packs()) do
+            opts[#opts + 1] = { label = p.title, value = p.id }
+            found = found or p.id == id
+        end
+        if not found then opts[#opts + 1] = { label = id .. " (not found)", value = id } end
+        state.shaderPack = { id = "shader_pack", kind = "dropdown", label = "Shader Pack", options = opts, value = id,
+            note = why ~= "" and ("Did not load: " .. why:sub(1, 160)) or "Put packs in the shaderpacks folder" }
+        for _, o in ipairs(engine.get_shader_pack_options()) do
+            local item = { id = "shaderpack:" .. o.id, label = o.label, option = o }
+            if o.toggle then item.kind, item.value = "switch", o.value > 0.5 and 1 or 0
+            else item.min, item.max, item.step, item.suffix, item.client, item.value = 0, 100, 5, "%", false,
+                math.floor((o.value - o.min) / (o.max - o.min) * 100 + 0.5) end
+            state.shaderOptions[#state.shaderOptions + 1] = item
+        end
+    end
     state.video, state.sound = {}, {}
     for _, s in ipairs((engine and engine.get_video_settings and engine.get_video_settings()) or {}) do
         if s.id:find("^volume_") then state.sound[#state.sound + 1] = s
@@ -527,6 +562,11 @@ local function entries()
                 row(s)
             end
         end
+        if state.shaderPack then
+            section("Shader Pack")
+            row(state.shaderPack)
+            for _, o in ipairs(state.shaderOptions) do row(o) end
+        end
         for _, s in ipairs(state.video) do
             if s.id == "main_hand" then section("Hand"); row(s) end
         end
@@ -612,6 +652,15 @@ local function set_value(item, value)
         end
         if failed then return false, failed end
         return true
+    end
+    if item.id == "shader_pack" then
+        local ok, why = engine.set_shader_pack(value)
+        return ok, why
+    end
+    if item.option then
+        local o = item.option
+        if o.toggle then return engine.set_shader_pack_option(o.id, (value ~= 0 and value ~= false) and 1 or 0) end
+        return engine.set_shader_pack_option(o.id, o.min + (o.max - o.min) * value / 100)
     end
     if item.id == "auto_server_mods" then
         engine.set_ui_setting("auto_server_mods", (value ~= 0 and value ~= false) and "1" or "0")
@@ -920,7 +969,7 @@ local function draw_list(L, mx, my)
             local hov = inside(mx, my, wdg.x, wdg.y, wdg.w, wdg.h)
             if wdg.kind == "key" then
                 local waiting = state.waiting == item.action
-                local conflict = (counts[item.key] or 0) > 1
+                local conflict = item.key ~= -1 and (counts[item.key] or 0) > 1
                 box(wdg.x, wdg.y, wdg.w, wdg.h, S, C.control)
                 rect(wdg.x + S, wdg.y + wdg.h - S, wdg.w - 2 * S, S, { 0, 0, 0, 0.35 })      -- the cap's lower edge
                 local edge = waiting and C.waiting or (conflict and C.conflict or (hov and C.control_hover or C.control_edge))
@@ -1296,7 +1345,8 @@ function handle_settings_click(mx, my, W, H)
                 local val = slider_value(item, w, mx)
                 local ok, err = set_value(item, val)
                 if ok == false then state.message = err else item.value = val end
-                state.dragging = item.id            -- keeps following the mouse while held
+                -- (a shader pack's options only change from a click, so they can't be dragged)
+                if not item.option then state.dragging = item.id end   -- keeps following the mouse while held
                 state.waiting = nil
                 return true
             end

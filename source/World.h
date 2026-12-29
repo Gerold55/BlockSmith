@@ -406,6 +406,7 @@ private:
     std::unordered_set<ChunkCoord, PairHash> m_dirty;
     std::vector<ChunkCoord> m_unloaded;
     std::vector<std::pair<ChunkCoord, bool>> m_justLoaded;   // (takeLoadedChunks)
+    void settleNewChunk(int cx, int cz, const ChunkData& chunk);
     unsigned m_resetCount = 0;
 
     std::unique_ptr<FluidSimulator> m_fluids;

@@ -78,6 +78,7 @@ public:
     // Stars (set from Lua with sky.set_stars): chance per sky cell (0..1) and brightness (0 = off)
     float starDensity = 0.06f;
     float starBrightness = 0.9f;
+    float starSize = 1.0f;          // (sky.set_stars) 1 = normal
     // How bright the sky is drawn (1 = as is). Lighting Low/High set it a little lower and
     // deeper, so the sky sits right with the land's realistic light instead of washing it out.
     float brightness = 1.0f;

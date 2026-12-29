@@ -5,12 +5,14 @@
 --   local furnaces = require("furnaces")
 --   furnaces.register_recipe({ input = "iron_ore", output = "iron_ingot", time = 10 })      -- seconds to cook one
 --   furnaces.register_recipe({ input = "sand", output = "glass", count = 1, time = 8 })
+--   furnaces.register_fuel("lava_bucket", 1000, "bucket")                                   -- (leaves the bucket)
 --   furnaces.register_fuel("coal", 80)                                                      -- seconds one item burns
 --   furnaces.register("furnace", {                                                          -- a furnace block (and "furnace_lit")
 --       description = "Furnace", texture = { top = "furnace_top.png", sides = "furnace_side.png" },
 --       lit_texture = { top = "furnace_top.png", sides = "furnace_side_on.png" },
 --       speed = 1,                -- how fast it cooks (2 = twice as fast)   fuel_efficiency = 1  (2 = fuel lasts twice as long)
 --       light = 13,               -- light while lit
+--       props = { rotation = "facing" },   -- more block properties (containers.register), e.g. so the front faces the player
 --   })
 --   furnaces.install()          -- (also containers.install(): once)
 --
@@ -47,7 +49,11 @@ function furnaces.register_recipe(def, output, time)
     if not def.input or not def.output then error("furnaces.register_recipe: input and output are needed") end
     recipes.register_craft{ type = "cooking", recipe = def.input, output = def.output, count = def.count or 1, cooktime = def.time or 10 }
 end
-function furnaces.register_fuel(item, seconds) recipes.register_craft{ type = "fuel", recipe = item, burntime = seconds } end
+furnaces.fuel_leftovers = furnaces.fuel_leftovers or {}
+function furnaces.register_fuel(item, seconds, leftover)          -- leftover: what stays in the slot (an empty bucket)
+    recipes.register_craft{ type = "fuel", recipe = item, burntime = seconds }
+    furnaces.fuel_leftovers[item] = leftover
+end
 function furnaces.recipe_for(item) return furnaces.recipes[item] end
 function furnaces.fuel_time(item) return recipes.fuel_time(item) end
 function furnaces.on_smelt(fn) smelt_listeners[#smelt_listeners + 1] = fn end
@@ -101,7 +107,8 @@ function furnaces.step(x, y, z, dt)
         if seconds > 0 then
             burn, burn_total = seconds, seconds
             fuel.count = fuel.count - 1
-            if fuel.count <= 0 then data.lists.fuel[1] = { item = "", count = 0 } end
+            local leftover = furnaces.fuel_leftovers[fuel.item]
+            if fuel.count <= 0 then data.lists.fuel[1] = leftover and { item = leftover, count = 1 } or { item = "", count = 0 } end
         end
     end
 
@@ -169,8 +176,8 @@ function furnaces.register(name, def)
         for k, v in pairs(extra) do t[k] = v end
         return t
     end
-    containers.register(name, variant({ description = def.description or name, texture = def.texture, groups = { container = 1, furnace = 1 } }))
-    containers.register(lit, variant({ description = (def.description or name) .. " (lit)", texture = def.lit_texture or def.texture,
+    containers.register(name, variant({ props = def.props, description = def.description or name, texture = def.texture, groups = { container = 1, furnace = 1 } }))
+    containers.register(lit, variant({ props = def.props, description = (def.description or name) .. " (lit)", texture = def.lit_texture or def.texture,
         light = def.light or 13, drops = name, in_creative = false, groups = { container = 1, furnace = 1 } }))
     furnaces.defs[name] = d
     furnaces.defs[lit] = d

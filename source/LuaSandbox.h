@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // LuaSandbox: what a mod's Lua may load, and how long one call into a mod may run.
 // Used for every mod state in the game (main state and world generator threads) and on the
 // dedicated server. Client mods (ClientMods.cpp) have their own, stricter sandbox.
@@ -42,7 +43,7 @@
 
 namespace luasandbox {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 constexpr uintmax_t kMaxSourceBytes = 8u * 1024u * 1024u;   // a single Lua file, at most
 
@@ -54,6 +55,7 @@ struct Roots {
 
 inline fs::path canonicalOrEmpty(const fs::path& p) {
     std::error_code ec;
+    if (bsvfs::virtualFile(p) || bsvfs::virtualDir(p)) { const fs::path a = fs::absolute(p, ec); return ec ? fs::path() : a.lexically_normal(); }   // v44: in the game pack
     fs::path c = fs::canonical(p, ec);
     return ec ? fs::path() : c;
 }
@@ -100,7 +102,7 @@ inline bool readSource(const Roots& roots, const std::string& path, std::string&
     }
     const uintmax_t size = fs::file_size(real, ec);
     if (ec || size > kMaxSourceBytes) { error = "cannot open " + path + ": too big for a Lua file"; return false; }
-    std::ifstream in(real, std::ios::binary);
+    bsvfs::ifstream in(real, std::ios::binary);
     std::ostringstream ss;
     ss << in.rdbuf();
     if (!in && !in.eof()) { error = "cannot read " + path; return false; }

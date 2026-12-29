@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -423,6 +426,58 @@ engine.get_climate(x, z)   -- { heat=, humidity=, fertility=, ... }
 terrain.register_patch(&quot;clay_river&quot;, { block = &quot;clay&quot;, shape = &quot;river&quot;, width = 0.15, scale = 90, y = {min = 40, max = 70} })
 </code></pre>
 <p>Shapes are deterministic per seed and cross chunk borders seamlessly. Covered by <code>tests/terrain_shapes_test.lua</code> (Lua level; not yet inspected visually in a client).</p>
+<h3 id="n12-where-ores-appear-biomes-depth-volcanoes-new">Where ores appear: biomes, depth, volcanoes (new)<a class="hash" href="#n12-where-ores-appear-biomes-depth-volcanoes-new" aria-label="Link to this section">#</a></h3>
+<p>Every <code>register_ore</code> / <code>register_patch</code> can say WHERE it may appear. All fields are optional and combine; each is tested at the patch's centre.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>field</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>biomes = { "desert", "#volcanic", "*" }</code></td>
+<td>only in these biomes (a name, a <code>#tag</code> from <code>biomes.lua</code>, or <code>*</code>)</td>
+</tr>
+<tr>
+<td><code>not_biomes = { "ocean", "#cold" }</code></td>
+<td>never in these</td>
+</tr>
+<tr>
+<td><code>depth = { 6, 40 }</code></td>
+<td>blocks BELOW THE SURFACE (instead of absolute <code>y = { lo, hi }</code>): coal near the top, diamonds deep</td>
+</tr>
+<tr>
+<td><code>volcano = true / false / { 0, 1.6 }</code></td>
+<td>near a volcano (within 2.2 radii), away from all volcanoes, or in a distance range (in radii)</td>
+</tr>
+<tr>
+<td><code>chance = 0.5</code></td>
+<td>only this share of the patches</td>
+</tr>
+<tr>
+<td><code>when = function(info)</code></td>
+<td>your own test; <code>info = { x, y, z, biome, surface, biome_tags }</code></td>
+</tr>
+</tbody>
+</table></div>
+<pre><code class="language-lua">-- sulfur only in volcanic biomes, 3 to 30 blocks under the surface, near a volcano
+terrain.register_ore(&quot;sulfur&quot;, { block = &quot;sulfur_ore&quot;, count = 6, radius = 2, depth = { 3, 30 }, biomes = { &quot;#volcanic&quot; }, volcano = true })
+-- ruby only in cold mountains, deep, rare
+terrain.register_ore(&quot;ruby&quot;, { block = &quot;ruby_ore&quot;, shape = &quot;vein&quot;, count = 2, depth = { 40, 90 }, biomes = { &quot;#cold&quot;, &quot;#mountain_slope&quot; }, chance = 0.4 })
+</code></pre>
+<p><code>terrain.list_ores()</code> returns what is registered (<code>{ { id, def }, ... }</code>) for guides or a prospecting item. A patch whose centre fails the tests is skipped whole, so ore veins never cross a biome rule half way; the result is the same from every chunk that touches the patch.</p>
+<h3 id="n12-saltpeter-and-sulfur-flats-sulfur_flats">Saltpeter and sulfur flats (<code>sulfur_flats</code>)<a class="hash" href="#n12-saltpeter-and-sulfur-flats-sulfur_flats" aria-label="Link to this section">#</a></h3>
+<p>A biome that always rings a volcano: it starts where the basalt hills end (1.6 volcano radii) and runs out to about 2.15-2.55 radii (a volcano has clear ground to about 2.5 radii, so it never meets sea or mesas).
+* <code>terrain.volcano_far(x, z [, max])</code> -&gt; distance to the nearest volcano in its radii (nil if none within <code>max</code>, default 3). Use it to ring a volcano with your own biome.
+* Ground: patches of <strong>Saltpeter Crust</strong> and <strong>Sulfur Crust</strong>, coarse dirt and gravel between; <strong>Sulfur Ore</strong> and <strong>Saltpeter Ore</strong> veins in the 9 blocks under the surface. Both ores and crusts drop the items <code>sulfur</code> / <code>saltpeter</code>.
+* Blocks and items live in <code>core_blocks/biome_blocks.lua</code> (textures from <code>core_blocks/tools/make_brimstone_textures.py</code>); gunpowder can also be crafted from coal + saltpeter + sulfur (3 powder).
+* Biome id for mods and <code>/locatebiome</code>-style tools: <code>sulfur_flats</code> (tags <code>volcanic</code>, <code>hot</code>, <code>brimstone</code>). Checked in a real run on seed 1234: all four sides of the volcano at (-422, -175) have the ring.</p>
+<h3 id="n12-volcanoes-changed-dec-2026">Volcanoes (changed Dec 2026)<a class="hash" href="#n12-volcanoes-changed-dec-2026" aria-label="Link to this section">#</a></h3>
+<p>Residual volcanoes are now real mountains: cone radius 34-47 blocks, 52-72 high with the top blown off, a small lava lake in the bowl of the crater and a short trickle of lava over a gap in the rim. The foot of the cone (basalt hills) is bare basalt, stone, ash, gravel and coarse dirt; grass only creeps in at the outer edge. The saltpeter and sulfur flats ring it, but never over a mountain or mesa. Checked on seed 1234 at (989, -325): rim 108, top 111, lava in the crater.</p>
+<h4 id="n12-look-of-the-volcano-and-the-flats-reference-picture-dec-2026">Look of the volcano and the flats (reference picture, Dec 2026)<a class="hash" href="#n12-look-of-the-volcano-and-the-flats-reference-picture-dec-2026" aria-label="Link to this section">#</a></h4>
+<p>Jagged ridges on the cone (a ridge noise), three thin lava streams winding down the slopes from gaps in the rim, a small lava lake in the crater. In the flats: mostly white saltpeter crust with yellow sulfur patches, hot-spring pools (water ringed with yellow sulfur crust), bare dead trunks and dead bushes. Not done yet: smoke and steam particles, terraced steps in the crust, green-tinted acid water.</p>
 <hr />
 
 <nav class="prevnext"><a class="prev" href="n11-status-effects-potions-and-item-data.html"><small>Previous</small>N11. Status effects, potions and item data</a><a class="next" href="n13-structures-villages-and-biomes.html"><small>Next</small>N13. Structures, villages and biomes</a></nav>

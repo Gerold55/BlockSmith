@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "BlockDefs.h"
+#include "BlockRules.h"
 #include "Multiblock.h"
 #include "Block.h"
 #include "LuaValueCodec.h"
@@ -97,6 +98,7 @@ void applyLightProperties(BlockProperty& block, const sol::table& props) {
     sol::optional<int> absorb = props["light_absorb"];
     if (absorb) block.lightAbsorb = std::max(0, std::min(15, *absorb));
     float f[3];
+    block.filterSunlight = props["filter_sunlight"].get_or(block.filterSunlight);
     sol::object filterObj = props["light_filter"];
     if (readColor(filterObj, f)) {
         for (int i = 0; i < 3; ++i) block.lightFilter[i] = f[i];
@@ -148,42 +150,26 @@ void applySoundProperties(BlockProperty& block, const sol::table& props) {
     read("place", block.soundPlace);
 }
 
-namespace {
-bool nameHas(const std::string& name, std::initializer_list<const char*> parts) {
-    for (const char* p : parts) if (name.find(p) != std::string::npos) return true;
-    return false;
-}
-}
-
-// Guesses for games that never set hardness, roughly Minecraft's times by hand
+// What a block is judged by when the game never said: the table of rules in BlockRules.h (a game edits it with
+// engine.add_block_rule and the rest). The engine's starting rules give the answers these name checks always gave.
 float blockHardness(const BlockProperty& b) {
     if (b.hardness >= 0.0f || b.hardness == -1.0f) return b.hardness;
-    const std::string& n = b.name;
-    if (nameHas(n, {"bedrock", "barrier"})) return -1.0f;
-    if (b.pattern == "plantlike" || nameHas(n, {"flower", "short_grass", "sapling", "mushroom", "torch"})) return 0.0f;
-    if (nameHas(n, {"leaves"})) return 0.0f;   // leaves break instantly
-    if (nameHas(n, {"glass", "ice"})) return 0.45f;
-    if (nameHas(n, {"obsidian"})) return 50.0f;
-    if (nameHas(n, {"ore"})) return 3.0f;
-    if (nameHas(n, {"stone", "cobble", "brick", "andesite", "granite", "diorite", "deepslate"})) return 1.5f;
-    if (nameHas(n, {"log", "wood", "planks", "plank"})) return 2.0f;
-    if (nameHas(n, {"sand", "gravel", "dirt", "grass", "clay", "snow", "farmland"})) return 0.6f;
-    return 1.0f;
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    return blockrules::hardness(q).value_or(1.0f);
 }
 
 std::string blockTool(const BlockProperty& b) {
     if (!b.tool.empty()) return b.tool;
     if (b.hardness != -2.0f) return "";   // the game set its own values
-    const std::string& n = b.name;
-    if (nameHas(n, {"stone", "cobble", "brick", "ore", "obsidian", "andesite", "granite", "diorite", "deepslate"})) return "pickaxe";
-    if (nameHas(n, {"log", "wood", "planks", "plank"})) return "axe";
-    if (nameHas(n, {"sand", "gravel", "dirt", "grass", "clay", "snow", "farmland"})) return "shovel";
-    return "";
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    return blockrules::tool(q).value_or("");
 }
 
 bool blockNeedsTool(const BlockProperty& b) {
     if (b.needsTool || b.hardness != -2.0f) return b.needsTool;
-    return blockTool(b) == "pickaxe";   // like Minecraft: stone and ores need a pickaxe
+    const blockrules::Query q{ b.name, b.pattern, b.isCutout };
+    if (auto n = blockrules::needsTool(q)) return *n;
+    return blockTool(b) == "pickaxe";   // when no rule says: what needs a pickaxe needs a pickaxe
 }
 
 // Moved here unchanged from main.cpp (registerBlockFromLua), except that textures are
@@ -370,8 +356,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
     for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
     block.itemModelPath = itemModelPath;
+    if (propsTable.has_value()) block.modelTexture = propsTable.value().get_or("model_texture", std::string());
 
-    bool shouldTint = (name == "grass" || name == "short_grass");
+    bool shouldTint = blockrules::tinted(blockrules::Query{ name, block.pattern, false });   // (a rule: BlockRules.h)
 
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
@@ -379,6 +366,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.isTransparent = props.get_or("transparent", hasModel);
         block.isCutout      = props.get_or("cutout", false);
         block.blendModel    = props.get_or("blend", false);
+        block.randomOffset  = props.get_or("random_offset", false);
         block.cullModel     = props.get_or("cull", false);
         block.isWalkable    = props.get_or("walkable", (name != "air" && name != "water" && name != "flowing_water" && name != "short_grass" && name != "flower_red"));
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
@@ -388,6 +376,12 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.pattern = pat;
         }
         block.hasGravity    = props.get_or("gravity", false);
+        block.hazard        = props.get_or("hazard", false);
+        block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
+        block.bounce        = std::clamp(props.get_or("bounce", 0.0f), 0.0f, 1.0f);
+        block.waterlog      = props.get_or("waterlog", false);
+        block.alwaysWet     = props.get_or("always_wet", false);
+        block.current       = std::clamp(props.get_or("current", 0.0f), -20.0f, 20.0f);
         {   // weather = "pass" | "block" (or weather_pass = true): does precipitation fall through it?
             const sol::object w = props["weather"];
             if (w.is<std::string>()) block.weatherPass = w.as<std::string>() == "pass";
@@ -416,6 +410,31 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             // rotation = "axis" (BlockShape.h): a log, lying along the face it's put against
             const std::string rot = props.get_or("rotation", std::string());
             block.rotation = rot == "axis" ? 3 : rot == "facing" ? 4 : rot == "facing_all" ? 5 : 0;
+            block.creativeDig = props.get_or("creative_dig", true);
+            block.joinsSidesOnly = props.get_or("joins_sides_only", false);
+            if (sol::optional<sol::table> display = props["item_display"]) {
+                const auto pose = [&](const char* key, BlockProperty::HandDisplay& out) {
+                    sol::optional<sol::table> t = (*display)[key];
+                    if (!t) return;
+                    out.set = true;
+                    out.s = t->get_or("scale", 1.0f);
+                    const sol::optional<sol::table> move = (*t)["translation"], turn = (*t)["rotation"];
+                    for (int i = 0; i < 3; ++i) {
+                        if (move) out.t[i] = (*move)[i + 1].get_or(0.0f);
+                        if (turn) out.r[i] = (*turn)[i + 1].get_or(0.0f);
+                    }
+                };
+                pose("first_person", block.displayFirst);
+                pose("third_person", block.displayThird);
+                pose("third_person_raised", block.displayRaised);
+            }
+            if (sol::optional<sol::table> aim = props["hand_aim"]) {
+                block.handAim = true;
+                block.handTurn = aim->get_or("turn", 0.0f);
+                block.handSize = aim->get_or("scale", 0.7f);
+                if (sol::optional<sol::table> grip = (*aim)["grip"]) { block.handGripX = (*grip)[1].get_or(0.0f); block.handGripY = (*grip)[2].get_or(0.0f); }
+            }
+            block.selectionArms = props.get_or("selection_arms", false);
             block.waterloggable = props.get_or("waterloggable", true);
             block.stairsConnect = props.get_or("stairs_connect", true);
             if (block.pattern == "layers") {        // layers = { max = 8, soft = true } (BlockShape.h)
@@ -453,7 +472,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.isCutout = true;
         }
         sol::optional<std::string> biome = props["biome_tint"];
-        if (biome) block.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : -2;   // -2 = "none" (chosen)
+        if (biome) block.biomeTint = (*biome == "grass") ? 0 : (*biome == "foliage") ? 1 : (*biome == "water") ? 2 : -2;   // -2 = "none" (chosen)
         { sol::object rr = props["random_rotation"]; if (rr.valid() && rr.get_type() != sol::type::lua_nil) block.randomRotate = randrot::parse(rr); }   // true | "top" | "all" ...
 
         // inventory_image = "stick.png" shows a flat picture in the inventory/hotbar instead of a cube
@@ -462,6 +481,10 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             block.inventoryImage = invImage.value();
             block.inventoryLayer = loadTextureToLayer(block.inventoryImage);
         }
+        if (const sol::optional<std::string> grey = props["tinted_image"]; grey && !grey->empty())
+            block.tintedLayer = loadTextureToLayer(*grey);
+        if (const sol::optional<std::string> over = props["tinted_overlay"]; over && !over->empty())
+            block.tintedOverlayLayer = loadTextureToLayer(*over);
         {   // placeable: a block with a flat picture is an item (a stick) unless the game says it is placed (iron bars)
             sol::optional<bool> pl = props["placeable"];
             block.placeable = pl.has_value() ? *pl : block.inventoryImage.empty();
@@ -510,6 +533,11 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         {   // front = the picture of the front face of a block that turns (rotation = "facing" / "facing_all")
             sol::optional<std::string> front = t["front"];
             if (front.has_value()) block.faces[5].baseLayer = loadTextureToLayer(front.value());
+            sol::optional<std::string> back = t["back"];          // and the one opposite it
+            if (back.has_value()) block.faces[4].baseLayer = loadTextureToLayer(back.value());
+            sol::optional<std::string> east = t["east"], west = t["west"];    // one side on its own (as placed, unturned)
+            if (east.has_value()) block.faces[0].baseLayer = loadTextureToLayer(east.value());
+            if (west.has_value()) block.faces[1].baseLayer = loadTextureToLayer(west.value());
         }
 
         if (shouldTint) {
@@ -552,8 +580,9 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     // Biome colour when the game didn't say: tinted grass blocks follow the grass colours,
     // tinted leaves the foliage colours (like Minecraft)
     if (block.biomeTint == -1 && shouldTint) {
-        if (name.find("grass") != std::string::npos) block.biomeTint = 0;
-        else if (name.find("leaves") != std::string::npos) block.biomeTint = 1;
+        const auto tintKind = blockrules::tint(blockrules::Query{ name, block.pattern, block.isCutout });   // a rule: BlockRules.h
+        if (tintKind && *tintKind == "grass") block.biomeTint = 0;
+        else if (tintKind && *tintKind == "foliage") block.biomeTint = 1;
     }
     if (block.biomeTint == -2) block.biomeTint = -1;
     {   // a fluid's pictures get the water look in the world shader; no other block's, whatever its colour
@@ -568,11 +597,12 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             (propsTable.has_value() && propsTable->get_or("behavior", std::string()) == "liquid");
         auto endsWith = [](const std::string& s, const std::string& e) { return s.size() >= e.size() && s.compare(s.size() - e.size(), e.size(), e) == 0; };
         int kind = 0;
+        if (waving.empty() && !liquid)   // the game said nothing: the rules (BlockRules.h) decide
+            waving = blockrules::waving(blockrules::Query{ name, block.pattern, block.isCutout }).value_or("");
         if (waving == "none") kind = 0;
-        else if (waving == "water" || liquid || name == "lily_pad") kind = 1;
-        else if (waving == "leaves" || (waving.empty() && name.find("leaves") != std::string::npos && (block.pattern.empty() || block.pattern == "cube"))) kind = 2;
-        else if (waving == "plant" || (waving.empty() && block.pattern == "plantlike" && name.find("torch") == std::string::npos
-                                       && name.find("lantern") == std::string::npos && name.find("sign") == std::string::npos)) kind = 3;
+        else if (waving == "water" || liquid) kind = 1;
+        else if (waving == "leaves") kind = 2;
+        else if (waving == "plant") kind = 3;
         block.isLeaves = (kind == 2);
         if (kind != 0) {
             // Tall plants (a bottom and "<name>_top"): the lower half sways half way up, the upper one the rest, so they stay joined

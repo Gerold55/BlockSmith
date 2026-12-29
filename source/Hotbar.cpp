@@ -3,9 +3,11 @@
 #if defined(_WIN32) && !defined(NOMINMAX)
 #define NOMINMAX   // (windows.h's min/max macros would break std::max and glm::max)
 #endif
+#include "BlockTextures.h"
 #include "BlockShape.h"
 #include "Hotbar.h"
 #include "ItemGlint.h"
+#include "ItemTint.h"
 #include "ModelItem.h"
 #include "ItemCooldowns.h"
 #include "Block.h"
@@ -246,12 +248,13 @@ const float kFaceShading[6] = { 0.6f, 0.8f, 1.0f, 0.5f, 0.8f, 0.6f };
 // Maps kFaceVerts order -> BlockProperty::faces order (0:+X 1:-X 2:+Y 3:-Y 4:+Z 5:-Z)
 const int kFaceToProp[6] = { 5, 4, 2, 3, 1, 0 };
 
-void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box) {
+void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, float box, const std::string& meta) {
 
     if (blockId == 0) return;
     const BlockProperty& prop = BlockRegistry::getInstance().getBlock(blockId);
+    modelitem::beginIcon(blockId);
     if (prop.name.empty() || prop.name == "air") return;
-    if (!prop.modelPath.empty() && prop.inventoryImage.empty()) return;   // a model block: drawn from its model (render3DIcons)
+    if (!prop.itemModelPath.empty() || (!prop.modelPath.empty() && prop.inventoryImage.empty())) return;   // a model block or item: drawn from its model (render3DIcons)
 
     const float scale = box * kIconScale + kIconGrowPx;
     const glm::vec3 tint = prop.defaultTint;
@@ -261,11 +264,14 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
         const float h = scale * 0.6f;
         const float x0 = cx - h, x1 = cx + h, y0 = cy - h, y1 = cy + h;
         const float z = -5.0f;
-        const float layer = static_cast<float>(pictureLayerOf(prop));
+        glm::vec3 own(1.0f);
+        const bool dyed = prop.tintedLayer >= 0 && itemtint::fromMeta(meta, own);
+        const float layer = static_cast<float>(dyed ? prop.tintedLayer : pictureLayerOf(prop));
+        if (!dyed) own = glm::vec3(1.0f);
 
         auto pv = [&](float x, float y, float u, float v) {
-            const float vtx[13] = { x, y, z, 1.0f, 1.0f, 1.0f, u, v,
-                                    layer, -1.0f, 0.0f, 0.0f, 1.0f };
+            const float vtx[13] = { x, y, z, own.r, own.g, own.b, u, v,
+                                    layer, -1.0f, dyed ? 1.0f : 0.0f, 0.0f, 1.0f };
             out.insert(out.end(), vtx, vtx + 13);
         };
 
@@ -275,6 +281,15 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
         pv(x0, y1, 0.0f, 1.0f);
         pv(x1, y0, 1.0f, 0.0f);
         pv(x0, y0, 0.0f, 0.0f);
+        if (dyed && prop.tintedOverlayLayer >= 0) {          // the trim, over the coloured picture
+            auto top = [&](float x, float y, float u, float v) {
+                const float vtx[13] = { x, y, z, 1.0f, 1.0f, 1.0f, u, v,
+                                        static_cast<float>(prop.tintedOverlayLayer), -1.0f, 0.0f, 0.0f, 1.0f };
+                out.insert(out.end(), vtx, vtx + 13);
+            };
+            top(x0, y1, 0.0f, 1.0f); top(x1, y1, 1.0f, 1.0f); top(x1, y0, 1.0f, 0.0f);
+            top(x0, y1, 0.0f, 1.0f); top(x1, y0, 1.0f, 0.0f); top(x0, y0, 0.0f, 0.0f);
+        }
         return;
     }
 
@@ -311,7 +326,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
 
     // Rotate -45 degrees around Y (so +Z faces left, +X faces right), then tilt the top toward the viewer.
     glm::mat4 xf = glm::rotate(glm::mat4(1.0f), glm::radians(35.264f), glm::vec3(1, 0, 0));
-    xf = glm::rotate(xf, glm::radians(-45.0f), glm::vec3(0, 1, 0));
+    xf = glm::rotate(xf, glm::radians(-45.0f + modelitem::g_drawingTurn), glm::vec3(0, 1, 0));
     xf = glm::scale(xf, glm::vec3(scale));
 
     // Slabs and stairs: their boxes (BlockShape.h), the base first and the step after it, so
@@ -323,6 +338,12 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
     int boxCount = 1;
     boxes[0] = { glm::vec3(0.0f), glm::vec3(1.0f) };
     if (shape::isPartial(prop)) boxCount = shape::boxes(prop, 0, none, boxes);
+    if (modelitem::g_drawingTurn != 0.0f)      // turned: draw from the bottom up and from the back to the front
+        std::stable_sort(boxes, boxes + boxCount, [](const shape::Box& a, const shape::Box& b) {
+            if (a.mn.y != b.mn.y) return a.mn.y < b.mn.y;
+            const glm::vec3 ca = modelitem::turned((a.mn + a.mx) * 0.5f - 0.5f), cb = modelitem::turned((b.mn + b.mx) * 0.5f - 0.5f);
+            return ca.x + ca.z < cb.x + cb.z;
+        });
 
     for (int bi = 0; bi < boxCount; ++bi)
     for (int face = 0; face < 6; ++face) {
@@ -339,6 +360,24 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
                                 kFaceVerts[face][v * 3 + 2]);
         }
         if ((xf * glm::vec4(centre / 6.0f, 1.0f)).z <= 0.0f) continue;
+
+        // Shaded by where the face ends up: the left side's shade, the right side's, or between them
+        float shade = kFaceShading[face];
+        if (modelitem::g_drawingTurn != 0.0f) {
+            const glm::vec3 n = glm::normalize(centre);
+            if (std::abs(n.y) < 0.5f) {
+                const glm::vec3 nr = modelitem::turned(n);
+                const float left = std::max(nr.z, 0.0f), right = std::max(nr.x, 0.0f);
+                float onLeft = shade, onRight = shade;
+                for (int other = 0; other < 6; ++other) {
+                    glm::vec3 c(0.0f);
+                    for (int v = 0; v < 6; ++v) c += glm::vec3(kFaceVerts[other][v * 3], kFaceVerts[other][v * 3 + 1], kFaceVerts[other][v * 3 + 2]);
+                    if (c.z > 1.0f) onLeft = kFaceShading[other];
+                    if (c.x > 1.0f) onRight = kFaceShading[other];
+                }
+                shade = (onLeft * left * left + onRight * right * right) / std::max(left * left + right * right, 0.001f);
+            }
+        }
 
         const float layer = static_cast<float>(fd.baseLayer);
         const float overlay = fd.overlayLayer >= 0 ? static_cast<float>(fd.overlayLayer) : -1.0f;
@@ -373,7 +412,7 @@ void appendIcon(std::vector<float>& out, BlockId blockId, float cx, float cy, fl
             out.push_back(overlay);
             out.push_back(fd.tintBase ? 1.0f : 0.0f);
             out.push_back(fd.tintOverlay ? 1.0f : 0.0f);
-            out.push_back(kFaceShading[face]);
+            out.push_back(shade);
         }
     }
 }
@@ -463,13 +502,13 @@ void Hotbar::updateBuffers(int screenWidth, int screenHeight) {
     for (int i = 0; i < slotCount; ++i) {
         const glm::vec2 c = slotCenter(bar, i);
         const bool shimmer = slots[i].blockId != 0 && itemglint::forSlot(i, slots[i].blockId);
-        appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box);
+        appendIcon(shimmer ? glintVerts : iconVerts, slots[i].blockId, c.x, c.y, bar.box, slots[i].meta);
     }
 
     if (offhand.blockId != 0 && offhand.count > 0) {          // the offhand slot (-1), left of the bar
         const glm::vec2 c = slotCenter(bar, -1);
         const bool shimmer = itemglint::has(BlockRegistry::getInstance().getBlock(offhand.blockId).name, offhand.meta);
-        appendIcon(shimmer ? glintVerts : iconVerts, offhand.blockId, c.x, c.y, bar.box);
+        appendIcon(shimmer ? glintVerts : iconVerts, offhand.blockId, c.x, c.y, bar.box, offhand.meta);
     }
 
     // the shimmering ones: their own buffer, drawn with the glint switched on (render3DIcons)
@@ -597,10 +636,13 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
             const BarLayout bar = computeBar(hb, W, H);
             for (int i = -1; i < hb.slotCount; ++i) {
                 const BlockId id = i < 0 ? hb.getOffhandBlockId() : hb.slots[i].blockId;
-                if (id == 0 || BlockRegistry::getInstance().getBlock(id).modelPath.empty() ||
-                    !BlockRegistry::getInstance().getBlock(id).inventoryImage.empty()) continue;
+                if (id == 0) continue;
+                const BlockProperty& p = BlockRegistry::getInstance().getBlock(id);
+                if (p.itemModelPath.empty() && (p.modelPath.empty() || !p.inventoryImage.empty())) continue;
                 const glm::vec2 c = slotCenter(bar, i);
+                modelitem::g_look = modelitem::lookOf(i < 0 ? hb.offhand.meta : hb.slots[i].meta);
                 modelitem::drawIcon(id, c.x, c.y, bar.box * 0.62f, ortho);
+                modelitem::g_look.clear();
             }
         }
     } modelIcons{ *this, width, height, orthoProj };
@@ -624,6 +666,7 @@ void Hotbar::render3DIcons(GLuint voxelShader, GLuint textureArrayID) {
 
     rhi::bindNativeTextureArray(0, textureArrayID);
     voxel.setInt("textureArray", 0);
+    useBlockPages(voxel);
 
     voxel.setMat4("model", glm::value_ptr(identity));
     voxel.setMat4("view", glm::value_ptr(identity));

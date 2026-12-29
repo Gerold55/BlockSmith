@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // RHI: the "rendering hardware interface". A small layer between the game's drawing code and the
 // graphics API, so the same drawing code runs on OpenGL and on Vulkan.
 //
@@ -66,6 +67,9 @@ inline void dumpShaderSources(const char* name, const char* vertexSrc, const cha
     write(".name", name ? name : "shader");
 }
 
+// What the driver said the last time a shader failed to build
+inline std::string& lastShaderError() { static std::string e; return e; }
+
 class Program {
 public:
     Program() = default;
@@ -99,6 +103,7 @@ public:
             char log[1024];
             glGetProgramInfoLog(p, sizeof(log), nullptr, log);
             std::cerr << "[" << m_name << "] link: " << log << std::endl;
+            lastShaderError() = log;
             glDeleteProgram(p);
             return false;
         }
@@ -149,6 +154,7 @@ private:
             char log[1024];
             glGetShaderInfoLog(s, sizeof(log), nullptr, log);
             std::cerr << "[" << m_name << "] shader: " << log << std::endl;
+            lastShaderError() = log;
             glDeleteShader(s);
             return 0;
         }
@@ -929,17 +935,44 @@ inline void deleteProgramHandle(unsigned int& handle) {
     if (vk::usingVulkan()) vk::programDestroy(handle); else { glDeleteProgram(handle); handle = 0; }
 }
 
-// The block texture atlas: a stack of w x h RGBA8 layers, nearest, repeating.
+// The block texture atlas: a stack of w x h RGBA8 layers, nearest, repeating. v86: with a full mip chain (made on the CPU for each
+// layer in updateNativeTextureArrayLayer); it is only sampled while Anisotropic Filtering is on (setTextureArrayAnisotropy).
+inline int mipLevelsFor(int w, int h) {
+    int n = 1;
+    while (w > 1 || h > 1) { w = w > 1 ? w / 2 : 1; h = h > 1 ? h / 2 : 1; ++n; }
+    return n;
+}
+// One mip level from the one above it: 2x2 averages, colours weighted by alpha. Where any of the four is mostly solid the alpha
+// stays the strongest of them, so cut-out pictures (leaves, plants, grids) do not fade away with distance.
+inline void mipDownRGBA8(const unsigned char* s, int w, int h, unsigned char* d) {
+    const int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+    for (int y = 0; y < nh; ++y) for (int x = 0; x < nw; ++x) {
+        float r = 0, g = 0, b = 0, sa = 0; int amax = 0;
+        for (int j = 0; j < 2; ++j) for (int i = 0; i < 2; ++i) {
+            const int sx = (2 * x + i < w) ? 2 * x + i : w - 1, sy = (2 * y + j < h) ? 2 * y + j : h - 1;
+            const unsigned char* p = s + (size_t(sy) * w + sx) * 4;
+            r += p[0] * p[3]; g += p[1] * p[3]; b += p[2] * p[3]; sa += p[3]; if (p[3] > amax) amax = p[3];
+        }
+        unsigned char* o = d + (size_t(y) * nw + x) * 4;
+        if (sa > 0) { o[0] = (unsigned char)(r / sa + 0.5f); o[1] = (unsigned char)(g / sa + 0.5f); o[2] = (unsigned char)(b / sa + 0.5f); }
+        else { o[0] = o[1] = o[2] = 0; }
+        o[3] = amax >= 128 ? (unsigned char)amax : (unsigned char)(sa / 4 + 0.5f);
+    }
+}
 inline unsigned int createNativeTextureArray(int w, int h, int layers) {
+    const int levels = mipLevelsFor(w, h);
     if (vk::usingVulkan()) {
-        const unsigned idx = vk::createImage(1, w, h, layers, VK_FORMAT_R8G8B8A8_UNORM, false, 0);
+        const unsigned idx = vk::createImage(1, w, h, layers, VK_FORMAT_R8G8B8A8_UNORM, false, 0, 0, levels);
         vk::setImageSampling(idx, 0, 1, 1, 0);
         return idx;
     }
     GLuint t = 0;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    for (int l = 0, lw = w, lh = h; l < levels; ++l, lw = lw > 1 ? lw / 2 : 1, lh = lh > 1 ? lh / 2 : 1)
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, l, GL_RGBA8, lw, lh, layers, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, levels - 1);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -947,10 +980,48 @@ inline unsigned int createNativeTextureArray(int w, int h, int layers) {
     return t;
 }
 inline void updateNativeTextureArrayLayer(unsigned int handle, int layer, int w, int h, const unsigned char* rgba) {
-    if (vk::usingVulkan()) { vk::uploadImageBox(handle, 0, 0, 0, layer, w, h, 1, rgba, size_t(w) * h * 4, 0, 0); return; }
+    const int levels = mipLevelsFor(w, h);
+    if (!vk::usingVulkan()) { glBindTexture(GL_TEXTURE_2D_ARRAY, handle); glPixelStorei(GL_UNPACK_ALIGNMENT, 1); }
+    std::vector<unsigned char> cur(rgba, rgba + size_t(w) * h * 4), next;
+    for (int l = 0, lw = w, lh = h; l < levels; ++l) {
+        if (vk::usingVulkan()) vk::uploadImageBox(handle, 0, 0, 0, layer, lw, lh, 1, cur.data(), size_t(lw) * lh * 4, 0, 0, l);
+        else glTexSubImage3D(GL_TEXTURE_2D_ARRAY, l, 0, 0, layer, lw, lh, 1, GL_RGBA, GL_UNSIGNED_BYTE, cur.data());
+        if (lw == 1 && lh == 1) break;
+        const int nw = lw > 1 ? lw / 2 : 1, nh = lh > 1 ? lh / 2 : 1;
+        next.assign(size_t(nw) * nh * 4, 0);
+        mipDownRGBA8(cur.data(), lw, lh, next.data());
+        cur.swap(next); lw = nw; lh = nh;
+    }
+}
+// Settings > Video > Anisotropic Filtering. level: 0 = off (the block picture as it always was: nearest, no mips), else 2, 4, 8 or 16
+// (what the card allows). On: far-off and steep block faces are sampled through the mip chain, sharp along the view direction.
+inline int maxAnisotropy() {
+    if (vk::usingVulkan()) return vk::S().anisoOk ? int(vk::S().anisoMax) : 1;
+    static int cached = -1;
+    if (cached < 0) {
+        cached = 1;
+        const char* ext = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        GLint nExt = 0; glGetIntegerv(0x821D /*GL_NUM_EXTENSIONS*/, &nExt);
+        bool has = ext && std::strstr(ext, "GL_EXT_texture_filter_anisotropic");
+        for (GLint i = 0; i < nExt && !has; ++i) {
+            const char* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, GLuint(i)));
+            if (e && (std::strcmp(e, "GL_EXT_texture_filter_anisotropic") == 0 || std::strcmp(e, "GL_ARB_texture_filter_anisotropic") == 0)) has = true;
+        }
+        if (has) { GLfloat m = 1.0f; glGetFloatv(0x84FF /*GL_MAX_TEXTURE_MAX_ANISOTROPY*/, &m); cached = m < 1.0f ? 1 : int(m); glGetError(); }
+    }
+    return cached;
+}
+inline void setTextureArrayAnisotropy(unsigned int handle, int level) {
+    if (vk::usingVulkan()) { vk::setAnisotropy(level); return; }
+    if (!handle) return;
     glBindTexture(GL_TEXTURE_2D_ARRAY, handle);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, w, h, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    if (level <= 0) {
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        if (maxAnisotropy() > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE /*GL_TEXTURE_MAX_ANISOTROPY*/, 1.0f);
+        return;
+    }
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    if (maxAnisotropy() > 1) glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE, float(level < maxAnisotropy() ? level : maxAnisotropy()));
 }
 inline void deleteNativeTextureArray(unsigned int& handle) { deleteNativeTexture(handle); }
 // The most layers one array texture can have
@@ -1019,7 +1090,7 @@ inline const char* apiName() { return vk::usingVulkan() ? "Vulkan" : "OpenGL"; }
 inline std::string& requestedApi() { static std::string r = "opengl"; return r; }
 inline void chooseApi(int argc, char** argv, const std::string& settingsPath) {
     std::string pick;
-    { std::ifstream in(settingsPath); std::string line;
+    { bsvfs::ifstream in(settingsPath); std::string line;
       while (std::getline(in, line)) {
           if (line.empty() || line[0] == '#') continue;
           const size_t eq = line.find('=');
@@ -1061,7 +1132,15 @@ inline bool initGraphicsOnWindow(GLFWwindow* window) {
     return gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) != 0;
 }
 // Frees the graphics API's own objects (before the window goes). OpenGL needs nothing: the context dies with the window.
-inline void shutdownGraphics() { if (vk::usingVulkan()) vk::shutdown(); }
+// Called before the window closes. Some objects live in globals and are destroyed after main() returns, when OpenGL
+// (and with it the driver's library) has gone: from here on their "delete" calls do nothing.
+inline void APIENTRY ignoreDelete(GLsizei, const GLuint*) {}
+inline void APIENTRY ignoreDeleteOne(GLuint) {}
+inline void shutdownGraphics() {
+    if (vk::usingVulkan()) { vk::shutdown(); return; }
+    glad_glDeleteBuffers = ignoreDelete; glad_glDeleteTextures = ignoreDelete; glad_glDeleteVertexArrays = ignoreDelete;
+    glad_glDeleteFramebuffers = ignoreDelete; glad_glDeleteProgram = ignoreDeleteOne; glad_glDeleteShader = ignoreDeleteOne;
+}
 
 // Driver debug messages (the first few of each kind) on stderr, if the driver has them
 inline void APIENTRY driverDebugReport(GLenum, GLenum type, GLuint id, GLenum, GLsizei, const GLchar* message, const void*) {

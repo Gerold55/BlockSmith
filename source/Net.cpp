@@ -13,6 +13,7 @@
 #include <sodium.h>
 
 #include "Net.h"
+#include "AttackCharge.h"
 #include "../api/ChunkTickets.h"   // v66
 #include "Assembly.h"
 #include "GameModes.h"   // v43
@@ -20,6 +21,7 @@
 #include "UpdateCheck.h"
 #include "Sha256.h"
 #include "Auth.h"
+#include "Product.h"   // single-game builds only talk to their own copies
 #include "ChunkData.h"
 #include "Block.h"
 #include "BlockDefs.h"
@@ -61,7 +63,7 @@ enum Msg : uint8_t {
     C_CHAT    = 4,    // str text
     C_COMMAND = 5,    // str command (no slash) - run by the server, answered with S_CHAT
     C_COMPLETE = 7,   // str text before the cursor ("/give Al") - answered with S_COMPLETE
-    C_ENTITY_ACT = 8, // u32 id, u8 kind (0 hit, 1 right-click), str item in hand
+    C_ENTITY_ACT = 8, // u32 id, u8 kind (0 hit, 1 right-click, 2 pick), str item in hand
     C_DROP    = 9,    // str item, u16 count, f32 x y z, u8 returned [, f32 vx vy vz, f32 pickupDelay]
                       // items dropped next to the player (thrown: with a velocity)
     C_HARVEST = 10,   // str item in hand, i32 x y z   a tool used on a block (the scythe): the
@@ -253,11 +255,12 @@ static bool validEquipSlot(const std::string& s) {
         for (size_t i = 4; i < s.size(); ++i) { const unsigned char c = s[i]; if (!(std::isalnum(c) || c == '_' || c == '-')) return false; }
         return true;
     }
-    return s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right";
+    if (s == "model") return true;
+    return s == "hand" || s == "head" || s == "chest" || s == "legs" || s == "feet" || s == "glove_left" || s == "glove_right" || s == "offhand";
 }
 static bool validEquipTexture(const std::string& t) {
-    if (t.empty() || t.size() > 64 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-')) return false;
+    if (t.empty() || t.size() > 240 || t.find("..") != std::string::npos) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '!' || c == '~')) return false;
     return true;
 }
 static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) {
@@ -429,12 +432,28 @@ std::vector<uint8_t> handshakeTranscript(const KxPublicKey& clientEphemeral,
                                          const std::string& identityPublicKey) {
     static const uint8_t domain[] = "BlockSmith ENet secure handshake v1";
     std::vector<uint8_t> transcript(domain, domain + sizeof(domain));
+    const std::string tag = product::networkTag();             // ("" for BlockSmith, so it is as it always was)
+    transcript.insert(transcript.end(), tag.begin(), tag.end());
     const uint32_t version = net::kProtocolVersion;
     for (int i = 0; i < 4; ++i) transcript.push_back(static_cast<uint8_t>(version >> (8 * i)));
     transcript.insert(transcript.end(), clientEphemeral.begin(), clientEphemeral.end());
     transcript.insert(transcript.end(), serverEphemeral.begin(), serverEphemeral.end());
     transcript.insert(transcript.end(), identityPublicKey.begin(), identityPublicKey.end());
     return transcript;
+}
+
+// A single-game build also mixes its name into both session keys, so a copy that skipped the identity check still
+// cannot read or write a packet
+void bindToProduct(SecurePeer& session) {
+    if (!product::kBuild) return;
+    const std::string tag = product::networkTag();
+    for (auto* key : { &session.receiveKey, &session.sendKey }) {
+        std::array<unsigned char, 32> in{};
+        std::copy(key->begin(), key->end(), in.begin());
+        crypto_generichash(key->data(), key->size(), in.data(), in.size(),
+                           reinterpret_cast<const unsigned char*>(tag.data()), std::min<size_t>(tag.size(), crypto_generichash_KEYBYTES_MAX));
+        sodium_memzero(in.data(), in.size());
+    }
 }
 
 bool beginServerHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
@@ -477,6 +496,7 @@ bool beginServerHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
         error = "Could not establish an encryption session";
         return true;
     }
+    bindToProduct(session);
     Writer response(S_KEY_HELLO);
     response.bytes(std::vector<uint8_t>(session.localPublic.begin(), session.localPublic.end()));
     response.bytes(std::vector<uint8_t>(identityPublicKey.begin(), identityPublicKey.end()));
@@ -514,7 +534,8 @@ bool handleClientHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
     if (crypto_sign_verify_detached(data + offset, transcript.data(),
                                     static_cast<unsigned long long>(transcript.size()),
                                     reinterpret_cast<const unsigned char*>(identityPublicKey.data())) != 0) {
-        error = "The server's encryption identity could not be verified";
+        error = product::kBuild ? std::string("That server is not running ") + product::kTitle
+                                : std::string("The server's encryption identity could not be verified");
         return true;
     }
     serverPublicKeyHex = auth::toHex(identityPublicKey);
@@ -535,6 +556,7 @@ bool handleClientHandshake(ENetPeer* peer, const uint8_t* data, size_t size,
         error = "Could not establish an encryption session";
         return true;
     }
+    bindToProduct(session);
     session.established = !knownPublicKeyHex.empty();
     return true;
 }
@@ -823,6 +845,7 @@ std::string GameServer::secureIdentityFingerprint() const {
 bool GameServer::start(World& world, uint16_t port, const std::string& gameFolder,
                        const std::string& hostName, std::string& error, bool hasHostPlayer) {
     if (running()) { error = "Already hosting"; return false; }
+    if (!product::kMultiplayer) { error = "This game has no multiplayer"; return false; }
     if (m_signPublicKey.size() != crypto_sign_PUBLICKEYBYTES ||
         m_signSecretKey.size() != crypto_sign_SECRETKEYBYTES) {
         error = "The server's encryption identity has not been configured";
@@ -1216,7 +1239,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         const uint32_t id = r.u32();
         const uint8_t kind = r.u8();
         const std::string item = r.str();
-        if (!r.ok || !c.joined || kind > 1 || item.size() > 64 || !m_entityManager || !onEntityAct) return;
+        if (!r.ok || !c.joined || kind > 2 || item.size() > 64 || !m_entityManager || !onEntityAct) return;
         const double now = net::clockSeconds();
         if (now - c.entityActWindow > 1.0) { c.entityActWindow = now; c.entityActs = 0; c.drops = 0; }
         if (++c.entityActs > 10) return;
@@ -1229,7 +1252,10 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (glm::distance(eye, centre) > reach) return;           // too far (or cheating)
         const std::string name = c.name;
         const glm::vec3 where = c.position;
+        const uint8_t charge = r.u8();
+        attackcharge::current = r.ok ? charge / 255.0f : 1.0f;
         { dims::InDimension here(c.dimension); onEntityAct(name, id, kind, item, where); }
+        attackcharge::current = 1.0f;
         break;
     }
     case C_PLAYER_HIT: {
@@ -1237,7 +1263,9 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         const std::string victim = r.str();
         const std::string item = r.str();
         if (!r.ok || !c.joined) return;
+        attackcharge::current = r.u8() / 255.0f;
         playerHit(c.name, c.position, c.dimension, c.pvpLast, victim, item);
+        attackcharge::current = 1.0f;
         break;
     }
     case C_DROP: {
@@ -1310,6 +1338,7 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         if (now - c.skinAt < 3.0) return;                         // (one change every 3 seconds)
         c.skinAt = now;
         c.skin = png;
+        if (auto it = m_views.find(c.id); it != m_views.end()) { it->second.skin = png; ++it->second.skinVersion; }   // (the host sees it too)
         Writer w(S_SKIN);
         w.u16(c.id); w.u16(n);
         w.bytes(std::vector<uint8_t>(png.begin(), png.end()));
@@ -1324,9 +1353,10 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         std::map<std::string, std::string> eq;
         if (!c.joined || !readEquip(r, eq) || eq == c.equip) return;
         const double now = net::clockSeconds();
-        if (now - c.equipAt < 0.2) return;                        // (a change at most 5 times a second)
+        if (now - c.equipAt < 0.05) return;                       // (at most 20 a second: a held item being drawn changes quickly)
         c.equipAt = now;
         c.equip = eq;
+        if (auto it = m_views.find(c.id); it != m_views.end()) { it->second.equip = eq; ++it->second.equipVersion; }  // (the host sees it too)
         Writer w(S_EQUIP);
         w.u16(c.id);
         writeEquip(w, eq);
@@ -1851,7 +1881,7 @@ std::string GameServer::playerDimension(const std::string& name) const {
 
 std::vector<GameServer::Place> GameServer::playerPlaces() const {
     std::vector<Place> out;
-    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch});
+    for (const auto& [id, c] : m_clients) if (c.joined) out.push_back({c.name, c.dimension, c.position, c.yaw, c.pitch, c.op});
     return out;
 }
 
@@ -2049,7 +2079,8 @@ void GameServer::sendVoiceState(uint16_t to, uint16_t id, uint8_t flags) {
 bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
-        c.sim.velocity += velocity;
+        c.sim.velocity.y += velocity.y;
+        c.sim.shove += glm::vec2(velocity.x, velocity.z);    // (walking sets its own x / z: a push is kept apart)
         c.sim.grounded = false;
         c.moveBudget = std::max(c.moveBudget, 0.2f);
         return true;
@@ -2057,10 +2088,20 @@ bool GameServer::pushPlayer(const std::string& name, const glm::vec3& velocity) 
     return false;
 }
 
-bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity) {
+bool GameServer::setPlayerGliding(const std::string& name, bool on) {
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
-        c.sim.phys = PhysicsMul{speed, jump, gravity};
+        c.sim.phys.glide = on;
+        return true;
+    }
+    return false;
+}
+
+bool GameServer::setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim, float lift, float maxFall) {
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        const bool glide = c.sim.phys.glide;
+        c.sim.phys = PhysicsMul{speed, jump, gravity, swim, lift, maxFall, glide};
         return true;
     }
     return false;
@@ -2457,7 +2498,9 @@ void GameServer::sendPositions() {
         ack.f32(c.sim.position.x); ack.f32(c.sim.position.y); ack.f32(c.sim.position.z);
         ack.f32(c.sim.velocity.x); ack.f32(c.sim.velocity.y); ack.f32(c.sim.velocity.z);
         ack.u8(c.sim.grounded ? 1 : 0);
-        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity);
+        ack.f32(c.sim.shove.x); ack.f32(c.sim.shove.y);
+        ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity); ack.f32(c.sim.phys.swim);
+        ack.f32(c.sim.phys.lift); ack.u8(c.sim.phys.glide ? 1 : 0); ack.f32(c.sim.phys.maxFall);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2531,7 +2574,17 @@ void GameServer::sendEntities() {
                 info.f32(v.width); info.f32(v.height);
                 info.f32(v.health); info.f32(v.maxHealth);
                 info.f32(v.scale); info.f32(v.pitch); info.f32(v.roll);
+                info.u8(static_cast<uint8_t>(std::min<size_t>(v.bones.size(), 64)));
+                for (size_t b = 0; b < v.bones.size() && b < 64; ++b) {
+                    info.str(v.bones[b].bone);
+                    info.f32(v.bones[b].degrees.x); info.f32(v.bones[b].degrees.y); info.f32(v.bones[b].degrees.z);
+                }
                 info.str(v.model); info.str(v.texture);
+                info.u8(static_cast<uint8_t>(std::min<size_t>(v.worn.size(), 8)));
+                { size_t n = 0; for (const auto& [slot, picture] : v.worn) { if (n++ >= 8) break; info.str(slot); info.str(picture); } }
+                info.str(v.offhand.empty() ? v.held : v.held + "\n" + v.offhand);     // (both hands in the one string)
+                info.u32(v.tint);
+                info.u8(v.glowing ? 1 : 0);
                 ++nInfo;
                 c.knownEntities[id] = {e.version, e.pos, e.yaw};
             } else if (glm::distance(known->second.pos, e.pos) > 0.002f || std::fabs(known->second.yaw - e.yaw) > 0.1f) {
@@ -2582,7 +2635,7 @@ void GameServer::setInfo(const std::string& motd, int maxPlayers) {
 void GameServer::sendStatus(ENetPeer* peer) {
     Writer w(S_STATUS);
     w.u32(net::kProtocolVersion);
-    w.str(net::kVersionName);
+    w.str(product::kBuild ? std::string(net::kVersionName) + "|" + product::networkTag() : std::string(net::kVersionName));
     w.str(m_game);
     w.str(m_motd);
     w.u16(static_cast<uint16_t>(playerCount()));
@@ -2610,6 +2663,11 @@ void GameServer::setIcon(std::vector<uint8_t> png) {
 
 // Tells everyone on the local network that this game is open to join.
 // Message: "CRLAN1\n<port>\n<host name>\n<players>\n<max>\n<description>"
+// the first line of a LAN announcement: each single-game build has its own, so only its games are listed
+static std::string lanMagic() {
+    return product::kBuild ? "CRLAN1-" + product::networkTag() : std::string("CRLAN1");
+}
+
 void GameServer::announceLan() {
     if (m_lanSocket == -1) {
         ENetSocket sock = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
@@ -2618,7 +2676,7 @@ void GameServer::announceLan() {
         enet_socket_set_option(sock, ENET_SOCKOPT_NONBLOCK, 1);
         m_lanSocket = static_cast<intptr_t>(sock);
     }
-    const std::string msg = "CRLAN1\n" + std::to_string(m_port) + "\n" + m_hostName + "\n" +
+    const std::string msg = lanMagic() + "\n" + std::to_string(m_port) + "\n" + m_hostName + "\n" +
                             std::to_string(playerCount()) + "\n" + std::to_string(m_maxPlayers) + "\n" + m_motd;
     ENetBuffer buf;
     buf.data = const_cast<char*>(msg.data());
@@ -2714,6 +2772,7 @@ bool GameClient::connect(World& world, const std::string& address, const std::st
     m_kickReason.clear();
     m_haveWelcome = false;
 
+    if (!product::kMultiplayer) { error = "This game has no multiplayer"; return false; }
     if (!net::validPlayerName(playerName)) {
         error = "Pick a name first (1-16 letters, numbers, _ or -)";
         return false;
@@ -2763,10 +2822,10 @@ bool GameClient::connect(World& world, const std::string& address, const std::st
     m_connectStarted = nowSeconds();
     m_state = State::Connecting;
     m_last = { address, playerName, gameFolder, passwordToken, knownServerId, knownServerKey, viewDistance, &world };
-    m_legacy = m_legacyNext; m_legacyNext = false;
+    m_legacy = !product::kBuild && m_legacyNext; m_legacyNext = false;   // (never unencrypted in a single-game build)
     m_legacyPending = false; m_enetConnected = false; m_gotKeyHello = false;
     m_serverProtocol = m_legacy ? 10 : 11;
-    if (!m_legacy) m_legacyAllowed = m_legacyLookup && m_legacyLookup(m_addressText);
+    if (!m_legacy) m_legacyAllowed = !product::kBuild && m_legacyLookup && m_legacyLookup(m_addressText);
     m_views.clear();
     m_chat.clear();
     m_shared.clear();
@@ -2917,6 +2976,7 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
                 eraseSecurePeer(m_peer);
                 m_peer = nullptr;
                 if (m_legacyAllowed) { reconnectLegacy(); return; }
+                if (product::kBuild) { finish(std::string("That server is not running ") + product::kTitle); return; }
                 m_legacyPending = true;
                 break;
             }
@@ -2933,6 +2993,7 @@ void GameClient::update(const MoveState& local, float yaw, float pitch, float dt
         // the server heard us (ENet connected) but never answered the encrypted handshake: an older server
         if (m_legacyAllowed) { reconnectLegacy(); return; }
         if (m_peer) { eraseSecurePeer(m_peer); enet_peer_reset(m_peer); m_peer = nullptr; }
+        if (product::kBuild) { finish(std::string("That server is not running ") + product::kTitle); return; }
         m_legacyPending = true;
     }
     if (m_state == State::Connecting && !m_serverIdentityPending && !m_legacyPending &&
@@ -3100,6 +3161,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
     }
     case S_MODS_BEGIN: {
         if (m_state != State::Connecting || m_modPhase != ModPhase::None) return;     // (only before we are let in)
+        if (product::kBuild) { finish("That server offers mods; this game takes none"); return; }
         const uint16_t mods = r.u16();
         const uint32_t files = r.u32();
         (void)r.u32();
@@ -3604,7 +3666,21 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             v.health = r.f32();
             v.maxHealth = r.f32();
             v.scale = r.f32(); v.pitch = r.f32(); v.roll = r.f32();
+            for (uint8_t b = 0, bones = r.u8(); b < bones && r.ok; ++b) {
+                BoneTurn t;
+                t.bone = r.str();
+                t.degrees = r.vec3f();
+                if (b < 64) v.bones.push_back(std::move(t));
+            }
             v.model = r.str(); v.texture = r.str();
+            for (uint8_t w = 0, worn = r.u8(); w < worn && r.ok; ++w) {
+                const std::string slot = r.str(), picture = r.str();
+                if (w < 8 && slot.size() <= 28 && picture.size() <= 96 && picture.find("..") == std::string::npos) v.worn[slot] = picture;
+            }
+            v.held = r.str();
+            if (const size_t cut = v.held.find('\n'); cut != std::string::npos) { v.offhand = v.held.substr(cut + 1); v.held.resize(cut); }
+            v.tint = r.u32();
+            v.glowing = m_serverProtocol >= 20 && r.u8() != 0;
             if (!r.ok) break;
             auto& snaps = m_entitySnaps[v.id];
             auto it = m_entityViews.find(v.id);
@@ -3657,7 +3733,10 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.position = r.vec3f();
         server.velocity = r.vec3f();
         server.grounded = r.u8() != 0;
-        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32();
+        server.shove.x = r.f32(); server.shove.y = r.f32();
+        server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32(); server.phys.swim = r.f32();
+        if (m_serverProtocol >= 20) { server.phys.lift = r.f32(); server.phys.glide = r.u8() != 0; }
+        if (m_serverProtocol >= 21) server.phys.maxFall = r.f32();   // (an older server has neither)
         if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;
@@ -3809,6 +3888,7 @@ void GameClient::sendPlayerHit(const std::string& victim, const std::string& ite
     Writer w(C_PLAYER_HIT);
     w.str(victim);
     w.str(item);
+    w.u8(static_cast<uint8_t>(attackcharge::current * 255.0f));
     sendTo(m_peer, w);
 }
 
@@ -3818,6 +3898,7 @@ void GameClient::sendEntityAct(uint32_t id, int kind, const std::string& item) {
     w.u32(id);
     w.u8(static_cast<uint8_t>(kind));
     w.str(item);
+    w.u8(static_cast<uint8_t>(attackcharge::current * 255.0f));
     sendTo(m_peer, w);
 }
 
@@ -4127,6 +4208,12 @@ void ServerPinger::update() {
                         // Can we join? Its protocol is one we speak, and its BlockSmith isn't newer
                         // than ours (a newer game joins an older server, not the other way round)
                         st.compatible = protocol <= net::kProtocolVersion && protocol >= net::kMinProtocolVersion;
+                        {   // (a single-game build marks its version: only the same mark is the same game)
+                            const size_t bar = st.version.find('|');
+                            const std::string theirTag = bar == std::string::npos ? std::string() : st.version.substr(bar + 1);
+                            if (bar != std::string::npos) st.version.resize(bar);
+                            if (theirTag != product::networkTag()) st.compatible = false;
+                        }
                         {
                             update::Version theirs, mine;
                             if (update::parseVersion(st.engineVersion, theirs) && update::parseVersion(BLOCKSMITH_VERSION, mine) &&
@@ -4212,7 +4299,7 @@ void LanScanner::update() {
             parts.push_back(msg.substr(start, nl - start));
             start = nl + 1;
         }
-        if (parts.size() < 5 || parts[0] != "CRLAN1") continue;
+        if (parts.size() < 5 || parts[0] != lanMagic()) continue;
 
         char ip[64] = {};
         if (enet_address_get_host_ip(&from, ip, sizeof(ip)) != 0) continue;

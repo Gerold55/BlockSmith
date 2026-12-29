@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 #include "Version.h"   // v59: depends = engine >= 0.1
 // The order mods run in, the same in the game and on the dedicated server:
 //   1. global mods (mods/) before the game's mods (games/<game>/mods/)
@@ -24,7 +25,7 @@
 
 namespace modorder {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 inline std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -141,7 +142,7 @@ inline bool versionSatisfies(const std::string& have, const std::string& constra
 // Every dependency a mod folder's mod.conf lists, with version tests
 inline std::vector<Dep> readDepList(const fs::path& modFolder) {
     std::vector<Dep> all;
-    std::ifstream in(modFolder / "mod.conf");
+    bsvfs::ifstream in(modFolder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
@@ -166,7 +167,7 @@ inline std::vector<std::string> readDepends(const fs::path& modFolder, std::vect
 // A mod that says `strict_depends = true` in its mod.conf is not run when something it needs (depends = ..., with its version tests, or
 // `engine >= x`) is missing or too old; mods that are strict and need THAT mod go too. Mods without strict_depends load as before.
 inline std::string confValue(const fs::path& folder, const std::string& key) {
-    std::ifstream in(folder / "mod.conf");
+    bsvfs::ifstream in(folder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
@@ -183,11 +184,17 @@ inline std::string engineVersionNumber() {
     return out;
 }
 
+inline std::map<std::string, std::string>& replaced() {     // the replaced mod -> the mod standing in for it
+    static std::map<std::string, std::string> r;
+    return r;
+}
+
 inline void dropUnmet(std::vector<fs::path>& files) {
     for (int round = 0; round < 64; ++round) {
         std::map<std::string, std::string> have;             // installed mod -> version
         for (const auto& f : files)
             if (f.filename() == "init.lua") have.emplace(f.parent_path().filename().string(), confValue(f.parent_path(), "version"));
+        for (const auto& [old, by] : replaced()) { const auto it = have.find(by); if (it != have.end()) have[old] = it->second; }
         bool changed = false;
         for (size_t i = 0; i < files.size(); ++i) {
             if (files[i].filename() != "init.lua") continue;
@@ -218,6 +225,53 @@ inline void dropUnmet(std::vector<fs::path>& files) {
     }
 }
 
+// A mod that says `replaces = mcl_inventory` (a comma list) in its mod.conf stands in for those mods: they are not run, it runs
+// where they would have, and whoever depends on them depends on it. So an add-on in mods/ can replace any part of a game.
+// (`base`, the engine's own screens and libraries, can't be replaced.)
+inline bool insideFolder(const fs::path& file, const fs::path& folder) {
+    for (fs::path p = file.parent_path(); !p.empty(); p = p.parent_path()) {
+        if (p == folder) return true;
+        if (p == p.parent_path()) break;
+    }
+    return false;
+}
+inline void applyReplaces(std::vector<fs::path>& files) {
+    replaced().clear();
+    std::vector<std::pair<fs::path, std::vector<std::string>>> claims;      // (the replacing mod's folder, what it replaces)
+    for (const auto& f : files) {
+        if (f.filename() != "init.lua") continue;
+        const auto names = splitList(confValue(f.parent_path(), "replaces"));
+        if (!names.empty()) claims.emplace_back(f.parent_path(), names);
+    }
+    for (const auto& [folder, names] : claims) {
+        const std::string mine = folder.filename().string();
+        for (const auto& name : names) {
+            if (name == "base") { std::cout << "[Mod] " << mine << ": 'base' can't be replaced" << std::endl; continue; }
+            if (name == mine) continue;
+            const auto taken = replaced().find(name);
+            if (taken != replaced().end()) {
+                std::cout << "[Mod] " << mine << " also replaces '" << name << "', but " << taken->second << " already does" << std::endl;
+                continue;
+            }
+            fs::path target;
+            for (const auto& f : files)
+                if (f.filename() == "init.lua" && f.parent_path().filename().string() == name) { target = f.parent_path(); break; }
+            if (target.empty()) { std::cout << "[Mod] " << mine << " replaces '" << name << "', which isn't here" << std::endl; continue; }
+            // take the replacing mod's files out, and put them where the replaced mod's were
+            std::vector<fs::path> moved, rest;
+            for (const auto& f : files) (insideFolder(f, folder) ? moved : rest).push_back(f);
+            files.clear();
+            bool placed = false;
+            for (const auto& f : rest) {
+                if (!insideFolder(f, target)) { files.push_back(f); continue; }
+                if (!placed) { files.insert(files.end(), moved.begin(), moved.end()); placed = true; }
+            }
+            replaced()[name] = mine;
+            std::cout << "[Mod] " << mine << " replaces " << name << std::endl;
+        }
+    }
+}
+
 // Moves each mod's init.lua after the init.lua of the mods it depends on. Mods with no
 // dependencies keep their place; loose .lua files are not moved. Missing dependencies and
 // loops are reported in the console. A loop (b needs c, c needs b) can't be ordered: its
@@ -233,6 +287,7 @@ inline void applyDepends(std::vector<fs::path>& files) {
 
     std::map<std::string, size_t> byName;      // mod name -> index in inits (first one wins)
     for (size_t i = 0; i < inits.size(); ++i) byName.emplace(inits[i].parent_path().filename().string(), i);
+    for (const auto& [old, by] : replaced()) { const auto it = byName.find(by); if (it != byName.end()) byName[old] = it->second; }
 
     std::vector<std::vector<size_t>> needs(inits.size());       // depends + optional_depends
     std::vector<std::vector<size_t>> requires_(inits.size());   // depends only

@@ -615,7 +615,10 @@ function M.install(engine)
                 if type(_G.get_surface_height) ~= "function" then
                     _G.get_surface_height = flat_height
                 end
-                return generate_flat(chunk, layers)
+                generate_flat(chunk, layers)
+                -- a game may still add to a flat world (villages and the like): define this global
+                if type(_G.decorate_flat_chunk) == "function" then _G.decorate_flat_chunk(chunk, chunk_x, chunk_z, ...) end
+                return
             end
             _G._basic_mapgen_disable_caves = false
             if custom then return custom(chunk, chunk_x, chunk_z, ...) end

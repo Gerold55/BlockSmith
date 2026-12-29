@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -33,6 +34,7 @@ struct FluidDef {
     std::string flowingBlock;    // block name of flowing cells ("" = source block + metadata)
     int   spread = 7;            // blocks it runs across flat ground from a source (1..7)
     float tickSeconds = 0.25f;   // time between flow steps (water 0.25 s, Minecraft lava 1.5 s)
+    std::map<std::string, float> tickIn;   // another pace in some dimensions ("mod:name" -> seconds)
     int   slopeDistance = 4;     // how far it looks for a drop to flow towards (lava: 2)
     bool  infinite = true;       // a gap between 2 sources becomes a source (water yes, lava no)
     bool  swimmable = true;      // players swim in it instead of walking
@@ -92,6 +94,10 @@ public:
     // Surface height (0..1) of a fluid cell, Minecraft's heights: sources 8/9 of a block,
     // each level lower by an even share, falling fluid as high as a source.
     static float surfaceHeight(const FluidCell& c);
+
+    // engine.set_fluid_settling(true): in newly generated terrain, renewable fluids (water) flow into any
+    // gap left beside or under them (a cave or a building cut into the sea), as Minecraft does
+    bool settleNewChunks = false;
 
 private:
     FluidRegistry();

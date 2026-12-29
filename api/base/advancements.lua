@@ -10,6 +10,7 @@
 -- /advancements screen shows the trees.
 --
 --   advancements.register(id, def)          -- id like "mymod:story/root"; def below
+--   advancements.unregister(id)             -- takes one away again (progress is kept)
 --   advancements.register_json(file [, id]) -- the same as a .json file in your mod (read while it loads)
 --   advancements.trigger(player, trigger, data)
 --   advancements.grant(player, id [, criterion]) -> true if it newly completed
@@ -92,6 +93,16 @@ function advancements.register(id, def)
         local c = d.criteria[n]
         by_trigger[c.trigger] = by_trigger[c.trigger] or {}
         table.insert(by_trigger[c.trigger], { id = id, crit = n, cond = c.conditions })
+    end
+    return true
+end
+
+function advancements.unregister(id)
+    if not defs[id] then return false end
+    defs[id] = nil
+    for i = #order, 1, -1 do if order[i] == id then table.remove(order, i) end end
+    for _, list in pairs(by_trigger) do
+        for i = #list, 1, -1 do if list[i].id == id then table.remove(list, i) end end
     end
     return true
 end

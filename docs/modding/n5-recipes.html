@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -700,6 +703,17 @@ with <code>item</code> and <code>count</code>. Use <code>#tag</code> where a dat
 <code>recipes.register_craft</code>, and <code>survival.find_recipe</code> / <code>list_recipes</code> read from <code>recipes</code>. <code>lualib/furnaces.lua</code> keeps
 its calls (<code>furnaces.register_recipe</code>, <code>register_fuel</code>) but stores them here, and <code>lualib/crafts.lua</code> (the recipe list screens
 like JEI show) reads from here too.</p>
+<h3 id="n5-when-something-is-wrong-while-the-mods-load">When something is wrong while the mods load<a class="hash" href="#n5-when-something-is-wrong-while-the-mods-load" aria-label="Link to this section">#</a></h3>
+<p>Loading must never freeze or stop half way because of one bad recipe, so:</p>
+<ul>
+<li>A recipe that cannot be read (<code>recipes.register_craft{...}</code> / <code>recipes.register(...)</code> with a missing output, a broken pattern, a taken id...) is <strong>skipped</strong>: the problem is printed, shown on the <strong>loading screen</strong> (orange lines under the progress bar: a count and the latest few) and the rest of your mod file keeps running. After loading, the same mistakes raise a Lua error as before.</li>
+<li>Recipes that name an item nobody registered are listed once the mods have loaded (first 25 in the log, with "did you mean"; the rest only counted). The check shows its progress ("Checking recipes 40 / 3217") and keeps the window alive.</li>
+<li>Any mod file that runs longer than 60 s (a loop that never ends) is stopped with an error naming the file; the game goes on without the rest of it. The world generator threads, which run the same mod files, have the same limit.</li>
+<li>Your own mods can use the same channel: <code>engine.report_load_problem("MyMod", "what is wrong")</code> (log + loading screen), <code>engine.get_load_problems()</code> (list of strings), and, from inside a long job, <code>engine.loading_tick("what I am doing")</code> to redraw the loading screen. In <code>lualib</code> code: <code>registry.report_problem(source, text)</code>.</li>
+</ul>
+<p>Note: <code>mods/base/recipes.lua</code> and <code>lualib/recipes.lua</code> are two copies of this module; the one in <code>mods/base/</code> is the one <code>require("recipes")</code> finds first. Keep them in step (the <code>lualib</code> copy also has the "disabled block" check that the <code>mods/base</code> copy lacks).</p>
+<h4 id="n5-how-the-problems-look-on-the-loading-screen">How the problems look on the loading screen<a class="hash" href="#n5-how-the-problems-look-on-the-loading-screen" aria-label="Link to this section">#</a></h4>
+<p>Problems reported while the mods load (<code>engine.report_load_problem(source, text)</code>, or <code>registry.report_problem</code>) are shown on the loading screens in a card under the progress bar: an amber header with the count, then the latest rows, each with a coloured chip naming the source (the colour comes from the source name, so one mod always has the same colour) and the message. Long messages are shortened, and "+ N more" points at the log, which has everything. Both the engine's own loading screen (while mods load) and <code>mods/base/loading.lua</code> (while the world opens) draw it. A custom <code>render_loading</code> can read the list with <code>engine.get_load_problems()</code>.</p>
 <hr />
 
 <nav class="prevnext"><a class="prev" href="n4-tags.html"><small>Previous</small>N4. Tags</a><a class="next" href="n6-loot-tables.html"><small>Next</small>N6. Loot tables</a></nav>

@@ -473,6 +473,12 @@ local function join(address)
     state.dialog = "connecting"
 end
 
+-- join_server loaded the selected game first (it started over, so this screen did too): carry on
+function on_join_after_reload(address)
+    state.dialog = nil
+    join(address)
+end
+
 local function join_selected()
     local e = selected_entry()
     if e and joinable(e) then join(e.address) end
@@ -498,7 +504,7 @@ end
 
 local function open_direct()
     state.dialog = "direct"
-    state.edit_address = ""
+    state.edit_address = engine.get_last_address and engine.get_last_address() or ""
     state.focus = "address"
     state.message = nil
     te.reset("mp:address")
@@ -530,6 +536,7 @@ local function connect_direct()
     local address = trimmed_address()
     if address == "" then state.message = "Type the server's address first"; return end
     state.dialog, state.focus = nil, nil
+    if engine.set_last_address then engine.set_last_address(address) end
     join(address)
 end
 

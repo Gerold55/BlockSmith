@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // VkDraw.h - the Vulkan backend, part 2: the "set state, bind, draw" machine on top of VkCore.h.
 //
 // The engine draws the way OpenGL taught it: switch things on and off, bind a program, set uniforms by name, bind textures to units,
@@ -14,7 +15,10 @@
 
 #include "VkCore.h"
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
+#include <unordered_set>
 
 namespace rhi { namespace vk {
 
@@ -37,7 +41,7 @@ struct ProgramObj {
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
     std::vector<uint8_t> shadow;                              // the uniform block as the engine has set it so far
     std::unordered_map<std::string, int> members, samplerIdx; // name -> index in blob->uniforms / blob->samplers
-    int unit[8] = {};                                         // texture unit each sampler reads (what setInt("sampler", n) sets)
+    int unit[16] = {};                                         // texture unit each sampler reads (what setInt("sampler", n) sets)
     bool dirty = true; uint64_t ringSerial = 0; VkBuffer ringBuf = VK_NULL_HANDLE; VkDeviceSize ringOff = 0; VkDescriptorSet ringSet = VK_NULL_HANDLE;
     int clipMember = -1;
 };
@@ -61,6 +65,10 @@ struct Draw {
     VkPipeline lastPipeline = VK_NULL_HANDLE; VkBuffer lastUboBuf = VK_NULL_HANDLE; VkDeviceSize lastUboOff = ~0ull; VkDescriptorSet lastTexSet = VK_NULL_HANDLE; uint32_t lastLayoutN = 99;
     bool dynValid = false; VkViewport lastVp{}; VkRect2D lastSc{}; float lastBlend[4] = {-1, -1, -1, -1}; float lastBias[2] = {1e9f, 1e9f}; float lastLine = -1;
     VkQueryPool timerPool = VK_NULL_HANDLE; int timerNext = 0;
+    // v87: pipelines the game needed last time (and this time), built while a program is created (the loading screen) so that nothing compiles mid-play
+    std::vector<std::string> warmLines;                      // one saved pipeline per line: see warmLine()
+    std::unordered_set<std::string> warmSeen;
+    std::string warmPath;
 };
 inline Draw& D() { static Draw d; return d; }
 inline GfxState& st() { return D().st; }
@@ -74,8 +82,8 @@ inline bool createCommonObjects() {
     VkDescriptorSetLayoutBinding ub{ 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
     VkDescriptorSetLayoutCreateInfo li{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; li.bindingCount = 1; li.pBindings = &ub;
     BS_VK_CHECK(vkCreateDescriptorSetLayout(s.dev, &li, nullptr, &s.uboLayout));
-    for (int n = 0; n <= 8; ++n) {
-        VkDescriptorSetLayoutBinding b[8];
+    for (int n = 0; n <= 16; ++n) {
+        VkDescriptorSetLayoutBinding b[16];
         for (int i = 0; i < n; ++i) b[i] = { uint32_t(i), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr };
         VkDescriptorSetLayoutCreateInfo tl{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO }; tl.bindingCount = uint32_t(n); tl.pBindings = n ? b : nullptr;
         BS_VK_CHECK(vkCreateDescriptorSetLayout(s.dev, &tl, nullptr, &s.texLayouts[n]));
@@ -88,10 +96,17 @@ inline bool createCommonObjects() {
     // the pipeline cache lives on disk, so the second run does not rebuild every pipeline
     s.pipelineCachePath = pipelineCacheFile();
     std::vector<char> blob;
-    { std::ifstream in(s.pipelineCachePath, std::ios::binary); if (in) blob.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
+    { bsvfs::ifstream in(s.pipelineCachePath, std::ios::binary); if (in) blob.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()); }
     VkPipelineCacheCreateInfo pci{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
     if (!blob.empty()) { pci.initialDataSize = blob.size(); pci.pInitialData = blob.data(); }
     if (vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache) != VK_SUCCESS) { pci.initialDataSize = 0; pci.pInitialData = nullptr; BS_VK_CHECK(vkCreatePipelineCache(s.dev, &pci, nullptr, &s.pipelineCache)); }
+    { // v87: the pipelines the last runs needed
+        const size_t slash = s.pipelineCachePath.find_last_of("/\\");
+        D().warmPath = (slash == std::string::npos ? std::string() : s.pipelineCachePath.substr(0, slash + 1)) + "vulkan_pipekeys.txt";
+        { std::error_code ec; if (slash != std::string::npos) std::filesystem::create_directories(s.pipelineCachePath.substr(0, slash), ec); }
+        bsvfs::ifstream in(D().warmPath); std::string line;
+        while (in && std::getline(in, line)) { if (!line.empty() && line.size() < 400 && D().warmSeen.insert(line).second) D().warmLines.push_back(line); }
+    }
     // a vertex input nobody feeds reads (0,0,0,1), like an OpenGL attribute whose array is off
     if (!createBuffer(16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true, s.zeroBuffer)) return false;
     const float one[4] = { 0, 0, 0, 1 }; std::memcpy(s.zeroBuffer.mapped(), one, 16);
@@ -119,19 +134,51 @@ inline bool createCommonObjects() {
                 }
             }
         }
+        if (!d.warmPath.empty() && !d.warmLines.empty()) {
+            std::ofstream out(d.warmPath, std::ios::trunc);
+            const size_t first = d.warmLines.size() > 600 ? d.warmLines.size() - 600 : 0;
+            for (size_t i = first; i < d.warmLines.size(); ++i) out << d.warmLines[i] << "\n";
+        }
         for (auto& kv : d.pipes) if (kv.second.pipeline) vkDestroyPipeline(s.dev, kv.second.pipeline, nullptr);
         d.pipes.clear();
         for (auto& p : d.programs) if (p.alive) { vkDestroyShaderModule(s.dev, p.vs, nullptr); vkDestroyShaderModule(s.dev, p.fs, nullptr); p = ProgramObj{}; }
         if (d.timerPool) vkDestroyQueryPool(s.dev, d.timerPool, nullptr);
         d.timerPool = VK_NULL_HANDLE;
         if (s.pipelineCache) vkDestroyPipelineCache(s.dev, s.pipelineCache, nullptr);
-        for (int n = 0; n <= 8; ++n) { if (s.pipeLayouts[n]) vkDestroyPipelineLayout(s.dev, s.pipeLayouts[n], nullptr); if (s.texLayouts[n]) vkDestroyDescriptorSetLayout(s.dev, s.texLayouts[n], nullptr); }
+        for (int n = 0; n <= 16; ++n) { if (s.pipeLayouts[n]) vkDestroyPipelineLayout(s.dev, s.pipeLayouts[n], nullptr); if (s.texLayouts[n]) vkDestroyDescriptorSetLayout(s.dev, s.texLayouts[n], nullptr); }
         if (s.uboLayout) vkDestroyDescriptorSetLayout(s.dev, s.uboLayout, nullptr);
     });
     return true;
 }
 
 // ---- programs and uniforms -------------------------------------------------------------------------------------------------------
+inline const Pipe* getPipeline(const PipeKey& key, ProgramObj& prog);
+inline ProgramObj* programAt(unsigned idx);
+inline int internLayout(int stride, const std::vector<VAttr>& attrs);
+// "hash stride nAttrs {loc fmt off}... colorFmt depthFmt topo blend depthTest depthWrite depthLEqual cull frontCW"
+inline std::string warmLine(unsigned long long hash, const VLayout& l, const PipeKey& k) {
+    std::ostringstream o; o << hash << ' ' << l.stride << ' ' << l.attrs.size();
+    for (const VAttr& a : l.attrs) o << ' ' << a.loc << ' ' << int(a.fmt) << ' ' << a.off;
+    o << ' ' << k.colorFmt << ' ' << k.depthFmt << ' ' << int(k.topo) << ' ' << int(k.blend) << ' ' << int(k.depthTest) << ' ' << int(k.depthWrite) << ' ' << int(k.depthLEqual) << ' ' << int(k.cull) << ' ' << int(k.frontCW);
+    return o.str();
+}
+inline void warmProgram(unsigned idx) {
+    Draw& d = D(); ProgramObj* p = programAt(idx); if (!p || d.warmLines.empty()) return;
+    int built = 0;
+    for (const std::string& line : d.warmLines) {
+        std::istringstream in(line); unsigned long long h = 0; int stride = 0; size_t na = 0;
+        if (!(in >> h >> stride >> na) || h != p->blob->hash || na > 16) continue;
+        std::vector<VAttr> attrs; bool ok = true;
+        for (size_t i = 0; i < na && ok; ++i) { int loc, fmt; uint32_t off; if (in >> loc >> fmt >> off) attrs.push_back({ loc, VkFormat(fmt), off }); else ok = false; }
+        uint32_t cf, df; int topo, blend, dt, dw, dl, cull, cw;
+        if (!ok || !(in >> cf >> df >> topo >> blend >> dt >> dw >> dl >> cull >> cw)) continue;
+        PipeKey k; std::memset(&k, 0, sizeof(k));
+        k.program = idx; k.layout = na ? uint32_t(internLayout(stride, attrs)) : 0u; k.colorFmt = cf; k.depthFmt = df;
+        k.topo = uint8_t(topo); k.blend = uint8_t(blend); k.depthTest = uint8_t(dt); k.depthWrite = uint8_t(dw); k.depthLEqual = uint8_t(dl); k.cull = uint8_t(cull); k.frontCW = uint8_t(cw);
+        if (getPipeline(k, *p)) ++built;
+    }
+    if (built && stats().on) std::cerr << "[VkStats] warmed " << built << " pipelines for " << p->name << std::endl;
+}
 inline unsigned programCreate(const char* name, unsigned long long hash) {
     State& s = S(); Draw& d = D();
     if (!s.alive) return 0;
@@ -152,6 +199,7 @@ inline unsigned programCreate(const char* name, unsigned long long hash) {
     if (!d.freePrograms.empty()) { idx = d.freePrograms.back(); d.freePrograms.pop_back(); }
     else { if (d.programs.empty()) d.programs.emplace_back(); d.programs.emplace_back(); idx = unsigned(d.programs.size() - 1); }
     d.programs[idx] = std::move(p);
+    warmProgram(idx);
     return idx;
 }
 inline void programDestroy(unsigned& idx) {
@@ -181,7 +229,7 @@ inline int uniformLoc(unsigned prog, const char* n) {
 }
 inline void setLoc(unsigned prog, int loc, const void* src, int comps, int count, bool isInt) {
     ProgramObj* p = programAt(prog); if (!p || loc == -1) return;
-    if (loc <= -2) { if (isInt && comps == 1) { int sIdx = -(2 + loc); if (sIdx < 8) p->unit[sIdx] = *static_cast<const int*>(src); } return; }
+    if (loc <= -2) { if (isInt && comps == 1) { int sIdx = -(2 + loc); if (sIdx < 16) p->unit[sIdx] = *static_cast<const int*>(src); } return; }
     if (loc >= p->blob->uniformCount) return;
     const ShaderUniform& u = p->blob->uniforms[loc];
     const int n = u.count ? std::min(count, u.count) : 1;
@@ -196,7 +244,7 @@ inline void setLoc(unsigned prog, int loc, const void* src, int comps, int count
 inline void setNamed(unsigned prog, const char* n, const void* src, int comps, int count, bool isInt) { setLoc(prog, uniformLoc(prog, n), src, comps, count, isInt); }
 inline int getIntLoc(unsigned prog, int loc) {
     ProgramObj* p = programAt(prog); if (!p) return 0;
-    if (loc <= -2) { int sIdx = -(2 + loc); return sIdx < 8 ? p->unit[sIdx] : 0; }
+    if (loc <= -2) { int sIdx = -(2 + loc); return sIdx < 16 ? p->unit[sIdx] : 0; }
     if (loc < 0 || loc >= p->blob->uniformCount) return 0;
     int v = 0; std::memcpy(&v, p->shadow.data() + p->blob->uniforms[loc].offset, 4); return v;
 }
@@ -299,9 +347,18 @@ inline const Pipe* getPipeline(const PipeKey& key, ProgramObj& prog) {
     VkGraphicsPipelineCreateInfo gi{ VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO }; gi.pNext = &ri;
     gi.stageCount = 2; gi.pStages = stages; gi.pVertexInputState = &vi; gi.pInputAssemblyState = &ia; gi.pViewportState = &vp; gi.pRasterizationState = &rs;
     gi.pMultisampleState = &ms; gi.pDepthStencilState = &ds; gi.pColorBlendState = &cb; gi.pDynamicState = &dy;
-    gi.layout = s.pipeLayouts[std::min(prog.blob->samplerCount, 8)];
+    gi.layout = s.pipeLayouts[std::min(prog.blob->samplerCount, 16)];
+    const double pt0 = stats().on ? nowMs() : 0.0;
     VkResult r = vkCreateGraphicsPipelines(s.dev, s.pipelineCache, 1, &gi, nullptr, &out.pipeline);
+    if (stats().on) { const double dt = nowMs() - pt0; ++stats().pipes; stats().pipeMs += dt; stats().pipeWorst = std::max(stats().pipeWorst, dt); }
     if (r != VK_SUCCESS) { report("[" + prog.name + "] cannot build a pipeline (" + std::to_string(int(r)) + ")"); out.pipeline = VK_NULL_HANDLE; }
+    if (out.pipeline) {   // remember it for the next start (see warmProgram)
+        const std::string line = warmLine(prog.blob->hash, d.layouts[key.layout], key);
+        if (d.warmSeen.insert(line).second) {
+            d.warmLines.push_back(line);
+            if (!d.warmPath.empty()) { std::ofstream app(d.warmPath, std::ios::app); app << line << "\n"; }   // at once: a crash or a closed window loses nothing
+        }
+    }
     auto ins = d.pipes.emplace(key, out);
     return out.pipeline ? &ins.first->second : nullptr;
 }
@@ -388,7 +445,7 @@ inline VkDescriptorSet textureSet(ProgramObj& prog, const VkDescriptorImageInfo*
     VkDescriptorSet set = VK_NULL_HANDLE;
     for (int attempt = 0; attempt < 2 && !set; ++attempt) {
         if (f.descPoolCur >= f.descPools.size()) {
-            VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096 * 4 };
+            VkDescriptorPoolSize ps{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096 * 12 };
             VkDescriptorPoolCreateInfo pi{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO }; pi.maxSets = 4096; pi.poolSizeCount = 1; pi.pPoolSizes = &ps;
             VkDescriptorPool np; if (vkCreateDescriptorPool(s.dev, &pi, nullptr, &np) != VK_SUCCESS) return VK_NULL_HANDLE;
             f.descPools.push_back(np);
@@ -399,7 +456,7 @@ inline VkDescriptorSet textureSet(ProgramObj& prog, const VkDescriptorImageInfo*
         if (r != VK_SUCCESS) { set = VK_NULL_HANDLE; ++f.descPoolCur; }
     }
     if (!set) return VK_NULL_HANDLE;
-    VkWriteDescriptorSet w[8];
+    VkWriteDescriptorSet w[16];
     for (int i = 0; i < n; ++i) { w[i] = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET }; w[i].dstSet = set; w[i].dstBinding = uint32_t(i); w[i].descriptorCount = 1; w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[i].pImageInfo = &infos[i]; }
     vkUpdateDescriptorSets(s.dev, uint32_t(n), w, 0, nullptr);
     f.descCache[h] = set;
@@ -415,8 +472,8 @@ inline bool prepareDraw(int topo, int layoutId) {
     if (!prog) return false;
     const ShaderBlob& blob = *prog->blob;
     // textures: every sampler needs an image that is readable right now; a late fix-up ends the pass (rare)
-    const int ns = std::min(blob.samplerCount, 8);
-    unsigned imgs[8];
+    const int ns = std::min(blob.samplerCount, 16);
+    unsigned imgs[16];
     for (int i = 0; i < ns; ++i) {
         const ShaderSampler& sm = blob.samplers[i];
         const int unit = prog->unit[sm.binding];
@@ -481,7 +538,7 @@ inline bool prepareDraw(int topo, int layoutId) {
     }
     // textures
     if (ns > 0) {
-        VkDescriptorImageInfo infos[8];
+        VkDescriptorImageInfo infos[16];
         for (int i = 0; i < ns; ++i) { const Image& im = s.images[imgs[i]]; infos[i] = { samplerFor(im), im.view, sampledLayout(im) }; }
         VkDescriptorSet set = textureSet(*prog, infos, ns);
         if (!set) return false;

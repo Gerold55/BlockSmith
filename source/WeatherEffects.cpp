@@ -144,7 +144,7 @@ void WeatherEffects::respawn(Particle& p, const glm::vec3& camera, bool anywhere
     p.phase = unit(m_rng) * 6.2831853f;
 }
 
-void WeatherEffects::update(float dt, const glm::vec3& camera, const World& world) {
+void WeatherEffects::update(float dt, const glm::vec3& camera, const World& world, const ColumnQuery& query) {
     m_time += dt;
     if (m_flash > 0.0f) m_flash = std::max(0.0f, m_flash - m_flashDecay * dt);
     for (auto& b : m_bolts) b.age += dt;
@@ -153,8 +153,33 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
 
     // Columns' surfaces are re-read twice a second (blocks change, the camera moves)
     m_surfaceAge += dt;
-    if (m_surfaceAge > 0.5f) { m_surface.clear(); m_surfaceAge = 0.0f; }
+    if (m_surfaceAge > 0.5f) { m_surface.clear(); m_kind.clear(); m_surfaceAge = 0.0f; }
 
+    m_columns.clear();
+    if (m_precip.sheets && m_precip.intensity > 0.0f) {       // (sheets: no drops, only which columns have weather)
+        m_particles.clear();
+        const int radius = static_cast<int>(std::min(m_precip.radius, g_WeatherKeep < 1.0f ? 5.0f : 10.0f));
+        const int cx = static_cast<int>(std::floor(camera.x)), cz = static_cast<int>(std::floor(camera.z));
+        for (int x = cx - radius; x <= cx + radius; ++x)
+            for (int z = cz - radius; z <= cz + radius; ++z) {
+                const float dx = x + 0.5f - camera.x, dz = z + 0.5f - camera.z;
+                const float reach = std::sqrt(dx * dx + dz * dz) / static_cast<float>(radius);
+                if (reach > 1.0f) continue;
+                const int surface = surfaceY(x, z, camera, world);
+                const float bottom = std::max(static_cast<float>(surface), std::floor(camera.y) - radius);
+                const float top = std::floor(camera.y) + radius;
+                if (bottom >= top) continue;
+                int kind = 1;
+                if (query) {
+                    const int64_t key = columnKey(x, z);
+                    auto it = m_kind.find(key);
+                    if (it == m_kind.end()) it = m_kind.emplace(key, query(x, z, surface)).first;
+                    kind = it->second;
+                }
+                if (kind != 0) m_columns.push_back({ x, z, bottom, top, reach, kind });
+            }
+        return;
+    }
     // (Settings > Video > Particles also thins out rain and snow)
     const size_t want = static_cast<size_t>(m_precip.intensity * static_cast<float>(m_precip.maxParticles) * g_WeatherKeep);
     if (m_particles.size() > want) m_particles.resize(want);
@@ -166,13 +191,20 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
 
     const float r2 = m_precip.radius * m_precip.radius * 1.3f;
     for (auto& p : m_particles) {
-        p.pos.y -= m_precip.fallSpeed * dt;
-        p.pos.x += (m_precip.wind.x + std::sin(m_time * 1.3f + p.phase) * m_precip.sway) * dt;
-        p.pos.z += (m_precip.wind.y + std::cos(m_time * 1.1f + p.phase) * m_precip.sway) * dt;
+        const PrecipitationSettings& s = p.kind == 2 ? m_other : m_precip;
+        p.pos.y -= s.fallSpeed * dt;
+        p.pos.x += (s.wind.x + std::sin(m_time * 1.3f + p.phase) * s.sway) * dt;
+        p.pos.z += (s.wind.y + std::cos(m_time * 1.1f + p.phase) * s.sway) * dt;
         const float dx = p.pos.x - camera.x, dz = p.pos.z - camera.z;
         const int bx = static_cast<int>(std::floor(p.pos.x)), bz = static_cast<int>(std::floor(p.pos.z));
-        if (p.pos.y < camera.y - 24.0f || dx * dx + dz * dz > r2 ||
-            p.pos.y < static_cast<float>(surfaceY(bx, bz, camera, world))) {
+        const int surface = surfaceY(bx, bz, camera, world);
+        if (query) {
+            const int64_t key = columnKey(bx, bz);
+            auto it = m_kind.find(key);
+            if (it == m_kind.end()) it = m_kind.emplace(key, query(bx, bz, surface)).first;
+            p.kind = it->second;
+        } else p.kind = 1;
+        if (p.pos.y < camera.y - 24.0f || dx * dx + dz * dz > r2 || p.pos.y < static_cast<float>(surface)) {
             respawn(p, camera, false);
         }
     }
@@ -180,44 +212,50 @@ void WeatherEffects::update(float dt, const glm::vec3& camera, const World& worl
 
 void WeatherEffects::drawPrecipitation(const glm::mat4& view, const glm::mat4& proj,
                                        const glm::vec3& camera, float daylight) {
-    if (m_particles.empty() || !m_particleProgram.valid()) return;
+    if (!m_particleProgram.valid()) return;
+    if (m_precip.sheets) { drawSheets(proj * view, camera, daylight); return; }
+    if (m_particles.empty()) return;
 
     const glm::vec3 camRight(view[0][0], view[1][0], view[2][0]);
     const glm::vec3 camUp(view[0][1], view[1][1], view[2][1]);
-    const glm::vec3 fall = glm::normalize(glm::vec3(m_precip.wind.x, -m_precip.fallSpeed, m_precip.wind.y) + glm::vec3(0, -0.001f, 0));
-
+    for (int kind = 1; kind <= 2; ++kind) {
+    const PrecipitationSettings& look = kind == 2 ? m_other : m_precip;
+    const glm::vec3 fall = glm::normalize(glm::vec3(look.wind.x, -look.fallSpeed, look.wind.y) + glm::vec3(0, -0.001f, 0));
     m_verts.clear();
     m_verts.reserve(m_particles.size() * 30);
     auto vtx = [this](const glm::vec3& p, float u, float v) {
         m_verts.insert(m_verts.end(), { p.x, p.y, p.z, u, v });
     };
     for (const auto& p : m_particles) {
+        if (p.kind != kind) continue;
         glm::vec3 a, b;   // half-extents: a across, b along
-        if (m_precip.streaks) {
+        if (look.streaks) {
             const glm::vec3 toCam = glm::normalize(camera - p.pos + glm::vec3(0.0001f));
             glm::vec3 side = glm::cross(fall, toCam);
             const float len = glm::length(side);
             side = len > 0.0001f ? side / len : camRight;
-            a = side * (m_precip.size * 0.5f);
-            b = fall * (m_precip.length * 0.5f);
+            a = side * (look.size * 0.5f);
+            b = fall * (look.length * 0.5f);
         } else {
-            a = camRight * (m_precip.size * 0.5f);
-            b = -camUp * (m_precip.size * 0.5f);
+            a = camRight * (look.size * 0.5f);
+            b = -camUp * (look.size * 0.5f);
         }
         const glm::vec3 p00 = p.pos - a - b, p10 = p.pos + a - b, p11 = p.pos + a + b, p01 = p.pos - a + b;
         vtx(p00, 0, 0); vtx(p10, 1, 0); vtx(p11, 1, 1);
         vtx(p00, 0, 0); vtx(p11, 1, 1); vtx(p01, 0, 1);
     }
 
+    if (m_verts.empty()) continue;
+
     m_particleProgram.use();
     const glm::mat4 vp = proj * view;
     m_particleProgram.setMat4("u_ViewProj", glm::value_ptr(vp));
-    m_particleProgram.setVec4("u_Color", m_precip.color.r, m_precip.color.g, m_precip.color.b, m_precip.color.a);
-    m_particleProgram.setInt("u_HasTexture", m_precip.texture != 0 ? 1 : 0);
-    m_particleProgram.setInt("u_Streaks", m_precip.streaks ? 1 : 0);
+    m_particleProgram.setVec4("u_Color", look.color.r, look.color.g, look.color.b, look.color.a);
+    m_particleProgram.setInt("u_HasTexture", look.texture != 0 ? 1 : 0);
+    m_particleProgram.setInt("u_Streaks", look.streaks ? 1 : 0);
     m_particleProgram.setFloat("u_Daylight", glm::clamp(daylight, 0.0f, 1.0f));
-    if (m_precip.texture != 0) {
-        rhi::bindNativeTexture(0, m_precip.texture);
+    if (look.texture != 0) {
+        rhi::bindNativeTexture(0, look.texture);
         m_particleProgram.setInt("u_Texture", 0);
     }
 
@@ -229,6 +267,61 @@ void WeatherEffects::drawPrecipitation(const glm::mat4& view, const glm::mat4& p
     m_buffer.setData(m_verts.data(), m_verts.size(), true);
     m_buffer.drawTriangles();
     rhi::setDepthWrite(true);
+    }
+}
+
+void WeatherEffects::drawSheets(const glm::mat4& viewProj, const glm::vec3& camera, float daylight) {
+    constexpr int kBands = 3;                   // (further away is fainter)
+    for (int kind = 1; kind <= 2; ++kind) {
+        const PrecipitationSettings& look = kind == 2 ? m_other : m_precip;
+        if (look.texture == 0) continue;
+        const float tile = std::max(0.5f, look.tile);
+        for (int band = 0; band < kBands; ++band) {
+            m_verts.clear();
+            auto vtx = [this](float x, float y, float z, float u, float v) { m_verts.insert(m_verts.end(), { x, y, z, u, v }); };
+            for (const Column& c : m_columns) {
+                if (c.kind != kind || std::min(kBands - 1, static_cast<int>(c.reach * kBands)) != band) continue;
+                const float mx = c.x + 0.5f, mz = c.z + 0.5f;
+                float sx = -(mz - camera.z), sz = mx - camera.x;             // across the line to the camera
+                const float len = std::sqrt(sx * sx + sz * sz);
+                if (len < 1e-3f) continue;
+                sx *= 0.5f / len; sz *= 0.5f / len;
+                // each column starts its picture somewhere of its own, and some fall a little faster
+                const unsigned int h = static_cast<unsigned int>(c.x) * 73856093u ^ static_cast<unsigned int>(c.z) * 19349663u;
+                const float speed = look.fallSpeed * (0.85f + ((h >> 8) % 100) * 0.003f);
+                const float shift = std::fmod(m_time * speed / tile + (h % 1000) * 0.001f, 1.0f);
+                // cut where the picture ends, so it repeats however the texture is set to wrap
+                float y = c.bottom;
+                while (y < c.top - 1e-3f) {
+                    const float at = y / tile + shift;
+                    const float base = std::floor(at + 1e-4f);
+                    const float next = std::min(c.top, (base + 1.0f - shift) * tile);
+                    if (next <= y + 1e-4f) break;
+                    const float v0 = 1.0f - (at - base), v1 = 1.0f - (next / tile + shift - base);
+                    vtx(mx - sx, y, mz - sz, 0, v0); vtx(mx + sx, y, mz + sz, 1, v0); vtx(mx + sx, next, mz + sz, 1, v1);
+                    vtx(mx - sx, y, mz - sz, 0, v0); vtx(mx + sx, next, mz + sz, 1, v1); vtx(mx - sx, next, mz - sz, 0, v1);
+                    y = next;
+                }
+            }
+            if (m_verts.empty()) continue;
+            const float fade = 1.0f - 0.22f * static_cast<float>(band);
+            m_particleProgram.use();
+            m_particleProgram.setMat4("u_ViewProj", glm::value_ptr(viewProj));
+            m_particleProgram.setVec4("u_Color", look.color.r, look.color.g, look.color.b, look.color.a * fade * m_precip.intensity);
+            m_particleProgram.setInt("u_HasTexture", 1);
+            m_particleProgram.setInt("u_Streaks", 0);
+            m_particleProgram.setFloat("u_Daylight", glm::clamp(daylight, 0.0f, 1.0f));
+            rhi::bindNativeTexture(0, look.texture);
+            m_particleProgram.setInt("u_Texture", 0);
+            rhi::setDepthTest(true);
+            rhi::setDepthWrite(false);
+            rhi::setBlend(rhi::Blend::Alpha);
+            rhi::setCull(false);
+            m_buffer.setData(m_verts.data(), m_verts.size(), true);
+            m_buffer.drawTriangles();
+            rhi::setDepthWrite(true);
+        }
+    }
 }
 
 void WeatherEffects::drawSkyTint() {

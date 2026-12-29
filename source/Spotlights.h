@@ -107,7 +107,7 @@ vec3 spotLightAt(vec3 p, vec3 n, int i, int traceSteps) {
         vec2 q = vec2(dot(v, right), dot(v, up)) / max(g.z, 0.0001);
         float c = cos(g.y), s = sin(g.y);
         q = vec2(c * q.x - s * q.y, s * q.x + c * q.y);
-        vec4 t = texture(textureArray, vec3(q * 0.5 + 0.5, g.x));
+        vec4 t = blockTex(q * 0.5 + 0.5, g.x);
         gobo = dot(t.rgb, vec3(0.333)) * t.a;
     }
     float shadow = 1.0;

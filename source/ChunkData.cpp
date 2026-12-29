@@ -116,6 +116,13 @@ uint32_t ChunkData::getColumnTint(int x, int z, int channel) const {
     return c->tint[channel][x][z];
 }
 
+uint8_t ChunkData::getSunTint(int x, int y, int z) const {
+    if (y < 0 || y >= CHUNK_HEIGHT) return 0;
+    const ChunkData* c = resolve(x, z);
+    if (!c || !c->hasLight()) return 0;
+    return c->getLocalSunTint(x, y, z);
+}
+
 uint16_t ChunkData::getLight(int x, int y, int z) const {
     if (y >= CHUNK_HEIGHT) return kFullSky;
     if (y < 0) return 0;

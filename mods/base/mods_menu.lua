@@ -380,7 +380,8 @@ local function layout(W, H)
     local by = L.py + L.ph - L.foot + (L.foot - bh) / 2
     local function opt(key, default) return lang.t_or(key, default) end
     local defs = {
-        { label = opt("mods.online", "Online content"), action = function() if mod_online_open then mod_online_open() end end },
+        product_has("online_content") and
+        { label = opt("mods.online", "Online content"), action = function() if mod_online_open then mod_online_open() end end } or nil,
         { label = opt("mods.install_file", "Install from file"), action = function() if mod_install_open_file then mod_install_open_file() end end },
         { label = opt("mods.convert_zip", "Convert zip"), action = function() if mod_convert_zip then mod_convert_zip() end end },
         { label = opt("mods.folder_short", "Mods folder"), action = function() engine.open_mods_folder() end },

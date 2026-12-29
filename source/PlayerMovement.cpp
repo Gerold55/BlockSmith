@@ -26,6 +26,11 @@ const std::vector<PlayerPhysicsField>& playerPhysicsFields() {
         { "water_drag", &PlayerPhysicsParams::waterDrag, 0.0f, 1.0f }, { "swim_up", &PlayerPhysicsParams::swimUp, 0.0f, 30.0f },
         { "swim_down", &PlayerPhysicsParams::swimDown, 0.0f, 30.0f },  { "surface_kick", &PlayerPhysicsParams::surfaceKick, 0.0f, 30.0f },
         { "step_height", &PlayerPhysicsParams::stepHeight, 0.0f, 1.25f },
+        { "sneak_drop", &PlayerPhysicsParams::sneakDrop, 0.0f, 1.25f },
+        { "sneak_height", &PlayerPhysicsParams::sneakHeight, 0.5f, 1.8f },
+        { "glide_height", &PlayerPhysicsParams::glideHeight, 0.5f, 1.8f },
+        { "swim_sprint", &PlayerPhysicsParams::swimSprint, 0.0f, 20.0f },
+        { "swim_height", &PlayerPhysicsParams::swimHeight, 0.5f, 1.8f },
     };
     return f;
 }
@@ -95,10 +100,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     int headX = static_cast<int>(std::floor(position.x));
     int headY = static_cast<int>(std::floor(position.y + 1.0f));
     int headZ = static_cast<int>(std::floor(position.z));
-    BlockId blockAtHead = world.getBlockAt({headX, headY, headZ});
 
     FluidRegistry::get().ensureFresh();
-    if (const FluidDef* fluid = FluidRegistry::get().forBlock(blockAtHead)) {
+    // (a cell of fluid, or a block holding it: waterlogged)
+    auto fluidIn = [&](int y) { return FluidRegistry::get().cell(world.getBlockAt({headX, y, headZ}), world.getMetadataAt({headX, y, headZ})).fluid; };
+    auto swimmableAt = [&](float y) { const FluidDef* f = fluidIn(static_cast<int>(std::floor(position.y + y))); return f && f->swimmable; };
+    if (state.swimming) headY = static_cast<int>(std::floor(position.y + 0.3f));     // (lying flat: the body is low)
+    if (const FluidDef* fluid = fluidIn(headY)) {
         if (fluid->swimmable) {
             inWater = true;
             swimSpeed = fluid->swimSpeed;
@@ -110,10 +118,10 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     // above the feet, so at the surface it already says "not in water" while the feet are still a block below it.)
     bool legsInFluid = false;
     if (!inWater) {
-        const BlockId blockAtLegs = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
-        if (const FluidDef* f = FluidRegistry::get().forBlock(blockAtLegs)) legsInFluid = f->swimmable;
+        legsInFluid = swimmableAt(0.3f);
     }
 
+    const glm::vec3 startVelocity = velocity;
     // --- 2. HANDLE INPUT & MOVEMENT DIRECTION ---
     const bool keyForward = input.down(MoveInput::Forward);
     const bool keyBack    = input.down(MoveInput::Back);
@@ -150,10 +158,15 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         speed = pp.sprint;
     }
     speed *= std::clamp(state.phys.speed, 0.0f, 10.0f);
+    if (inWater && !flying) speed *= std::clamp(state.phys.swim, 0.0f, 10.0f);
 
     if (glm::length(moveDir) > 0.0f) {
         moveDir = glm::normalize(moveDir);
     }
+
+    // Sprint-swimming: started with the head under, kept up while both keys are held and there is water to be in
+    state.swimming = pp.swimSprint > 0.0f && !flying && keySprint && keyForward && (inWater || (state.swimming && legsInFluid));
+    const bool swimming = state.swimming;
 
     if (flying) {
         // Flying glides: speed builds up and dies away quickly instead of snapping
@@ -161,8 +174,67 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         const glm::vec3 target(moveDir.x * speed, (keyJump ? pp.flyVertical : 0.0f) - (keySneak ? pp.flyVertical : 0.0f), moveDir.z * speed);
         velocity += (target - velocity) * k;
     } else {
-        velocity.x = moveDir.x * speed;
-        velocity.z = moveDir.z * speed;
+        // A slippery block underfoot (register_block's slipperiness): speed builds up and dies away slowly. Looks up
+        // to two blocks down, so a jump over ice keeps its speed. Worked out from the world alone, so the server and
+        // a guest's own prediction agree.
+        float slip = 0.0f;
+        if (!inWater && !legsInFluid) {
+            const int underX = static_cast<int>(std::floor(position.x)), underZ = static_cast<int>(std::floor(position.z));
+            const int underY = static_cast<int>(std::floor(position.y - 0.05f));
+            for (int d = 0; d <= 2; ++d) {
+                const BlockId under = world.getBlockAt({underX, underY - d, underZ});
+                if (under == 0) continue;
+                slip = BlockRegistry::getInstance().getBlock(under).slipperiness;
+                break;
+            }
+        }
+        if (slip > 0.0f) {
+            // Minecraft keeps slipperiness x 0.91 of the speed each 1/20 second
+            const float rate = -std::log(std::clamp(slip * 0.91f, 0.01f, 0.999f)) * 20.0f;
+            const float k = 1.0f - std::exp(-rate * deltaTime);
+            velocity.x += (moveDir.x * speed - velocity.x) * k;
+            velocity.z += (moveDir.z * speed - velocity.z) * k;
+        } else {
+            velocity.x = moveDir.x * speed;
+            velocity.z = moveDir.z * speed;
+        }
+    }
+    if (swimming) {
+        const float up = glm::radians(std::clamp(pitch, -89.0f, 89.0f));
+        const float s = pp.swimSprint * std::clamp(state.phys.speed, 0.0f, 10.0f) * std::clamp(state.phys.swim, 0.0f, 10.0f);
+        velocity.x = forward.x * std::cos(up) * s;
+        velocity.z = forward.z * std::cos(up) * s;
+        velocity.y = std::sin(up) * s;
+        if (velocity.y > 0.0f && !swimmableAt(0.55f)) velocity.y = 0.0f;      // (stays at the surface)
+    }
+    // Gliding on wings (Minecraft's elytra, worked in twentieths of a second): looking down gains speed, looking
+    // up turns speed back into height, and the flight turns toward where you look
+    if (state.phys.glide && (flying || inWater || grounded)) state.phys.glide = false;
+    const bool gliding = state.phys.glide;
+    float glideY = 0.0f;
+    if (gliding) {
+        const float t = deltaTime * 20.0f;
+        glm::vec3 v = startVelocity / 20.0f;                          // blocks a tick
+        const float up = glm::radians(std::clamp(pitch, -89.9f, 89.9f));
+        const float flat = std::cos(up), c2 = flat * flat;
+        const glm::vec2 dir(std::cos(glm::radians(yaw)), std::sin(glm::radians(yaw)));
+        const float speedFlat = std::sqrt(v.x * v.x + v.z * v.z);
+        v.y += (-0.08f + c2 * 0.06f) * t;
+        if (v.y < 0.0f) { const float d = v.y * -0.1f * c2 * t; v.y += d; v.x += dir.x * d; v.z += dir.y * d; }
+        if (up > 0.0f) { const float d = speedFlat * std::sin(up) * 0.04f * t; v.y += d * 3.2f; v.x -= dir.x * d; v.z -= dir.y * d; }
+        const float turn = std::min(1.0f, 0.1f * t);
+        v.x += (dir.x * speedFlat - v.x) * turn;
+        v.z += (dir.y * speedFlat - v.z) * turn;
+        v.x *= std::pow(0.99f, t); v.y *= std::pow(0.98f, t); v.z *= std::pow(0.99f, t);
+        velocity.x = v.x * 20.0f;
+        velocity.z = v.z * 20.0f;
+        glideY = v.y * 20.0f;
+    }
+    if (state.shove.x != 0.0f || state.shove.y != 0.0f) {          // knockback
+        velocity.x += state.shove.x;
+        velocity.z += state.shove.y;
+        state.shove *= std::exp(-5.0f * deltaTime);
+        if (glm::length(state.shove) < 0.1f) state.shove = glm::vec2(0.0f);
     }
 
     // v43: no-clip: the glide above is all the movement there is; nothing is solid, nothing pulls down
@@ -173,8 +245,19 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     }
 
     // --- 3. GRAVITY, BUOYANCY & JUMPING/SWIMMING ---
+    // velocity.y is the speed at the end of this step (at its start, on a take-off). The distance fallen or risen is
+    // worked out for the whole step (fallShift), so a jump is as high at 10 frames a second as at 200.
+    float fallShift = 0.0f;
     if (flying) {
         // no gravity: up and down come from Jump and Sneak above
+    } else if (gliding) {
+        velocity.y = glideY;
+        grounded = false;
+    } else if (state.phys.lift > 0.0f && !inWater) {
+        velocity.y += (state.phys.lift - velocity.y) * std::min(1.0f, deltaTime * 6.0f);
+        grounded = false;
+    } else if (swimming) {
+        // (no sinking: the way you look is the way you go)
     } else if (inWater) {
         float waterGravity = -pp.waterGravity;
         velocity.y += waterGravity * deltaTime;
@@ -189,10 +272,13 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         float gravity = -pp.gravity * world.dimensionType().gravity * std::clamp(state.phys.gravity, -2.0f, 4.0f);   // (a dimension's own gravity)
         if (!grounded) {
             velocity.y += gravity * deltaTime;
+            fallShift = -0.5f * gravity * deltaTime;
         }
 
         if (keyJump && grounded) {
             velocity.y = pp.jump * std::clamp(state.phys.jump, 0.0f, 4.0f);
+            velocity.y += gravity * deltaTime;           // (the speed at the end of this first step, too)
+            fallShift = -0.5f * gravity * deltaTime;
             grounded = false;
         } else if (keyJump && legsInFluid) {
             // At the surface: a strong kick that climbs out of the water onto a ledge (like Minecraft), instead of
@@ -200,6 +286,18 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             velocity.y = pp.surfaceKick;
             grounded = false;
         }
+    }
+
+    // Water that carries you (a block's `current`), and a limit on how fast you fall (slow falling)
+    if (!flying) {
+        const BlockId at = world.getBlockAt({headX, static_cast<int>(std::floor(position.y + 0.3f)), headZ});
+        const float current = at != 0 ? BlockRegistry::getInstance().getBlock(at).current : 0.0f;
+        if (current != 0.0f) {
+            velocity.y += (current - velocity.y) * std::min(1.0f, deltaTime * 8.0f);
+            fallShift = 0.0f;
+            grounded = false;
+        }
+        if (state.phys.maxFall > 0.0f && velocity.y < -state.phys.maxFall && !gliding) { velocity.y = -state.phys.maxFall; fallShift = 0.0f; }
     }
 
     // --- 4. AXIS-SEPARATED AABB COLLISION RESOLUTION ---
@@ -216,6 +314,35 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         if (assemblies && n < shape::kMaxBoxes) n += assemblies->collect(x, y, z, out + n, shape::kMaxBoxes - n);     // assemblies are solid too
         return n;
     };
+
+    // Sneaking and gliding can make the player shorter (sneak_height, glide_height). There is no rising where there is
+    // no room: the player stays as tall as fits. Worked out from the position and keys alone, so server and guest agree.
+    const float sneakH = std::min(pp.sneakHeight, 1.8f), glideH = std::min(pp.glideHeight, 1.8f);
+    const float swimH = std::min(pp.swimHeight, 1.8f);
+    if (!noClip && (sneakH < 1.8f || glideH < 1.8f || swimH < 1.8f)) {
+        auto fits = [&](float h) {
+            const float x0 = position.x - halfWidth + skin, x1 = position.x + halfWidth - skin;
+            const float z0 = position.z - halfWidth + skin, z1 = position.z + halfWidth - skin;
+            const float y0 = position.y + skin, y1 = position.y + h - skin;
+            shape::Box boxes[shape::kMaxBoxes];
+            for (int bx = static_cast<int>(std::floor(x0)); bx <= static_cast<int>(std::floor(x1)); ++bx)
+                for (int by = static_cast<int>(std::floor(y0)) - 1; by <= static_cast<int>(std::floor(y1)); ++by)
+                    for (int bz = static_cast<int>(std::floor(z0)); bz <= static_cast<int>(std::floor(z1)); ++bz) {
+                        const int n = solidBoxes(bx, by, bz, boxes);
+                        for (int i = 0; i < n; ++i)
+                            if (x0 < boxes[i].mx.x && x1 > boxes[i].mn.x && y0 < boxes[i].mx.y && y1 > boxes[i].mn.y &&
+                                z0 < boxes[i].mx.z && z1 > boxes[i].mn.z) return false;
+                    }
+            return true;
+        };
+        playerHeight = state.phys.glide ? glideH : swimming ? swimH : (keySneak && !flying && !inWater) ? sneakH : 1.8f;
+        if (!fits(playerHeight)) {
+            float lower[3] = { sneakH, glideH, swimH };
+            std::sort(lower, lower + 3, std::greater<float>());
+            for (float h : lower) if (h < playerHeight && fits(h)) { playerHeight = h; break; }
+        }
+    }
+    state.height = playerHeight;
 
     // An assembly that moves into the player pushes them ahead of it (its own motion decides the side); one that is not moving
     // lets them leave by the nearest side. A player standing on its top (feet on its top face) is not inside it.
@@ -259,18 +386,18 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     //     would leave nothing under the player's feet is cut back, one axis at a time, so you can
     //     stand at the very edge of a block (and build out from it). ---
     // Is there something solid just under the player's feet if they stood at (px, pz)?
-    auto supported = [&](float px, float pz) {
+    auto supported = [&](float px, float pz, float depth) {
         const float x0 = px - halfWidth + skin, x1 = px + halfWidth - skin;
         const float z0 = pz - halfWidth + skin, z1 = pz + halfWidth - skin;
-        const float yb = position.y - 0.06f;    // just below the feet
-        const int y = static_cast<int>(std::floor(yb));
-        for (int x = static_cast<int>(std::floor(x0)); x <= static_cast<int>(std::floor(x1)); ++x) {
+        const float yb = position.y - depth;    // the lowest a floor may be
+        const int yLo = static_cast<int>(std::floor(yb)), yHi = static_cast<int>(std::floor(position.y - 0.001f));
+        for (int y = yLo; y <= yHi; ++y) for (int x = static_cast<int>(std::floor(x0)); x <= static_cast<int>(std::floor(x1)); ++x) {
             for (int z = static_cast<int>(std::floor(z0)); z <= static_cast<int>(std::floor(z1)); ++z) {
                 shape::Box bs[shape::kMaxBoxes];
                 const int nb = solidBoxes(x, y, z, bs);
                 for (int bi = 0; bi < nb; ++bi) {
                 const glm::vec3 mn = bs[bi].mn, mx = bs[bi].mx;
-                if (x0 < mx.x && x1 > mn.x && z0 < mx.z && z1 > mn.z && yb < mx.y && yb >= mn.y - 0.001f) return true;
+                if (x0 < mx.x && x1 > mn.x && z0 < mx.z && z1 > mn.z && yb < mx.y && position.y - 0.001f >= mn.y) return true;
                 }
             }
         }
@@ -278,16 +405,17 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     };
     // (Standing on something right now - checked directly: the grounded flag alternates while
     // standing still)
-    if (keySneak && !inWater && !flying && velocity.y <= 0.0f && supported(position.x, position.z)) {
+    if (keySneak && !inWater && !flying && velocity.y <= 0.0f && supported(position.x, position.z, 0.06f)) {
+        const float drop = std::max(0.06f, g_PlayerPhysics.sneakDrop + 0.01f);
         float dx = velocity.x * deltaTime, dz = velocity.z * deltaTime;
         constexpr float kStep = 0.05f;
         auto shrink = [&](float d) {
             if (std::fabs(d) <= kStep) return 0.0f;
             return d > 0.0f ? d - kStep : d + kStep;
         };
-        while (dx != 0.0f && !supported(position.x + dx, position.z)) dx = shrink(dx);
-        while (dz != 0.0f && !supported(position.x, position.z + dz)) dz = shrink(dz);
-        while (dx != 0.0f && dz != 0.0f && !supported(position.x + dx, position.z + dz)) {
+        while (dx != 0.0f && !supported(position.x + dx, position.z, drop)) dx = shrink(dx);
+        while (dz != 0.0f && !supported(position.x, position.z + dz, drop)) dz = shrink(dz);
+        while (dx != 0.0f && dz != 0.0f && !supported(position.x + dx, position.z + dz, drop)) {
             dx = shrink(dx);
             dz = shrink(dz);
         }
@@ -359,7 +487,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         // The direction of this move is kept until the overlap check below has used it: the check
         // pushes out against the direction of travel, and must still do so after the sweep hit
         // something. Velocity is cleared only once both are done.
-        float dirX = velocity.x;
+        float dirX = std::fabs(velocity.x) > 0.001f ? velocity.x : 0.0f;
         stopX = false;
         {
             bool hit = false;
@@ -398,7 +526,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         // The direction of this move is kept until the overlap check below has used it: the check
         // pushes out against the direction of travel, and must still do so after the sweep hit
         // something. Velocity is cleared only once both are done.
-        float dirZ = velocity.z;
+        float dirZ = std::fabs(velocity.z) > 0.001f ? velocity.z : 0.0f;
         stopZ = false;
         {
             bool hit = false;
@@ -462,7 +590,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
 
     // --- Y Axis Collision & Move ---
     grounded = false;
-    float dirY = velocity.y;                  // kept for the overlap check, as for x and z
+    float dirY = velocity.y + (velocity.y != 0.0f ? fallShift : 0.0f);   // kept for the overlap check, as for x and z
     bool stopY = false;
     {
         bool hit = false;
@@ -484,6 +612,10 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
                     for (int bi = 0; bi < nb; ++bi) {
                     const glm::vec3 mn = bs[bi].mn, mx = bs[bi].mx;
                     if (!(x0 < mx.x && x1 > mn.x && y0 < mx.y && y1 >= mn.y && z0 < mx.z && z1 > mn.z)) continue;
+                    // Going up, only something above can be bumped into. A ledge the feet are still a hair below is
+                    // not a ceiling: treating it as one threw the player 1.8 down, into the wall and out of the world
+                    // (climbing a ladder, or jumping onto a block).
+                    if (dirY > 0.0f && mn.y < position.y + playerHeight * 0.5f) continue;
                     if (dirY < 0.0f) {
                         position.y = mx.y;
                         dirY = 0.0f;
@@ -499,7 +631,17 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             }
         }
     }
-    if (stopY) velocity.y = 0.0f;
+    if (stopY) {
+        // (register_block's bounce: a hard enough landing on it sends you back up, unless you are sneaking)
+        float spring = 0.0f;
+        if (grounded && velocity.y < -3.0f && !keySneak && !flying) {
+            const BlockId under = world.getBlockAt({static_cast<int>(std::floor(position.x)),
+                static_cast<int>(std::floor(position.y - 0.05f)), static_cast<int>(std::floor(position.z))});
+            if (under != 0) spring = BlockRegistry::getInstance().getBlock(under).bounce;
+        }
+        velocity.y = spring > 0.0f ? -velocity.y * spring : 0.0f;
+        if (spring > 0.0f) grounded = false;
+    }
 
     // What is the player standing on? An assembly carries them next step.
     // (Not by the grounded flag: it flickers while one stands still. The feet being on its top is what counts.)

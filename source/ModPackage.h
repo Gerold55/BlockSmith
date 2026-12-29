@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // ModPackage.h - mod packages (.bsmod): the groundwork for sharing and installing mods.
 //
 // A package is an ordinary .zip file renamed .bsmod (any zip tool makes one). It holds ONE folder, and what kind of content it is
@@ -55,7 +56,7 @@
 
 namespace modpkg {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 constexpr size_t kMaxFiles = 2000;
 constexpr size_t kMaxFileBytes = 16u * 1024 * 1024;
@@ -247,7 +248,7 @@ inline bool readWholeFile(const fs::path& p, std::string& out, size_t maxBytes) 
     std::error_code ec;
     const auto size = fs::file_size(p, ec);
     if (ec || size > maxBytes) return false;
-    std::ifstream in(p, std::ios::binary);
+    bsvfs::ifstream in(p, std::ios::binary);
     if (!in) return false;
     out.assign(static_cast<size_t>(size), '\0');
     in.read(&out[0], static_cast<std::streamsize>(size));

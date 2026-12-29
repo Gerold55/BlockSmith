@@ -51,14 +51,16 @@ end
 -- Game rules in your own world: saved with it, and shared ("gamerule.<name>") so mods - the
 -- survival mod - follow them, the same as on a server
 local RULES = { "doDaylightCycle", "keepInventory", "naturalRegeneration", "fallDamage", "drowningDamage", "fireDamage", "doMobSpawning",
-                "randomTickSpeed" }
-local NUMERIC = { randomTickSpeed = "3" }      -- rules that are numbers (their default)
+                "randomTickSpeed", "doFireTick", "doMobLoot", "doTileDrops", "mobGriefing", "commandBlockOutput",
+                "doWeatherCycle", "maxEntityCramming", "announceAdvancements", "doLimitedCrafting", "maxCommandChainLength", "gameLoopFunction" }
+local TEXT = { gameLoopFunction = true }                                  -- rules that name something
+local NUMERIC = { randomTickSpeed = "3", maxEntityCramming = "24", maxCommandChainLength = "65536" }      -- rules that are numbers (their default)
 local function find_rule(n)
     for _, r in ipairs(RULES) do if r:lower() == (n or ""):lower() then return r end end
 end
 local function load_rules()
     local out = {}
-    for k, v in ((engine.get_storage("base:gamerules") or "") .. ";"):gmatch("(%w+)=(%w+);") do out[k] = v end
+    for k, v in ((engine.get_storage("base:gamerules") or "") .. ";"):gmatch("(%w+)=([%w_:/%.%-]+);") do out[k] = v end
     return out
 end
 local function apply_rules(rules)
@@ -224,14 +226,16 @@ function on_chat_command(cmd, player, is_operator, reply)
             if not a[2] then reply(rule .. " = " .. (rules[rule] or "default")) return true end
             local v = a[2]:lower()
             if NUMERIC[rule] then
-                if v ~= "default" and not v:match("^%d%d?%d?%d?$") then reply(rule .. " is a number (0 to 9999) or default") return true end
+                if v ~= "default" and not (v:match("^%d+$") and #v <= 6) then reply(rule .. " is a number (0 to 999999) or default") return true end
+            elseif TEXT[rule] then
+                if not v:match("^[%w_:/%.%-]+$") then reply(rule .. " is a name like space:path, or default") return true end
             elseif v ~= "true" and v ~= "false" and v ~= "default" then reply("A game rule is true, false or default") return true end
             rules[rule] = (v ~= "default") and v or nil
             local parts = {}
             for k, val in pairs(rules) do parts[#parts + 1] = k .. "=" .. val end
             engine.set_storage("base:gamerules", table.concat(parts, ";"))
             apply_rules(rules)
-            reply("Game rule " .. rule .. " is now " .. v)
+            reply("Game rule " .. rule .. " has been updated to " .. v)
         elseif name == "give" then
             -- Minecraft's order: /give <who> <item> [count]; who can be left out (it's you)
             if is_target(a[1]) then
@@ -259,14 +263,34 @@ function on_chat_command(cmd, player, is_operator, reply)
         elseif name == "kill" then
             if survival and survival.kill and survival.kill("gave up") then return true end
             reply("Nothing to kill here (creative mode, or no survival mod)")
-        else -- tp <x y z>
+        else -- tp [who] <x y z> [yaw pitch]; who: @s, @p, or @e[type=name] for the creatures of one kind
             local x0, y0, z0 = engine.get_player_position()
-            local i = (a[1] == "@s") and 2 or 1
+            local kind = tostring(a[1]):match("^@e%[type=([%w_:]+)%]$")
+            local i = (kind or a[1] == "@s" or a[1] == "@p") and 2 or 1
             local x, y, z = coord(a[i], x0), coord(a[i + 1], y0), coord(a[i + 2], z0)
-            if not (x and y and z) then reply("Usage: /tp <x y z>   (~ = where you are, ~5 = 5 more)") return true end
+            if not (x and y and z) then
+                reply("Usage: /tp [@s|@e[type=name]] <x y z> [yaw pitch]   (~ = where you are, ~5 = 5 more)")
+                return true
+            end
+            local yaw, pitch = tonumber(a[i + 3]), tonumber(a[i + 4])
             if a[i]:sub(1, 1) ~= "~" and not a[i]:find("%.") then x = x + 0.5 end
             if a[i + 2]:sub(1, 1) ~= "~" and not a[i + 2]:find("%.") then z = z + 0.5 end
+            if kind then
+                local moved = 0
+                for name in pairs(entities and entities._defs or {}) do
+                    if name == kind or name:match(":(.*)$") == kind:lower() then
+                        for _, e in ipairs(entities.get_all(name)) do
+                            e:set_pos(x, y, z)
+                            if yaw then e:set_yaw(yaw) end
+                            moved = moved + 1
+                        end
+                    end
+                end
+                reply(moved > 0 and string.format("Teleported %d to %.1f, %.1f, %.1f", moved, x, y, z) or ("No " .. kind .. " about"))
+                return true
+            end
             engine.set_player_position(x, y, z)
+            if yaw and engine.set_player_look then engine.set_player_look(yaw, pitch or 0) end
             reply(string.format("Teleported to %.1f, %.1f, %.1f", x, y, z))
         end
         return true

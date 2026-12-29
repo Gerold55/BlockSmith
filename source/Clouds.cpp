@@ -5,6 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
+#include "VfsStb.h"   // (stbi_load reads from the game pack too)
 #include <algorithm>
 #include <cmath>
 #include <cstdint>

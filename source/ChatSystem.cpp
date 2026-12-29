@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include <glad/glad.h>
+#include "Vfs.h"   // v44: the game pack
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include "ChatSystem.h"
@@ -17,12 +18,11 @@
 
 namespace {
 
-constexpr size_t kMaxInputLength    = 200;
+constexpr size_t kMaxInputLength    = 256;
 constexpr size_t kWrapChars         = 56;
 constexpr size_t kInputVisibleChars = 56;
 constexpr size_t kSentHistoryMax    = 50;
 constexpr size_t kLinesClosed       = 10;
-constexpr size_t kLinesOpen         = 14;
 constexpr size_t kMaxSuggestions    = 6;
 constexpr double kVisibleSeconds    = 10.0;
 constexpr double kFadeSeconds       = 1.0;
@@ -234,7 +234,7 @@ void ChatSystem::addMessage(const std::string& message) {
 }
 
 void ChatSystem::addMessage(const std::string& message, const glm::vec3& color) {
-    for (const auto& piece : wrapText(message, kWrapChars)) {
+    for (const auto& piece : wrapText(message, static_cast<size_t>(std::max(20.0f, kWrapChars * std::min(1.0f, widthShare / textSize))))) {
         pushLine(piece, color);
     }
     if (m_messageListener) m_messageListener(message);
@@ -327,7 +327,7 @@ void ChatSystem::openPendingLink() {
 }
 
 void ChatSystem::scrollLog(double lines) {
-    const double most = m_lines.size() > kLinesOpen ? static_cast<double>(m_lines.size() - kLinesOpen) : 0.0;
+    const double most = m_lines.size() > static_cast<size_t>(openLines) ? static_cast<double>(m_lines.size() - static_cast<size_t>(openLines)) : 0.0;
     m_scroll = std::clamp(m_scroll + lines, 0.0, most);
 }
 
@@ -435,10 +435,10 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
     }
 
     case GLFW_KEY_PAGE_UP:
-        scrollLog(static_cast<double>(kLinesOpen - 1));
+        scrollLog(static_cast<double>(openLines - 1));
         break;
     case GLFW_KEY_PAGE_DOWN:
-        scrollLog(-static_cast<double>(kLinesOpen - 1));
+        scrollLog(-static_cast<double>(openLines - 1));
         break;
 
     case GLFW_KEY_BACKSPACE:
@@ -503,7 +503,7 @@ void ChatSystem::handleKeyInput(int key, int scancode, int action, int mods, GLF
 void ChatSystem::loadHistory() {
     if (m_historyLoaded) return;
     m_historyLoaded = true;
-    std::ifstream in("chat_history.txt");
+    bsvfs::ifstream in("chat_history.txt");
     std::string line;
     while (std::getline(in, line)) {
         while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
@@ -671,14 +671,17 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     const float H = static_cast<float>(screenHeight);
 
     const float boxLeft  = W * 0.05f;
-    const float boxWidth = W * 0.90f;
+    const float boxWidth = W * 0.90f * widthShare;
+    const float size = textSize;
+    const float lineH = kLinePixelH * size, textDrop = kLineTextDropY * size;
+    const size_t linesOpen = static_cast<size_t>(std::clamp(openLines, 1, 40));
 
     // The chat's bottom edge sits just above the hotbar.
     const float chatBottom = H - kHotbarReserve;
     const float inputTopY  = chatBottom - kInputHeight;
 
     struct RectTask { float x0, y0, x1, y1; glm::vec4 color; };
-    struct TextTask { std::string text; float x, y; glm::vec4 color; };
+    struct TextTask { std::string text; float x, y; glm::vec4 color; float size = 1.0f; };
 
     std::vector<RectTask> rectTasks;
     std::vector<TextTask> textTasks;
@@ -716,23 +719,23 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         m_suggestTop = std::clamp(m_suggestTop, std::max(0, m_suggestSel - static_cast<int>(kMaxSuggestions) + 1), m_suggestSel);
     }
     const int shown = std::min(total, static_cast<int>(kMaxSuggestions));
-    const float suggestTop = inputTopY - static_cast<float>(shown) * kLinePixelH;
+    const float suggestTop = inputTopY - static_cast<float>(shown) * lineH;
 
     for (int i = 0; i < shown; ++i) {
         const int index = m_suggestTop + i;
         const Suggestion& sg = m_sugg[static_cast<size_t>(index)];
         const bool selected = (index == m_suggestSel);
-        const float y = suggestTop + static_cast<float>(i) * kLinePixelH;
+        const float y = suggestTop + static_cast<float>(i) * lineH;
 
-        addRectTask(boxLeft, y, boxWidth, kLinePixelH,
+        addRectTask(boxLeft, y, boxWidth, lineH,
                     selected ? glm::vec4(0.25f, 0.25f, 0.35f, 0.9f) : glm::vec4(0.0f, 0.0f, 0.0f, 0.6f));
 
         std::string label = sg.label;
         const int above = m_suggestTop, below = total - (m_suggestTop + shown);
         if (i == 0 && above > 0) label += "   (" + std::to_string(above) + " above)";
         if (i == shown - 1 && below > 0) label += "   (+" + std::to_string(below) + " more: Down or keep typing)";
-        textTasks.push_back({label, boxLeft + kTextInsetX, y + kLineTextDropY,
-                             selected ? glm::vec4(1.0f, 1.0f, 0.6f, 1.0f) : glm::vec4(0.8f, 0.8f, 0.8f, 1.0f)});
+        textTasks.push_back({label, boxLeft + kTextInsetX, y + textDrop,
+                             selected ? glm::vec4(1.0f, 1.0f, 0.6f, 1.0f) : glm::vec4(0.8f, 0.8f, 0.8f, 1.0f), size});
     }
 
     // Where the mouse is, in the same units as everything here (for hovering over links)
@@ -760,16 +763,16 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
 
     // Log lines stack upward from the suggestions when open, or from the hotbar line when closed.
     const float baseY = isOpen ? suggestTop : chatBottom;
-    const size_t maxLines = isOpen ? kLinesOpen : kLinesClosed;
+    const size_t maxLines = isOpen ? linesOpen : kLinesClosed;
     size_t row = 0;
     // Scrolled back (wheel / Page Up): start that many lines up from the newest
     const size_t skip = isOpen ? std::min(static_cast<size_t>(m_scroll + 0.5), m_lines.size()) : 0;
     if (isOpen && m_lines.size() > maxLines) {
         // a scrollbar at the right edge of the log: where you are in it
-        const float trackH = static_cast<float>(maxLines) * kLinePixelH;
+        const float trackH = static_cast<float>(maxLines) * lineH;
         const float trackTop = baseY - trackH;
         const float frac = static_cast<float>(maxLines) / static_cast<float>(m_lines.size());
-        const float thumbH = std::max(kLinePixelH * 0.5f, trackH * frac);
+        const float thumbH = std::max(lineH * 0.5f, trackH * frac);
         const float back = static_cast<float>(skip) / static_cast<float>(m_lines.size() - maxLines);
         const float thumbTop = trackTop + (trackH - thumbH) * (1.0f - back);
         addRectTask(boxLeft + boxWidth - 4.0f, trackTop, 4.0f, trackH, glm::vec4(0.0f, 0.0f, 0.0f, 0.35f));
@@ -787,20 +790,21 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             }
         }
 
-        const float lineTop = baseY - static_cast<float>(row + 1) * kLinePixelH;
+        alpha *= opacity;
+        const float lineTop = baseY - static_cast<float>(row + 1) * lineH;
         const float bgAlpha = (isOpen ? 0.5f : 0.35f) * alpha;
 
-        addRectTask(boxLeft, lineTop, boxWidth, kLinePixelH, glm::vec4(0.0f, 0.0f, 0.0f, bgAlpha));
+        addRectTask(boxLeft, lineTop, boxWidth, lineH, glm::vec4(0.0f, 0.0f, 0.0f, bgAlpha));
         if (isOpen) {
             const int lineIndex = static_cast<int>(m_lines.size()) - 1 - static_cast<int>(skip + row);
-            m_lineHits.push_back({lineTop, lineTop + kLinePixelH, lineIndex});
+            m_lineHits.push_back({lineTop, lineTop + lineH, lineIndex});
             if (m_selA >= 0 && lineIndex >= selLo && lineIndex <= selHi)
-                addRectTask(boxLeft, lineTop, boxWidth, kLinePixelH, glm::vec4(0.3f, 0.5f, 1.0f, 0.38f));
+                addRectTask(boxLeft, lineTop, boxWidth, lineH, glm::vec4(0.3f, 0.5f, 1.0f, 0.38f));
         }
         const auto links = weblink::find(it->text);
         if (links.empty()) {
-            textTasks.push_back({it->text, boxLeft + kTextInsetX, lineTop + kLineTextDropY,
-                                 glm::vec4(it->color, alpha)});
+            textTasks.push_back({it->text, boxLeft + kTextInsetX, lineTop + textDrop,
+                                 glm::vec4(it->color, alpha), size});
             continue;
         }
         // A line with web addresses: drawn in pieces, the links blue and underlined (and
@@ -809,8 +813,8 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         size_t from = 0;
         auto piece = [&](const std::string& text, const glm::vec4& color) {
             if (text.empty()) return 0.0f;
-            textTasks.push_back({text, x, lineTop + kLineTextDropY, color});
-            const float w = fontRenderer->textWidth(text, 1.0f, screen) / textScaleX;
+            textTasks.push_back({text, x, lineTop + textDrop, color, size});
+            const float w = fontRenderer->textWidth(text, size, screen) / textScaleX;
             x += w;
             return w;
         };
@@ -819,13 +823,13 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             const std::string shownLink = it->text.substr(start, length);
             const std::string url = weblink::normalize(shownLink);
             const float x0 = x;
-            const float w = fontRenderer->textWidth(shownLink, 1.0f, screen) / textScaleX;
+            const float w = fontRenderer->textWidth(shownLink, size, screen) / textScaleX;
             const bool hover = isOpen && m_pendingLink.empty() && mouseX >= x0 && mouseX < x0 + w &&
-                               mouseY >= lineTop && mouseY < lineTop + kLinePixelH;
+                               mouseY >= lineTop && mouseY < lineTop + lineH;
             piece(shownLink, hover ? glm::vec4(0.65f, 0.85f, 1.0f, alpha) : glm::vec4(0.35f, 0.65f, 1.0f, alpha));
-            addRectTask(x0, lineTop + kLineTextDropY + 2.0f, w, hover ? 2.0f : 1.0f,
+            addRectTask(x0, lineTop + textDrop + 2.0f, w, hover ? 2.0f : 1.0f,
                         hover ? glm::vec4(0.65f, 0.85f, 1.0f, alpha) : glm::vec4(0.35f, 0.65f, 1.0f, alpha));
-            if (isOpen) m_linkHits.push_back({x0, lineTop, x0 + w, lineTop + kLinePixelH, url});
+            if (isOpen) m_linkHits.push_back({x0, lineTop, x0 + w, lineTop + lineH, url});
             from = start + length;
         }
         piece(it->text.substr(from), glm::vec4(it->color, alpha));
@@ -833,10 +837,10 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
 
     // "Copied 3 lines": above the log for a moment
     if (isOpen && !m_copyNote.empty() && now < m_copyNoteUntil) {
-        const float ny = baseY - static_cast<float>(std::min(maxLines, m_lines.size()) + 1) * kLinePixelH;
-        const float nw = fontRenderer->textWidth(m_copyNote, 1.0f, screen) / textScaleX + 2.0f * kTextInsetX;
-        addRectTask(boxLeft, ny, nw, kLinePixelH, glm::vec4(0.05f, 0.25f, 0.1f, 0.85f));
-        textTasks.push_back({m_copyNote, boxLeft + kTextInsetX, ny + kLineTextDropY, glm::vec4(0.7f, 1.0f, 0.75f, 1.0f)});
+        const float ny = baseY - static_cast<float>(std::min(maxLines, m_lines.size()) + 1) * lineH;
+        const float nw = fontRenderer->textWidth(m_copyNote, size, screen) / textScaleX + 2.0f * kTextInsetX;
+        addRectTask(boxLeft, ny, nw, lineH, glm::vec4(0.05f, 0.25f, 0.1f, 0.85f));
+        textTasks.push_back({m_copyNote, boxLeft + kTextInsetX, ny + textDrop, glm::vec4(0.7f, 1.0f, 0.75f, 1.0f), size});
     }
 
     // Save state we change so the rest of the frame is unaffected.
@@ -871,7 +875,7 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         fontProgram.use();
         for (const auto& task : texts) {
             fontRenderer->renderText(fontProgram, task.text, task.x * scaleX, task.y * scaleY,
-                                     1.0f, 1.0f, task.color, screen);
+                                     task.size, task.size, task.color, screen);
         }
     };
     drawPass(rectTasks, textTasks);

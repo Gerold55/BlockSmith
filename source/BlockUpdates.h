@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Block updates for Lua: how a block finds out that something next to it changed, and how a block asks to be woken later.
 // The primitives a power / pipe / "bud" mod is built from - the engine itself has no redstone.
 //
@@ -118,7 +119,7 @@ inline constexpr int kChunkW = CHUNK_WIDTH;
 inline int chunkOf(int v) { return v >= 0 ? v / kChunkW : -((-v + kChunkW - 1) / kChunkW); }
 
 inline void save(World& w, PerWorld& pw) {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     (void)w;
     if (pw.dir.empty()) return;
     std::error_code ec;
@@ -139,7 +140,7 @@ inline void save(World& w, PerWorld& pw) {
 inline void load(PerWorld& pw) {
     pw.scheduled.clear();
     pw.legacy.clear();
-    std::ifstream f(std::filesystem::path(pw.dir) / "scheduled_ticks.txt");
+    bsvfs::ifstream f(std::filesystem::path(pw.dir) / "scheduled_ticks.txt");
     std::string line;
     BlockRegistry& reg = BlockRegistry::getInstance();
     while (f && std::getline(f, line)) {

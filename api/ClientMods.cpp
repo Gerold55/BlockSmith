@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Client mods: see ClientMods.h
 #include "ClientMods.h"
+#include "VfsLua.h"   // v44
+#include "Vfs.h"   // v44: the game pack
 #include "ClientSettings.h"
 #include "UdpInput.h"
 #include "Diagnostics.h"
@@ -17,7 +19,7 @@
 #include <iostream>
 #include <sstream>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 
@@ -57,7 +59,7 @@ sol::object copyValue(lua_State* to, const sol::object& v, int depth = 0) {
 
 std::map<std::string, std::string> readKeyValues(const fs::path& file) {
     std::map<std::string, std::string> kv;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -600,7 +602,7 @@ void ClientMods::init(sol::state& gameLua, const std::string& folder) {
         const fs::path rel(file);
         if (rel.is_absolute() || file.find("..") != std::string::npos) return fail("client.dofile: '" + file + "' must be inside your mod's folder");
         const fs::path p = fs::path(m_modPaths[m_loading]) / rel;
-        std::ifstream in(p, std::ios::binary);
+        bsvfs::ifstream in(p, std::ios::binary);
         if (!in) return fail("client.dofile: no file " + p.generic_string());
         std::stringstream ss;
         ss << in.rdbuf();
@@ -735,7 +737,7 @@ void ClientMods::load() {
         const std::string name = init.parent_path().filename().string();
         m_loading = name;
         std::cout << "[Client mods] Loading " << name << std::endl;
-        auto r = L.safe_script_file(init.string(), sol::script_pass_on_error);
+        auto r = bsvfs::safeScriptFile(L, init.string());   // v44
         if (!r.valid()) {
             sol::error err = r;
             std::cerr << "[Client mod " << name << "] " << err.what() << std::endl;
@@ -798,7 +800,7 @@ bool ClientMods::setEnabled(const std::string& name, bool on, std::string& error
     const fs::path file = fs::path(m_folder) / "mods.conf";
     std::vector<std::string> lines;
     {
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) lines.push_back(line);
     }
@@ -830,7 +832,7 @@ std::string ClientMods::texturePath(const std::string& name) const {
 
 void ClientMods::loadStorage(const std::string& mod) {
     auto& s = m_storage[mod];
-    std::ifstream in(fs::path(m_folder) / "_storage" / (mod + ".txt"));
+    bsvfs::ifstream in(fs::path(m_folder) / "_storage" / (mod + ".txt"));
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');

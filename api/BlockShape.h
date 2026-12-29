@@ -41,6 +41,16 @@
 
 namespace shape {
 
+// random_offset = true: how far a block stands to one side of its cell. The same for every height in a column,
+// so a two-block plant stays in one piece.
+inline glm::vec3 plantShift(int wx, int wz) {
+    uint32_t h = static_cast<uint32_t>(wx) * 374761393u + static_cast<uint32_t>(wz) * 668265263u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return glm::vec3((static_cast<float>(h & 15u) / 15.0f - 0.5f) * 0.4f, 0.0f,
+                     (static_cast<float>((h >> 4) & 15u) / 15.0f - 0.5f) * 0.4f);
+}
+
 using Box = chisel::Box;
 constexpr int kMaxBoxes = 64;      // (a chiseled block can have this many; slabs and stairs need 3)
 
@@ -73,10 +83,11 @@ inline int layerCount(const BlockProperty& p, uint8_t meta) { return std::min<in
 // ---- Waterlogging (slabs, stairs) ----
 constexpr uint8_t kWaterlogged = 0x80;
 inline bool canWaterlog(const BlockProperty& p, uint8_t meta) {
+    if (p.waterlog) return true;
     return isPartial(p) && p.waterloggable && !(isSlab(p) && (meta & 3) == kSlabDouble);
 }
 inline bool isWaterlogged(const BlockProperty& p, uint8_t meta) {
-    return (meta & kWaterlogged) != 0 && canWaterlog(p, meta);
+    return p.alwaysWet || ((meta & kWaterlogged) != 0 && canWaterlog(p, meta));
 }
 // Is the bottom of the block solid all over (water held in it can't fall out)?
 inline bool fullBottom(const BlockProperty& p, uint8_t meta) {
@@ -148,6 +159,26 @@ int stairShape(const BlockProperty& p, uint8_t meta, Get&& get, int& other) {
     return 0;
 }
 
+// selection_arms: stretches a connecting block's box (0..1 in its cell) over the arms towards what it joins
+template <class Get>
+void growArms(const BlockProperty& p, Get&& get, glm::vec3& mn, glm::vec3& mx) {
+    if (!p.selectionArms || !p.connects()) return;
+    static const int kOff[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
+    for (int side = 0; side < 4; ++side) {
+        BlockId id = 0; uint8_t m = 0;
+        if (!get(kOff[side][0], 0, kOff[side][1], id, m) || id == 0) continue;
+        const BlockProperty& nb = BlockRegistry::getInstance().getBlock(id);
+        bool joined = nb.id == p.id;
+        for (const std::string& c : p.connectsTo) {
+            if (joined) break;
+            joined = c == nb.name || (!nb.joins.empty() && c == nb.joins)
+                  || (c == "solid" && nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube");
+        }
+        if (!joined || (nb.joinsSidesOnly && (side & 1) == (m & 1))) continue;
+        if (side == 0) mn.z = 0.0f; else if (side == 1) mx.x = 1.0f; else if (side == 2) mx.z = 1.0f; else mn.x = 0.0f;
+    }
+}
+
 // The boxes of a block (0..1 in its cell). Returns how many (0 = nothing to touch).
 template <class Get>
 int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
@@ -199,6 +230,7 @@ int boxes(const BlockProperty& p, uint8_t meta, Get&& get, Box out[kMaxBoxes]) {
     if (p.collideBox && p.hasSelectionBox) {              // a model block that fills only part of its cell (a bed)
         glm::vec3 mn, mx;
         modelblock::box(p, meta, mn, mx);
+        growArms(p, get, mn, mx);
         out[0] = { mn, mx };
         return 1;
     }
@@ -225,9 +257,51 @@ int worldBoxesCell(const W& world, int x, int y, int z, FluidTest&& isFluid, Box
 
 // Like worldBoxesCell, plus the part of a TALL block below that reaches up into this cell (a fence or wall, `collision_height`
 // 1.5: its collision box is the block's own box, stretched to that height, so you can't jump over it).
+// The rails of a tall connecting block (a fence or wall): the model draws an arm towards each neighbour it joins, and
+// without these you could slip between two posts. `post` is the block's own box, in the world; the arms are as wide
+// as the post and run from it to the edge of the cell (bx, bz), from y0 to y1. The join rule is blockConnectsTo's.
+template <class W>
+int armBoxes(const W& world, const BlockProperty& p, int bx, int by, int bz, const glm::vec3& mn, const glm::vec3& mx,
+             float y0, float y1, Box out[kMaxBoxes], int n) {
+    if (!p.connects()) return n;
+    static const int kOff[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };            // north, east, south, west
+    for (int side = 0; side < 4 && n < kMaxBoxes; ++side) {
+        const BlockId id = world.getBlockAt({bx + kOff[side][0], by, bz + kOff[side][1]});
+        if (id == 0) continue;
+        const BlockProperty& nb = BlockRegistry::getInstance().getBlock(id);
+        bool joined = nb.id == p.id;
+        for (const std::string& c : p.connectsTo) {
+            if (joined) break;
+            joined = c == nb.name || (!nb.joins.empty() && c == nb.joins)
+                  || (c == "solid" && nb.isWalkable && !nb.isTransparent && !nb.isCutout && nb.modelPath.empty() && nb.pattern == "cube");
+        }
+        if (!joined) continue;
+        if (nb.joinsSidesOnly && (side & 1) == (world.getMetadataAt({bx + kOff[side][0], by, bz + kOff[side][1]}) & 1)) continue;
+        glm::vec3 a(static_cast<float>(bx) + mn.x, y0, static_cast<float>(bz) + mn.z);
+        glm::vec3 b(static_cast<float>(bx) + mx.x, y1, static_cast<float>(bz) + mx.z);
+        if (side == 0) { b.z = a.z; a.z = static_cast<float>(bz); }
+        else if (side == 1) { a.x = b.x; b.x = static_cast<float>(bx + 1); }
+        else if (side == 2) { a.z = b.z; b.z = static_cast<float>(bz + 1); }
+        else { b.x = a.x; a.x = static_cast<float>(bx); }
+        out[n++] = { a, b };
+    }
+    return n;
+}
+
 template <class W, class FluidTest>
 int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out[kMaxBoxes]) {
     int n = worldBoxesCell(world, x, y, z, isFluid, out);
+    {
+        const BlockId here = world.getBlockAt({x, y, z});
+        if (here != 0 && !isFluid(here)) {
+            const BlockProperty& hp = BlockRegistry::getInstance().getBlock(here);
+            if (hp.isWalkable && hp.collideBox && hp.hasSelectionBox) {     // (armBoxes: connecting blocks only)
+                glm::vec3 mn, mx;
+                modelblock::box(hp, world.getMetadataAt({x, y, z}), mn, mx);
+                n = armBoxes(world, hp, x, y, z, mn, mx, static_cast<float>(y), static_cast<float>(y + 1), out, n);
+            }
+        }
+    }
     if (n < kMaxBoxes) {
         const BlockId below = world.getBlockAt({x, y - 1, z});
         if (below != 0 && !isFluid(below)) {
@@ -237,6 +311,7 @@ int worldBoxes(const W& world, int x, int y, int z, FluidTest&& isFluid, Box out
                 modelblock::box(bp, world.getMetadataAt({x, y - 1, z}), mn, mx);
                 out[n++] = { glm::vec3(static_cast<float>(x) + mn.x, static_cast<float>(y), static_cast<float>(z) + mn.z),
                              glm::vec3(static_cast<float>(x) + mx.x, static_cast<float>(y - 1) + bp.collisionHeight, static_cast<float>(z) + mx.z) };
+                n = armBoxes(world, bp, x, y - 1, z, mn, mx, static_cast<float>(y), static_cast<float>(y - 1) + bp.collisionHeight, out, n);
             }
         }
     }

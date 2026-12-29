@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Chunk tickets: a mod asks for the chunks around a point to stay loaded (and so keep running: block ticks, fluids, ABMs, machines, mobs)
 // with nobody near. For networks that span the world (an item/energy/storage network, a mail route) and things that travel (a courier bird):
 //
@@ -34,7 +35,7 @@ public:
     void setFile(const std::string& path) {
         m_file = path; m_tickets.clear();
         if (path.empty()) return;
-        std::ifstream in(path);
+        bsvfs::ifstream in(path);
         std::string line;
         while (std::getline(in, line)) {
             std::istringstream ss(line);

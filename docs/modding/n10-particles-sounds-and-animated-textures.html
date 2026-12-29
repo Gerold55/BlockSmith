@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -218,6 +221,17 @@ the player's volume sliders apply. Sound files are looked up by name in the mods
 <p>The picture is a vertical strip of square frames, top first. Without <code>frames</code> they play in strip order, each for <code>frame_time</code>. With <code>frames</code>, each entry is a frame number
 (0 = top) or <code>{ number, seconds }</code> to show it longer: frames are repeated to fill the time (rounded to whole <code>frame_time</code> steps), up to 64 steps in all. A frame number past the end of the strip wraps round.
 It animates everywhere the block is drawn: in the world, hotbar, inventory, the hand and dropped items.</p>
+<p><strong>Interpolated frames</strong> (Minecraft's <code>interpolate</code>): add <code>interpolate = true</code> to <code>animation</code> and the picture fades from each frame into the next
+instead of jumping (<code>animation = { frame_time = 0.5, interpolate = true }</code>). The fade is done by the world shader on the base picture, so it
+costs one extra texture read for such blocks only. The hotbar/inventory pictures drawn without that shader still step from frame to frame.</p>
+<h3 id="n10-event-sounds-server-side">Event sounds (server side)<a class="hash" href="#n10-event-sounds-server-side" aria-label="Link to this section">#</a></h3>
+<p><code>event_sounds</code> (lualib/event_sounds.lua) plays a registered sound event when something happens, for every player who is near, singleplayer included:</p>
+<pre><code class="language-lua">event_sounds.bind(&quot;mymod:cow_hurt&quot;, { event = &quot;entity_hurt&quot;, kind = &quot;cow&quot;, sound = &quot;mymod:moo&quot;, group = &quot;hurt&quot; })
+event_sounds.bind(&quot;mymod:chest_thunk&quot;, { event = &quot;block_placed&quot;, block = &quot;chest&quot;, sound = &quot;mymod:thunk&quot;, gain = 0.5 })
+</code></pre>
+<p>Filters: <code>kind</code>, <code>block</code>, <code>when(e)</code>, <code>chance</code>, <code>cooldown</code>; <code>sound</code> may be a function. Bindings with the same <code>group</code> play only the first match.
+Craft &amp; Ruin binds a hurt and a death sound for every creature (stand-in recordings: override <code>sounds:creature_hurt</code> / <code>sounds:creature_die</code>).
+Test: <code>tests/event_sounds_test.lua</code>.</p>
 <h3 id="n10-effects-that-blocks-make-by-themselves-ambient_fx">Effects that blocks make by themselves: <code>ambient_fx</code><a class="hash" href="#n10-effects-that-blocks-make-by-themselves-ambient_fx" aria-label="Link to this section">#</a></h3>
 <p>A torch flickers, lava pops, a lit furnace smokes. <code>particles.register_ambient</code> does this in each player's own game, so a player who <strong>joined a server</strong> saw nothing (their game runs none of your Lua). <code>ambient_fx</code> does it where the rules run: it looks at the blocks around every player once a second and starts a particle emitter <em>for that player</em>; only the particle type's name and a position travel. The emitter is removed when the block goes, the player walks off, or they leave.</p>
 <p>Two more options: <code>needs_air_below = true</code> (only blocks with air underneath, e.g. leaves that can shed a leaf) and <code>when = function(x, y, z, name) ... end</code> (your own test, run on the server). Craft &amp; Ruin uses both for falling leaves and ceiling drips, so those show for joined players too. <strong>Rule of thumb for a mod that shows effects: call <code>particles.emit</code> (or <code>particle_effects.*</code>), never the raw <code>particles.spawn{...}</code> - the raw call exists only inside a player's own game, so on a dedicated server it is missing and nobody joined would see it.</strong></p>

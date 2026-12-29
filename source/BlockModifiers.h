@@ -92,6 +92,7 @@ private:
         std::string name;
         std::vector<std::string> nodes;
         bool everyLoad = false;
+        bool onNew = false;          // run_on_generate: newly generated chunks too
         sol::protected_function action;
         BlockSet isNode;
     };

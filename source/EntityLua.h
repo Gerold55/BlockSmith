@@ -18,6 +18,7 @@
 // own fields on it), with self.id, self.name and the methods listed in kEntityLuaPrelude.
 
 #include <sol/sol.hpp>
+#include "AttackCharge.h"
 #include "Entities.h"
 #include "World.h"
 #include "Dimensions.h"
@@ -140,6 +141,8 @@ function M:set_nametag(text) E._nametag(self.id, text or "") end
 -- Per-instance look: a size factor on the model (0.5 = a baby; the hitbox stays the type's), and a tilt in degrees
 -- set_scale(f, true) scales the hitbox too (a baby is smaller to hit and fits through gaps); set_scale(f) only the model
 function M:set_scale(f, hitbox) E._look(self.id, f or 1, nil, nil); if hitbox ~= nil then E._hit_scale(self.id, hitbox and (f or 1) or 1) end end
+-- Turns one bone of the model by this much (degrees), on top of whatever animation plays; 0, 0, 0 lets go
+function M:set_bone_rotation(bone, x, y, z) E._bone(self.id, bone, x or 0, y or 0, z or 0) end
 function M:set_hitbox_scale(f) E._hit_scale(self.id, f or 1) end
 function M:get_hitbox_scale() return E._get_hit_scale(self.id) end
 -- A model / texture just for this one (file names like the type's own; nil keeps what it has, "" goes back to the type's)
@@ -153,6 +156,18 @@ end
 function M:detach() E._detach(self.id) end
 function M:get_attached() local p, x, y, z = E._get_attached(self.id) if p == 0 then return nil end return p, x, y, z end
 function M:get_children() return E._children(self.id) end
+function M:set_max_drop(blocks) E._max_drop(self.id, blocks or -1) end
+function M:set_persistent(on) E._persist(self.id, on ~= false) end
+function M:set_worn(slot, picture) return E._wear(self.id, slot, picture or "") end
+function M:get_worn(slot) local p = E._worn(self.id, slot) if p == "" then return nil end return p end
+function M:set_held_item(item) E._hold(self.id, item or "") end
+function M:get_held_item() local i = E._held(self.id) if i == "" then return nil end return i end
+-- the other hand: "item@bone", where bone is the model's arm that does not hold the first item
+function M:set_offhand_item(item) E._hold_off(self.id, item or "") end
+function M:get_offhand_item() local i = E._held_off(self.id) if i == "" then return nil end return i end
+-- A colour washed over the model, each 0..1; a = how much (1, 1, 1, 0.7 is a white flash). a = 0 or nothing takes it off.
+function M:set_glowing(on) E._glow(self.id, on ~= false) end      -- seen through walls
+function M:set_tint(r, g, b, a) E._tint(self.id, r or 0, g or 0, b or 0, a or 0) end
 function M:set_rotation(pitch, roll) E._look(self.id, nil, pitch or 0, roll or 0) end
 function M:get_scale() local s = E._get_look(self.id) return s end
 function M:get_rotation() local _, p, r = E._get_look(self.id) return p, r end
@@ -209,6 +224,24 @@ end
 function E.find_path(name, x1, y1, z1, x2, y2, z2) return E._find_path(name, x1, y1, z1, x2, y2, z2) end
 function E.damage_player(name, amount, reason) E._damage_player(name, amount or 1, reason or "") end
 function E.drop_item(item, count, x, y, z) return E._drop_item(item, count or 1, x, y, z) end
+-- The dropped items lying within r: { { id =, item =, count =, x =, y =, z = }, ... } (the authority only)
+function E.items_near(x, y, z, r)
+    local out = {}
+    for _, id in ipairs(E._in_radius(x, y, z, r, "__item")) do
+        local item, count = E._item(id)
+        if item then local ix, iy, iz = E._pos(id) out[#out + 1] = { id = id, item = item, count = count, x = ix, y = iy, z = iz } end
+    end
+    return out
+end
+-- Takes one of a dropped item away (a mob picking it up)
+function E.take_item(id)
+    local item, count = E._item(id)
+    if not item then return nil end
+    local x, y, z = E._pos(id)
+    E._remove(id)
+    if count > 1 then E.drop_item(item, count - 1, x, y, z) end
+    return item
+end
 
 -- Damage a hit does, by what's in hand (swords hit hardest, axes next). Mods may replace it.
 local tiers = { wood = 0, wooden = 0, gold = 0, golden = 0, stone = 1, iron = 2, diamond = 3, netherite = 4 }
@@ -249,11 +282,13 @@ public:
             t.maxHealth = std::max(1.0f, def.get_or("health", t.maxHealth));
             t.stepHeight = std::clamp(def.get_or("step_height", t.stepHeight), 0.0f, 2.0f);
             t.gravity = def.get_or("gravity", t.gravity);
+            t.sinks = def.get_or("sinks", t.sinks);
             t.collides = def.get_or("collides", t.collides);
             t.autoJump = def.get_or("auto_jump", t.autoJump);
             t.pushable = def.get_or("knockback", t.pushable);
             t.solid = def.get_or("solid", t.solid);
             t.despawn = def.get_or("despawn", t.despawn);
+            t.maxDrop = std::clamp(def.get_or("max_drop", t.maxDrop), 0, 24);
             t.model = def.get_or("model", std::string());
             t.texture = def.get_or("texture", std::string());
             t.animations = def.get_or("animations", std::string());
@@ -374,6 +409,68 @@ public:
             e->anim = name; e->animSpeed = std::isfinite(speed) ? speed : 1.0f; e->animLoop = loop;
             e->touch();
         };
+        E["_bone"] = [mgr](uint32_t id, const std::string& bone, float x, float y, float z) {
+            Entity* e = mgr->get(id);
+            if (!e || bone.empty() || bone.size() > 48) return;
+            auto clean = [](float a) { return std::isfinite(a) ? std::fmod(a, 360.0f) : 0.0f; };
+            const glm::vec3 d(clean(x), clean(y), clean(z));
+            const bool none = glm::dot(d, d) < 0.01f;
+            for (auto it = e->bones.begin(); it != e->bones.end(); ++it) {
+                if (it->bone != bone) continue;
+                if (none) { e->bones.erase(it); e->touch(); }
+                else if (glm::distance(it->degrees, d) > 0.2f) { it->degrees = d; e->touch(); }
+                return;
+            }
+            if (!none && e->bones.size() < 64) { e->bones.push_back({ bone, d }); e->touch(); }
+        };
+        // armour on a mob and the item in its hand: everyone sees them (self:set_worn / set_held_item)
+        // self:set_persistent(true): a mob that would despawn stays, and is saved with the world
+        // self:set_max_drop(blocks): how far down its paths will jump (nil: the type's own max_drop, 3 unless it says)
+        E["_max_drop"] = [mgr](uint32_t id, int n) { if (Entity* e = mgr->get(id)) e->maxDrop = n < 0 ? -1 : std::min(n, 24); };
+        E["_persist"] = [mgr](uint32_t id, bool on) { if (Entity* e = mgr->get(id)) e->persistent = on; };
+        E["_wear"] = [mgr](uint32_t id, const std::string& slot, const std::string& picture) {
+            Entity* e = mgr->get(id);
+            if (!e || slot.empty() || slot.size() > 28 || picture.size() > 96) return false;
+            if (picture.empty()) { if (e->worn.erase(slot)) e->touch(); return true; }
+            if (e->worn.size() >= 8 && !e->worn.count(slot)) return false;
+            if (e->worn[slot] != picture) { e->worn[slot] = picture; e->touch(); }
+            return true;
+        };
+        E["_worn"] = [mgr](uint32_t id, const std::string& slot) {
+            const Entity* e = mgr->get(id);
+            if (!e) return std::string();
+            const auto it = e->worn.find(slot);
+            return it == e->worn.end() ? std::string() : it->second;
+        };
+        E["_hold"] = [mgr](uint32_t id, const std::string& item) {
+            Entity* e = mgr->get(id);
+            if (!e || item.size() > 64 || e->held == item) return;
+            e->held = item;
+            e->touch();
+        };
+        E["_hold_off"] = [mgr](uint32_t id, const std::string& item) {
+            Entity* e = mgr->get(id);
+            if (!e || item.size() > 64 || e->offhand == item || item.find('\n') != std::string::npos) return;
+            e->offhand = item;
+            e->touch();
+        };
+        E["_held_off"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->offhand : std::string(); };
+        E["_tint"] = [mgr](uint32_t id, float r, float g, float b, float a) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            auto byte = [](float v) { return std::isfinite(v) ? static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f) : 0u; };
+            const uint32_t t = byte(a) ? (byte(r) << 24) | (byte(g) << 16) | (byte(b) << 8) | byte(a) : 0u;
+            if (t == e->tint) return;
+            e->tint = t;
+            e->touch();
+        };
+        E["_glow"] = [mgr](uint32_t id, bool on) {
+            Entity* e = mgr->get(id);
+            if (!e || e->glowing == on) return;
+            e->glowing = on;
+            e->touch();
+        };
+        E["_held"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->held : std::string(); };
         E["_get_anim"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->anim : std::string(); };
         E["_nametag"] = [mgr](uint32_t id, const std::string& text) {
             Entity* e = mgr->get(id);
@@ -406,7 +503,7 @@ public:
             Entity* e = mgr->get(id);
             if (!e) return;
             bool changed = false;
-            auto clean = [](std::string v) { if (v.size() > 200) v.resize(200); return v; };
+            auto clean = [](std::string v) { if (v.size() > 600) v.resize(600); return v; };   // (a picture name may stack layers)
             if (model && e->model != *model) { e->model = clean(*model); changed = true; }
             if (texture && e->texture != *texture) { e->texture = clean(*texture); changed = true; }
             if (changed) e->touch();
@@ -460,10 +557,13 @@ public:
             if (died) self->kill(id, attacker.value_or(""));
         };
         // entities._item(id) -> item name, count of a dropped item (nil for anything else)
-        E["_item"] = [mgr](uint32_t id, sol::this_state ts) -> sol::object {
+        E["_item"] = [mgr](uint32_t id, sol::this_state ts) {
+            sol::variadic_results out;
             const Entity* e = mgr->get(id);
-            if (!e || e->type != EntityManager::kItemType) return sol::make_object(ts, sol::lua_nil);
-            return sol::make_object(ts, sol::as_returns(std::vector<sol::object>{ sol::make_object(ts, e->item), sol::make_object(ts, e->itemCount) }));
+            if (!e || e->type != EntityManager::kItemType) { out.push_back(sol::make_object(ts, sol::lua_nil)); return out; }
+            out.push_back(sol::make_object(ts, e->item));
+            out.push_back(sol::make_object(ts, e->itemCount));
+            return out;
         };
         E["_in_radius"] = [mgr](float x, float y, float z, float r, const std::string& name) {
             std::vector<uint32_t> out;
@@ -549,7 +649,33 @@ public:
             r.maxNearby = std::clamp(def.get_or("max_nearby", r.maxNearby), 1, 100);
             r.when = def.get_or("when", r.when);
             r.needsSky = def.get_or("sky", r.needsSky);
+            r.category = def.get_or("category", std::string());
+            if (sol::optional<sol::protected_function> say = def["can_spawn"]) {   // can_spawn = function(x, y, z) -> false: not here
+                const sol::protected_function fn = *say;
+                r.canSpawn = [fn](int x, int y, int z) {
+                    const sol::protected_function_result res = fn(x, y, z);
+                    if (!res.valid()) { const sol::error e = res; std::cerr << "[Entities] can_spawn: " << e.what() << std::endl; return false; }
+                    const sol::object o = res;
+                    return !(o.is<bool>() && !o.as<bool>());
+                };
+            }
             mgr->addSpawnRule(r);
+        };
+
+        // entities.set_spawning{ interval, attempts, min_distance, max_distance, cap, caps = { category = n } }
+        // entities.set_sky_darkness(levels 0..15): the weather dims the sky for spawning and light checks
+        E["set_sky_darkness"] = [](int levels) { g_SkyDarkness = std::clamp(levels, 0, 15); };
+        E["set_spawning"] = [mgr](sol::table def) {
+            SpawnSettings& s = mgr->spawnSettings();
+            s.interval = std::clamp(def.get_or("interval", s.interval), 0.1f, 60.0f);
+            s.attempts = std::clamp(def.get_or("attempts", s.attempts), 1, 200);
+            s.minDistance = std::clamp(def.get_or("min_distance", s.minDistance), 0.0f, 128.0f);
+            s.maxDistance = std::clamp(def.get_or("max_distance", s.maxDistance), s.minDistance, 128.0f);
+            s.cap = std::clamp(def.get_or("cap", s.cap), 0, 500);
+            if (sol::optional<sol::table> caps = def["caps"])
+                for (const auto& kv : *caps)
+                    if (kv.first.is<std::string>() && kv.second.is<int>())
+                        s.caps[kv.first.as<std::string>()] = std::clamp(kv.second.as<int>(), 0, 500);
         };
 
         sol::protected_function_result r = lua.safe_script(kEntityLuaPrelude, sol::script_pass_on_error, "=entities");
@@ -615,7 +741,12 @@ private:
         for (const auto& [itemId, who] : mgr.itemsInReach(positions)) {
             Entity* e = mgr.get(itemId);
             if (!e || who >= players.size()) continue;
-            if (!m_host.giveItem || m_host.giveItem(players[who].first, e->item, e->itemCount)) mgr.remove(itemId);
+            const std::string got = e->item;
+            const int gotCount = e->itemCount;
+            if (!m_host.giveItem || m_host.giveItem(players[who].first, got, gotCount)) {
+                mgr.remove(itemId);
+                fireHook("on_item_picked_up", players[who].first, got.substr(0, got.find('|')), gotCount);
+            }
             else e->pickupDelay = 1.0f;              // no room: try again in a moment
         }
 
@@ -646,7 +777,8 @@ public:
             sol::protected_function f = (*m_lua)["entities"]["get_attack_damage"];
             if (f.valid()) {
                 luasandbox::TimeLimit limit(m_host.timeLimit, "entities.get_attack_damage");
-                auto r = f(item, player, id);     // (id: what was hit, for enchantments' on_hit)
+                // (id: what was hit, for enchantments' on_hit; charge: engine.set_attack_speed's cooldown, 0..1)
+                auto r = f(item, player, id, attackcharge::current);
                 if (r.valid() && r.get_type() == sol::type::number) damage = r.get<float>();
                 else if (!r.valid()) {
                     sol::error err = r;      // (not sol::error(r): MSVC finds that ambiguous)
@@ -654,10 +786,14 @@ public:
                 }
             }
         }
+        // on_punch may return true (it dealt with the blow itself) or a number (the damage to take instead: armour)
         bool handled = false;
+        float taken = damage;
         callDef(id, "on_punch", [&](sol::protected_function_result& r) {
             handled = r.get_type() == sol::type::boolean && r.get<bool>();
+            if (r.get_type() == sol::type::number) { const float n = r.get<float>(); if (std::isfinite(n)) taken = std::max(0.0f, n); }
         }, player, item, damage);
+        damage = taken;
         e = mgr.get(id);
         if (handled || !e) return;
         const std::string type = e->type;
@@ -670,6 +806,12 @@ public:
     void rightClick(uint32_t id, const std::string& player, const std::string& item) {
         if (!authority() || !m_host.manager->get(id)) return;
         callDef(id, "on_right_click", [](sol::protected_function_result&) {}, player, item);
+    }
+
+    // Pick block was used on it: on_entity_pick(self, player)
+    void pick(uint32_t id, const std::string& player) {
+        if (!authority() || !m_host.manager->get(id)) return;
+        callDef(id, "on_entity_pick", [](sol::protected_function_result&) {}, player);
     }
 
     // The event bus (lualib/events.lua) listens through plain global functions; call one if somebody defined it.

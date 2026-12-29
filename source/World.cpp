@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "World.h"
+#include "Vfs.h"   // v44: the game pack
 #include "Light.h"
 #include "ChunkData.h"
 #include "Block.h"
@@ -475,6 +476,7 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     linkChunk(cx, cz);
     lightChunkAdded(added);
     repairMultiparts(added);
+    if (!fromDisk && !m_remote && FluidRegistry::get().settleNewChunks) settleNewChunk(cx, cz, added);
     // The new chunk and its neighbors need (re)meshing so border faces cull correctly.
     markDirty(cx, cz);
     markDirty(cx - 1, cz);
@@ -486,6 +488,48 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
     markDirty(cx + 1, cz - 1);
     markDirty(cx - 1, cz + 1);
     markDirty(cx + 1, cz + 1);
+}
+
+// Wakes the renewable fluid next to any gap in newly made terrain (FluidRegistry::settleNewChunks):
+// inside the chunk, and across its borders in both directions
+void World::settleNewChunk(int cx, int cz, const ChunkData& chunk) {
+    auto& reg = FluidRegistry::get();
+    reg.ensureFresh();
+    const int ox = cx * CHUNK_WIDTH, oz = cz * CHUNK_WIDTH;
+    auto source = [&](BlockId id, const glm::ivec3& p) {
+        const FluidDef* f = id ? reg.forBlock(id) : nullptr;
+        return f && f->infinite && reg.cell(id, getMetadataAt(p)).source;
+    };
+    static const int side[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+    for (int x = 0; x < CHUNK_WIDTH; ++x) {
+        for (int z = 0; z < CHUNK_WIDTH; ++z) {
+            for (int y = 1; y < CHUNK_HEIGHT; ++y) {
+                const BlockId id = chunk.getLocalBlock(x, y, z);
+                const glm::ivec3 p(ox + x, y, oz + z);
+                const bool edge = x == 0 || z == 0 || x == CHUNK_WIDTH - 1 || z == CHUNK_WIDTH - 1;
+                if (id == 0) {
+                    if (!edge) continue;
+                    for (const auto& d : side) {          // water next door, facing a gap here
+                        const int nx = x + d[0], nz = z + d[1];
+                        if (nx >= 0 && nx < CHUNK_WIDTH && nz >= 0 && nz < CHUNK_WIDTH) continue;
+                        const glm::ivec3 n(ox + nx, y, oz + nz);
+                        if (isLoaded(n) && source(getBlockAt(n), n)) m_fluids->noteChange(p);
+                    }
+                    continue;
+                }
+                const FluidDef* f = reg.forBlock(id);
+                if (!f || !f->infinite) continue;
+                bool gap = chunk.getLocalBlock(x, y - 1, z) == 0;
+                for (const auto& d : side) {
+                    if (gap) break;
+                    const int nx = x + d[0], nz = z + d[1];
+                    if (nx >= 0 && nx < CHUNK_WIDTH && nz >= 0 && nz < CHUNK_WIDTH) gap = chunk.getLocalBlock(nx, y, nz) == 0;
+                    else { const glm::ivec3 n(ox + nx, y, oz + nz); gap = isLoaded(n) && getBlockAt(n) == 0; }
+                }
+                if (gap) m_fluids->noteChange(p);
+            }
+        }
+    }
 }
 
 void World::update(const glm::vec3& playerPos, sol::state& lua) {
@@ -593,7 +637,7 @@ bool World::loadChunk(int chunkX, int chunkZ, sol::state& lua) {
 // chunk instead of 256, and smooth changes between biomes.
 void World::computeBiomeTint(ChunkData& chunk, int cx, int cz, sol::state* lua) {
     if (!lua) return;
-    const char* hooks[ChunkData::kTintChannels] = { "get_grass_color", "get_foliage_color" };
+    const char* hooks[ChunkData::kTintChannels] = { "get_grass_color", "get_foliage_color", "get_water_tint" };
     for (int c = 0; c < ChunkData::kTintChannels; ++c) {
         if (chunk.hasTint(c)) continue;                 // the mapgen set them itself
         sol::protected_function fn = (*lua)[hooks[c]];
@@ -676,6 +720,7 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         disableCaves = value.get_type() == sol::type::boolean && value.as<bool>();
     }
     if (caves && !disableCaves) CaveGenerator::carveChunk(chunk, cx, cz);
+    std::vector<bool>().swap(chunk.caveProof);      // (only the carver reads it)
     // Infinite height (v69): the band generators mods registered with structure.register_band_generator(min, max, fn). For each band in their range (band 0 is
     // the normal terrain above) fn(chunk, cx, cz, band, dimension, seed) fills a scratch chunk whose y 0..255 is that band's own height; whatever it
     // placed becomes the column's band. On generator threads.
@@ -779,7 +824,7 @@ World::ChunkFile World::chunkFileState(const ChunkCoord& c, std::error_code& ec)
         return ChunkFile::Missing;
     }
     if (ec) return ChunkFile::Error;                           // couldn't look: unknown
-    if (std::filesystem::is_regular_file(st)) return ChunkFile::Present;
+    if (vfsfs::is_regular_file(st)) return ChunkFile::Present;
     return ChunkFile::Missing;   // something that isn't a file (a folder...): not a saved chunk, as before
 }
 
@@ -1032,7 +1077,7 @@ bool World::saveChunkToDisk(const ChunkCoord& c, const ChunkData& chunk) const {
     const std::vector<uint8_t> out = encodeChunk(chunk);
 
     // Write to a temp file, then swap it in, so a crash mid-write can't corrupt the save
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     const std::string finalPath = chunkPath(c.first, c.second);
     const std::string tmpPath = finalPath + ".tmp";
     std::error_code ec;
@@ -1066,7 +1111,7 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
     auto fail = [&](const std::string& msg) { if (why) *why = msg; return DiskLoad::Error; };
 
     const std::string path = chunkPath(cx, cz);
-    std::ifstream f(path, std::ios::binary);
+    bsvfs::ifstream f(path, std::ios::binary);
     if (!f) {
         // Never saved - or there, but couldn't be opened. Only a confirmed absence means "generate".
         std::error_code ec;
@@ -1079,7 +1124,7 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
     // Read exactly as many bytes as the file has: a read that stops early is a disk error (try
     // again), not a damaged file (which would be regenerated and then overwritten when saved).
     std::error_code ec;
-    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    const std::uintmax_t size = vfsfs::file_size(path, ec);
     if (ec) {
         if (ec == std::errc::no_such_file_or_directory) return DiskLoad::Missing;   // deleted just now
         return fail("couldn't get its save file's size (" + ec.message() + ")");

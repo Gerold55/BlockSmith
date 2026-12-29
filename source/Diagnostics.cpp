@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // Diagnostics.cpp - see Diagnostics.h
 #include "Diagnostics.h"
+#include "Vfs.h"   // v44: the game pack
 #include "Version.h"
 
 #include <sol/sol.hpp>   // (the Lua headers, as the rest of the engine includes them)
@@ -49,7 +50,7 @@ static void backtrace_symbols_fd(void* const*, int, int) {}
 #  endif
 #endif
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace diag {
 namespace {
@@ -832,7 +833,7 @@ std::vector<std::string> systemReport() {
     }
 #else
     {
-        std::ifstream f("/proc/cpuinfo");
+        bsvfs::ifstream f("/proc/cpuinfo");
         std::string line;
         while (std::getline(f, line)) {
             if (line.rfind("model name", 0) == 0) { const size_t c = line.find(':'); if (c != std::string::npos) cpu = line.substr(c + 2); break; }

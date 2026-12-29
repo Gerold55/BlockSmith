@@ -192,7 +192,8 @@ inline PackedVertex packVertex(const Vertex& v, uint16_t slot = 0) {
     p.tint[0] = unorm8(v.tintR); p.tint[1] = unorm8(v.tintG); p.tint[2] = unorm8(v.tintB);
     p.shade = unorm8(v.faceShading);
     p.light[0] = unorm8(v.lightSky); p.light[1] = unorm8(v.lightR); p.light[2] = unorm8(v.lightG); p.light[3] = unorm8(v.lightB);
-    p.tintBase = static_cast<uint8_t>(v.tintBase <= 0.0f ? 0.0f : (v.tintBase >= 255.0f ? 255.0f : v.tintBase + 0.5f));
+    // (tintBase is a yes or no: the sunlight's colour rides above it, 2 x the code - see the vertex shader)
+    p.tintBase = static_cast<uint8_t>((v.tintBase > 0.5f ? 1 : 0) + 2 * static_cast<int>(v.sunTint));
     p.tintOverlay = static_cast<uint8_t>(v.tintOverlay <= 0.0f ? 0.0f : (v.tintOverlay >= 255.0f ? 255.0f : v.tintOverlay + 0.5f));
     p.slot = slot;
     return p;
@@ -372,7 +373,7 @@ inline bool canWaterlog(const BlockProperty& p) {
     // (doors, tanks and mirrors use their metadata for other things: facing, how full; a mirror
     // facing east or west has bit 0 set, which isn't water)
     return (isPlantLike(p) || p.isTransparent) && !fluidOf(p.id) && p.pattern != "door" && p.pattern != "tank"
-        && p.pattern != "mirror"
+        && p.pattern != "mirror" && !p.waterlog && !p.alwaysWet      // (those two: bit 7, BlockShape.h)
         && !shape::isPartial(p);   // (slabs and stairs use bit 7: BlockShape.h)
 }
 // Does the block hold water: a waterlogged plant (bit 0) or slab / stairs (bit 7)?
@@ -550,6 +551,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             // A block that gives off light is lit by itself, in white: its picture shows as drawn (lava is not tinted orange twice;
             // the colour of its light still goes out to the neighbours through the light map)
             const float glow = std::max(own.emit[0], std::max(own.emit[1], own.emit[2])) / 15.0f;
+            verts[i].sunTint = data.getSunTint(x, y, z);
             setLight(verts[i], light::sky(l) / 15.0f,
                      std::max(light::red(l) / 15.0f, glow),
                      std::max(light::green(l) / 15.0f, glow),
@@ -582,9 +584,12 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
 
             float sum[4] = {0, 0, 0, 0};
             int n = 0;
+            int glass[3] = {0, 0, 0};          // the colour of the sunlight in the cells round the corner (0..4 each)
             auto add = [&](const int* p) {
                 const uint16_t l = data.getLight(p[0], p[1], p[2]);
                 sum[0] += light::sky(l); sum[1] += light::red(l); sum[2] += light::green(l); sum[3] += light::blue(l);
+                const int tint = 124 - data.getSunTint(p[0], p[1], p[2]);
+                glass[0] += tint / 25; glass[1] += (tint / 5) % 5; glass[2] += tint % 5;
                 ++n;
             };
             add(base);
@@ -595,6 +600,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             }
             const float k = 1.0f / (15.0f * static_cast<float>(n));
             const float glow = std::max(own.emit[0], std::max(own.emit[1], own.emit[2])) / 15.0f;   // self-lit in white (see lightCell)
+            // (the corner takes the colour between its cells, so one glass's colour fades into the next)
+            v.sunTint = static_cast<float>(124 - (((glass[0] + n / 2) / n) * 25 + ((glass[1] + n / 2) / n) * 5 + (glass[2] + n / 2) / n));
             setLight(v, sum[0] * k,
                      std::max(sum[1] * k, glow),
                      std::max(sum[2] * k, glow),
@@ -645,7 +652,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
     // the vertex count is not. Faces whose corners differ (smooth light and ambient occlusion at edges, biome colour
     // changes) stay single quads, so nothing about the look changes. Waving plants/leaves are never merged.
     struct GreedyAttr {
-        float tint[3]; float base, overlay, tintBase, tintOverlay, shade; float light[4];
+        float tint[3]; float base, overlay, tintBase, tintOverlay, shade; float light[4]; float sun;
         bool operator==(const GreedyAttr& o) const { return std::memcmp(this, &o, sizeof(GreedyAttr)) == 0; }
     };
     struct GreedyHash {
@@ -669,7 +676,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             if (q[i].tintR != q[0].tintR || q[i].tintG != q[0].tintG || q[i].tintB != q[0].tintB ||
                 q[i].baseLayer != q[0].baseLayer || q[i].overlayLayer != q[0].overlayLayer ||
                 q[i].tintBase != q[0].tintBase || q[i].tintOverlay != q[0].tintOverlay || q[i].faceShading != q[0].faceShading ||
-                q[i].lightSky != q[0].lightSky || q[i].lightR != q[0].lightR || q[i].lightG != q[0].lightG || q[i].lightB != q[0].lightB)
+                q[i].lightSky != q[0].lightSky || q[i].lightR != q[0].lightR || q[i].lightG != q[0].lightG || q[i].lightB != q[0].lightB ||
+                q[i].sunTint != q[0].sunTint)
                 { ++statDiffer; return false; }
         }
         const int l = static_cast<int>(q[0].baseLayer);
@@ -682,6 +690,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
         out.base = q[0].baseLayer; out.overlay = q[0].overlayLayer; out.tintBase = q[0].tintBase; out.tintOverlay = q[0].tintOverlay;
         out.shade = q[0].faceShading;
         out.light[0] = q[0].lightSky; out.light[1] = q[0].lightR; out.light[2] = q[0].lightG; out.light[3] = q[0].lightB;
+        out.sun = q[0].sunTint;
         return true;
     };
     int gLastId = -1;
@@ -771,6 +780,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                             v.baseLayer = at.base; v.overlayLayer = at.overlay; v.tintBase = at.tintBase; v.tintOverlay = at.tintOverlay;
                             v.faceShading = at.shade;
                             v.lightSky = at.light[0]; v.lightR = at.light[1]; v.lightG = at.light[2]; v.lightB = at.light[3];
+                            v.sunTint = at.sun;
                             q[i] = v;
                         }
                         pushQuad(cpuOpaqueVertices, q);
@@ -826,21 +836,29 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             pushDoubleSided(cpuOpaqueVertices, pad);
             return;
         }
-        const float minX = fx + kPlantInset, maxX = fx + 1.0f - kPlantInset;
-        const float minZ = fz + kPlantInset, maxZ = fz + 1.0f - kPlantInset;
+        // random_offset: stands a little to one side of its cell
+        float shiftX = 0.0f, shiftZ = 0.0f;
+        if (prop.randomOffset) {
+            const glm::vec3 shift = shape::plantShift(data.chunkX * CHUNK_WIDTH + x, data.chunkZ * CHUNK_WIDTH + z);
+            shiftX = shift.x; shiftZ = shift.z;
+        }
+        const float minX = fx + kPlantInset + shiftX, maxX = fx + 1.0f - kPlantInset + shiftX;
+        const float minZ = fz + kPlantInset + shiftZ, maxZ = fz + 1.0f - kPlantInset + shiftZ;
         const float minY = fy, maxY = fy + 1.0f;
 
+        // (not 0: the picture repeats, so the very top edge would show the bottom row - a floating cross over every plant)
+        const float topV = 0.03f;
         Vertex p1[4] = {
             makeVertex(minX, minY, minZ, 0.0f, 1.0f, style),
             makeVertex(maxX, minY, maxZ, 1.0f, 1.0f, style),
-            makeVertex(maxX, maxY, maxZ, 1.0f, 0.0f, style),
-            makeVertex(minX, maxY, minZ, 0.0f, 0.0f, style),
+            makeVertex(maxX, maxY, maxZ, 1.0f, topV, style),
+            makeVertex(minX, maxY, minZ, 0.0f, topV, style),
         };
         Vertex p2[4] = {
             makeVertex(minX, minY, maxZ, 0.0f, 1.0f, style),
             makeVertex(maxX, minY, minZ, 1.0f, 1.0f, style),
-            makeVertex(maxX, maxY, minZ, 1.0f, 0.0f, style),
-            makeVertex(minX, maxY, maxZ, 0.0f, 0.0f, style),
+            makeVertex(maxX, maxY, minZ, 1.0f, topV, style),
+            makeVertex(minX, maxY, maxZ, 0.0f, topV, style),
         };
 
         applyBiomeTint(p1, 4, prop.biomeTint);
@@ -1335,7 +1353,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             }
             const bool blended = renderProp.isTransparent && !isCutout(renderProp);
             auto& buf = blended ? cpuTransparentVertices : cpuOpaqueVertices;
-            if (!renderingWater) applyBiomeTint(q, 4, renderProp.biomeTint);
+            if (!renderingWater || renderProp.biomeTint == 2) applyBiomeTint(q, 4, renderProp.biomeTint);
             if (selfProp.pattern == "cube" || renderingWater) lightFace(q, f, x, y, z);
             else lightCell(q, 4, x, y, z);
             // See-through blocks are drawn with the faces turned away culled (WorldRenderer), so
@@ -1378,6 +1396,13 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                 }
                 if (!prop.modelPath.empty()) {   // a model block: no cube here, the model is drawn on its own
                     cpuModelBlocks.push_back(glm::ivec4(x, y, z, data.getLocalMetadata(x, y, z)));
+                    if (!waterlogged) continue;          // (waterlogged: its water below)
+                    emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
+                    continue;
+                }
+                if (waterlogged && (prop.pattern == "sign" || prop.pattern == "wall_sign")) {
+                    emitSign(x, y, z, prop, prop.pattern == "wall_sign");
+                    emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
                     continue;
                 }
                 if (prop.pattern == "door") {
@@ -1453,14 +1478,17 @@ void ChunkMesh::uploadMesh() {
     liquidVertexCount      = static_cast<int>(cpuLiquidVertices.size());
     tintVertexCount        = static_cast<int>(cpuTintVertices.size());
 
-    // Water together with ice / glass: one list that is drawn sorted (drawBlendSorted)
+    // Water, or water together with ice / glass: one list that is drawn sorted (drawBlendSorted)
     blendCpu.clear();
     blendCount = 0;
     // (A chunk whose see-through faces have no water in them is sorted too, when there are several quads and not too many: glass, a portal's light
     // sheet and a ring of glass tiles drawn in the order the mesher met them show the wrong one in front from some sides. A long list is not
     // re-sorted every half block, see drawBlendSorted.)
     const bool glassOnlySortable = liquidVertexCount == 0 && transparentVertexCount > 6 && transparentVertexCount <= 6 * kSortGlassMaxQuads && transparentVertexCount % 6 == 0;
-    if ((liquidVertexCount > 0 && transparentVertexCount > 0 && liquidVertexCount % 6 == 0 && transparentVertexCount % 6 == 0) || glassOnlySortable) {
+    // (Water on its own is sorted as well: faces drawn in the order the mesher met them blend differently in one chunk
+    // than in the next, which showed as a line along the chunk border.)
+    const bool waterOnlySortable = transparentVertexCount == 0 && liquidVertexCount > 6 && liquidVertexCount <= 6 * kSortGlassMaxQuads && liquidVertexCount % 6 == 0;
+    if ((liquidVertexCount > 0 && transparentVertexCount > 0 && liquidVertexCount % 6 == 0 && transparentVertexCount % 6 == 0) || glassOnlySortable || waterOnlySortable) {
         blendCpu.reserve(cpuLiquidVertices.size() + cpuTransparentVertices.size());
         blendCpu.insert(blendCpu.end(), cpuLiquidVertices.begin(), cpuLiquidVertices.end());
         blendCpu.insert(blendCpu.end(), cpuTransparentVertices.begin(), cpuTransparentVertices.end());

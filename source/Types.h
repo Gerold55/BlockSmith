@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <glm/glm.hpp>
 #include <string>
+#include <unordered_map>
 #include <cstdint>
 #include <memory>
 
@@ -34,6 +35,7 @@ struct Vertex {
     // Light at this corner (0..1): sunlight, then red, green, blue block light (Light.h).
     // Smoothed over the cells around the corner. Only chunk meshes fill these in.
     float lightSky = 1.0f, lightR = 0.0f, lightG = 0.0f, lightB = 0.0f;
+    float sunTint = 0.0f;   // the sunlight's colour here (light::sunColour code; 0 = white)
 };
 
 struct FaceDefinition {
@@ -78,8 +80,13 @@ struct BlockProperty {
     glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
+    float bounce = 0.0f;         // bounce = 0.8: what lands on it springs back with that much of its speed (sneaking: none)
+    bool hazard = false;         // hazard = true: hurts to stand on or in; mobs find their way around it
+    float slipperiness = 0.0f;   // slipperiness = 0.98 (ice): players keep sliding on it. 0 = an ordinary block
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
     std::string pattern = "cube"; // Controls rendering style (e.g. "cube", "plantlike", "door", "custom_model")
+    // random_offset = true on a plantlike block: each one stands a little to one side, by its position
+    bool randomOffset = false;
     // register_block's `rotation` (BlockShape.h): 0 none, 3 "axis" (logs: upright or lying along
     // X or Z). Kept in the block's metadata; set when it's placed.
     uint8_t rotation = 0;
@@ -88,6 +95,12 @@ struct BlockProperty {
     // Slabs and stairs can hold water (Minecraft's waterlogging, BlockShape.h): register_block's
     // `waterloggable = false` stops it
     bool waterloggable = true;
+    // `waterlog = true`: any other block can hold water the same way (a chest, a fence, a ladder): bit 7 of its metadata,
+    // so whatever else the block keeps there must stay below 128. `always_wet = true`: it is always in water (a water plant).
+    bool waterlog = false;
+    bool alwaysWet = false;
+    // current = 6 (or -3): water in this block carries what is in it up (or down) at about that many blocks a second
+    float current = 0.0f;
     // pattern = "layers" (BlockShape.h): up to maxLayers thin layers on top of each other (snow); the metadata's bits 0-3 are
     // the count minus one, each layer is 1/maxLayers of a block high. layersSoft: you sink into it - the top layer has no
     // collision (so one layer doesn't stop you), like Minecraft's snow.
@@ -103,7 +116,7 @@ struct BlockProperty {
     std::string drops;            // item it drops when dug ("" = nothing)
     std::string pick;             // item pick block gives ("" = the block itself), e.g. crops -> seeds
     // --- Biome colour: -1 none, 0 grass colours, 1 foliage colours (register_block's
-    //     biome_tint = "grass" | "foliage" | "none"). Replaces the tint colour where the
+    //     biome_tint = "grass" | "foliage" | "water" | "none"; 2 = water colours). Replaces the tint colour where the
     //     block is tinted. ---
     int biomeTint = -1;
     // --- Random texture rotation (api/RandomRotation.h): bits 1 top, 2 bottom, 4 sides get a quarter turn chosen from the position ---
@@ -120,6 +133,7 @@ struct BlockProperty {
     uint8_t lightEmit[3] = {0, 0, 0};   // light it gives off, per colour (0..15 each)
     int lightAbsorb = -1;               // light lost per block passing through (at least 1; sunlight straight down loses only this; -1 = guess: water 1, leaves 1)
     float lightFilter[3] = {1.0f, 1.0f, 1.0f};   // colour let through (stained glass), 0..1 each
+    bool filterSunlight = false;                  // register_block's filter_sunlight: sunlight takes light_filter's colour too
     // Looking through it tints what's behind (stained glass): a see-through block drawn a second
     // time as a colour filter. register_block's tint_view; on by default with a light_filter.
     bool tintView = false;
@@ -149,6 +163,8 @@ struct BlockProperty {
     // block's 3D cube / face texture. Used for tools and items (stick, hoe, scythe...).
     std::string inventoryImage = "";
     int inventoryLayer = -1;      // texture array layer of inventoryImage (-1 = none)
+    int tintedLayer = -1;         // tinted_image: a greyscale picture for stacks with a colour of their own (ItemTint.h)
+    int tintedOverlayLayer = -1;  // tinted_overlay: drawn over it in its own colours (a trim)
     bool placeable = true;        // right-click puts it down as a block. Default: no inventory_image (an item); placeable = true/false overrides (iron bars have a flat picture and are placed)
     // draw_images = { "bow_pull_0.png", ... }, draw_time = 1.0: while this item is held with right-click (a bow being drawn)
     // the picture steps through these by how far the draw has got, in the hotbar, the hand and the dropped/third-person view.
@@ -162,6 +178,17 @@ struct BlockProperty {
     // a neighbour this block joins. connectsTo: block names, "solid" (any full opaque block) or labels other blocks carry in `joins`.
     std::vector<std::string> connectsTo;
     std::string joins;                       // the label this block carries for other blocks' connects_to
+    // hand_aim: a flat item held upright along the arm, as something aimed (a bow), in a body's hand: the picture turned by
+    // handTurn degrees, its handGrip point (picture units from the middle, -0.5..0.5) in the fist
+    // item_display: where a 3D item (item_model) sits in a hand, in place of a block's usual pose: moved (translate),
+    // turned (degrees: pitch, yaw, roll) and `scale` big (its longest side). Written for the right hand; the left mirrors it.
+    struct HandDisplay { bool set = false; float t[3] = { 0, 0, 0 }, r[3] = { 0, 0, 0 }, s = 1.0f; };
+    HandDisplay displayFirst, displayThird, displayRaised;      // first_person, third_person, third_person_raised
+    bool handAim = false;
+    float handTurn = 0.0f, handSize = 0.7f, handGripX = 0.0f, handGripY = 0.0f;
+    bool creativeDig = true;                 // creative_dig = false: held in the hand, it digs nothing in creative (a sword)
+    bool joinsSidesOnly = false;             // joins_sides_only: a neighbour may only join at this block's left and right (a gate)
+    bool selectionArms = false;              // selection_arms: the outline and what you aim at take in the arms it has grown
     std::string connectModel;                // one arm, written pointing north (-z); turned for east / south / west / up / down
     std::string connectModels[6];            // an arm of its own per side: north east south west up down ("" = connect_model)
     std::string centerModels[16];            // the centre model for each combination of joined sides (bit 1 north, 2 east, 4 south, 8 west); "" = model
@@ -175,6 +202,7 @@ struct BlockProperty {
     // climbs a step meets its partner). It gets on_state_change / on_neighbor_change with info.diagonal = true and info.side = "diagonal".
     bool updateDiagonals = false;
     bool connects() const { return !connectsTo.empty(); }
+    std::string modelTexture = "";    // model_texture: the picture on `model` (else <block name>.png)
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)
     std::shared_ptr<AnimatedModel> cachedModel = nullptr;
 
@@ -196,12 +224,20 @@ using BlockType = BlockProperty;
 // What the right button is holding right now (set each frame by the game loop): the item name and for how long.
 inline std::string g_HeldPullItem;
 inline float g_HeldPullSeconds = 0.0f;
+// engine.set_item_picture(item, other): this player's game shows `item` with another item's picture (a rod with its
+// line out, a horn being blown). Item name -> picture layer. Off while someone else's hand is being drawn.
+inline std::unordered_map<std::string, int> g_ItemPictureSwap;
+inline bool g_NoPictureSwap = false;
 // The picture layer to draw for an item: its inventory image, or while it is being drawn, the matching draw stage.
 inline int pictureLayerOf(const BlockProperty& p) {
     if (!p.drawLayers.empty() && g_HeldPullSeconds > 0.02f && g_HeldPullItem == p.name) {
         const float f = std::min(1.0f, g_HeldPullSeconds / (p.drawTime > 0.05f ? p.drawTime : 1.0f));
         const int n = static_cast<int>(p.drawLayers.size());
         return p.drawLayers[std::min(n - 1, static_cast<int>(f * n))];
+    }
+    if (!g_NoPictureSwap && !g_ItemPictureSwap.empty()) {
+        const auto it = g_ItemPictureSwap.find(p.name);
+        if (it != g_ItemPictureSwap.end()) return it->second;
     }
     return p.inventoryLayer;
 }

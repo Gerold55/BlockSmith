@@ -118,6 +118,19 @@ local function rows_to_grid(rows)
     for y, row in ipairs(rows) do
         for x = 1, w do cells[(y - 1) * w + x] = ingredient(row[x]) end
     end
+    -- an empty row or column at the edge is not part of the shape: crafting grids are always trimmed to the smallest box that holds
+    -- the items, so the recipe has to be as well
+    local minr, maxr, minc, maxc = h + 1, 0, w + 1, 0
+    for y = 1, h do for x = 1, w do
+        local n = cells[(y - 1) * w + x]
+        if n ~= nil and n ~= "" then minr, maxr, minc, maxc = math.min(minr, y), math.max(maxr, y), math.min(minc, x), math.max(maxc, x) end
+    end end
+    if maxr == 0 then return { w = 0, h = 0, cells = {} } end
+    if minr > 1 or maxr < h or minc > 1 or maxc < w then
+        local nw, nh, nc = maxc - minc + 1, maxr - minr + 1, {}
+        for y = minr, maxr do for x = minc, maxc do nc[#nc + 1] = cells[(y - 1) * w + x] end end
+        return { w = nw, h = nh, cells = nc }
+    end
     return { w = w, h = h, cells = cells }
 end
 

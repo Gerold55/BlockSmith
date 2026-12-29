@@ -42,6 +42,7 @@ struct Bone {
     glm::vec3 position{0.0f};    // offset added to the rest position (0 = where the file puts it)
     glm::vec3 rotation{0.0f};    // extra rotation in degrees (x, y, z)
     glm::vec3 animScale{1.0f};   // extra scale (animations)
+    bool hidden = false;         // bone:set_visible(false): it and the bones under it are not drawn (drawBone too)
 
     // From the model file (never changed by animations, resetPose or drawBone)
     glm::vec3 restPosition{0.0f};   // where the bone sits in its parent (b3d node translation)

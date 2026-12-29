@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Settings that client mods add to the Settings screen.
 //
 //   -- in a client mod, while it loads
@@ -83,7 +84,7 @@ inline void load() {
     r.loaded = true;
     const std::string p = filePath();
     if (p.empty()) return;
-    std::ifstream in(p);
+    bsvfs::ifstream in(p);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

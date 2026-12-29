@@ -97,6 +97,21 @@ public:
     bool terrainKnown = false;   // false: saved before this was recorded (always kept as it is)
     bool built = false;
 
+    // chunk:keep_caves_out(x1, y1, z1, x2, y2, z2): cells the cave carver must leave alone (a generator's walls and
+    // floors). Only used while the chunk is being made; never saved or sent. Coordinates local to the chunk; clipped.
+    std::vector<bool> caveProof;
+    static int caveProofIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
+    void keepCavesOut(int x1, int y1, int z1, int x2, int y2, int z2) {
+        const int ax = std::max(std::min(x1, x2), 0), bx = std::min(std::max(x1, x2), CHUNK_WIDTH - 1);
+        const int ay = std::max(std::min(y1, y2), 0), by = std::min(std::max(y1, y2), CHUNK_HEIGHT - 1);
+        const int az = std::max(std::min(z1, z2), 0), bz = std::min(std::max(z1, z2), CHUNK_WIDTH - 1);
+        if (ax > bx || ay > by || az > bz) return;
+        if (caveProof.empty()) caveProof.assign(static_cast<size_t>(CHUNK_WIDTH) * CHUNK_HEIGHT * CHUNK_WIDTH, false);
+        for (int x = ax; x <= bx; ++x)
+            for (int y = ay; y <= by; ++y)
+                for (int z = az; z <= bz; ++z) caveProof[caveProofIndex(x, y, z)] = true;
+    }
+
     // Coordinates are local to the chunk (0..15, 0..255, 0..15).
     void setBlock(int x, int y, int z, BlockId blockId);
 
@@ -117,9 +132,9 @@ public:
     uint8_t getLocalMetadata(int x, int y, int z) const;
 
     // Biome colours per column (0xRRGGBB), for blocks with biome_tint (Minecraft's grass and
-    // foliage colours). Channel 0 = grass, 1 = foliage. Set when the chunk is generated
+    // foliage colours). Channel 0 = grass, 1 = foliage, 2 = water. Set when the chunk is generated
     // (World::computeBiomeTint); saved and sent to players with the chunk.
-    static constexpr int kTintChannels = 2;
+    static constexpr int kTintChannels = 3;
     static constexpr uint32_t kNoTint = 0xFFFFFFFFu;
     void setColumnTint(int x, int z, uint32_t rgb, int channel = 0);
     // Looks into neighbouring chunks like getBlock; kNoTint if there's no colour there
@@ -131,8 +146,16 @@ public:
     //      Worked out by the client from the blocks; never saved or sent. ----
     static constexpr uint16_t kFullSky = 0xF000;   // open sky, no block light
     bool hasLight() const { return !light.empty(); }
-    void enableLight() { if (light.empty()) light.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0); }
-    void clearLight() { std::fill(light.begin(), light.end(), uint16_t(0)); }
+    void enableLight(bool colouredSun = false) {
+        if (light.empty()) light.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
+        if (colouredSun && sunTint.empty()) sunTint.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
+    }
+    void clearLight() { std::fill(light.begin(), light.end(), uint16_t(0)); std::fill(sunTint.begin(), sunTint.end(), uint8_t(0)); }
+    // The colour of each cell's sunlight (0 = white; see light::sunColour). Only kept when some block filters sunlight.
+    bool hasSunTint() const { return !sunTint.empty(); }
+    uint8_t getLocalSunTint(int x, int y, int z) const { return sunTint.empty() ? 0 : sunTint[lightIndex(x, y, z)]; }
+    void setLocalSunTint(int x, int y, int z, uint8_t v) { if (!sunTint.empty()) sunTint[lightIndex(x, y, z)] = v; }
+    uint8_t getSunTint(int x, int y, int z) const;   // looks into neighbouring chunks like getLight
     static int lightIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
     uint16_t getLocalLight(int x, int y, int z) const { return light[lightIndex(x, y, z)]; }
     void setLocalLight(int x, int y, int z, uint16_t v) { light[lightIndex(x, y, z)] = v; }
@@ -201,6 +224,7 @@ private:
     uint32_t tint[kTintChannels][CHUNK_WIDTH][CHUNK_WIDTH] = {};
     bool tintSet[kTintChannels] = {};
     std::vector<uint16_t> light;   // empty = no light kept
+    std::vector<uint8_t> sunTint;
     std::map<uint32_t, BlockText> texts;   // (by textKey)
     std::map<uint32_t, BlockData> datas;   // (by textKey)
 };

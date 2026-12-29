@@ -11,6 +11,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
+#include "VfsStb.h"   // (stbi_load reads from the game pack too)
 #include <cctype>
 #include <cstring>
 #include <set>
@@ -145,6 +146,7 @@ struct DrawOpts {
 // `bound`: the texture bound now (meshes using another of the model's textures switch it)
 static void drawBoneRecursive(const AnimatedModel& model, const std::shared_ptr<Bone>& bone, const rhi::Uniform& modelLoc,
                               const glm::mat4& parentMatrix, unsigned int& bound, const DrawOpts* opts = nullptr) {
+    if (bone->hidden) return;
     const glm::mat4 globalMatrix = parentMatrix * bone->getLocalTransform();
 
     if (!bone->meshes.empty() && (!opts || !opts->only || opts->only->count(bone->name))) {
@@ -377,7 +379,7 @@ static std::string cleanModelText(const std::string& in) {
 }
 
 static std::string readWholeFile(const std::string& path, bool& ok) {
-    std::ifstream f(path, std::ios::binary);
+    bsvfs::ifstream f(path, std::ios::binary);
     ok = f.is_open();
     if (!ok) return {};
     return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -930,6 +932,7 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
                         float su = u1 - u0, sv = v1 - v0;
                         const std::string fn = fname;
                         if (fn == "up" || fn == "down") { u0 += su; v0 += sv; su = -su; sv = -sv; }
+                        else { u0 += su; su = -su; }       // (and each side's picture left to right, or it shows mirrored)
                         // in this texture's UV size, scaled to the size the cube code divides by
                         const glm::vec2 own = uvSizeOf(tex);
                         const float kx = resW / own.x, ky = resH / own.y;
@@ -937,7 +940,9 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
                         fj["uv"] = json::array({ u0 * kx, v0 * ky });
                         fj["uv_size"] = json::array({ su * kx, sv * ky });
                         if (f.contains("rotation") && f["rotation"].is_number()) fj["uv_rotation"] = f["rotation"];
-                        perTex[tex]["uv"][fname] = fj;
+                        // (the X mirror above turns east and west round: their pictures go across with them, or a
+                        // block's east picture shows on its west side)
+                        perTex[tex]["uv"][fn == "east" ? "west" : fn == "west" ? "east" : fn.c_str()] = fj;
                     }
                 }
                 for (auto& [tex, faces] : perTex) {
@@ -1034,10 +1039,10 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
 
 namespace {
 
-int readInt(std::ifstream& f)     { int v = 0; f.read(reinterpret_cast<char*>(&v), 4); return v; }
-float readFloat(std::ifstream& f) { float v = 0; f.read(reinterpret_cast<char*>(&v), 4); return v; }
+int readInt(bsvfs::ifstream& f)     { int v = 0; f.read(reinterpret_cast<char*>(&v), 4); return v; }
+float readFloat(bsvfs::ifstream& f) { float v = 0; f.read(reinterpret_cast<char*>(&v), 4); return v; }
 
-std::string readString(std::ifstream& f) {
+std::string readString(bsvfs::ifstream& f) {
     std::string s;
     char c;
     while (f.get(c) && c != '\0') s += c;
@@ -1050,7 +1055,7 @@ struct ChunkHeader {
 };
 
 // Reads a chunk header; fails if it doesn't fit inside `parentEnd`.
-bool readChunk(std::ifstream& f, std::streamoff parentEnd, ChunkHeader& c) {
+bool readChunk(bsvfs::ifstream& f, std::streamoff parentEnd, ChunkHeader& c) {
     const std::streamoff start = f.tellg();
     if (start < 0 || start + 8 > parentEnd) return false;
     char tag[4];
@@ -1062,7 +1067,7 @@ bool readChunk(std::ifstream& f, std::streamoff parentEnd, ChunkHeader& c) {
     return c.end <= parentEnd;
 }
 
-void parseMesh(std::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>& bone) {
+void parseMesh(bsvfs::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>& bone) {
     readInt(f);   // brush id
     std::vector<ModelVertex> verts;
     std::vector<ModelVertex> tris;
@@ -1120,7 +1125,7 @@ void parseMesh(std::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>
     if (!bone->mesh) bone->mesh = bone->meshes.front();
 }
 
-void parseNode(std::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>& parent, AnimatedModel& model) {
+void parseNode(bsvfs::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>& parent, AnimatedModel& model) {
     auto bone = std::make_shared<Bone>();
     std::string name = readString(f);
     if (name.empty()) name = "bone_" + std::to_string(model.boneMap.size());
@@ -1154,7 +1159,7 @@ void parseNode(std::ifstream& f, std::streamoff end, const std::shared_ptr<Bone>
 
 void AnimatedModel::loadFromB3D(const std::string& filepath) {
     m_hierarchyState = 0;   // bones may be added: work the hierarchy check out again
-    std::ifstream file(filepath, std::ios::binary);
+    bsvfs::ifstream file(filepath, std::ios::binary);
     if (!file.is_open()) {
         std::cerr << "[Model Error] Failed to open .b3d binary file: " << filepath << std::endl;
         return;
@@ -1520,7 +1525,7 @@ void ModelAnimation::apply(AnimatedModel& model, float time, float weight) const
 }
 
 bool AnimationSet::loadFromFile(const std::string& path) {
-    std::ifstream in(path);
+    bsvfs::ifstream in(path);
     if (!in) {
         std::cerr << "[Animation] Can't open " << path << std::endl;
         return false;

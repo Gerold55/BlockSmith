@@ -29,7 +29,9 @@ struct EntityType {
     float height = 1.0f;         // ...and height, from the feet up
     float maxHealth = 10.0f;
     float stepHeight = 0.6f;     // walks up ledges this high without jumping
+    int maxDrop = 3;             // the furthest down its paths will step off an edge, in blocks
     bool gravity = true;
+    bool sinks = false;          // goes to the bottom of water and walks there instead of floating
     bool collides = true;        // stopped by blocks (false: flies through everything)
     bool autoJump = true;        // walking into a 1-block step jumps it
     bool pushable = true;        // knocked back when hit
@@ -42,6 +44,12 @@ struct EntityType {
     std::string model, texture, animations;
     float scale = 1.0f;
     float eyeHeight = -1.0f;     // where it looks from (-1 = 85% of the height)
+};
+
+// An extra turn of one bone of a model, on top of its animation (self:set_bone_rotation): degrees, as in the model file
+struct BoneTurn {
+    std::string bone;
+    glm::vec3 degrees{0.0f};
 };
 
 // One entity in the world, on the authority
@@ -85,6 +93,12 @@ struct Entity {
     std::string nametag;
     // Per-instance look (self:set_scale / set_rotation): scale multiplies the type's, 1 = as registered; pitch and roll in degrees
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;
+    std::vector<BoneTurn> bones;     // bones a mod has turned (a neck following a turn, a turret)
+    std::map<std::string, std::string> worn;   // armour: slot -> picture (self:set_worn), drawn like a player's
+    std::string held;                          // the item in its hand (self:set_held_item)
+    std::string offhand;                       // and in its other hand, "item@bone" (self:set_offhand_item)
+    bool persistent = false;                   // never despawns, and is saved (self:set_persistent)
+    int maxDrop = -1;                          // self:set_max_drop (-1 = the type's)
     // The hitbox is the type's times this (self:set_scale(f, true) sets it with the model's size: a baby is small to hit and to fit through gaps)
     float hitScale = 1.0f;
     // Per-instance model / texture ("" = the type's own): a mob variant without registering a second type
@@ -97,6 +111,8 @@ struct Entity {
     std::string item;            // dropped items: what it is
     int itemCount = 0;
     uint8_t hurtCount = 0;       // goes up each time it's hit (the red flash)
+    uint32_t tint = 0;           // self:set_tint: colour washed over the model, 0xRRGGBBAA (alpha 0 = none)
+    bool glowing = false;        // self:set_glowing: seen through walls
     uint32_t version = 1;
     // Saved with the world: what its mod's on_save returned (it gets it back in on_spawn)
     std::string saved;
@@ -117,8 +133,14 @@ struct EntityView {
     std::string item;
     int itemCount = 0;
     uint8_t hurtCount = 0;
+    uint32_t tint = 0;
+    bool glowing = false;
     float width = 0.6f, height = 1.0f;   // the hitbox (clicking it; a box if the model is unknown)
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;   // per-instance look
+    std::vector<BoneTurn> bones;
+    std::map<std::string, std::string> worn;
+    std::string held;
+    std::string offhand;
     std::string model, texture;                       // per-instance model / texture overrides ("" = the type's)
     float health = 0.0f, maxHealth = 0.0f;
     uint32_t version = 0;
@@ -136,9 +158,24 @@ struct SpawnRule {
     int maxNearby = 6;                   // no more of this type than this within 48 blocks
     std::string when = "any";            // "day", "night" or "any"
     bool needsSky = false;               // only where the sky is overhead (animals in fields)
+    std::string category;                // counted against SpawnSettings::caps (entities.set_spawning)
     // The dimensions it spawns in ("" = the overworld; "*" = every one). Default: the overworld
     // only, so a mob written before dimensions doesn't turn up in a new one.
     std::vector<std::string> dimensions{ std::string() };
+    std::function<bool(int, int, int)> canSpawn;   // the game's own say about a spot (a biome, say); empty = any
+};
+
+// How hard the spawner tries (entities.set_spawning). A game that never calls it keeps these.
+// Light levels the weather takes off the sky (a storm): counted by mob spawning and engine.get_light_level,
+// whichever is more of this and the night's own (entities.set_sky_darkness).
+inline int g_SkyDarkness = 0;
+
+struct SpawnSettings {
+    float interval = 2.0f;               // seconds between tries
+    int attempts = 3;                    // spots tried around each player each time
+    float minDistance = 24.0f, maxDistance = 48.0f;
+    int cap = 40;                        // despawning mobs within 64 blocks, for rules without a capped category
+    std::map<std::string, int> caps;     // category -> how many of its kinds within 128 blocks of a player
 };
 
 class EntityManager {
@@ -190,6 +227,7 @@ public:
 
     // Spawning rules
     void addSpawnRule(const SpawnRule& r) { m_spawnRules.push_back(r); }
+    SpawnSettings& spawnSettings() { return m_spawnSettings; }
     const std::vector<SpawnRule>& spawnRules() const { return m_spawnRules; }
     // Every couple of seconds: tries spots around the players. `lightLevel(x,y,z)` = 0..15 now;
     // `isDay`. `skyVisible(x,y,z)`: is the sky overhead there (for rules with needsSky)? Left
@@ -253,6 +291,7 @@ private:
     std::vector<std::string> m_unknownLines;    // saved entities whose mod isn't loaded
     uint32_t m_nextId = 1;
     std::vector<SpawnRule> m_spawnRules;
+    SpawnSettings m_spawnSettings;
     std::map<std::string, float> m_spawnTimers;   // per dimension
     // Dimensions: while stepping one dimension's entities, only theirs (nullptr = all)
     const std::string* m_only = nullptr;

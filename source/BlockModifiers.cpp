@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // BlockModifiers.cpp: ABMs and LBMs (see BlockModifiers.h)
 #include "BlockModifiers.h"
+#include "Vfs.h"   // v44: the game pack
 #include "Block.h"
 #include "ChunkData.h"
 #include "LuaSandbox.h"
@@ -15,7 +16,7 @@
 #include <iostream>
 #include <sstream>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 
@@ -84,12 +85,13 @@ void BlockModifiers::bind(sol::state& lua, sol::table engine) {
         self->m_abms.push_back(std::move(a));
         self->m_resolvedFor = 0;
     };
-    // engine.register_lbm{ name, nodenames, run_at_every_load, action = function(x, y, z, name, meta) end }
+    // engine.register_lbm{ name, nodenames, run_at_every_load, run_on_generate, action = function(x, y, z, name, meta) end }
     engine["register_lbm"] = [self](sol::table def) {
         LBM l;
         l.name = def.get_or("name", std::string());
         l.nodes = nameList(def["nodenames"]);
         l.everyLoad = def.get_or("run_at_every_load", false);
+        l.onNew = def.get_or("run_on_generate", false);
         sol::object action = def["action"];
         if (l.name.empty() || l.nodes.empty() || action.get_type() != sol::type::function) {
             std::cerr << "[LBM] needs a name (\"mymod:what_it_does\"), nodenames and an action function" << std::endl;
@@ -310,14 +312,14 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
     std::vector<LBM*> run;
     for (auto& l : m_lbms) {
         if (l.everyLoad) {
-            if (fromDisk) run.push_back(&l);            // (a brand-new chunk has nothing to catch up on)
+            if (fromDisk || l.onNew) run.push_back(&l);  // (a brand-new chunk has nothing to catch up on)
             continue;
         }
         auto& done = m_lbmDone[l.name];
         if (done.count(key)) continue;
         done.insert(key);
         m_lbmDirty = true;
-        if (fromDisk) run.push_back(&l);               // new chunks never need upgrading: just noted
+        if (fromDisk || l.onNew) run.push_back(&l);    // new chunks never need upgrading: just noted
     }
     if (run.empty()) return;
     struct Hit { LBM* lbm; int x, y, z; };
@@ -345,7 +347,7 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
 // lbm_done.txt: "name<TAB>cx,cz;cx,cz;..." one line per once-only LBM
 void BlockModifiers::loadWorld(const std::string& worldDir) {
     clearWorld();
-    std::ifstream f(fs::path(worldDir) / "lbm_done.txt");
+    bsvfs::ifstream f(fs::path(worldDir) / "lbm_done.txt");
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -412,7 +414,7 @@ void BlockModifiers::loadDimension(const std::string& dimension, const std::stri
     select(dimension);
     m_lbmDone.clear();
     m_lbmDirty = false;
-    std::ifstream f(fs::path(dir) / "lbm_done.txt");
+    bsvfs::ifstream f(fs::path(dir) / "lbm_done.txt");
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

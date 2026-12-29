@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // The types and functions the two halves of the dedicated server share (server/ServerMain.cpp and server/ServerLua.cpp).
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 #include "World.h"
 #include "DimensionWorlds.h"
 #include "Dimensions.h"
@@ -21,7 +22,7 @@
 
 namespace voice { class Server; }
 namespace bssrv {
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 // ===========================================================================
 // Games (any game made with the engine: games/<folder>/game.conf)
@@ -90,6 +91,7 @@ struct ServerContext {
     std::map<std::string, std::string> storage;
     std::map<std::string, std::string> generatorStorage;
     bool storageDirty = false;
+    std::string worldDir;                      // the world's folder (engine.read_world_data)
     ServerLuaApi api;
 };
 

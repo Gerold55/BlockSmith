@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "FontRenderer.h"
+#include "Vfs.h"   // v44: the game pack
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -14,7 +15,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
 // Next character of a UTF-8 string as an index into the baked characters (0 = space),
@@ -65,7 +66,7 @@ std::vector<std::string> FontRenderer::systemFonts() {
 namespace {
 // The font file's bytes, or empty if it can't be read
 std::vector<unsigned char> readFontFile(const std::string& path) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    bsvfs::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open()) return {};
     const std::streamsize size = file.tellg();
     if (size <= 0) return {};

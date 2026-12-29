@@ -539,7 +539,7 @@ local function edit_layout(W, H)
     L.tabsY = L.titleY + text_height(fs) + 8 * S
     L.tabs = {
         { id = "settings", label = "Settings", x = tx, y = L.tabsY, w = tw, h = bh },
-        { id = "mods", label = "Mods", x = tx + tw + gap, y = L.tabsY, w = tw, h = bh },
+        { id = "mods", label = "Mods", x = product_has("mods") and tx + tw + gap or -10000, y = L.tabsY, w = tw, h = bh },
     }
     L.panelW = math.min(Theme.panel_w * S, W - 20 * S)
     L.panelX = math.floor((W - L.panelW) / 2)

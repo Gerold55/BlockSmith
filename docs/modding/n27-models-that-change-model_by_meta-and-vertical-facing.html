@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -229,6 +232,12 @@ engine.update_around(x, y, z [, radius])      -- radius 1 = engine.update_neighb
 engine.set_block(x, y, z, name, { emit = true })   -- also fires &quot;block_placed&quot; (player = nil)
 engine.set_block(x, y, z, name, { update = false }) -- silent (already existed)
 </code></pre>
+<h3 id="n27-the-centre-can-change-with-the-joined-sides-connect_center_models">The centre can change with the joined sides (<code>connect_center_models</code>)<a class="hash" href="#n27-the-centre-can-change-with-the-joined-sides-connect_center_models" aria-label="Link to this section">#</a></h3>
+<p>A pane needs a centre post that <strong>leaves out the faces an arm covers</strong> (Minecraft does the same), or the post shows as a pole inside the glass. Give one
+centre model per combination of joined sides, keyed by a number: bit 1 = north, 2 = east, 4 = south, 8 = west.</p>
+<pre><code class="language-lua">connect_center_models = { [0] = &quot;pane_post_0&quot;, [1] = &quot;pane_post_1&quot;, ..., [15] = &quot;pane_post_15&quot; },   -- [0]: nothing joined
+</code></pre>
+<p>Missing entries use <code>model</code>. Only the four sides count (up / down do not). Used by the glass panes in <code>games/craft_and_ruin/mods/fences/init.lua</code>.</p>
 <hr />
 
 <nav class="prevnext"><a class="prev" href="n26-troubleshooting-and-faq.html"><small>Previous</small>N26. Troubleshooting and FAQ</a><a class="next" href="n28-library-reference-generated-from-the-source.html"><small>Next</small>N28. Library reference (generated from the source)</a></nav>

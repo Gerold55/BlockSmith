@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Player skins: the pictures in the game folder's skins/ folder, the one picked (settings.txt: ui_skin = <name>), importing a PNG
 // from anywhere on the computer (a window drop, or engine.import_skin(path)), and a counter that goes up each time the pick changes
 // (the game then re-sends the skin to the server and makes a new picture for the model).
@@ -28,14 +29,14 @@ inline std::string current() {
 }
 // the valid skins in skins/ (names without .png), sorted
 inline std::vector<std::string> list() {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     std::vector<std::string> out;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(folder(), ec)) {
         if (ec || !e.is_regular_file() || e.path().extension() != ".png") continue;
         const std::string name = e.path().stem().string();
         if (!nameOk(name)) continue;
-        std::ifstream in(e.path(), std::ios::binary);
+        bsvfs::ifstream in(e.path(), std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (net::validSkinPng(bytes)) out.push_back(name);
     }
@@ -57,9 +58,9 @@ inline bool select(const std::string& name) {
 }
 // copy a PNG from `path` into skins/ (named after the file) and return its name; "" and `err` when it is not a usable skin
 inline std::string import(const std::string& path, std::string& err) {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     std::error_code ec;
-    std::ifstream in(fs::path(path), std::ios::binary);
+    bsvfs::ifstream in(fs::path(path), std::ios::binary);
     if (!in) { err = "can't read that file"; return {}; }
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (!net::validSkinPng(bytes)) { err = "not a usable skin: it must be a PNG of at most 40000 bytes, 8 to 256 pixels a side"; return {}; }

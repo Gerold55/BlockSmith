@@ -15,6 +15,10 @@
 
 class AnimatedModel;
 
+// The hand draws with a depth of its own, cleared before and after. While this is set the caller does the clearing, so that
+// it can read where the hand was drawn (shader packs, ShaderPacks.h) before it goes.
+inline bool g_FirstPersonKeepsDepth = false;
+
 class FirstPersonView {
 public:
     // Every frame. `held` = block id in the active hotbar slot (0 = empty hand), `slot` = which
@@ -45,8 +49,15 @@ public:
                            const glm::mat4& modelWorld, bool leftHanded);
 
     // Lua settings
+    bool raised = false;                         // engine.set_held_item_raised: an item_display's third_person_raised pose
+    std::string look;                            // the held stack's own picture for its item_model (ModelItem.h "d.look")
+    bool drawHeldModel(const glm::mat4& unit, const glm::mat4& view, const glm::mat4& proj) const;
     bool glint = false;                          // the held item shimmers (ItemGlint.h): set each frame by the game
     bool enabled = true;                         // engine.set_first_person_hand(false) hides it
+    void setHeld(BlockId id) { m_held = id; }    // for a hand that only renderThirdPerson draws (a mob's)
+    // engine.set_first_person_offset: where a game wants what is in the hand, from where it rests (right hand; mirrored for left)
+    glm::vec3 offset{0.0f}, offsetTurn{0.0f};    // camera units; degrees of pitch, yaw, roll about the resting hand
+    bool gripMiddle = false;                     // third person: a flat item is held through its middle, not by its bottom edge
     bool showInThirdPerson = true;               // engine.set_third_person_item(false) hides it
     std::vector<std::string> rightHandBones = { "lower_arm_right", "right_hand", "hand_right", "forearm_right",
                                                 "upper_arm_right", "right_arm", "arm_right", "rightArm", "RightArm", "arm_r" };

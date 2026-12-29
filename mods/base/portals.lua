@@ -55,6 +55,8 @@
 --                   smallest size, on solid ground within build_radius = 16 blocks, else on a
 --                   platform), false, or function(trip) -> the shape it made ({ x, y, z, axis, w, h })
 --   mobs            true (default): mobs go through too, every mob_cooldown seconds (15)
+--                   (an entity type with portals = false stays behind); dropped items and shots go through
+--                   too unless items = false / projectiles = false
 --   can_use(name, trip) -> false to refuse a player (keys, levels, a boss beaten...)
 --   on_travel(name, trip) after a player went through
 -- A trip is { name = the portal kind, player = name or nil, entity = the mob or nil, from, to,
@@ -586,7 +588,84 @@ end
 -- Every tick, where the world runs: players and mobs in portals
 -- ===========================================================================
 local mob_cooldown = {}
+local mob_kind = {}       -- id -> the kind of portal it last went through
 local mob_timer = 0
+
+-- ---- what else goes through: dropped items, and arrows and other shots (physics bodies) ----
+local shot_wait = setmetatable({}, { __mode = "k" })     -- body -> it has just arrived: not until it leaves the portal
+local shot_at = setmetatable({}, { __mode = "k" })
+local loose_timer, item_timer = 0, 0
+
+local function crossing(dim, x, y, z, kind_of)
+    local found = dimensions.run_in(dim, function() return { portal_at(x, y, z) } end)
+    local def, axis = found and found[1], found and found[2]
+    if not def then return end
+    local to = def[kind_of] ~= false and other_side(def, dim)
+    if not to then return def end
+    local trip = { name = def.name, from = dim, to = to, x = x, y = y, z = z, axis = axis }
+    if (def.can_use and def.can_use(nil, trip) == false) or not plan(def, trip) then return def end
+    return def, trip
+end
+
+local function carry_loose(dt)
+    loose_timer, item_timer = loose_timer + dt, item_timer + dt
+    if loose_timer >= 0.03 and physics and physics.body and physics.body.list then      -- (shots are quick: often)
+        loose_timer = 0
+        for _, b in ipairs(physics.body.list()) do
+            if not (b.data and b.data.stuck) then
+                local dim = dim_name(b.dimension)
+                -- (a fast shot can pass right through the one-block sheet between two looks: look along its way too)
+                local x, y, z = b.pos[1], b.pos[2] + (b.h or 0) / 2, b.pos[3]
+                local was = shot_at[b]
+                shot_at[b] = { x, y, z }
+                local def, trip = crossing(dim, x, y, z, "projectiles")
+                if not def and was then
+                    local dx, dy, dz = x - was[1], y - was[2], z - was[3]
+                    local n = math.min(8, math.floor(math.sqrt(dx * dx + dy * dy + dz * dz) / 0.7))
+                    for i = 1, n do
+                        local t = i / (n + 1)
+                        def, trip = crossing(dim, was[1] + dx * t, was[2] + dy * t, was[3] + dz * t, "projectiles")
+                        if def then break end
+                    end
+                end
+                if not def then shot_wait[b] = nil
+                elseif trip and not shot_wait[b] then
+                    shot_wait[b] = true
+                    b.dimension = trip.to
+                    b:set_pos(trip.arrive_x, trip.arrive_y + 0.2, trip.arrive_z)
+                    shot_at[b] = nil
+                    if b.data then b.data.px, b.data.py, b.data.pz = nil, nil, nil end      -- (no sweep from where it was)
+                    if b.entity and entities and entities._set_dimension then entities._set_dimension(b.entity, trip.to, trip.arrive_x, trip.arrive_y + 0.2, trip.arrive_z) end   -- (its picture)
+                end
+            end
+        end
+    end
+    if item_timer < 0.25 or not (entities and entities.items_near) then return end
+    item_timer = 0
+    local dims_used = {}
+    for _, def in pairs(P.defs) do dims_used[def.from], dims_used[def.to] = true, true end
+    local seen = {}
+    for dim in pairs(dims_used) do
+        for _, s in ipairs(P.list(dim)) do
+            local reach = math.max(s.w or 2, s.h or 3) + 1
+            local near = dimensions.run_in(dim, function() return entities.items_near(s.x, s.y + 1, s.z, reach) end)
+            for _, it in ipairs(near or {}) do
+                if not seen[it.id] then
+                    seen[it.id] = true
+                    local def, trip = crossing(dim, it.x, it.y + 0.1, it.z, "items")
+                    if def and mob_cooldown[it.id] then mob_cooldown[it.id], mob_kind[it.id] = def.mob_cooldown, def.name
+                    elseif trip then
+                        local vx, vy, vz = entities._vel(it.id)
+                        if entities._set_dimension(it.id, trip.to, trip.arrive_x, trip.arrive_y, trip.arrive_z) then
+                            if vx then entities._set_vel(it.id, vx, vy, vz) end
+                            mob_cooldown[it.id], mob_kind[it.id] = def.mob_cooldown, def.name
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
 
 local prev_update = on_update
 function on_update(dt, ...)
@@ -636,13 +715,25 @@ function on_update(dt, ...)
                 end
             end
         end
+        carry_loose(dt)
         mob_timer = mob_timer + dt
         if mob_timer >= 0.5 and entities and entities.get_all then
             local step = mob_timer
             mob_timer = 0
             for id, left in pairs(mob_cooldown) do mob_cooldown[id] = left > step and left - step or nil end
             for _, e in ipairs(entities.get_all()) do
-                if e.get_dimension and not mob_cooldown[e.id] then
+                local def_of = entities._defs and entities._defs[e.name]
+                if (def_of and def_of.portals == false) or tostring(e.name):match("_visual$") then
+                    -- (bosses and the like stay; a shot's picture goes with its shot, above)
+                elseif e.get_dimension and mob_cooldown[e.id] then
+                    -- as in Minecraft, the wait only runs down once it has stepped out: one that stands in the
+                    -- portal it arrived in isn't sent straight back
+                    local x, y, z = e:get_pos()
+                    local def = P.defs[mob_kind[e.id] or ""]
+                    if x and def and dimensions.run_in(e:get_dimension(), function() return portal_at(x, y + 0.2, z) end) then
+                        mob_cooldown[e.id] = def.mob_cooldown
+                    end
+                elseif e.get_dimension then
                     local dim = e:get_dimension()
                     local x, y, z = e:get_pos()
                     if x then
@@ -654,6 +745,7 @@ function on_update(dt, ...)
                             if (not def.can_use or def.can_use(nil, trip) ~= false) and plan(def, trip) then
                                 if e:set_dimension(to, trip.arrive_x, trip.arrive_y, trip.arrive_z) then
                                     mob_cooldown[e.id] = def.mob_cooldown
+                                    mob_kind[e.id] = def.name
                                 end
                             end
                         end

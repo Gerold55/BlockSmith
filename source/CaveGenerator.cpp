@@ -213,6 +213,7 @@ struct Target {
     void carve(int x, int y, int z) {
         const BlockId id = chunk.getLocalBlock(x, y, z);
         if (!g_blocks.carvable[id]) return;
+        if (!chunk.caveProof.empty() && chunk.caveProof[ChunkData::caveProofIndex(x, y, z)]) return;
         if (id == g_blocks.grassId && g_blocks.grassId != 0) carvedGrass = true;
         chunk.setBlock(x, y, z, 0);
         carved[index(x, y, z)] = id;

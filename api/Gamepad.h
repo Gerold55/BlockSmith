@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // Game controller support (GLFW's gamepad API: Xbox, PlayStation, Switch Pro and anything SDL knows about).
 //
 //   gamepad::poll(window, dt, lookFn)   once per frame, right after glfwPollEvents()
@@ -627,14 +628,14 @@ inline void install(sol::table& engineTable) {
     d.preferred = -1; d.preferredGuid.clear(); d.layout = "auto"; d.rawMode = false; d.restSet = false;
     d.st = d.prev = d.inj = State();
     {   // controller mappings of your own: gamecontrollerdb.txt next to the game (SDL format)
-        std::ifstream f("gamecontrollerdb.txt", std::ios::binary);
+        bsvfs::ifstream f("gamecontrollerdb.txt", std::ios::binary);
         if (f) {
             std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             glfwUpdateGamepadMappings(all.c_str());
         }
     }
     {   // controllers set up in the game (Settings > Controller)
-        std::ifstream f("gamepad_mappings.txt", std::ios::binary);
+        bsvfs::ifstream f("gamepad_mappings.txt", std::ios::binary);
         if (f) {
             std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
             glfwUpdateGamepadMappings(all.c_str());
@@ -954,7 +955,7 @@ inline void install(sol::table& engineTable) {
         if (!glfwUpdateGamepadMappings((line + "\n").c_str())) return false;
         // keep it: one line per controller in gamepad_mappings.txt
         std::map<std::string, std::string> all;
-        { std::ifstream in("gamepad_mappings.txt"); std::string l;
+        { bsvfs::ifstream in("gamepad_mappings.txt"); std::string l;
           while (std::getline(in, l)) { if (l.size() > 33 && l[0] != '#') all[l.substr(0, 32)] = l; } }
         all[std::string(gd)] = line;
         std::ofstream out("gamepad_mappings.txt", std::ios::trunc);

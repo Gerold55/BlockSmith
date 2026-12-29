@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // The structure API (Lua table `structure`): builds as data. Copy a box of the world into a
 // structure, turn it, mirror it, swap its blocks, place it anywhere (in the running world, or in
 // a chunk while it's being generated), fill, replace and count, move whole builds - seen moving -
@@ -178,9 +179,9 @@ inline bool modFileName(const std::string& f) {
 
 inline bool readFile(const std::filesystem::path& file, std::string& out, std::string& why) {
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(file, ec)) { why = "no file " + file.generic_string(); return false; }
-    if (std::filesystem::file_size(file, ec) > kMaxFileBytes) { why = "too big"; return false; }
-    std::ifstream in(file, std::ios::binary);
+    if (!vfsfs::is_regular_file(file, ec)) { why = "no file " + file.generic_string(); return false; }
+    if (vfsfs::file_size(file, ec) > kMaxFileBytes) { why = "too big"; return false; }
+    bsvfs::ifstream in(file, std::ios::binary);
     if (!in) { why = "can't read " + file.generic_string(); return false; }
     std::stringstream ss;
     ss << in.rdbuf();
@@ -558,7 +559,7 @@ inline sol::table installData(sol::state_view lua, bool quiet = false) {
 // schematicDir: the folder this game's shared schematics are in
 inline void install(sol::state_view lua, std::function<World*()> worldNow, std::function<bool()> authority,
                     std::function<std::filesystem::path()> schematicDir = nullptr) {
-    namespace fs = std::filesystem;
+    namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
     sol::table st = installData(lua);
 
     auto need = [worldNow, authority](const char* what) -> World* {

@@ -18,6 +18,7 @@
 //   BlockSmithServer --list-games
 
 #include "World.h"
+#include "Vfs.h"   // v44: the game pack
 #include "BasicMapgen.h"
 #include "Version.h"
 #include "UpdateCheck.h"
@@ -75,7 +76,7 @@
 #include <thread>
 #include <vector>
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -108,7 +109,7 @@ bool toBool(const std::string& s, bool fallback) {
 
 std::map<std::string, std::string> readConfFile(const fs::path& file) {
     std::map<std::string, std::string> out;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         line = trim(line);
@@ -124,7 +125,7 @@ std::map<std::string, std::string> readConfFile(const fs::path& file) {
 void updateConfValue(const fs::path& file, const std::string& key, const std::string& value) {
     std::vector<std::string> lines;
     {
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -428,7 +429,7 @@ std::vector<uint8_t> loadIcon(const fs::path& file) {
                   << " KB) - not using it" << std::endl;
         return bytes;
     }
-    std::ifstream in(file, std::ios::binary);
+    bsvfs::ifstream in(file, std::ios::binary);
     bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     static const uint8_t pngSig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     if (bytes.size() < 24 || !std::equal(pngSig, pngSig + 8, bytes.begin())) {
@@ -456,7 +457,7 @@ struct NameList {
 
     void load() {
         entries.clear();
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             line = trim(line);
@@ -505,7 +506,7 @@ struct Accounts {
 
     void load() {
         entries.clear();
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             line = trim(line);
@@ -557,7 +558,7 @@ struct Accounts {
 // This server's identity (server_id.txt next to server.conf), made once: every password answer
 // is bound to it, so answers and keys from here are worthless on any other server.
 std::string loadOrCreateServerId(const fs::path& file) {
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string id;
     std::getline(in, id);
     id = trim(id);
@@ -573,7 +574,7 @@ std::string loadOrCreateServerId(const fs::path& file) {
 bool loadOrCreateServerSigningKey(const fs::path& file, std::string& publicKey,
                                  std::string& secretKey, std::string& error) {
     if (fs::exists(file)) {
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::getline(in, secretKey);
         secretKey = trim(secretKey);
         if (!in && secretKey.empty()) {
@@ -680,7 +681,7 @@ struct WorldMeta {
 
 WorldMeta readWorldMeta(const fs::path& file) {
     WorldMeta m;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -723,7 +724,7 @@ fs::path playerFile(const fs::path& worldDir, const std::string& name) {
 }
 
 bool loadPlayer(const fs::path& worldDir, const std::string& name, glm::vec3& pos, std::string* dimension = nullptr) {
-    std::ifstream in(playerFile(worldDir, name));
+    bsvfs::ifstream in(playerFile(worldDir, name));
     std::string key;
     if (!((in >> key >> pos.x >> pos.y >> pos.z) && key == "pos")) return false;
     // "dim <name>": the dimension they were in (none: the overworld)
@@ -1018,7 +1019,7 @@ std::string unescapeStorage(const std::string& v) {
 }
 void loadStorage(const fs::path& file, std::map<std::string, std::string>& out) {
     out.clear();
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -1062,7 +1063,7 @@ struct ReportBook {
     void load() {
         list.clear();
         nextId = 1;
-        std::ifstream in(file);
+        bsvfs::ifstream in(file);
         std::string line;
         while (std::getline(in, line)) {
             if (line.empty() || line[0] == '#') continue;
@@ -1195,7 +1196,7 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker = false) {
     lua.new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -1629,7 +1630,7 @@ int main(int argc, char** argv) {
         const DimensionType& dt = world.dimensionType();
         float day = std::clamp(dayClock.sunDirection().y * 2.0f + 0.5f, 0.0f, 1.0f);
         if (dt.fixedTime >= 0.0) day = (dt.fixedTime >= 0.25 && dt.fixedTime < 0.75) ? 1.0f : 0.0f;
-        const int dimming = static_cast<int>(std::lround((1.0f - day) * 11.0f));
+        const int dimming = std::max(g_SkyDarkness, static_cast<int>(std::lround((1.0f - day) * 11.0f)));
         if (!dt.hasSkylight && !world.lighting()) return { 0, false };
         if (world.lighting()) {
             const uint16_t l = world.getLightAt(glm::ivec3(x, y, z));
@@ -1686,7 +1687,8 @@ int main(int argc, char** argv) {
     lua["engine"]["get_light_level"] = [serverLight](int x, int y, int z) -> int { return serverLight(x, y, z).level; };
     server.onEntityAct = [&](const std::string& name, uint32_t id, int kind, const std::string& item, const glm::vec3& at) {
         if (kind == 0) entityLua.punch(id, name, at, item);
-        else entityLua.rightClick(id, name, item);
+        else if (kind == 1) entityLua.rightClick(id, name, item);
+        else entityLua.pick(id, name);
     };
     server.canEditText = [&ctx](const std::string& name, const glm::ivec3& pos, int side, std::vector<std::string>& lines,
                                 std::string& refusal) {

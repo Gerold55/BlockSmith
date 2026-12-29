@@ -44,9 +44,22 @@ struct BlockLight {
     uint8_t absorb = 0;           // light lost per block passing through (at least 1; water, leaves = 1)
     uint8_t emit[3] = {0, 0, 0};  // light it gives off (r, g, b)
     uint8_t filter[3] = {15, 15, 15};   // colour let through, in 15ths
+    bool sunFilter = false;       // sunlight passing through takes the filter's colour too
     bool clear() const { return !opaque && absorb == 0 && filter[0] == 15 && filter[1] == 15 && filter[2] == 15; }
     bool emits() const { return emit[0] || emit[1] || emit[2]; }
 };
+
+// Coloured sunlight (register_block's filter_sunlight). A colour is one byte: 0 is white, else 124 minus
+// (r * 25 + g * 5 + b) with each part 0..4.
+bool anySunFilter();                                          // does any registered block colour sunlight?
+inline uint8_t throughSunFilter(uint8_t tint, const BlockLight& b) {
+    if (!b.sunFilter) return tint;
+    const int i = 124 - tint;
+    int c[3] = { i / 25, (i / 5) % 5, i % 5 };
+    for (int k = 0; k < 3; ++k) c[k] = (c[k] * b.filter[k] + 7) / 15;
+    return static_cast<uint8_t>(124 - (c[0] * 25 + c[1] * 5 + c[2]));
+}
+inline int sunBrightness(uint8_t tint) { const int i = 124 - tint; return i / 25 + (i / 5) % 5 + i % 5; }
 
 // The light table for every block id (rebuilt from the block registry when blocks change)
 const BlockLight& blockLight(BlockId id);

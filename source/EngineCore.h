@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "VfsLua.h"   // v44
+#include "AttackCharge.h"
 #include "Vfs.h"   // the game pack / memory layer (bsvfs::)
 // EngineCore.h: everything main.cpp used to define before main(): the engine's shared state and helpers.
 // main.cpp (the window, sessions and main loop) and EngineLua.cpp (the engine.* Lua API) both include it.
 #include <deque>
+#include "ItemTint.h"
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
@@ -27,6 +30,7 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define STB_IMAGE_IMPLEMENTATION
 #endif
 #include <stb_image.h>
+#include "VfsStb.h"   // (stbi_load reads from the game pack too)
 
 #define SOL_ALL_SAFETIES_ON 1
 #include <sol/sol.hpp>
@@ -60,6 +64,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "ModOrder.h"
 #include "ModInfoLua.h"
 #include "SafeReplace.h"
+#include "PackZips.h"
 #include "ClientMods.h"
 #include "SelectionBox.h"
 #include "ClientSettings.h"
@@ -79,6 +84,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "SignShape.h"
 #include "MirrorShape.h"
 #include "Mirrors.h"
+#include "BlockTextures.h"
 #include "SignText.h"
 #include "BlockTextLua.h"
 #include "BlockDataLua.h"
@@ -99,10 +105,12 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "UdpInput.h"
 #include "GpuCheck.h"
 #include "Bloom.h"
+#include "Fxaa.h"   // v86: Settings > Video > Anti-Aliasing
 #include "BlockSmithShaders.h"
 #include "SunShafts.h"
 #include "LightWells.h"
 #include "SceneCopy.h"
+#include "ShaderPacks.h"
 #include "DimensionWorlds.h"
 #include "Net.h"
 #include "LuaValueCodec.h"
@@ -154,7 +162,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "ParticleSystem.h"
 #include "../api/Gamepad.h"
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 namespace {
     constexpr Dimensions2D baseResolution{1920, 1080};
@@ -192,7 +200,7 @@ struct UnderwaterSettings {
 };
 
 inline std::string g_CurrentModPath = "";
-inline std::string g_ActiveGameFolder = "craft_and_ruin";
+inline std::string g_ActiveGameFolder = product::kBuild ? product::kGame : "craft_and_ruin";
 inline std::string g_ActiveWorldName = "world_alpha";
 // The first session of a launch loads only the base mod (the menus), not a game: a game (and the
 // other mods) is loaded when a world is opened. Many games installed = no slower start.
@@ -302,6 +310,14 @@ struct DigState {
     float cooldown = 0.0f;   // short pause after each block, like Minecraft
     float particleTimer = 0.0f;
 }; inline DigState g_Dig;
+// The pause after a dug block (engine.set_dig_delay): after an ordinary one, and after one that breaks at once
+inline float g_DigDelay = 0.25f, g_DigDelayInstant = 0.25f;
+// How fast this player digs, as a multiple of normal (engine.set_dig_speed): a haste or a tiredness
+inline float g_DigSpeed = 1.0f;
+// Cracks a game shows on blocks the player isn't digging (engine.set_block_crack): another player's work, a door
+// being broken down. Keyed by the caller's name for it; each fades on its own unless it is set again.
+struct BlockCrack { glm::ivec3 pos{0}; float progress = 0.0f; double until = 0.0; };
+inline std::unordered_map<std::string, BlockCrack> g_BlockCracks;
 // Crack picture for survival digging (engine.set_dig_crack_texture): a vertical strip of
 // `stages` square pictures, first stage at the top. 0 = no picture: a darkening box instead.
 inline GLuint g_CrackTexture = 0;
@@ -446,6 +462,7 @@ inline bool g_DimensionSwitched = false; // the main loop throws the old dimensi
 // player, block or entity it's about), which may be a background one when hosting
 World* apiWorld();
 inline float g_PlaceRepeatSeconds = 0.2f;   // holding right-click places again this often (0 = off)
+inline float g_EntityReach = 4.5f;           // how far off a creature or thing can be hit or used (engine.set_entity_reach)
 inline FirstPersonView g_FirstPerson;        // the hand / held block in first person (FirstPerson.h)
 inline FirstPersonView g_FirstPersonOff;     // the same for the offhand, on the other side (only drawn while something is in it)
 
@@ -497,10 +514,14 @@ struct EntityVisual {                            // a registered type's looks (l
     std::shared_ptr<AnimationSet> anims;
     float scale = 1.0f;
     std::string modelRef, texture;               // what it was built from (a per-entity override keeps whichever it doesn't change)
+    std::map<std::string, std::string> boneNames;   // armour bone -> this model's bone (def.bone_names)
+    std::string handBone;                           // the bone that holds things (def.hand_bone)
 };
 inline std::map<std::string, EntityVisual> g_EntityVisuals;
 // A model / texture chosen for one entity (self:set_model): built on first use, then kept. Defined in EngineLua.cpp.
 const EntityVisual* entityVisualFor(const std::string& type, const std::string& model, const std::string& texture);
+inline std::map<std::string, std::string> g_ModelReplacements;   // engine.set_model_replacement: this game only
+inline std::map<std::string, std::string> g_TextureReplacements; // engine.set_texture_replacement: creature skins, likewise
 struct EntityLook {                              // per entity, this game only: animation clock, red flash
     uint8_t hurtCount = 0;
     double hurtUntil = 0.0;
@@ -509,6 +530,8 @@ struct EntityLook {                              // per entity, this game only: 
     bool item = false;
     std::string anim;
     double animStart = 0.0;
+    double animSeen = 0.0;    // when animTime was last moved on
+    double animTime = 0.0;    // how far into the animation (so a change of speed does not make it jump)
     bool seen = false;
 };
 inline std::unordered_map<uint32_t, EntityLook> g_EntityLooks;
@@ -601,6 +624,7 @@ inline std::string g_WorldError;
 inline bool g_SpawnChunkWaiting = false;
 inline bool g_LoadingBackdrop = false;   // the loading screen has the game's panorama behind it (render_loading gets it as info.backdrop)
 inline bool g_ShowDebugInfo = false;   // F3: FPS, ping and multiplayer info in the top-left corner
+inline bool g_AdvancedTooltips = false; // F3+H: games show item ids, durability and such (engine.advanced_tooltips)
 inline std::string g_GpuName;          // graphics card in use (shown on F3)
 inline float g_Fps = 0.0f;       // frames per second, updated twice a second (shown by /netstats)   // why the last connection failed/ended (shown on the Multiplayer screen)
 inline MainMenu* g_MainMenu = nullptr;
@@ -610,6 +634,17 @@ inline std::unique_ptr<update::Checker> g_Updates;
 inline InventorySystem g_Inventory; // Dedicated C++ inventory system instance
 inline float g_FieldOfView = 70.0f;
 inline FogSettings g_Fog;
+// fog.set_veil: a nearer fog a mod lays over the game's own for a while (deep places, smoke, a sandstorm, blindness).
+// It only ever shortens the view, and clearing it leaves the game's fog as it was.
+struct FogVeil { bool on = false; float start = 0.0f, end = 0.0f, strength = 1.0f; glm::vec3 color{ 0.0f }; };
+inline FogVeil g_FogVeil;
+// The looks as the mods left them when they loaded. Leaving a world goes back to these, not to the engine's bare defaults:
+// rejoining doesn't run the mods again, so anything wiped here (fog range, clouds) would stay wiped.
+inline FogSettings g_FogAtLoad;
+inline LightSettings g_LightAtLoad;
+inline std::map<std::string, CloudLook> g_CloudLooksAtLoad;
+inline CloudSettings g_CloudsAtLoad;
+inline CloudShape g_CloudShapeAtLoad;
 inline UnderwaterSettings g_Underwater;
 inline float g_UnderwaterBlend = 0.0f;
 inline bool g_Paused = false;   // pause menu open (drawn by pause_menu.lua)
@@ -666,6 +701,9 @@ struct GameInfo {
     std::string modes;                 // modes = survival, creative   (the buttons on the New World screen)
     std::string defaultMode;           // default_mode = survival
     bool superflat = false;            // superflat = true             (the game has blocks for a flat world)
+    std::string worldOptions;          // world_options = id:Label, id:Label   (on/off switches on the New World screen)
+    int autoJump = -1;                 // auto_jump = on | off     (offers the player an Auto-Jump setting, starting on or off)
+    std::string font;                  // font = fonts/MyFont.ttf      (a TrueType file in the game's folder: the game's own text font)
 };
 
 inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
@@ -681,7 +719,7 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
         return info;
     }
 
-    std::ifstream file(confPath);
+    bsvfs::ifstream file(confPath);
     std::string line;
     while (std::getline(file, line)) {
         line.erase(0, line.find_first_not_of(" \t\r\n"));
@@ -705,9 +743,53 @@ inline GameInfo parseGameConfig(const fs::path& gameDirPath) {
             else if (key == "modes") info.modes = val;
             else if (key == "default_mode") info.defaultMode = val;
             else if (key == "superflat") info.superflat = (val == "true" || val == "1" || val == "yes");
+            else if (key == "world_options") info.worldOptions = val;
+            else if (key == "font") info.font = val;
+            else if (key == "auto_jump") info.autoJump = (val == "on" || val == "true" || val == "1" || val == "yes") ? 1 : 0;
         }
     }
     return info;
+}
+
+// Fonts the game's Lua loaded (ui.load_font): handle n is g_LuaFonts[n-1]. g_UiFont is the one ui.draw_text uses now
+// (nullptr = the main font). Cleared with the renderer at the end of every session.
+inline std::vector<std::unique_ptr<FontRenderer>> g_LuaFonts;
+inline FontRenderer* g_UiFont = nullptr;
+inline std::string g_GameFontApplied;   // the file the main font was last switched to for a game ("" = the engine's own)
+
+// The file for a game.conf `font =` value: inside the game's folder only (no absolute paths, no ..). "" if none / not a file.
+inline std::string gameFontFile(const std::string& folder, const std::string& value) {
+    if (folder.empty() || value.empty() || value[0] == '/' || value[0] == '\\' || value.find("..") != std::string::npos ||
+        value.find(':') != std::string::npos) return "";
+    for (const char* root : { "games", "../../games" }) {
+        std::error_code ec;
+        const fs::path p = fs::path(root) / folder / value;
+        if (fs::is_regular_file(p, ec)) return p.generic_string();
+    }
+    return "";
+}
+
+// The main font for a game: its game.conf `font =` file, else the engine's own (fonts/PixeloidSans.ttf, then the system's).
+// Cheap when nothing changes. Called when the game on the title screen changes and when a session starts.
+inline bool gameInstalled(const std::string& folder);
+inline void applyGameFont(const std::string& folder) {
+    if (!g_FontRenderer) return;
+    std::string want;
+    if (!folder.empty() && gameInstalled(folder)) {
+        for (const char* root : { "games", "../../games" }) {
+            std::error_code ec;
+            if (fs::is_directory(fs::path(root) / folder, ec)) { want = gameFontFile(folder, parseGameConfig(fs::path(root) / folder).font); break; }
+        }
+    }
+    if (want == g_GameFontApplied) return;
+    g_GameFontApplied = want;
+    if (want.empty()) {
+        if (!g_FontRenderer->init("fonts/PixeloidSans.ttf")) g_FontRenderer->init(FontRenderer::systemFonts());
+        return;
+    }
+    if (!g_FontRenderer->init(want)) {
+        std::cerr << "[Font] game font " << want << " couldn't be used - keeping the current font" << std::endl;
+    }
 }
 
 inline std::vector<GameInfo> getAvailableGames() {
@@ -780,6 +862,8 @@ struct ReloadRequest {
     std::string game;
 };
 inline ReloadRequest g_Reload;
+// A server to join once the selected game's mods are loaded ("" = none): engine.join_server, main
+inline std::string g_JoinAfterReload;
 inline int g_SessionGeneration = 0;              // goes up with every reload (caches of the old mods check it)
 inline double g_LastAutosave = 0.0;
 constexpr double kAutosaveSeconds = 120.0;
@@ -841,7 +925,7 @@ struct WorldMeta {
 };
 
 inline bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     if (!in) return false;
 
     std::string line;
@@ -1040,6 +1124,7 @@ inline std::string worldGame(const std::string& world) {
 }
 
 inline bool canPickUpItem(const std::string& item, int count) {
+    if (!gamemodes::local().can_pickup) return false;
     if (!g_Lua) return true;
     sol::protected_function hook = (*g_Lua)["can_pick_up_item"];
     if (!hook.valid()) return true;
@@ -1062,7 +1147,8 @@ inline glm::vec3 modelLightAt(const glm::vec3& pos) {
     const glm::vec3 sun(curve(light::sky(l)) * daylight);
     const glm::vec3 block = glm::vec3(curve(light::red(l)), curve(light::green(l)), curve(light::blue(l))) * g_LightSettings.blockLightScale;
     glm::vec3 lit = glm::vec3(1.0f) - (glm::vec3(1.0f) - sun) * (glm::vec3(1.0f) - glm::min(block, glm::vec3(1.0f)));
-    return glm::max(lit, glm::vec3(std::max(0.1f, g_LightSettings.minLight)));
+    // (a dimension may never get fully dark, the Nether say: creatures there follow the ground around them)
+    return glm::max(lit, glm::vec3(std::max({ 0.1f, g_LightSettings.minLight, g_WorldInstance->dimensionType().ambientLight })));
 }
 
 // Opens g_ActiveWorldName: creates it if new, otherwise restores seed, player and hotbar.
@@ -1216,7 +1302,7 @@ inline bool openActiveWorld(World& world, Player& player) {
     g_ModToOwnServer.clear();
     g_ModStorage.clear();     // so does mod storage
     {
-        std::ifstream f(dir / "mod_storage.txt");
+        bsvfs::ifstream f(dir / "mod_storage.txt");
         std::string line;
         while (std::getline(f, line)) {
             const size_t tab = line.find('\t');
@@ -1428,12 +1514,27 @@ struct SavedWorldInfo {
     std::string seed;
     std::string game;
     std::string gameMode;   // "world:game_mode" from its mod storage ("" = not set)
+    std::map<std::string, std::string> options;   // every "world:<id>" it was made with
     fs::file_time_type lastPlayed;
 };
 
+// The options a world was made with: its mod storage's "world:<id>" values, by id
+inline std::map<std::string, std::string> readWorldOptions(const fs::path& worldDir) {
+    std::map<std::string, std::string> out;
+    bsvfs::ifstream f(worldDir / "mod_storage.txt");
+    std::string line;
+    while (std::getline(f, line)) {
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        const std::string key = unescapeStorage(line.substr(0, tab));
+        if (key.rfind("world:", 0) == 0 && out.size() < 64) out[key.substr(6)] = unescapeStorage(line.substr(tab + 1));
+    }
+    return out;
+}
+
 // One value from a world's mod storage (saves/<world>/mod_storage.txt), "" if not there
 inline std::string readWorldStorage(const fs::path& worldDir, const std::string& key) {
-    std::ifstream f(worldDir / "mod_storage.txt");
+    bsvfs::ifstream f(worldDir / "mod_storage.txt");
     std::string line;
     while (std::getline(f, line)) {
         const size_t tab = line.find('\t');
@@ -1464,6 +1565,7 @@ inline std::vector<SavedWorldInfo> listSavedWorlds() {
         if (!info.game.empty() && info.game != g_ActiveGameFolder) continue;   // another game's world
 
         info.gameMode = readWorldStorage(entry.path(), "world:game_mode");
+        info.options = readWorldOptions(entry.path());
         info.lastPlayed = fs::exists(dat, ec) ? fs::last_write_time(dat, ec) : fs::last_write_time(entry.path(), ec);
         list.push_back(info);
     }
@@ -1627,7 +1729,7 @@ inline std::vector<fs::path> modWatchRoots() {
 // key = value lines (mod.conf style)
 inline std::map<std::string, std::string> readConfFile(const fs::path& file) {
     std::map<std::string, std::string> out;
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -2007,6 +2109,10 @@ inline std::set<std::string> resolveGlobalMods(const std::string& game, const st
         const auto ids = installedGlobalModIds();
         return std::set<std::string>(ids.begin(), ids.end());
     }
+    if (product::kBuild && !product::kMods) {     // (what was packed into the game is what runs; there is no choosing)
+        const auto ids = installedGlobalModIds();
+        return std::set<std::string>(ids.begin(), ids.end());
+    }
     const auto g = loadGameModDefaults(game);
     const auto w = loadWorldModChoices(world);
     std::set<std::string> on;
@@ -2071,8 +2177,8 @@ struct EngineContext {
 };
 
 const int TEX_SIZE = 16;
-// Layers in the block texture array: up to 8192 (animated pictures take one per frame), or what the
-// graphics card allows if that's fewer (OpenGL 3.3 promises at least 256)
+// Layers for block pictures (animated pictures take one per frame): eight array textures of 2048 (BlockTextures.h),
+// or one array of what the graphics card allows if it can't do 2048 (OpenGL 3.3 promises at least 256)
 inline int MAX_TEXTURE_LAYERS = 256;
 inline GLuint g_TextureArrayID = 0;
 inline int g_NextTextureLayer = 0;
@@ -2099,14 +2205,30 @@ inline void uploadAnimTable() {
     }
     {   // (a new table each time: the layer count can change)
         unsigned int old = g_AnimTableTex;
-        g_AnimTableTex = rhi::createNativeTextureRGBA32F(MAX_TEXTURE_LAYERS, 1, row.data());
+        const int wide = std::min(MAX_TEXTURE_LAYERS, 2048);           // (2048 to a row: a card may not do 16384 wide)
+        g_AnimTableTex = rhi::createNativeTextureRGBA32F(wide, MAX_TEXTURE_LAYERS / wide, row.data());
         rhi::deleteNativeTexture(old);
     }
 }
 
+inline int g_BlockPageSize = 256;        // layers in each page
+// The array holding `page`, made the first time it is needed
+inline GLuint blockPage(int page) {
+    if (!g_BlockPage[page]) {
+        g_BlockPage[page] = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, g_BlockPageSize);
+        rhi::setTextureArrayAnisotropy(g_BlockPage[page], g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0);   // (v86: the saved choice, for a new array)
+        if (page > 0) rhi::bindNativeTextureArray(kBlockPageUnit + page - 1, g_BlockPage[page]);
+        if (page > 0 && g_BlockPage[0]) rhi::bindNativeTextureArray(0, g_BlockPage[0]);
+    }
+    return g_BlockPage[page];
+}
+
 inline void initTextureArray() {
-    MAX_TEXTURE_LAYERS = std::clamp(rhi::maxArrayTextureLayers(), 256, 8192);
-    g_TextureArrayID = rhi::createNativeTextureArray(TEX_SIZE, TEX_SIZE, MAX_TEXTURE_LAYERS);
+    const int card = std::max(256, rhi::maxArrayTextureLayers());
+    g_BlockPageSize = std::min(card, kBlockPageLayers);
+    MAX_TEXTURE_LAYERS = card >= kBlockPageLayers ? kBlockPageLayers * kBlockPages : g_BlockPageSize;
+    for (unsigned int& p : g_BlockPage) p = 0;
+    g_TextureArrayID = blockPage(0);
 }
 
 // ===========================================================================
@@ -2145,7 +2267,11 @@ inline void clearConnectedEdges(std::vector<unsigned char>& px, int S, int mask)
 
 inline std::vector<TextureSource> g_LayerSources;                 // block texture layer -> source
 inline std::map<GLuint, TextureSource> g_StandardTextureSources;  // 2D UI textures (hotbar, etc.)
-inline std::string g_ActiveTexturePack;                           // "" = default textures
+inline std::string g_ActiveTexturePack;                           // the top pack ("" = default textures)
+inline std::vector<std::string> g_TexturePackStack;               // every pack in use, the one that wins first
+
+inline int g_TexturePackGeneration = 1;                           // counts the changes of packs
+inline std::function<void()> g_OnTexturePacksChanged;             // (main sets it: the sounds follow the packs)
 
 inline fs::path texturePacksRoot() {
     if (!fs::exists("texturepacks") && fs::exists("../../texturepacks")) return fs::path("../../texturepacks");
@@ -2190,8 +2316,10 @@ inline std::string packOverrideFor(const std::string& pack, const std::string& r
     if (pack.empty() || requested.empty()) return "";
     const fs::path root = texturePacksRoot() / pack;
     const fs::path req(requested);
-    if (req.is_absolute() || requested.find("..") != std::string::npos) return "";
-    const fs::path candidates[] = { root / req, root / "textures" / req.filename(), root / req.filename() };
+    if (requested.find("..") != std::string::npos) return "";
+    // (a model's picture is asked for by its full path: a pack still replaces it by its file name)
+    std::vector<fs::path> candidates = { root / "textures" / req.filename(), root / req.filename() };
+    if (!req.is_absolute() && !req.has_root_name()) candidates.insert(candidates.begin(), root / req);
     for (const fs::path& c : candidates) {
         std::error_code ec;
         if (fs::is_regular_file(c, ec)) return c.string();
@@ -2200,7 +2328,11 @@ inline std::string packOverrideFor(const std::string& pack, const std::string& r
 }
 
 inline std::string packOverride(const std::string& requested) {
-    return packOverrideFor(g_ActiveTexturePack, requested);
+    for (const std::string& pack : g_TexturePackStack) {          // the first pack that has the picture wins
+        std::string found = packOverrideFor(pack, requested);
+        if (!found.empty()) return found;
+    }
+    return "";
 }
 
 // Loads an image as RGBA, resized (nearest neighbour) to size x size.
@@ -2231,6 +2363,41 @@ inline bool loadImageScaled(const std::string& file, int size, std::vector<unsig
     return true;
 }
 
+// Gives see-through pixels the colour of what is next to them (they stay see-through). Smaller mipmaps and
+// filtering mix neighbouring colours, so a picture whose clear pixels are white gets a white rim, and a thin
+// plant turns white at a distance.
+inline void bleedIntoClear(std::vector<unsigned char>& px, int size) {
+    std::vector<unsigned char> filled(static_cast<size_t>(size) * size, 0);
+    bool anyClear = false, anySolid = false;
+    for (size_t i = 0; i < filled.size(); ++i) {
+        filled[i] = px[i * 4 + 3] != 0;
+        (filled[i] ? anySolid : anyClear) = true;
+    }
+    if (!anyClear || !anySolid) return;
+    for (bool more = true; more;) {
+        more = false;
+        std::vector<unsigned char> next = filled;
+        for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+            const size_t i = static_cast<size_t>(y) * size + x;
+            if (filled[i]) continue;
+            int sum[3] = { 0, 0, 0 }, n = 0;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = x + dx, ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+                const size_t j = static_cast<size_t>(ny) * size + nx;
+                if (!filled[j]) continue;
+                for (int c = 0; c < 3; ++c) sum[c] += px[j * 4 + c];
+                ++n;
+            }
+            if (!n) continue;
+            for (int c = 0; c < 3; ++c) px[i * 4 + c] = static_cast<unsigned char>(sum[c] / n);
+            next[i] = 1;
+            more = true;
+        }
+        filled.swap(next);
+    }
+}
+
 // (Re)uploads one block texture layer: pack image, else the original, else white.
 inline void uploadLayer(int layer, const TextureSource& src) {
     std::vector<unsigned char> px;
@@ -2239,8 +2406,9 @@ inline void uploadLayer(int layer, const TextureSource& src) {
     if (!ok && !src.resolved.empty()) ok = loadImageScaled(src.resolved, TEX_SIZE, px, src.frame);
     if (!ok) px.assign(static_cast<size_t>(TEX_SIZE) * TEX_SIZE * 4, 255);   // missing texture: white
     if (src.connMask) clearConnectedEdges(px, TEX_SIZE, src.connMask);
+    bleedIntoClear(px, TEX_SIZE);
 
-    rhi::updateNativeTextureArrayLayer(g_TextureArrayID, layer, TEX_SIZE, TEX_SIZE, px.data());
+    rhi::updateNativeTextureArrayLayer(blockPage(layer / g_BlockPageSize), layer % g_BlockPageSize, TEX_SIZE, TEX_SIZE, px.data());
 }
 
 // Every .png in the game's folder and the mods folders, by file name (lower case), like
@@ -2524,18 +2692,24 @@ inline void reloadAllTextures() {
     for (const auto& [id, src] : g_StandardTextureSources) uploadStandard(id, src);
     std::cout << "[Texture] Reloaded " << g_LayerSources.size() << " block textures and "
               << g_StandardTextureSources.size() << " UI textures"
-              << (g_ActiveTexturePack.empty() ? " (default)" : " from pack '" + g_ActiveTexturePack + "'")
+              << (g_TexturePackStack.empty() ? std::string(" (default)")
+                  : " with " + std::to_string(g_TexturePackStack.size()) + " pack(s), '" + g_ActiveTexturePack + "' on top")
               << std::endl;
 }
 
-inline std::string readActiveTexturePack() {
-    std::ifstream in(texturePacksRoot() / "active_pack.txt");
+// active_pack.txt: one pack per line, the one that wins first
+inline std::vector<std::string> readActiveTexturePacks() {
+    texpacks::unpackZips(texturePacksRoot());
+    bsvfs::ifstream in(texturePacksRoot() / "active_pack.txt");
+    std::vector<std::string> packs;
     std::string name;
-    std::getline(in, name);
-    while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
-    std::error_code ec;
-    if (!isSafeFolderName(name) || !fs::is_directory(texturePacksRoot() / name, ec)) return "";
-    return name;
+    while (std::getline(in, name)) {
+        while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+        std::error_code ec;
+        if (!isSafeFolderName(name) || !fs::is_directory(texturePacksRoot() / name, ec)) continue;
+        if (std::find(packs.begin(), packs.end(), name) == packs.end()) packs.push_back(name);
+    }
+    return packs;
 }
 
 struct TexturePackInfo {
@@ -2555,6 +2729,7 @@ inline std::vector<TexturePackInfo> listTexturePacks() {
     const fs::path root = texturePacksRoot();
     std::error_code ec;
     fs::create_directories(root, ec);
+    texpacks::unpackZips(root);
 
     std::vector<TexturePackInfo> found;
     for (const auto& entry : fs::directory_iterator(root, ec)) {
@@ -2596,22 +2771,66 @@ inline std::vector<TexturePackInfo> listTexturePacks() {
     return packs;
 }
 
-// Switches pack ("" = default), saves the choice and reloads every texture.
-inline bool setTexturePack(const std::string& id, std::string& error) {
-    std::error_code ec;
-    if (!id.empty() && (!isSafeFolderName(id) || !fs::is_directory(texturePacksRoot() / id, ec))) {
-        error = "Texture pack not found.";
-        return false;
+// Where the files of the packs in use are, the one that wins first: each pack's folder and its assets/<name>/ folders.
+inline std::vector<std::string> packFolders() {
+    std::vector<std::string> out;
+    for (const std::string& pack : g_TexturePackStack) {
+        const fs::path root = texturePacksRoot() / pack;
+        out.push_back(root.string());
+        std::error_code ec;
+        std::vector<std::string> spaces;
+        for (fs::directory_iterator d(root / "assets", ec), end; !ec && d != end; d.increment(ec))
+            if (std::error_code e2; d->is_directory(e2)) spaces.push_back(d->path().string());
+        std::sort(spaces.begin(), spaces.end());
+        out.insert(out.end(), spaces.begin(), spaces.end());
     }
-    g_ActiveTexturePack = id;
+    return out;
+}
+
+// Uses these packs, the one that wins first (none = default), saves the choice and reloads every texture.
+inline bool setTexturePacks(const std::vector<std::string>& ids, std::string& error) {
+    std::error_code ec;
+    std::vector<std::string> packs;
+    for (const std::string& id : ids) {
+        if (id.empty()) continue;
+        if (!isSafeFolderName(id) || !fs::is_directory(texturePacksRoot() / id, ec)) {
+            error = "Texture pack not found.";
+            return false;
+        }
+        if (std::find(packs.begin(), packs.end(), id) == packs.end()) packs.push_back(id);
+    }
+    g_TexturePackStack = packs;
+    g_ActiveTexturePack = packs.empty() ? std::string() : packs.front();
 
     fs::create_directories(texturePacksRoot(), ec);
     std::ofstream out(texturePacksRoot() / "active_pack.txt", std::ios::trunc);
-    out << id << "\n";
-    if (!out) std::cerr << "[Texture] Could not save the chosen texture pack" << std::endl;
+    for (const std::string& id : packs) out << id << "\n";
+    if (!out) std::cerr << "[Texture] Could not save the chosen texture packs" << std::endl;
 
     reloadAllTextures();
+    ++g_TexturePackGeneration;
+    if (g_OnTexturePacksChanged) g_OnTexturePacksChanged();
     return true;
+}
+
+// Switches to one pack alone ("" = default).
+inline bool setTexturePack(const std::string& id, std::string& error) {
+    return setTexturePacks({ id }, error);
+}
+
+inline void openFolder(const fs::path& folder) {
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    std::string abs = fs::absolute(folder, ec).string();
+    abs.erase(std::remove(abs.begin(), abs.end(), '"'), abs.end());
+#if defined(_WIN32)
+    const std::string cmd = "explorer \"" + abs + "\"";
+#elif defined(__APPLE__)
+    const std::string cmd = "open \"" + abs + "\"";
+#else
+    const std::string cmd = "xdg-open \"" + abs + "\"";
+#endif
+    std::system(cmd.c_str());
 }
 
 inline void openTexturePacksFolder() {
@@ -2666,9 +2885,67 @@ inline std::string resolveAssetPath(const std::string& path, const std::string& 
 // A model's pictures: `explicitTex` (load_model's texture / an entity's "texture") or the one the
 // file names as its main texture, then any other picture a .bbmodel lists but doesn't hold inside
 // (looked for by its file name, like the main one). Embedded ones are already loaded.
+// A picture made from others, by name: "base.png#rrggbb+layer.png#rrggbb+top.png". "#rrggbb" colours the one
+// before it; each "+" lays another of the same size on top. Worn pictures and model textures may be named like this.
+inline GLuint composePicture(const std::string& name) {
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    size_t from = 0;
+    while (from <= name.size()) {
+        size_t plus = name.find('+', from);
+        if (plus == std::string::npos) plus = name.size();
+        const std::string part = name.substr(from, plus - from);
+        from = plus + 1;
+        const size_t hash = part.find('#');
+        glm::vec3 colour(1.0f);
+        if (hash != std::string::npos && !itemtint::parseHex(part, hash + 1, colour)) colour = glm::vec3(1.0f);
+        const std::string file = findTextureFile(part.substr(0, hash));
+        int lw = 0, lh = 0, n = 0;
+        stbi_set_flip_vertically_on_load(false);
+        unsigned char* layer = file.empty() ? nullptr : stbi_load(file.c_str(), &lw, &lh, &n, 4);
+        if (layer && hash != std::string::npos)
+            for (int i = 0; i < lw * lh; ++i)
+                for (int k = 0; k < 3; ++k) layer[i * 4 + k] = static_cast<unsigned char>(std::lround(layer[i * 4 + k] * colour[k]));
+        if (!px) {
+            if (!layer) return 0;              // no base: nothing to show
+            px = layer; w = lw; h = lh;
+            continue;
+        }
+        if (layer && lw == w && lh == h)
+            for (int i = 0; i < w * h; ++i) {
+                const int a = layer[i * 4 + 3];
+                for (int k = 0; k < 3; ++k) px[i * 4 + k] = static_cast<unsigned char>((layer[i * 4 + k] * a + px[i * 4 + k] * (255 - a)) / 255);
+                px[i * 4 + 3] = static_cast<unsigned char>(std::max<int>(px[i * 4 + 3], a));
+            }
+        if (layer) stbi_image_free(layer);
+    }
+    if (!px) return 0;
+    const GLuint t = rhi::uploadNativeTextureRGBA8(0, w, h, px);
+    stbi_image_free(px);
+    return t;
+}
+
+// Pictures made while the game runs (engine.set_picture), named "@...": a model texture may name one. The
+// handle is made at its first mention, white until filled, and keeps its number when the picture changes.
+inline std::map<std::string, GLuint> g_RuntimePictures;
+inline GLuint runtimePicture(const std::string& name) {
+    auto it = g_RuntimePictures.find(name);
+    if (it != g_RuntimePictures.end()) return it->second;
+    if (g_RuntimePictures.size() >= 512) return 0;
+    const unsigned char white[4] = { 255, 255, 255, 255 };
+    const GLuint t = rhi::newNativeTextureHandle();
+    rhi::uploadNativeTextureRGBA8Into(t, 1, 1, white);
+    g_RuntimePictures[name] = t;
+    return t;
+}
+
 inline void loadModelTextures(AnimatedModel& model, const std::string& explicitTex) {
     const std::string tex = explicitTex.empty() ? model.textureHint : explicitTex;
-    if (!tex.empty()) {
+    if (!tex.empty() && tex[0] == '@') {
+        model.texture = runtimePicture(tex);
+    } else if (!tex.empty() && tex.find_first_of("+#") != std::string::npos) {
+        model.texture = composePicture(tex);
+    } else if (!tex.empty()) {
         const std::string texPath = resolveAssetPath(tex, "textures");
         model.texture = loadStandardTexture(texPath.empty() ? tex : texPath);
     }
@@ -2691,6 +2968,12 @@ struct ModelInstance {
     float yaw = 0.0f;        // degrees
     float scale = 1.0f;
     bool visible = true;
+    // engine.set_model_transform: tipped up or down, stretched along its own axes, and lit by itself
+    float pitch = 0.0f;              // degrees about its own x axis, after the yaw
+    glm::vec3 stretch{1.0f};         // times scale
+    bool glow = false;               // drawn at full brightness wherever it is
+    bool translucent = false;        // blended by its texture's alpha, drawn after the solid things
+    glm::vec4 tint{0.0f};            // rgb mixed into its colours, a = how much
 };
 
 inline std::map<int, ModelInstance> g_ModelInstances;   // models placed with engine.add_model
@@ -2766,6 +3049,25 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
     if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 5) | static_cast<uint32_t>(armSide);   // (sides 0-5 are arms, 16+mask the centres)
     auto& s_BlockModels = g_BlockModelCache.block; auto& s_ItemModels = g_BlockModelCache.item;
     auto& s_FailedBlockModels = g_BlockModelCache.failedBlock; auto& s_FailedItemModels = g_BlockModelCache.failedItem;
+    // (a stack's own picture: one more copy of the item's model for each picture met)
+    if (forItem && !explicitTex.empty()) {
+        static std::map<std::string, BlockModelEntry> s_Looks;
+        static uint64_t s_LooksFor = 0;
+        const uint64_t now = static_cast<uint64_t>(s_ItemModels.size());
+        if (now == 0 && s_LooksFor != 0) s_Looks.clear();            // (the mods were reloaded)
+        const std::string lk = std::to_string(prop.id) + "|" + explicitTex;
+        if (const auto found = s_Looks.find(lk); found != s_Looks.end()) return &found->second;
+        if (s_Looks.size() >= 256) s_Looks.clear();
+        auto m = std::make_shared<AnimatedModel>();
+        if (!loadModelRef(*m, path, "block '" + prop.name + "'")) return nullptr;
+        loadModelTextures(*m, explicitTex);
+        BlockModelEntry* plain = blockModelEntry(prop, "", true);
+        if (!plain) return nullptr;
+        BlockModelEntry e = *plain;
+        e.model = std::move(m);
+        s_LooksFor = static_cast<uint64_t>(s_ItemModels.size());
+        return &(s_Looks[lk] = std::move(e));
+    }
     auto& s_BlockModelsRef = forItem ? s_ItemModels : s_BlockModels;
     auto& s_FailedRef = forItem ? s_FailedItemModels : s_FailedBlockModels;
     if (s_FailedRef.count(key)) return nullptr;
@@ -2777,7 +3079,7 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
         s_FailedRef.insert(key);
         return nullptr;
     }
-    std::string tex = explicitTex;
+    std::string tex = explicitTex.empty() ? prop.modelTexture : explicitTex;
     if (tex.empty() && loadedModel->textureHint.empty() && !prop.name.empty()) tex = prop.name + ".png";
     loadModelTextures(*loadedModel, tex);
 
@@ -2826,7 +3128,15 @@ inline int blockConnectSide(const BlockProperty& prop, int bx, int by, int bz, i
     auto& reg = BlockRegistry::getInstance();
     const int sx = bx + kOffH[side][0], sz = bz + kOffH[side][2];
     const BlockId flat = blockAt(sx, by, sz);
-    if (flat != 0 && blockConnectsTo(prop, reg.getBlock(flat))) return 1;
+    // the back of a stair is a whole face: what joins "solid" blocks joins it too
+    if (flat != 0 && g_WorldInstance && shape::isStairs(reg.getBlock(flat)) &&
+        std::find(prop.connectsTo.begin(), prop.connectsTo.end(), "solid") != prop.connectsTo.end() &&
+        (g_WorldInstance->getMetadataAt({sx, by, sz}) & 3) == ((side + 2) & 3)) return 1;
+    if (flat != 0 && blockConnectsTo(prop, reg.getBlock(flat))) {
+        const BlockProperty& nb = reg.getBlock(flat);
+        // (joins_sides_only: its front and back stay bare; meta 0 / 2 = its sides are east and west)
+        if (!nb.joinsSidesOnly || !g_WorldInstance || ((side & 1) != (g_WorldInstance->getMetadataAt({sx, by, sz}) & 1))) return 1;
+    }
     if (!prop.connectSteps) return 0;
     auto fullSolid = [&](BlockId id) {
         if (id == 0) return false;
@@ -2896,7 +3206,7 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
 
     // Bedrock / Blockbench / Java model files are already in blocks (16 pixels each); b3d meshes are in their own units
     const float blockModelScale = model->isB3D ? 1.0f / 16.0f : 1.0f;
-    glm::mat4 world = glm::translate(glm::mat4(1.0f), worldPos);
+    glm::mat4 world = glm::translate(glm::mat4(1.0f), prop.randomOffset ? worldPos + shape::plantShift(bx, bz) : worldPos);
     if (blockspin::active()) blockspin::apply(world, bx, by, bz, prop.name);   // a spinning block (shaft, cog, fan): turned about its middle
     // rotation = "facing": the model's front (north, -z, in the file) turns to face the way the block was placed
     if (prop.rotation == 4 || (prop.rotation == 5 && meta <= 3))
@@ -2950,7 +3260,7 @@ inline void installModelItemDrawing() {
     modelitem::g_draw = [](BlockId id, const glm::mat4& unit, const glm::mat4& view, const glm::mat4& proj) -> bool {
         if (!g_ModelShader || id == 0) return false;
         const BlockProperty& prop = BlockRegistry::getInstance().getBlock(id);
-        BlockModelEntry* e = blockModelEntry(prop, "", true);   // (an item_model if it has one)
+        BlockModelEntry* e = blockModelEntry(prop, prop.itemModelPath.empty() ? std::string() : modelitem::g_look, true);   // (an item_model if it has one)
         if (!e) return false;
         const auto& model = e->model;
         glm::vec3 lo = e->lo, hi = e->hi;
@@ -2977,14 +3287,14 @@ inline void installModelItemDrawing() {
         rhi::useProgram(g_ModelShader);
         rhi::ProgramView(g_ModelShader).setMat4("view", glm::value_ptr(view));
         rhi::ProgramView(g_ModelShader).setMat4("projection", glm::value_ptr(proj));
-        rhi::ProgramView(g_ModelShader).setVec3("u_LocalLight", 1.0f, 1.0f, 1.0f);
+        rhi::ProgramView(g_ModelShader).setVec3("u_LocalLight", modelitem::g_light.r, modelitem::g_light.g, modelitem::g_light.b);
         rhi::ProgramView(g_ModelShader).setVec3("u_LightDir", 0.35f, 0.9f, 0.4f);
         rhi::ProgramView(g_ModelShader).setFloat("u_UnderwaterAmount", 0.0f);
         rhi::ProgramView(g_ModelShader).setFloat("u_WeatherLight", 1.0f);
         glStage("setting the shader's uniforms");
         rhi::setCull(false);
         rhi::setDepthTest(true);
-        rhi::clearDepth();   // the HUD sits on top of the world: icons get their own depth
+        if (!modelitem::g_inWorld) rhi::clearDepth();   // the HUD sits on top of the world: icons get their own depth
         glStage("glClear / state");
         model->draw(g_ModelShader, world);
         glStage("model->draw");
@@ -3000,6 +3310,11 @@ inline int g_NextModelInstance = 1;
 inline bool g_ThirdPerson = false;                      // F5 camera (the player model is only drawn in third person)
 inline bool g_ThirdPersonFront = false;
 inline bool g_HudHidden = false;                        // F1: no HUD, crosshair or hand (screenshots)
+inline bool g_ChunkBorders = false;                     // F3+G: the edges of the chunks about you
+inline bool g_ThirdPersonCrosshair = true;             // engine.set_third_person_crosshair(false): none behind the player
+inline bool g_MainHandViewHidden = false;             // engine.set_mainhand_view_hidden: the same for the main hand
+inline bool g_OffhandViewHidden = false;              // engine.set_offhand_view_hidden: only the off hand's own view
+inline bool g_HandHidden = false;                       // engine.set_hand_hidden: a game puts your hands out of sight
 // The name of what's held (above the hotbar, for a moment after switching)
 inline bool g_ShowBlockNames = true;                    // engine.set_block_name_display(false) hides it
 inline BlockId g_HeldNameFor = 0;                       // the held item whose name is showing
@@ -3050,6 +3365,7 @@ inline const std::vector<KeyAction>& keyActions() {
         { "chat",      "Open Chat",      GLFW_KEY_T },
         { "command",   "Open Command",   GLFW_KEY_SLASH },
         { "third_person", "Toggle Camera View", GLFW_KEY_F5 },
+        { "cinematic",    "Cinematic Camera",   GLFW_KEY_UNKNOWN },     // (on/off; no key until the player gives it one)
         { "hide_hud",    "Hide HUD",       GLFW_KEY_F1 },
         { "debug_info",  "Show FPS / Network Info", GLFW_KEY_F3 },
         { "player_list", "List Players",  GLFW_KEY_TAB },
@@ -3072,11 +3388,43 @@ inline const std::vector<KeyAction>& keyActions() {
 }
 
 inline std::map<std::string, std::string> g_Settings;
+
+// ---- shader packs (ShaderPacks.h): the player's choice, kept in settings.txt ----
+inline shaderpacks::Runner g_ShaderPacks;
+inline std::string g_ShaderPackTried;            // what was last loaded (or failed to): "<id>|<game>"
+inline bool saveSettings();
+inline bool useShaderPack(const std::string& id) {
+    if (id.empty()) { g_ShaderPacks.clear(); return true; }
+    for (shaderpacks::Info p : shaderpacks::list(g_ActiveGameFolder)) {
+        if (p.id != id) continue;
+        for (auto& o : p.options) {
+            const auto it = g_Settings.find("shaderpack." + p.id + "." + o.id);
+            if (it != g_Settings.end()) o.value = std::clamp(std::strtof(it->second.c_str(), nullptr), o.toggle ? 0.0f : o.min, o.toggle ? 1.0f : o.max);
+        }
+        return g_ShaderPacks.select(p);
+    }
+    g_ShaderPacks.clear();
+    return false;
+}
+// Called each frame in the world: loads the chosen pack when the choice (or the game) has changed
+inline void syncShaderPack() {
+    const auto it = g_Settings.find("shader_pack");
+    const std::string want = it == g_Settings.end() ? std::string() : it->second;
+    const std::string key = want + "|" + g_ActiveGameFolder;
+    if (key == g_ShaderPackTried) return;
+    g_ShaderPackTried = key;
+    useShaderPack(want);
+}
 inline bool g_SettingsInGame = false;   // settings opened from the pause menu (vs the title screen)
 
 inline fs::path settingsFile() {
-    const fs::path mods = globalModsFolder();
-    return (mods.has_parent_path() ? mods.parent_path() : fs::path(".")) / "settings.txt";
+    // Found once, at start-up: on a dedicated server the mods are the server's copies (cache/servermods/...),
+    // and the player's own settings (name, keys, graphics) must not move there with them.
+    static const fs::path file = [] {
+        const fs::path mods = globalModsFolder();
+        return (mods.has_parent_path() ? mods.parent_path() : fs::path(".")) / "settings.txt";
+    }();
+    return file;
 }
 
 inline void loadSettings() {
@@ -3119,7 +3467,7 @@ inline bool readHostKeyFile(const fs::path& file, std::string& secretKey, std::s
     std::error_code pe;
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, pe);
 #endif
-    std::ifstream in(file);
+    bsvfs::ifstream in(file);
     std::getline(in, secretKey);
     if (!in && secretKey.empty()) {
         error = "Could not read the host encryption key " + file.string();
@@ -3282,7 +3630,7 @@ inline std::vector<uint8_t> loadServerIcon() {
                   << " KB - use a 64x64 image)" << std::endl;
         return bytes;
     }
-    std::ifstream in(file, std::ios::binary);
+    bsvfs::ifstream in(file, std::ios::binary);
     bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     return bytes;
 }
@@ -3398,12 +3746,15 @@ local hooks = {
     { "on_chat_command",          "(text, player, is_operator, reply) -> true if handled  a /command" },
     { "on_player_drop",           "(item, count) -> true stops dropping it (Q / Ctrl+Q)" },
     { "can_pick_up_item",         "(item, count) -> false: the player can't pick items up now (dead...)" },
+    { "on_item_picked_up",        "(player, item, count)  a player picked a dropped item up (where the world runs)" },
     { "on_chat_complete",         "(words, word) -> { ... }  Tab in chat: what fits `word` after the command words `words`" },
     { "on_server_action",         "(action, a, b) -> true if done  the server asks: give (item, count), clear, kill (reason)" },
     { "on_game_mode",             "(mode, is_operator)  the server set your game mode (mode nil = left the server)" },
     { "on_shared_changed",        "(key, value)  a shared value changed (engine.set_shared; e.g. the weather)" },
     { "render_hud",               "(W, H)  draw HUD pieces every frame in game (hearts, hunger...)" },
+    { "render_hud_under",         "(W, H)  draw behind the hotbar and HUD (something held up to look at)" },
     { "on_player_click",          "(\"left\"|\"right\") -> true if used  before digging/placing (death screen...)" },
+    { "on_entity_pick",           "(self, player) entity definition callback: pick block (middle mouse) was used on it" },
     { "on_pick_block",            "(x, y, z, item, meta, block) -> true if handled  pick block (middle mouse); else creative picks it" },
     { "handle_settings_mouse",    "(code) -> true if used  a mouse button while Settings is open (1000 + button, for keybinds)" },
     { "on_dig_block",             "(x, y, z, block, item) -> true if you handled the drops  (survival digging)" },
@@ -3558,7 +3909,7 @@ fallback(world)
 inline remote::Policy remotePolicyFromSettings() {
     remote::Policy p;
     const auto on = g_Settings.find("remote_content");
-    p.enabled = on == g_Settings.end() || (on->second != "false" && on->second != "0");
+    p.enabled = product::kOnline && (on == g_Settings.end() || (on->second != "false" && on->second != "0"));
     const auto d = g_Settings.find("remote_domains");
     if (d != g_Settings.end()) {
         std::string item;
@@ -3606,7 +3957,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     lua->new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -3648,7 +3999,7 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
             // (a mod file that never ends is stopped here too: it would keep this thread - and so every new chunk - waiting forever)
             const std::string limitName = "mod file " + file.parent_path().filename().string() + "/" + file.filename().string();
             luasandbox::TimeLimit limit(60.0, limitName.c_str());
-            lua->safe_script_file(file.string(), sol::script_pass_on_error);
+            bsvfs::safeScriptFile(*lua, file.string());   // v44
         } catch (const std::exception&) {}
     }
     basic_mapgen::installSimpleMapgen(*lua, false);
@@ -3916,7 +4267,7 @@ struct SavedServer { std::string name, address; bool pinned = false; };
 // servers.txt: one server per line, "name|address", or "name|address|pinned" for one pinned to the top
 inline std::vector<SavedServer> loadServers() {
     std::vector<SavedServer> out;
-    std::ifstream in(serversFile());
+    bsvfs::ifstream in(serversFile());
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -4054,12 +4405,31 @@ inline void installGLErrorReporting() { rhi::installDriverDiagnostics(); }
 
 // Video settings: value limits, current value, and applying them.
 struct VideoSetting { const char* id; int minV, maxV, step; };
+inline int g_AutoJumpDefault = -1;         // engine.enable_auto_jump(on): a mod offers the setting (-1: it has not)
+// -1 when the game being played (or whose menu is open) has no auto-jump: then there is no setting and it is off.
+// Otherwise what "auto_jump" is until the player chooses. From engine.enable_auto_jump, else the game's game.conf.
+inline int gameAutoJump() {
+    if (g_AutoJumpDefault >= 0) return g_AutoJumpDefault;
+    static std::string game;
+    static int declared = -1;
+    if (game != g_ActiveGameFolder) {
+        game = g_ActiveGameFolder;
+        declared = -1;
+        for (const char* root : { "games", "../../games" }) {
+            const fs::path dir = fs::path(root) / game;
+            if (fs::exists(dir / "game.conf")) { declared = parseGameConfig(dir).autoJump; break; }
+        }
+    }
+    return declared;
+}
+inline bool g_AutoPerfDistance = false;   // v88: Auto Performance "Full" may also draw less of the view distance (the fog comes in); "Detail only" never does
 const VideoSetting kVideoSettings[] = {
     { "fov",             30, 110, 5 },
     { "render_distance",  2,  16, 1 },
     { "vsync",            0,   1, 1 },
     { "renderer",         0,   1, 1 },   // graphics API: 0 = OpenGL, 1 = Vulkan; read at start-up (rhi::chooseApi), so it applies after a restart
     { "main_hand",        0,   1, 1 },   // 0 = right, 1 = left (left-handed players)
+    { "auto_jump",        0,   1, 1 },   // 1 = walking into a ledge one block high jumps onto it
     { "view_bobbing",     0,   1, 1 },   // 1 = the camera and hand sway while walking (Minecraft View Bobbing); 0 = steady
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
@@ -4071,15 +4441,23 @@ const VideoSetting kVideoSettings[] = {
     { "waving",           0,   1, 1 },   // water, leaves and plants wave (vertex shader); 0 = still
     { "ambient_occlusion", 0,  1, 1 },   // dark corners where blocks meet, baked into the chunk meshes (ChunkMesh::ambientOcclusion); 0 = flat faces, meshes faster
     { "water_reflections", 0,  1, 1 },   // Lighting High: water also reflects the world (0 = the sky only: faster)
+    { "anisotropic",      0,   4, 1 },   // v86: anisotropic filtering of block pictures: 0 off, 1 = 2x, 2 = 4x, 3 = 8x, 4 = 16x
+    { "anti_aliasing",    0,   2, 1 },   // v86: smooths jagged edges (a post-process): 0 off, 1 = FXAA, 2 = FXAA high quality
     // Looks for speed, like Minecraft's Fast / Fancy switches (GraphicsOptions.h):
-    { "auto_performance", 0,   1, 1 },   // 1 = the game lowers distant detail / draw distance by itself when it cannot hold 60 fps, and raises it again when it can
+    { "auto_performance", 0,   2, 1 },   // 1 = the game lowers distant detail / draw distance by itself when it cannot hold 60 fps, and raises it again when it can
     { "distant_detail",   0,   1, 1 },   // 1 = chunks far from you are drawn with fewer vertices (flat light, no tiny plants); 0 = every chunk in full detail
     { "connected_glass",  0,   1, 1 },   // 1 = glass blocks join their neighbours (no frame between them); 0 = every block framed
     { "leaves",           0,   1, 1 },   // 0 = Fast (no faces between leaf blocks), 1 = Fancy
     { "particles",        0,   2, 1 },   // 0 = All, 1 = Decreased, 2 = Minimal
     { "clouds",           0,   2, 1 },   // 0 = Off, 1 = Fast, 2 = Fancy
+    { "items_3d",         0,   1, 1 },   // 1 = a dropped flat item is as thick as a pixel; 0 = a flat card
     { "max_fps",         30, 260, 10 },  // frame limit while VSync is off; 260 = no limit
     { "udp_input",        0,   2, 1 },   // network input for client mods: 0 off, 1 this computer only, 2 the network
+    { "smooth_lighting",  0,   1, 1 },   // 1 = light is smoothed across faces (ChunkMesh::smoothLighting); 0 = each face lit flat
+    { "chat_scale",      50, 150, 10 },  // chat: text size, percent
+    { "chat_width",      40, 100, 10 },  // chat: width of the box, percent
+    { "chat_lines",       5,  20, 1 },   // chat: lines shown while it is open
+    { "chat_opacity",    10, 100, 10 },  // chat: how solid it is drawn, percent
     { "volume_master",    0, 100, 5 },
     { "volume_music",     0, 100, 5 },
     { "volume_effects",   0, 100, 5 },
@@ -4119,8 +4497,16 @@ inline int currentVideoSetting(const std::string& id) {
         for (auto& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return (v == "vulkan" || v == "1") ? 1 : 0;
     }
+    if (id == "anisotropic") return std::clamp(settingInt(id, 0), 0, 4);
+    if (id == "anti_aliasing") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "main_hand") return settingInt(id, 0);
+    if (id == "smooth_lighting") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "chat_scale") return std::clamp(settingInt(id, 100), 50, 150);
+    if (id == "chat_width") return std::clamp(settingInt(id, 100), 40, 100);
+    if (id == "chat_lines") return std::clamp(settingInt(id, 14), 5, 20);
+    if (id == "chat_opacity") return std::clamp(settingInt(id, 100), 10, 100);
     if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "auto_jump") return gameAutoJump() < 0 ? 0 : std::clamp(settingInt(id, gameAutoJump()), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
     // (never more than this graphics card can take: GpuCheck.h)
     // (Off unless the player chose a level: the standard look by default, the realistic one opt-in)
@@ -4134,12 +4520,13 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "ambient_occlusion") return std::clamp(settingInt(id, 1), 0, 1);
     // (World reflections need Shaders High: a card that can't run it is at "Sky only", which is what it gets)
     if (id == "water_reflections") return g_GpuCaps.maxLightQuality < 2 ? 0 : std::clamp(settingInt(id, 1), 0, 1);
-    if (id == "auto_performance") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "auto_performance") return std::clamp(settingInt(id, 1), 0, 2);   // 0 off, 1 detail only (the view distance stays), 2 full
     if (id == "distant_detail") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "connected_glass") return std::clamp(settingInt(id, 0), 0, 1);
     if (id == "leaves") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "particles") return std::clamp(settingInt(id, 0), 0, 2);
     if (id == "clouds") return std::clamp(settingInt(id, 2), 0, 2);
+    if (id == "items_3d") return std::clamp(settingInt(id, 1), 0, 1);
     if (id == "max_fps") return std::clamp(settingInt(id, 260), 30, 260);
     if (id == "filmic") return g_GpuCaps.maxLightQuality > 0 ? std::clamp(settingInt(id, 1), 0, 1) : 0;
     if (id == "volume_music") return settingInt(id, 60);
@@ -4167,7 +4554,20 @@ inline void applyVideoSetting(const std::string& id, int value) {
         }
     }
     else if (id == "water_reflections") g_WaterReflections = value;
-    else if (id == "auto_performance") { g_AutoPerf = value != 0; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
+    else if (id == "smooth_lighting") {
+        const bool on = value != 0;
+        if (on != ChunkMesh::smoothLighting) {
+            ChunkMesh::smoothLighting = on;
+            if (g_WorldInstance) g_WorldInstance->markAllDirty();
+        }
+    }
+    else if (id == "chat_scale") ChatSystem::textSize = value / 100.0f;
+    else if (id == "chat_width") ChatSystem::widthShare = value / 100.0f;
+    else if (id == "chat_lines") ChatSystem::openLines = value;
+    else if (id == "chat_opacity") ChatSystem::opacity = value / 100.0f;
+    else if (id == "anisotropic") { g_Anisotropy = std::clamp(value, 0, 4); for (unsigned int page : g_BlockPage) if (page) rhi::setTextureArrayAnisotropy(page, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0); }
+    else if (id == "anti_aliasing") g_AntiAlias = std::clamp(value, 0, 2);
+    else if (id == "auto_performance") { g_AutoPerf = value != 0; g_AutoPerfDistance = value >= 2; if (!g_AutoPerfDistance) g_PerfDrawScale = 1.0f; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
     else if (id == "distant_detail") g_DistantDetail = value != 0;   // (WorldRenderer sees it next frame and meshes the chunks that cross the line)
     else if (id == "connected_glass") {
         const bool on = value != 0;
@@ -4185,6 +4585,7 @@ inline void applyVideoSetting(const std::string& id, int value) {
     }
     else if (id == "particles") { g_ParticleKeep = particleKeepFor(value); g_WeatherKeep = weatherKeepFor(value); }
     else if (id == "clouds") g_CloudsMode = std::clamp(value, 0, 2);
+    else if (id == "items_3d") g_Items3D = value != 0;
     else if (id == "max_fps") g_MaxFps = value >= 260 ? 0 : value;
     else if (id == "udp_input") g_UdpInput.setMode(static_cast<UdpInput::Mode>(std::clamp(value, 0, 2)), udpInputPorts());
     else if (id.rfind("volume_", 0) == 0) g_Audio.setVolume(id.substr(7), value / 100.0f);   // master, music...
@@ -4199,7 +4600,7 @@ inline bool setVideoSetting(const std::string& id, int value, std::string& error
     // (network input opens a port: the player's choice only, too)
     if ((id == "light_quality" || id == "bloom" || id == "bloom_amount" || id == "sun_shine" || id == "filmic" ||
          id == "udp_input" || id == "mirrors" || id == "water_reflections" || id == "waving" ||
-         id == "renderer" || id == "leaves" || id == "ambient_occlusion" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "max_fps") && !g_PlayerSettingsClick) {
+         id == "renderer" || id == "leaves" || id == "ambient_occlusion" || id == "connected_glass" || id == "particles" || id == "clouds" || id == "items_3d" || id == "max_fps") && !g_PlayerSettingsClick) {
         error = "Only the player can change this, in Settings";
         return false;
     }
@@ -4236,13 +4637,13 @@ inline const std::vector<GraphicsPreset>& graphicsPresets() {
         // no baked corner shading (ambient occlusion), no bloom/filmic/reflections, no waving.
         { "Low-end",  { {"render_distance", 4},  {"leaves", 0}, {"particles", 2}, {"clouds", 0}, {"waving", 0},
                         {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0},
-                        {"ambient_occlusion", 0}, {"connected_glass", 0}, {"max_fps", 60} } },
+                        {"ambient_occlusion", 0}, {"connected_glass", 0}, {"max_fps", 60}, {"anisotropic", 0}, {"anti_aliasing", 0}, {"items_3d", 0} } },
         { "Fast",     { {"render_distance", 6},  {"leaves", 0}, {"particles", 2}, {"clouds", 1}, {"waving", 0},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 0}, {"water_reflections", 0}, {"ambient_occlusion", 1}, {"anisotropic", 0}, {"anti_aliasing", 0}, {"items_3d", 0} } },
         { "Balanced", { {"render_distance", 10}, {"leaves", 1}, {"particles", 1}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 0}, {"bloom", 0}, {"filmic", 0}, {"mirrors", 1}, {"water_reflections", 0}, {"ambient_occlusion", 1}, {"anisotropic", 2}, {"anti_aliasing", 0}, {"items_3d", 1} } },
         { "Fancy",    { {"render_distance", 14}, {"leaves", 1}, {"particles", 0}, {"clouds", 2}, {"waving", 1},
-                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1}, {"ambient_occlusion", 1} } },
+                        {"light_quality", 2}, {"bloom", 1}, {"filmic", 1}, {"mirrors", 1}, {"water_reflections", 1}, {"ambient_occlusion", 1}, {"anisotropic", 3}, {"anti_aliasing", 1}, {"items_3d", 1} } },
     };
     return p;
 }
@@ -4493,7 +4894,16 @@ inline void registerBlockFromLua(const std::string& name, float r, float g, floa
 
 // Your skin as PNG bytes: skins/<name>.png if settings.txt has ui_skin = <name>, else the picture the player mod publishes
 // (g_PlayerSkinPath). Only files inside the game folder, only a valid small PNG ("" = the game's own skin).
+namespace skins {          // (the rest is in Skins.h)
+// engine.set_player_hidden: this player's body is shown to nobody (never saved; off again on leaving the world)
+inline bool& hidden() { static bool h = false; return h; }
+inline std::string clearSkin() {          // a 64x64 picture with nothing on it
+    static const unsigned char png[] = { 137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,64,0,0,0,64,8,6,0,0,0,170,105,113,222,0,0,0,39,73,68,65,84,120,218,237,193,1,13,0,0,0,194,160,247,79,109,14,55,160,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,128,119,3,64,64,0,1,175,122,14,232,0,0,0,0,73,69,78,68,174,66,96,130 };
+    return std::string(reinterpret_cast<const char*>(png), sizeof(png));
+}
+}
 inline std::string localSkinPng(sol::state& lua) {
+    if (skins::hidden()) return skins::clearSkin();
     std::vector<std::string> candidates;
     const auto it = g_Settings.find("ui_skin");
     if (it != g_Settings.end() && !it->second.empty() && it->second.size() <= 40) {
@@ -4510,7 +4920,7 @@ inline std::string localSkinPng(sol::state& lua) {
         if (ec || full.empty()) continue;
         const std::string a = full.generic_string(), b = here.generic_string();
         if (a.compare(0, b.size(), b) != 0) continue;                        // inside the game folder only
-        std::ifstream in(full, std::ios::binary);
+        bsvfs::ifstream in(full, std::ios::binary);
         if (!in) continue;
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         if (net::validSkinPng(bytes)) return bytes;
@@ -4593,8 +5003,9 @@ inline float underwaterDepth(const World& world, const glm::vec3& eye) {
 
     auto isWaterAt = [&](int y) {
         const BlockId id = world.getBlockAt(glm::ivec3(bx, y, bz));
-
-        return id != 0 && isWaterBlockName(BlockRegistry::getInstance().getBlock(id).name);
+        if (id == 0) return false;
+        const BlockProperty& prop = BlockRegistry::getInstance().getBlock(id);
+        return isWaterBlockName(prop.name) || shape::isWaterlogged(prop, world.getMetadataAt(glm::ivec3(bx, y, bz)));
     };
 
     if (!isWaterAt(by)) return -1.0f;
@@ -4735,6 +5146,16 @@ inline bool readParticleVec(const sol::object& o, glm::vec3& out, float limit) {
     out = glm::vec3(v[0], v[1], v[2]);
     return true;
 }
+// spread / velocity_spread: {x,y,z}, or one number for the same in every direction
+inline bool readParticleSpread(const sol::object& o, glm::vec3& out, float limit) {
+    if (o.is<double>()) {
+        const double n = o.as<double>();
+        if (!std::isfinite(n)) return false;
+        out = glm::vec3(std::clamp(static_cast<float>(n), -limit, limit));
+        return true;
+    }
+    return readParticleVec(o, out, limit);
+}
 inline bool readParticleColor(const sol::object& o, glm::vec3& out) {
     if (o.is<std::string>()) {
         std::string hex = o.as<std::string>();
@@ -4758,7 +5179,9 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
         if (!x || !y || !z || !std::isfinite(*x) || !std::isfinite(*y) || !std::isfinite(*z)) return false;
         s.pos = glm::vec3(*x, *y, *z);
     }
-    readParticleVec(def["velocity"], s.vel, 100.0f);
+    s.sky = def.get_or("sky", false);                       // far-away effects: no fog, full bright, own budget, minimum screen size
+    const float maxSize = s.sky ? 64.0f : 4.0f;
+    readParticleVec(def["velocity"], s.vel, s.sky ? 600.0f : 100.0f);
     s.acc = glm::vec3(0.0f);
     if (!readParticleVec(def["acceleration"], s.acc, 200.0f)) {
         const float g = def.get_or("gravity", 0.0f);
@@ -4770,8 +5193,9 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
     };
     s.drag = num("drag", 0.0f, 0.0f, 50.0f);
     s.life = num("life", 1.0f, 0.01f, 60.0f);
-    s.size = num("size", 0.1f, 0.005f, 4.0f);
-    s.sizeEnd = def["size_end"].valid() ? num("size_end", s.size, 0.0f, 4.0f) : -1.0f;
+    s.size = num("size", 0.1f, 0.005f, maxSize);
+    s.sizeEnd = def["size_end"].valid() ? num("size_end", s.size, 0.0f, maxSize) : -1.0f;
+    s.minPixels = s.sky ? num("min_pixels", 2.0f, 0.0f, 16.0f) : 0.0f;
     readParticleColor(def["color"], s.color);
     glm::vec3 ce;
     if (readParticleColor(def["color_end"], ce)) s.colorEnd = ce;
@@ -4802,8 +5226,8 @@ inline bool readParticleDef(sol::table def, ParticleSpec& s, int& amount, glm::v
     }
     if (s.frames.empty()) return false;
     amount = std::clamp(def.get_or("amount", 1), 1, 512);
-    readParticleVec(def["spread"], spread, 64.0f);
-    readParticleVec(def["velocity_spread"], velSpread, 100.0f);
+    readParticleSpread(def["spread"], spread, 64.0f);
+    readParticleSpread(def["velocity_spread"], velSpread, 100.0f);
     spread = glm::abs(spread); velSpread = glm::abs(velSpread);
     return true;
 }
@@ -4882,6 +5306,7 @@ out vec4 VoxelLight;
 out vec2 TexCoord;
 out float BaseLayer;
 out float OverlayLayer;
+out vec3 SunColor;
 out float TintBase;
 out float TintOverlay;
 out float LightIntensity;
@@ -4961,10 +5386,19 @@ void main() {
         LightIntensity = clamp(aFaceShading, 0.2f, 1.0f);
     }
     VoxelLight = aLight;
+    // the sunlight's colour (stained glass with filter_sunlight) comes above the tint flag: see ChunkMesh's packVertex.
+    // It is a soft wash over what is there (blocks keep their own colours), a little dimmer than plain daylight,
+    // and blends from corner to corner.
+    float sunCode = floor(aTintBase * 0.5 + 0.01);
+    TintBase = aTintBase - 2.0 * sunCode;
+    float sunIndex = 124.0 - sunCode;
+    vec3 glass = vec3(floor(sunIndex / 25.0), mod(floor(sunIndex / 5.0), 5.0), mod(sunIndex, 5.0)) / 4.0;
+    float deep = 1.0 - min(glass.r, min(glass.g, glass.b));
+    SunColor = mix(vec3(1.0), glass, 0.45) * (1.0 - 0.3 * deep);
 
     vec4 viewPos;
     if (u_WaveStrength > 0.0 && u_Unlit == 0 && aBaseLayer >= 0.0) {
-        vec4 row = texelFetch(u_AnimTable, ivec2(int(aBaseLayer + 0.5), 0), 0);
+        vec4 row = texelFetch(u_AnimTable, ivec2(int(aBaseLayer + 0.5) & 2047, int(aBaseLayer + 0.5) >> 11), 0);
         float kind = row.b > 0.5 ? 1.0 : row.a;               // (a fluid layer is water whatever else is set)
         vec3 off = waveOffset(WorldPos, kind, aTexCoord.y, aTintOverlay) * u_WaveStrength;
         viewPos = view * vec4(WorldPos + off, 1.0);          // (the model matrix of the world's chunks is a plain move)
@@ -4983,6 +5417,7 @@ in vec3 TintColor;
 in vec2 TexCoord;
 in float BaseLayer;
 in float OverlayLayer;
+in vec3 SunColor;
 in float TintBase;
 in float TintOverlay;
 in float LightIntensity;
@@ -4993,6 +5428,8 @@ in vec4 VoxelLight;
 
 out vec4 FragColorOut;
 uniform sampler2DArray textureArray;
+#define BS_PAGE0 textureArray
+)" BLOCKSMITH_BLOCKTEX_GLSL R"(
 // Animated pictures (TextureAnim.h): per layer, (frames, seconds a frame); 1 frame = still
 uniform sampler2D u_AnimTable;
 uniform int u_IsGUI;
@@ -5126,7 +5563,7 @@ float waterCaustic(vec2 p, float t) {
 // The layer showing now: an animated picture's first layer + the frame it's on
 float animLayer(float l) {
     if (l < 0.0) return l;
-    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
+    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).rg;
     if (abs(a.x) > 1.5) l += mod(floor(u_Time / max(a.y, 0.001)), abs(a.x));
     return l;
 }
@@ -5135,7 +5572,7 @@ float animLayer(float l) {
 float animNext(float l, out float t) {
     t = 0.0;
     if (l < 0.0) return l;
-    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).rg;
+    vec2 a = texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).rg;
     if (a.x < -1.5) {
         float n = -a.x, s = u_Time / max(a.y, 0.001);
         t = fract(s);
@@ -5147,7 +5584,7 @@ float animNext(float l, out float t) {
 // 1 when the layer belongs to a fluid (water): only those slide like water, whatever a block's colour is
 float layerFluid(float l) {
     if (l < 0.0) return 0.0;
-    return texelFetch(u_AnimTable, ivec2(int(l + 0.5), 0), 0).b;
+    return texelFetch(u_AnimTable, ivec2(int(l + 0.5) & 2047, int(l + 0.5) >> 11), 0).b;
 }
 
 void main() {
@@ -5196,8 +5633,8 @@ void main() {
             animatedUV.x += sin(u_Time * 1.2f + WorldPos.z * 0.5f) * 0.02f;
         }
 
-        vec4 baseTex = texture(textureArray, vec3(animatedUV, baseL));
-        if (baseT > 0.0) baseTex = mix(baseTex, texture(textureArray, vec3(animatedUV, baseL2)), baseT);
+        vec4 baseTex = blockTex(animatedUV, baseL);
+        if (baseT > 0.0) baseTex = mix(baseTex, blockTex(animatedUV, baseL2), baseT);
         // A mirror's front (MirrorShape.h, overlay layer -2): where its picture is see-through,
         // silvered glass (the reflection is laid over it afterwards: Mirrors.h); the rest is its frame
         if (OverlayLayer < -1.5) {
@@ -5209,7 +5646,7 @@ void main() {
             if ((joined & 2) != 0) juv.x = min(juv.x, 0.5);
             if ((joined & 4) != 0) juv.y = min(juv.y, 0.5);
             if ((joined & 8) != 0) juv.y = max(juv.y, 0.5);
-            baseTex = texture(textureArray, vec3(juv, baseL));
+            baseTex = blockTex(juv, baseL);
             if (baseTex.a < 0.5) {
                 vec3 V = normalize(u_CameraPos - WorldPos);
                 float sheen = 0.5 + 0.5 * sin((WorldPos.x + WorldPos.z) * 1.7 + WorldPos.y * 0.9 + V.x * 2.0 + V.z * 2.0);
@@ -5222,10 +5659,10 @@ void main() {
         if (farLod > 0.0 && baseTex.a > 0.95 && OverlayLayer > -1.5 && layerFluid(BaseLayer) < 0.5) {
             // far off a block's texture is far smaller than a pixel: the average of a few taps
             // instead of one that shimmers (there are no mip levels on the block array)
-            vec4 avg = 0.25 * (texture(textureArray, vec3(vec2(0.25, 0.25), baseL))
-                             + texture(textureArray, vec3(vec2(0.75, 0.25), baseL))
-                             + texture(textureArray, vec3(vec2(0.25, 0.75), baseL))
-                             + texture(textureArray, vec3(vec2(0.75, 0.75), baseL)));
+            vec4 avg = 0.25 * (blockTex(vec2(0.25, 0.25), baseL)
+                             + blockTex(vec2(0.75, 0.25), baseL)
+                             + blockTex(vec2(0.25, 0.75), baseL)
+                             + blockTex(vec2(0.75, 0.75), baseL));
             if (avg.a > 0.95) baseTex.rgb = mix(baseTex.rgb, avg.rgb, farLod * 0.85);
         }
         if (baseTex.a < 0.05) discard;
@@ -5234,7 +5671,7 @@ void main() {
         finalColor = vec4(baseRgb, baseTex.a);
 
         if (OverlayLayer >= 0.0) {
-            vec4 overlayTex = texture(textureArray, vec3(TexCoord, overL));
+            vec4 overlayTex = blockTex(TexCoord, overL);
             if (overlayTex.a > 0.05) {
                 vec3 overlayRgb = (TintOverlay > 0.5) ? (overlayTex.rgb * TintColor) : overlayTex.rgb;
                 finalColor.rgb = mix(finalColor.rgb, overlayRgb, overlayTex.a);
@@ -5329,18 +5766,18 @@ void main() {
         }
         vec3 sunTint = mix(vec3(1.0, 0.55, 0.28), vec3(1.0, 0.94, 0.84), smoothstep(0.02, 0.4, sd.y));
         vec3 sunLight = sunTint * 3.3 * sunUp * clearSky;
-        vec3 direct = sunLight * wrap * sunVis * mix(1.0, vao, 0.35);
+        vec3 direct = sunLight * wrap * sunVis * mix(1.0, vao, 0.35) * SunColor;
 
         // The sky's light: blue by day, dusky at sunset, dim blue at night; grey in bad weather
         vec3 skyCol = mix(vec3(0.035, 0.045, 0.085),
                           mix(vec3(0.42, 0.36, 0.40), vec3(0.36, 0.42, 0.55), smoothstep(0.05, 0.4, sd.y)), dayAmt);
         skyCol = mix(vec3(dot(skyCol, vec3(0.333))), skyCol, clearSky * 0.7 + 0.3) * mix(0.55, 1.0, u_WeatherLight);
         float hemi = 0.62 + 0.38 * n.y;                    // tops see the whole sky, sides half
-        vec3 ambient = skyCol * hemi * sky * ao;
+        vec3 ambient = skyCol * hemi * sky * ao * SunColor;
         // an aurora's glow, from the sky above (tops most, sides some)
         ambient += u_AuroraLight * 1.6 * (0.55 + 0.45 * n.y) * sky * ao;
         // sunlight bounced off the ground onto sides and undersides
-        vec3 bounce = sunLight * 0.10 * sky * (0.5 - 0.5 * n.y) * ao * vec3(1.0, 0.92, 0.8);
+        vec3 bounce = sunLight * 0.10 * sky * (0.5 - 0.5 * n.y) * ao * vec3(1.0, 0.92, 0.8) * SunColor;
 
         // Moonlight, with soft shadows (u_MoonShadow)
         vec3 moon = vec3(0.0);
@@ -5380,7 +5817,7 @@ void main() {
         // Classic block lighting: daylight is neutral, and the face shading is already
         // in LightIntensity, so only the sky's overall level changes with time and weather.
         float daylight = mix(0.35f, 1.0f, smoothstep(-0.22f, 0.32f, u_SunDir.y));
-        vec3 sunPart = vec3(lightCurve(L.x) * daylight * u_WeatherLight);
+        vec3 sunPart = vec3(lightCurve(L.x) * daylight * u_WeatherLight) * SunColor;
         vec3 blockPart = vec3(lightCurve(L.y), lightCurve(L.z), lightCurve(L.w)) * u_BlockLightScale;
         // Minecraft-style light levels: use the brighter of sky and block light.
         vec3 lightAmount = max(sunPart, min(blockPart, vec3(1.0f)));
@@ -6055,6 +6492,8 @@ inline void resetForReload() {
 
     std::cout << "[ReloadDiag] resetForReload cleared block/fluid/light/cave" << std::endl; std::cout.flush();
     // Textures: the block texture array and every picture loaded by name
+    for (int i = 1; i < kBlockPages; ++i) if (g_BlockPage[i]) rhi::deleteNativeTextureArray(g_BlockPage[i]);
+    g_BlockPage[0] = 0;
     rhi::deleteNativeTextureArray(g_TextureArrayID);
     layerAnimations().clear(); layerFluids().clear(); layerWaves().clear();          // (the layers are given out again)
     layerAnimationsChanged() = true;
@@ -6078,6 +6517,8 @@ inline void resetForReload() {
     g_BlockMod.clear();
     g_ItemUseHandlers.clear();
     g_ItemReleaseHandlers.clear();
+    attackcharge::speeds.clear();
+    g_LocalPhysics = PhysicsMul{};
     g_ItemHoldSeconds = 0.0f;
     g_SharedValues.clear();
     g_SharedChanged.clear();
@@ -6101,6 +6542,7 @@ inline void resetForReload() {
     dims::Registry::get().clear();   // the next mods register their dimensions again
     g_MoveKeyMask = 0xFF;   // every movement control back (a disabled mod may have frozen some: set_player_controls)
     g_PlaceRepeatSeconds = 0.2f;
+    g_EntityReach = 4.5f;
     g_LuaInventoryOpen = false;
     g_FirstPerson = FirstPersonView{};
     g_LightSettings = LightSettings{};
@@ -6109,12 +6551,19 @@ inline void resetForReload() {
     g_SkyLayers.clear();   // (each layer's picture frees itself)
     g_HeldLight = HeldLight{};
     g_Fog = FogSettings{};
+    g_FogVeil = FogVeil{};
     g_Underwater = UnderwaterSettings{};
     g_UnderwaterBlend = 0.0f;
     g_Inventory = InventorySystem{};
     g_ThirdPerson = false;
     g_ThirdPersonFront = false;
     g_HudHidden = false;
+    g_HandHidden = false;
+    g_OffhandViewHidden = false;
+    g_MainHandViewHidden = false;
+    g_ThirdPersonCrosshair = true;
+    g_AutoJumpDefault = -1;
+    g_ItemPictureSwap.clear();
     g_ShowBlockNames = true;
     g_Paused = false;
     g_SettingsInGame = false;

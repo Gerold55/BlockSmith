@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html" class="active" aria-current="page"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -172,7 +175,7 @@ switches Minecraft has, plus three presets that set them all at once.</p>
 <tbody>
 <tr>
 <td><strong>Graphics Preset</strong></td>
-<td>Fast / Balanced / Fancy</td>
+<td>Low-end / Fast / Balanced / Fancy</td>
 <td>Sets view distance, leaves, particles, clouds and the shader options together. None is lit while the settings are mixed.</td>
 </tr>
 <tr>
@@ -206,6 +209,11 @@ switches Minecraft has, plus three presets that set them all at once.</p>
 <td>(Shaders section) Off: everything stands still.</td>
 </tr>
 <tr>
+<td><strong>Ambient Occlusion</strong></td>
+<td>On / Off</td>
+<td>Soft dark corners where blocks meet, baked into the chunk meshes when they are built. Off: flat faces, and chunks are built faster. Changing it builds every chunk again.</td>
+</tr>
+<tr>
 <td>Shaders, Bloom, Mirrors, ...</td>
 <td></td>
 <td>Unchanged; the presets switch them.</td>
@@ -217,6 +225,7 @@ switches Minecraft has, plus three presets that set them all at once.</p>
 <thead>
 <tr>
 <th></th>
+<th>Low-end</th>
 <th>Fast</th>
 <th>Balanced</th>
 <th>Fancy</th>
@@ -225,6 +234,7 @@ switches Minecraft has, plus three presets that set them all at once.</p>
 <tbody>
 <tr>
 <td>Render distance</td>
+<td>4 (capped)</td>
 <td>6</td>
 <td>10</td>
 <td>14</td>
@@ -232,41 +242,62 @@ switches Minecraft has, plus three presets that set them all at once.</p>
 <tr>
 <td>Leaves</td>
 <td>Fast</td>
+<td>Fast</td>
 <td>Fancy</td>
 <td>Fancy</td>
 </tr>
 <tr>
 <td>Particles</td>
 <td>Minimal</td>
+<td>Minimal</td>
 <td>Decreased</td>
 <td>All</td>
 </tr>
 <tr>
 <td>Clouds</td>
+<td>Off</td>
 <td>Fast</td>
 <td>Fancy</td>
 <td>Fancy</td>
 </tr>
 <tr>
-<td>Waving</td>
+<td>Shaders (traced lighting and shadows)</td>
 <td>Off</td>
+<td>Off</td>
+<td>Off</td>
+<td>High</td>
+</tr>
+<tr>
+<td>Ambient Occlusion</td>
+<td>Off</td>
+<td>On</td>
 <td>On</td>
 <td>On</td>
 </tr>
 <tr>
-<td>Shaders / Bloom / Filmic / Water reflections</td>
+<td>Waving, Bloom, Filmic, Mirrors, Water reflections, Connected glass</td>
 <td>Off</td>
-<td>Off</td>
-<td>High / On / On / On</td>
+<td>Off (mirrors/connected glass as set)</td>
+<td>see table above</td>
+<td>On</td>
 </tr>
 <tr>
-<td>Mirrors</td>
-<td>Off</td>
-<td>On</td>
-<td>On</td>
+<td>Max framerate</td>
+<td>60</td>
+<td>unchanged</td>
+<td>unchanged</td>
+<td>unchanged</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Low-end</strong> is for old laptops and integrated graphics: a short view, no traced lighting ("shadows"),
+no baked corner shading, nothing that waves, no bloom or reflections. (BlockSmith has no screen-space
+AO pass: its AO is the Ambient Occlusion setting above, and its shadows are the <strong>Shaders</strong> setting.)
+A computer that cannot run the Shaders also starts with Ambient Occlusion off, the first time it starts.
+| Clouds | Fast | Fancy | Fancy |
+| Waving | Off | On | On |
+| Shaders / Bloom / Filmic / Water reflections | Off | Off | High / On / On / On |
+| Mirrors | Off | On | On |</p>
 <p>A setting this graphics card can't run (Shaders High on a weak card) is skipped, and the preset
 counts as chosen when every other setting matches.</p>
 <h4 id="n31-first-start-on-a-weak-computer">First start on a weak computer<a class="hash" href="#n31-first-start-on-a-weak-computer" aria-label="Link to this section">#</a></h4>
@@ -276,6 +307,9 @@ render distance 6. It happens once (<code>graphics_defaults = 1</code> is writte
 only for settings the player hasn't set. Everything stays changeable afterwards.</p>
 <h3 id="n31-settingstxt-keys">settings.txt keys<a class="hash" href="#n31-settingstxt-keys" aria-label="Link to this section">#</a></h3>
 <pre><code>leaves = 0            # 0 = Fast, 1 = Fancy (default 1)
+auto_performance = 1  # 1 = the game lowers distant detail / draw distance by itself when it can't hold 60 fps (default 1)
+distant_detail = 1    # 1 = chunks far from you use fewer vertices: flat lighting, one biome colour per face, no tiny plants (default 1)
+connected_glass = 0     # 1 = glass blocks join up, no frame between them (default 0; see glass.md)
 particles = 0         # 0 = All, 1 = Decreased, 2 = Minimal (default 0)
 clouds = 2            # 0 = Off, 1 = Fast, 2 = Fancy (default 2)
 max_fps = 260         # 30..260, 260 = no limit (default 260)
@@ -314,6 +348,117 @@ graphics_defaults = 1 # written after the first-start check; delete the line to 
 <li>Render distance is worth more than everything else together: each step out is a ring of chunks.</li>
 <li>Keep Shaders <strong>Off</strong>; they need a graphics card that can trace light.</li>
 </ol>
+<h3 id="n31-view-bobbing-settings--video--hand">View Bobbing (Settings &gt; Video &gt; Hand)<a class="hash" href="#n31-view-bobbing-settings--video--hand" aria-label="Link to this section">#</a></h3>
+<p>Like Minecraft: while you walk on the ground the whole view sways a little with your steps (a small up-and-down, side-to-side and tilt), and the hand swings with it. It follows how fast you walk, fades out in the air and while flying, and is off in third person and when paused. Switch it off for a steady camera and hand. The setting id is <code>view_bobbing</code> (0/1, default 1; <code>engine.get_video_settings()</code> lists it). Only what is drawn moves: where you aim, dig and place is not affected. Code: <code>FirstPersonView::cameraBob()</code> in <code>source/FirstPerson.cpp</code>, applied to the view matrix in <code>source/main.cpp</code>.</p>
+<h3 id="n31-the-look-low--medium--high-final-colour-pass">The look: Low / Medium / High (final colour pass)<a class="hash" href="#n31-the-look-low--medium--high-final-colour-pass" aria-label="Link to this section">#</a></h3>
+<p>Lighting Quality also picks how the finished picture is graded (<code>source/BlockSmithShaders.cpp</code>, <code>lookForTier</code>):</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Low (lighting off)</th>
+<th>Medium (lighting 1)</th>
+<th>High (lighting 2)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Colour pass</td>
+<td>not drawn</td>
+<td>saturation 1.20, contrast 1.04</td>
+<td>saturation 1.30, contrast 1.07</td>
+</tr>
+<tr>
+<td>Warm sunlight tint</td>
+<td>-</td>
+<td>slight</td>
+<td>stronger</td>
+</tr>
+<tr>
+<td>Sunset split-toning (golden lights, violet shadows)</td>
+<td>-</td>
+<td>half strength</td>
+<td>full</td>
+</tr>
+<tr>
+<td>Soft highlight shoulder, vignette</td>
+<td>-</td>
+<td>light</td>
+<td>stronger</td>
+</tr>
+</tbody>
+</table></div>
+<p>Bloom, sun shafts, filmic and water reflections stay separate settings (High's preset turns them all on).</p>
+<h3 id="n31-far-land-sun-beams-and-water-lighting-high">Far land, sun beams and water (Lighting High)<a class="hash" href="#n31-far-land-sun-beams-and-water-lighting-high" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><strong>Distance pop-in fixed:</strong> the traced shadows <em>and</em> the corner darkening (traced ambient occlusion) now fade out together between 92 and 110 blocks (the 256-block light volume always covers at least 112 blocks around you). Before, the corner darkening cut off abruptly at the edge of the volume and the shadows faded earlier, so far land looked flat and "switched on" as you walked up to it.</li>
+<li><strong>Sun beams:</strong> default look is stronger and reaches much further (<code>max_distance</code> 48 -&gt; 110 blocks, <code>strength</code> 0.5 -&gt; 0.8, more scatter and gain). Games still tune it with <code>sky.set_sun_shafts{...}</code>. Beams are light next to shade: they show where light passes through leaves, canopy edges, roofs and cave mouths, and open sky only gets a faint glow (no blob around the sun).</li>
+<li><strong>Water mirror:</strong> with Water Reflections on, water is calmer (waves 45%) and reflects at more angles (Fresnel 0.08 + 0.92*(1-cos)^3) at up to 97%, so a lake shows a sharp picture of the trees and shore. The picture comes from the screen, so what is off-screen is not reflected (the sky is used there).</li>
+</ul>
+<h3 id="n31-sun-shine-shaders-high">Sun Shine (Shaders High)<a class="hash" href="#n31-sun-shine-shaders-high" aria-label="Link to this section">#</a></h3>
+<p>On High the sun gets a slight shine: a small bright core right around it and a wide, faint halo (open sky only, only while the sun is up, and weaker in rain).</p>
+<ul>
+<li><strong>Players:</strong> Settings &gt; Video, with <strong>Advanced</strong> switched on: <strong>Sun Shine</strong>, 0-200 % (100 = as the game set it, 0 = no shine). It is <code>sun_shine</code> in <code>settings.txt</code>. Only the player's own click changes it, like Bloom Amount.</li>
+<li><strong>Game makers / modders:</strong> <code>sky.set_sun_shafts{ sun_shine = 0.07, sun_halo = 0.012 }</code> (each 0..1) set the core and the halo; the player's slider multiplies both. Defaults are in <code>mods/base/sunshafts.lua</code>.</li>
+</ul>
+<h3 id="n31-distant-detail-settings--video">Distant Detail (Settings &gt; Video)<a class="hash" href="#n31-distant-detail-settings--video" aria-label="Link to this section">#</a></h3>
+<p>Chunks farther than 8 chunks (less when Auto Performance has to save time) are meshed with <em>lod 1</em> (<code>ChunkMesh::generateMeshData(..., lod)</code>):
+no smooth light and no corner shading (so far more neighbouring faces merge into one big quad), one biome colour per face, and no
+grass tufts or flowers. Blocks keep their shape, so a far chunk lines up with the near ones. A chunk switches half a chunk beyond
+the line (and back half a chunk inside it), so walking along the line does not re-mesh it again and again. Off = every chunk in full detail.
+Not changed by it: water, glass, models, mobs. Profile (<code>BS_PROFILE=1</code>) shows the effect in "vertices drawn" and "GPU opaque chunks".</p>
+<h3 id="n31-auto-performance-settings--video">Auto Performance (Settings &gt; Video)<a class="hash" href="#n31-auto-performance-settings--video" aria-label="Link to this section">#</a></h3>
+<p>Aim: about 60 fps on any computer, with OpenGL or Vulkan. <code>source/PerfGovernor.h</code> times every frame while you play (not paused,
+window in focus; frames over 250 ms such as loading are ignored). If over 20% of the frames of a 1.5 s stretch take longer than
+19.7 ms (or the average is under 22 fps) it steps down one level; after a quiet stretch it tries one level up again. It only moves two
+numbers, never your settings:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>level</th>
+<th>Distant Detail starts</th>
+<th>view distance drawn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>8 chunks</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>1</td>
+<td>6</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>2</td>
+<td>4</td>
+<td>100%</td>
+</tr>
+<tr>
+<td>3</td>
+<td>4</td>
+<td>85%</td>
+</tr>
+<tr>
+<td>4</td>
+<td>3</td>
+<td>70%</td>
+</tr>
+<tr>
+<td>5</td>
+<td>3</td>
+<td>55%</td>
+</tr>
+</tbody>
+</table></div>
+<p>The fog closes in with the drawn distance, so there is no visible edge. The game prints <code>[Perf] Auto Performance level N</code> when it changes.
+A level that does not hold is retried less often (20 s, then 40 s ... up to 5 minutes). With a frame cap under 60 the cap is the target.
+Limits: it can only reduce <em>drawing</em>. A slow frame caused by the CPU (many mobs, heavy Lua, world generation) is not helped by it.
+Test of the logic alone: <code>g++ -std=c++17 -I source tests/perf_governor_test.cpp -o /tmp/pg &amp;&amp; /tmp/pg</code>.</p>
+<h3 id="n31-far-land-shading-distance-lod">Far land shading (distance LOD)<a class="hash" href="#n31-far-land-shading-distance-lod" aria-label="Link to this section">#</a></h3>
+<p>Land far from the camera is shaded calmer so tall mountains do not look like big flat blocks of colour: past about 30% of the fog distance the block texture is replaced by the average of four taps (the block array has no mip levels), colours move toward grey, a slow world-space variation breaks up flat patches, and an extra aerial haze (up to 30%) is added on top of the fog. It is in the voxel fragment shader (<code>farLod</code> in <code>source/EngineCore.h</code>) and in the Vulkan blobs. It cannot smooth the stair-stepped silhouette itself: that is geometry (a mesh LOD is still to do).</p>
 <hr />
 
 <nav class="prevnext"><a class="prev" href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><small>Previous</small>N30. Chiseled blocks: a Chisel &amp; Bits style API</a><a class="next" href="n32-copperflow-craft--ruins-power-mod.html"><small>Next</small>N32. Copperflow: Craft &amp; Ruin&#x27;s power mod</a></nav>

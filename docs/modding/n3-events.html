@@ -146,6 +146,9 @@
 <li><a href="n30-chiseled-blocks-a-chisel--bits-style-api.html"><span class="tag">N30</span>Chiseled blocks: a Chisel &amp; Bits style API</a></li>
 <li><a href="n31-graphics-settings-and-low-spec-play.html"><span class="tag">N31</span>Graphics settings and low-spec play</a></li>
 <li><a href="n32-copperflow-craft--ruins-power-mod.html"><span class="tag">N32</span>Copperflow: Craft &amp; Ruin's power mod</a></li>
+<li><a href="n33-creatures-in-depth.html"><span class="tag">N33</span>Creatures in depth</a></li>
+<li><a href="n34-water-new-terrain-and-personal-looks.html"><span class="tag">N34</span>Water, new terrain and personal looks</a></li>
+<li><a href="n35-engine-reference-every-call.html"><span class="tag">N35</span>Engine reference (every call)</a></li>
 </ul></li>
 <!-- /NEW:TOC-PART4 -->
   </ul></div>
@@ -165,7 +168,7 @@ end)
 </code></pre>
 <p>That is the whole idea. <code>events</code> is part of the base mod, so it is there in every game. It is plain Lua (<code>lualib/events.lua</code>);
 you do not need a survival mod, and nothing here needs C++.</p>
-<p>Test: <code>tests/events_test.lua</code>. Example: <code>examples/events_basics/</code>.</p>
+<p>Tests: <code>tests/events_player_test.lua</code> (the player events and <code>entity_spawned.reason</code>). Example: <code>examples/events_basics/</code>.</p>
 <h3 id="n3-the-five-things-you-need">The five things you need<a class="hash" href="#n3-the-five-things-you-need" aria-label="Link to this section">#</a></h3>
 <pre><code class="language-lua">local handle = events.on(&quot;player_join&quot;, function(e) ... end)   -- listen (returns a handle)
 events.once(&quot;player_join&quot;, function(e) ... end)                -- the first time only
@@ -333,9 +336,30 @@ events.list()                                                  -- every event na
 <tr>
 <td><code>entity_spawned</code></td>
 <td>notify</td>
-<td><code>id</code>, <code>kind</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>id</code>, <code>kind</code>, <code>x</code>, <code>y</code>, <code>z</code>, <code>reason</code></td>
 <td><code>on_entity_spawned</code></td>
-<td>a mob/entity was spawned by <code>entities.spawn</code> (not dropped items, not ones loaded from a save)</td>
+<td>a mob/entity appeared (not dropped items). <code>reason</code> is <code>"spawn"</code> (<code>entities.spawn</code>), <code>"natural"</code> (the world spawned it) or <code>"loaded"</code> (it came back from a save, after its <code>on_spawn</code>)</td>
+</tr>
+<tr>
+<td><code>player_hpchange</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>change</code>, <code>hp</code>, <code>reason</code></td>
+<td><code>on_player_hpchange</code></td>
+<td>the player's health changed (survival): <code>change</code> &lt; 0 damage, &gt; 0 healing, <code>hp</code> the new health, <code>reason</code> text such as <code>"drowned"</code> or <code>"heal"</code></td>
+</tr>
+<tr>
+<td><code>player_died</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>reason</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_player_died</code></td>
+<td>the player died (after the drops fell)</td>
+</tr>
+<tr>
+<td><code>player_respawned</code></td>
+<td>notify</td>
+<td><code>player</code>, <code>x</code>, <code>y</code>, <code>z</code></td>
+<td><code>on_player_respawned</code></td>
+<td>the player came back</td>
 </tr>
 <tr>
 <td><code>entity_hurt</code></td>
@@ -613,12 +637,18 @@ players.list()  players.names()  players.each(fn)
 <p>A handle always asks the engine, so it never goes stale. <code>e.who</code> is nil for events without a player. On a joined game the server
 API is not there: <code>players.get</code> returns nil.</p>
 <h3 id="n3-luanti-names">Luanti names<a class="hash" href="#n3-luanti-names" aria-label="Link to this section">#</a></h3>
-<p><code>core.register_on_craft</code> now works (it listens to <code>item_crafted</code>). The other Luanti event names (<code>on_dieplayer</code>, <code>on_respawnplayer</code>,
-<code>on_punchnode</code>, <code>on_punchplayer</code>, <code>on_hpchange</code>, <code>on_item_eat</code>) still do nothing: the engine has no such moments to hook yet.</p>
+<p><code>core.register_on_craft</code> (listens to <code>item_crafted</code>), <code>core.register_on_dieplayer(fn(player, reason))</code>, <code>core.register_on_respawnplayer(fn(player))</code> and
+<code>core.register_on_player_hpchange(fn(player, hp_change, reason))</code> now work. <code>reason</code> is a table <code>{ type = "fall" | "drown" | "node_damage" | "set_hp", text = ... }</code>.
+They are notifications: <code>register_on_player_hpchange(fn, true)</code> cannot change the damage (a warning is logged), and a true result from an
+<code>on_respawnplayer</code> does not stop the normal respawn. <code>on_punchnode</code>, <code>on_punchplayer</code> and <code>on_item_eat</code> still do nothing.</p>
+<p><strong>Where the player events run:</strong> the player's health lives in the survival mod of the game the player plays, so <code>player_hpchange</code>, <code>player_died</code> and
+<code>player_respawned</code> come in singleplayer, for a host, and in a joined player's OWN game. A dedicated server does not see them (it asks the player's game to
+<code>kill</code> / <code>damage</code> with <code>server_action</code>). If you want a server to know, send a mod message from the listener (<code>engine.send_to_server</code>).</p>
+<p><strong>Your own crafting screen:</strong> <code>item_crafted</code> is emitted by Craft &amp; Ruin's survival screens. If you build another crafting UI, emit it yourself:
+<code>events.emit("item_crafted", { player = name, item = "mymod:thing", count = 1, recipe = "mymod:thing_recipe" })</code>.</p>
 <h3 id="n3-not-yet">Not yet<a class="hash" href="#n3-not-yet" aria-label="Link to this section">#</a></h3>
-<p><code>die</code> / <code>respawn</code> / <code>hpchange</code> of players, events for blocks' own callbacks one block at a time (<code>on_construct</code>: see the block
-callbacks; neighbours: see block updates), <code>entity_spawned</code> for mobs loaded from a save, and a client-joined run of the new events
-(they were checked in a singleplayer client; a joined client gets <code>block_changed</code> / <code>entity_*</code> only where the world runs).</p>
+<p>A client-joined run of the new events (they were run in a singleplayer client; a joined client gets <code>block_changed</code> / <code>entity_*</code> only where the world
+runs), events for blocks' own callbacks one block at a time (<code>on_construct</code>: see the block callbacks; neighbours: see block updates), punch and eat events.</p>
 <h3 id="n3-hooks-that-do-not-exist-and-so-have-no-event">Hooks that do not exist (and so have no event)<a class="hash" href="#n3-hooks-that-do-not-exist-and-so-have-no-event" aria-label="Link to this section">#</a></h3>
 <p><code>on_world_loaded</code>, <code>on_world_save</code>, <code>on_engine_init</code>, <code>on_frame_render</code> and <code>on_mouse_click</code> appear in some old mods but the engine never
 calls them, so nothing happens if you define them. Use <code>update</code> for per-frame work, <code>render_hud</code> for drawing, and save your data whenever it

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "Vfs.h"   // v44: the game pack
 // What Lua can ask about the mods that are running:  engine._mod_info() -> array of
 //   { name, path, layer = "base"|"game"|"mod", version, title, author, description, order,
 //     depends = { {name=, constraint=, required=}, ... }, problems = { "text", ... } }
@@ -21,7 +22,7 @@
 
 namespace modinfo {
 
-namespace fs = std::filesystem;
+namespace fs = vfsfs;   // (Vfs.h: sees the game pack too)
 
 struct Info {
     std::string name, path, layer, version, title, author, description;
@@ -30,7 +31,7 @@ struct Info {
 };
 
 inline std::string readKey(const fs::path& folder, const std::string& key) {
-    std::ifstream in(folder / "mod.conf");
+    bsvfs::ifstream in(folder / "mod.conf");
     std::string line;
     while (std::getline(in, line)) {
         const auto eq = line.find('=');
@@ -69,6 +70,7 @@ inline std::vector<Info> collect(const std::vector<fs::path>& modFiles, bool qui
     // version problems, now that every mod's version is known
     std::map<std::string, size_t> byName;
     for (size_t i = 0; i < out.size(); ++i) byName[out[i].name] = i;
+    for (const auto& [old, by] : modorder::replaced()) { const auto it = byName.find(by); if (it != byName.end()) byName[old] = it->second; }
     for (auto& m : out) {
         for (const auto& d : m.deps) {
             if (d.name == "engine") {                  // the engine's own version
@@ -103,7 +105,7 @@ inline void install(sol::state& lua, const std::vector<fs::path>& modFiles, bool
         for (const auto& m : *infos) {
             sol::table t = lua.create_table();
             t["name"] = m.name; t["path"] = m.path; t["layer"] = m.layer; t["version"] = m.version;
-            t["title"] = m.title; t["author"] = m.author; t["description"] = m.description; t["order"] = ++order;
+            t["title"] = m.title; t["author"] = m.author; t["replaces"] = modorder::confValue(fs::path(m.path), "replaces"); t["description"] = m.description; t["order"] = ++order;
             sol::table deps = lua.create_table();
             for (const auto& d : m.deps) {
                 sol::table dt = lua.create_table();
