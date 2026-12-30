@@ -158,6 +158,21 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         speed = pp.sprint;
     }
     speed *= std::clamp(state.phys.speed, 0.0f, 10.0f);
+    // What is underfoot slows walking and weakens a jump (register_block's speed_factor, jump_factor), even through
+    // something low lying on it (a carpet, a slab). From the world alone, so server and prediction agree.
+    float groundJump = 1.0f;
+    if (!flying && !inWater) {
+        float groundSpeed = 1.0f;
+        const int ux = static_cast<int>(std::floor(position.x)), uz = static_cast<int>(std::floor(position.z));
+        for (const float below : { 0.05f, 0.55f }) {
+            const BlockId id = world.getBlockAt({ux, static_cast<int>(std::floor(position.y - below)), uz});
+            if (id == 0) continue;
+            const BlockProperty& under = BlockRegistry::getInstance().getBlock(id);
+            groundSpeed = std::min(groundSpeed, under.speedFactor);
+            groundJump = std::min(groundJump, under.jumpFactor);
+        }
+        speed *= groundSpeed;
+    }
     if (inWater && !flying) speed *= std::clamp(state.phys.swim, 0.0f, 10.0f);
 
     if (glm::length(moveDir) > 0.0f) {
@@ -276,7 +291,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
         }
 
         if (keyJump && grounded) {
-            velocity.y = pp.jump * std::clamp(state.phys.jump, 0.0f, 4.0f);
+            velocity.y = pp.jump * std::clamp(state.phys.jump, 0.0f, 4.0f) * groundJump;
             velocity.y += gravity * deltaTime;           // (the speed at the end of this first step, too)
             fallShift = -0.5f * gravity * deltaTime;
             grounded = false;
@@ -301,8 +316,9 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     }
 
     // --- 4. AXIS-SEPARATED AABB COLLISION RESOLUTION ---
-    float playerWidth = 0.52f; // Slim profile to easily navigate caves and 1x1 shafts
-    float playerHeight = 1.8f;
+    const float size = state.phys.size > 0.0f ? state.phys.size : 1.0f;
+    float playerWidth = 0.52f * size; // Slim profile to easily navigate caves and 1x1 shafts
+    float playerHeight = 1.8f * size;
     float halfWidth = playerWidth / 2.0f;
     float skin = 0.02f;
 
@@ -311,15 +327,25 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     const assembly::Set* assemblies = assembly::peek(&world);      // (null nearly always)
     auto solidBoxes = [&](int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
         int n = shape::worldBoxes(world, x, y, z, isFluidBlock, out);
+        if (n > 0) {                       // a platform holds up only feet that are on top of it, and lets a sneaker drop through
+            const BlockId id = world.getBlockAt({x, y, z});
+            if (id != 0 && BlockRegistry::getInstance().getBlock(id).platform) {
+                const bool sneaking = input.down(MoveInput::Sneak);
+                int kept = 0;
+                for (int i = 0; i < n; ++i) if (!sneaking && position.y >= out[i].mx.y - 0.05f) out[kept++] = out[i];
+                n = kept;
+            }
+        }
         if (assemblies && n < shape::kMaxBoxes) n += assemblies->collect(x, y, z, out + n, shape::kMaxBoxes - n);     // assemblies are solid too
         return n;
     };
 
     // Sneaking and gliding can make the player shorter (sneak_height, glide_height). There is no rising where there is
     // no room: the player stays as tall as fits. Worked out from the position and keys alone, so server and guest agree.
-    const float sneakH = std::min(pp.sneakHeight, 1.8f), glideH = std::min(pp.glideHeight, 1.8f);
-    const float swimH = std::min(pp.swimHeight, 1.8f);
-    if (!noClip && (sneakH < 1.8f || glideH < 1.8f || swimH < 1.8f)) {
+    const float sneakH = std::min(pp.sneakHeight, 1.8f) * size, glideH = std::min(pp.glideHeight, 1.8f) * size;
+    const float swimH = std::min(pp.swimHeight, 1.8f) * size;
+    const float standH = 1.8f * size;
+    if (!noClip && (sneakH < standH || glideH < standH || swimH < standH)) {
         auto fits = [&](float h) {
             const float x0 = position.x - halfWidth + skin, x1 = position.x + halfWidth - skin;
             const float z0 = position.z - halfWidth + skin, z1 = position.z + halfWidth - skin;
@@ -335,7 +361,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
                     }
             return true;
         };
-        playerHeight = state.phys.glide ? glideH : swimming ? swimH : (keySneak && !flying && !inWater) ? sneakH : 1.8f;
+        playerHeight = state.phys.glide ? glideH : swimming ? swimH : (keySneak && !flying && !inWater) ? sneakH : standH;
         if (!fits(playerHeight)) {
             float lower[3] = { sneakH, glideH, swimH };
             std::sort(lower, lower + 3, std::greater<float>());
@@ -568,7 +594,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     const glm::vec3 startPos = position, startVel = velocity;
     moveHorizontal();
     if (grounded && !flying && (stopX || stopZ)) {
-        const float kStepHeight = pp.stepHeight;
+        const float kStepHeight = state.phys.step > 0.0f ? state.phys.step : pp.stepHeight;
         const glm::vec3 flatPos = position, flatVel = velocity;
         const bool flatStopX = stopX, flatStopZ = stopZ;
         position = startPos;
@@ -586,6 +612,22 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
             stopX = flatStopX;
             stopZ = flatStopZ;
         }
+    }
+
+    // Against the side of a sticky wall (register_block's wall_slide): you slide down it slowly
+    if (!flying && !grounded && velocity.y < 0.0f) {
+        const float reach = halfWidth + 0.09f;
+        float limit = 0.0f;
+        for (int x = static_cast<int>(std::floor(position.x - reach)); x <= static_cast<int>(std::floor(position.x + reach)); ++x)
+        for (int z = static_cast<int>(std::floor(position.z - reach)); z <= static_cast<int>(std::floor(position.z + reach)); ++z)
+        for (int y = static_cast<int>(std::floor(position.y)); y <= static_cast<int>(std::floor(position.y + 1.0f)); ++y) {
+            if (x == static_cast<int>(std::floor(position.x)) && z == static_cast<int>(std::floor(position.z))) continue;
+            const BlockId id = world.getBlockAt({x, y, z});
+            if (id == 0) continue;
+            const float w = BlockRegistry::getInstance().getBlock(id).wallSlide;
+            if (w > 0.0f) limit = limit > 0.0f ? std::min(limit, w) : w;
+        }
+        if (limit > 0.0f && velocity.y < -limit) { velocity.y = -limit; fallShift = 0.0f; }
     }
 
     // --- Y Axis Collision & Move ---
@@ -654,7 +696,7 @@ void stepMovement(MoveState& state, const MoveInput& input, float deltaTime, con
     }
 
     // --- VOID SAFETY NET ---
-    if (position.y < -10.0f) {
+    if (position.y < static_cast<float>(world.minY()) - 10.0f) {   // (world.set_height may put the floor far below 0)
         position = glm::vec3(8.0f, 75.0f, 8.0f);
         velocity = glm::vec3(0.0f);
         grounded = true;

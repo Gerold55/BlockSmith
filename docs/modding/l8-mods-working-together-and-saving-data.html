@@ -170,8 +170,8 @@ function ruby.is_gem(name) return name == &quot;ruby_block&quot; or name == &quo
 <p><strong>Using another mod's functions.</strong> It might not be installed, so check first:</p>
 <pre><code class="language-lua">if survival then survival.register_food(&quot;ruby_candy&quot;, 2) end
 </code></pre>
-<p>The engine itself offers no gameplay tables: they come from whichever game and mods are loaded. Craft &amp; Ruin's own mods (<code>games/craft_and_ruin/mods/</code>) offer <code>survival</code>, <code>survival.inventory</code>, <code>weather</code>, <code>doors</code>, <code>leafdecay</code> and <code>default_sounds</code>. The example <code>buckets</code> mod in the <code>mods/</code> folder offers <code>buckets</code>. Another game may offer none of these, so check before using one (<code>if survival then ... end</code>). <code>lua_api.txt</code> lists every table your loaded mods offer.</p>
-<p><strong>Saving data with the world.</strong> <code>engine.set_storage(key, text)</code> and <code>engine.get_storage(key)</code> keep text with the world, the same idea as Luanti's mod storage. Store numbers and lists as text:</p>
+<p>The engine itself offers no gameplay tables: they come from whichever game and mods are loaded. Craft &amp; Ruin's own mods (<code>games/craft_and_ruin/mods/</code>) offer <code>survival</code>, <code>survival.inventory</code>, <code>weather</code>, <code>doors</code>, <code>leafdecay</code> and <code>default_sounds</code>. The example <code>buckets</code> mod in the <code>mods/</code> folder offers <code>buckets</code>. Another game may offer none of these, so check before using one (<code>if survival then... end</code>). <code>lua_api.txt</code> lists every table your loaded mods offer.</p>
+<p><strong>Saving data with the world.</strong> <code>engine.set_storage(key, text)</code> and <code>engine.get_storage(key)</code> keep text with the world, the same idea as the usual mod storage. Store numbers and lists as text:</p>
 <pre><code class="language-lua">-- save
 engine.set_storage(&quot;ruby:spawn&quot;, string.format(&quot;%d,%d,%d&quot;, x, y, z))
 

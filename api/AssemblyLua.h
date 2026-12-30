@@ -281,7 +281,7 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
             }
             const glm::ivec3 at(static_cast<int>(std::lround(dockPos.x)), static_cast<int>(std::lround(dockPos.y)), static_cast<int>(std::lround(dockPos.z)));
             if (!w.regionLoaded(at, at + dockRegion.size - glm::ivec3(1))) return fail("where it would land is not loaded");
-            if (at.y < 0 || at.y + dockRegion.size.y > CHUNK_HEIGHT) return fail("it would leave the world");
+            if (at.y < w.minY() || at.y + dockRegion.size.y > w.maxY() + 1) return fail("it would leave the world");
             if (!replace) {
                 for (int x = 0; x < dockRegion.size.x; ++x)
                     for (int y = 0; y < dockRegion.size.y; ++y)

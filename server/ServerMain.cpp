@@ -15,6 +15,8 @@
 //   BlockSmithServer --config survival.conf
 //   BlockSmithServer --list-games
 
+#include "WorldSeed.h"
+#include "Reports.h"
 #include "World.h"
 #include "VfsLua.h"   // v44
 #include "Version.h"
@@ -287,6 +289,8 @@ void writeDefaultConfig(const fs::path& file, const ServerConfig& c) {
         << "# Blocks around the spawn point that only operators can change (0 = off). As in\n"
         << "# Minecraft, it's off while there are no operators.\n"
         << "spawn_protection = " << c.spawnProtection << "\n"
+        << "# 1 = refuse chat that carries no good signature (else it is shown marked [Not Secure])\n"
+        << "enforce_secure_chat = " << (c.enforceSecureChat ? 1 : 0) << "\n"
         << "# The level 'op <name>' gives: 1 build at spawn, 2 also game commands (gamemode, tp,\n"
         << "# give, time...), 3 also player commands (kick, ban, op...), 4 everything (stop, reload...)\n"
         << "op_level = " << c.opLevel << "\n"
@@ -347,6 +351,7 @@ ServerConfig parseConfig(const std::map<std::string, std::string>& kvIn) {
     c.tickRate = std::clamp(toInt(kv["tick_rate"], c.tickRate), 10, 120);
     c.autosaveSeconds = std::clamp(toInt(kv["autosave_seconds"], c.autosaveSeconds), 10, 3600);
     c.spawnProtection = std::clamp(toInt(kv["spawn_protection"], c.spawnProtection), 0, 10000);
+    c.enforceSecureChat = toInt(kv["enforce_secure_chat"], c.enforceSecureChat ? 1 : 0) != 0 || kv["enforce_secure_chat"] == "true";
     c.opLevel = std::clamp(toInt(kv["op_level"], c.opLevel), 1, 4);
     // A number from server.conf, only if the whole value is one: "nan", "inf", "5abc" or
     // "1.5 minutes" are refused (the default stays), so they can never reach the clock or the
@@ -706,27 +711,19 @@ std::string joinIds(const std::set<std::string>& ids) {
 // ===========================================================================
 // World files (same layout as the game, so worlds can be copied either way)
 // ===========================================================================
-uint32_t seedFromText(std::string t) {
+uint64_t seedFromText(std::string t) {
     t = trim(t);
     if (t.empty()) {
         std::random_device rd;
         return rd() ^ (rd() << 16);
     }
-    const bool numeric = t.size() <= 10 &&
-        std::all_of(t.begin(), t.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-    if (numeric) {
-        const unsigned long long v = std::stoull(t);
-        if (v <= 0xFFFFFFFFull) return static_cast<uint32_t>(v);
-    }
-    uint32_t h = 2166136261u;
-    for (unsigned char c : t) { h ^= c; h *= 16777619u; }
-    return h;
+    return worldseed::fromText(t);
 }
 
 // world.dat: keeps lines it doesn't use (a singleplayer world's player/hotbar lines)
 struct WorldMeta {
     bool exists = false;
-    uint32_t seed = 0;
+    uint64_t seed = 0;
     std::string game;
     std::string timeLine;                    // "time=<days> <speed>" (DayTime.h)
     std::vector<std::string> otherLines;
@@ -739,7 +736,7 @@ WorldMeta readWorldMeta(const fs::path& file) {
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind("seed=", 0) == 0) {
-            try { m.seed = static_cast<uint32_t>(std::stoul(line.substr(5))); m.exists = true; } catch (...) {}
+            try { m.seed = static_cast<uint64_t>(std::stoll(line.substr(5))); m.exists = true; } catch (...) {}
         } else if (line.rfind("game=", 0) == 0) {
             m.game = line.substr(5);
         } else if (line.rfind("time=", 0) == 0) {
@@ -760,7 +757,7 @@ bool writeWorldMeta(const fs::path& file, const WorldMeta& m) {
         if (!out) return false;
         out << "version=1\n";
         if (!m.game.empty()) out << "game=" << m.game << "\n";
-        out << "seed=" << m.seed << "\n";
+        out << "seed=" << worldseed::toText(m.seed) << "\n";
         if (!m.timeLine.empty()) out << m.timeLine << "\n";
         for (const auto& l : m.otherLines) out << l << "\n";
         if (!out) return false;
@@ -901,7 +898,7 @@ const std::vector<std::string> kConsoleCommands = {
 // "gamerule.<name>" (engine.get_shared), so mods - like the survival mod - follow them.
 // doDaylightCycle is the server's own (the clock stops). "" default = the game decides.
 struct GameRuleDef { const char* name; const char* defaultValue; const char* about; };
-const GameRuleDef kGameRules[] = {
+std::vector<GameRuleDef> kGameRules = {          // (games add their own: engine.register_gamerule)
     { "doDaylightCycle",     "true", "the time of day moves on" },
     { "keepInventory",       "",     "players keep their items when they die (not set: the game decides)" },
     { "naturalRegeneration", "true", "health comes back when you're well fed" },
@@ -922,6 +919,7 @@ const GameRuleDef kGameRules[] = {
     { "maxCommandChainLength", "65536", "the most commands one chain or function runs (the game's mods)" },
     { "gameLoopFunction",    "",     "a function run every tick, as space:path (the game's mods)" },
 };
+std::deque<std::string> g_GameRuleText;          // what registered rules' names and words live in
 const GameRuleDef* findGameRule(const std::string& name) {
     for (const auto& g : kGameRules) {
         std::string a = g.name, b = name;
@@ -1512,7 +1510,7 @@ int main(int argc, char** argv) {
     world.setSaveDirectory(worldDir.string());
     world.setSeed(meta.seed);
     std::cout << "[Server] " << (meta.exists ? "Opened" : "Created") << " world '" << config.world
-              << "' (seed " << meta.seed << ")" << std::endl;
+              << "' (seed " << worldseed::toText(meta.seed) << ")" << std::endl;
 
     // ---- Mods ----
     loadStorage(worldDir / "mod_storage.txt", ctx.storage);
@@ -1542,7 +1540,7 @@ int main(int argc, char** argv) {
             const int skyNow = std::max(0, light::sky(l) - dimming);
             return { std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l)))), light::sky(l) >= 15 };
         }
-        for (int yy = y + 1; yy < CHUNK_HEIGHT; ++yy) {
+        for (int yy = y + 1; yy <= world.maxY(); ++yy) {
             const BlockId id = world.getBlockAt(glm::ivec3(x, yy, z));
 
             const auto& bp = BlockRegistry::getInstance().getBlock(id);
@@ -1591,9 +1589,23 @@ int main(int argc, char** argv) {
     };
     blockMods.bind(lua, lua["engine"]);
     blockMods.loadWorld(worldDir.string());
+    // engine.register_gamerule(name, default, about): a game's own /gamerule
+    lua["engine"]["register_gamerule"] = [](const std::string& name, const std::string& fallback, sol::optional<std::string> about) {
+        if (name.empty() || findGameRule(name)) return false;
+        auto keep = [](const std::string& s) { g_GameRuleText.push_back(s); return g_GameRuleText.back().c_str(); };
+        kGameRules.push_back({ keep(name), keep(fallback), keep(about.value_or("(the game's mods)")) });
+        return true;
+    };
     // engine.get_light_level(x, y, z): the server keeps no light, so: open sky = sunlight for the
     // time of day, under cover = dark (enough for grass, crops and mob spawning rules)
     lua["engine"]["get_light_level"] = [serverLight](int x, int y, int z) -> int { return serverLight(x, y, z).level; };
+    // engine.block_light_above(x, y, z [, limit]): lamp light (not the sky's) brighter than limit reaches there
+    lua["engine"]["save_report"] = [](const std::string& name, const std::string& text, sol::this_state ts) {
+        return reports::save(name, text, ts);
+    };
+    lua["engine"]["block_light_above"] = [&ctx](int x, int y, int z, sol::optional<int> limit) -> bool {
+        return ctx.here()->blockLightAbove(glm::ivec3(x, y, z), std::clamp(limit.value_or(0), 0, 15));
+    };
     server.onEntityAct = [&](const std::string& name, uint32_t id, int kind, const std::string& item, const glm::vec3& at) {
         if (kind == 0) entityLua.punch(id, name, at, item);
         else entityLua.rightClick(id, name, item);
@@ -1711,7 +1723,7 @@ int main(int argc, char** argv) {
     // own copy of the mods' world generator. So exploring players never slow the server down.
     const auto modFiles = findModFiles(config.game, config.disabledMods);
     world.setSeed(meta.seed);
-    CaveGenerator::setSeed(meta.seed);
+    CaveGenerator::setSeed(static_cast<uint32_t>(meta.seed));
     CaveGenerator::prepare();   // before several threads carve caves at once
     ChunkGenerator generator(config.generatorThreads, [&ctx, modFiles]() {
         auto workerLua = std::make_unique<sol::state>();
@@ -1787,6 +1799,7 @@ int main(int argc, char** argv) {
     accounts.load();
     ctx.api.isOperator = [&](const std::string& name) { return ops.has(name); };
     ctx.api.setPhysics = [&server](const std::string& n, float s, float j, float g, float w, float lift, float maxFall) { return server.setPlayerPhysics(n, s, j, g, w, lift, maxFall); };
+    ctx.api.setBody = [&server](const std::string& n, float size, float step) { return server.setPlayerBody(n, size, step); };
     ctx.api.setGliding = [&server](const std::string& n, bool on) { return server.setPlayerGliding(n, on); };
     ctx.api.pushPlayer = [&server](const std::string& name, const glm::vec3& v) { return server.pushPlayer(name, v); };
     ctx.api.changeDimension = [&](const std::string& name, const std::string& d, const glm::vec3& pos) {
@@ -1876,6 +1889,9 @@ int main(int argc, char** argv) {
         }
         return ctx.api.canEdit(name, pos, oldId, oldMeta, newId, newMeta);
     };
+    server.previewsChat = [&]() { return ctx.api.previewsChat(); };
+    server.onChatPreview = [&](const std::string& name, const std::string& text) { return ctx.api.chatPreview(name, text); };
+    server.requireSignedChat = config.enforceSecureChat;
     server.onChat = [&](const std::string& name, std::string& text) {
         const bool keep = ctx.api.chat(name, text);
         if (keep) {   // (for reports: what was said, by whom, when)
@@ -1986,6 +2002,9 @@ int main(int argc, char** argv) {
         server.setShared(ClientModRules::kSharedKey, config.clientMods.encode());   // players' client mods
         dayClock.secondsPerDay = config.dayLengthMinutes * 60.0;                      // (day_length)
         server.setDayTime(dayClock);
+        for (const auto& [k, v] : readConfFile(worldDir / "gamerules.txt")) {      // (rules the mods brought)
+            if (const GameRuleDef* g = findGameRule(k)) gameRules[g->name] = lower(trim(v));
+        }
         for (const auto& g : kGameRules) server.setShared(std::string("gamerule.") + g.name, ruleValue(g.name));
     };
     server.setServerId(loadOrCreateServerId(confDir / "server_id.txt"));   // passwords are bound to it
@@ -2540,7 +2559,7 @@ int main(int argc, char** argv) {
             reply(warnings.empty() ? "Warnings: none" : "Warnings (count x first message):");
             for (const auto& w : warnings) reply("  " + w);
         } else if (cmd == "seed") {
-            reply("Seed: " + std::to_string(meta.seed));
+            reply("Seed: " + worldseed::toText(meta.seed));
         } else if (cmd == "reload") {
             const ServerConfig fresh = readSettings();
             if (fresh.game != config.game || fresh.world != config.world || fresh.port != config.port ||
@@ -3055,7 +3074,7 @@ int main(int argc, char** argv) {
                 blockupdates::update(tickDt, w);
             });
         }
-        // (Luanti's order in a step: global steps above, then ABMs, then block updates, then mobs)
+        // (the usual order in a step: global steps above, then ABMs, then block updates, then mobs)
         entityLua.step(tickDt);   // mobs move and think, items get picked up, new mobs spawn
         remoteContent.update();   // finished downloads -> mods' callbacks
         updates.update(std::chrono::duration<double>(Clock::now() - serverStart).count());

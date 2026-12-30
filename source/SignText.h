@@ -45,10 +45,10 @@ public:
                     const BlockId id = c->getLocalBlock(lx, ly, lz);
 
                     const BlockProperty& p = reg.getBlock(id);
-                    if (p.pattern != "sign" && p.pattern != "wall_sign") continue;
+                    if (!sign::isSign(p.pattern)) continue;
                     const glm::vec3 cell(cx * CHUNK_WIDTH + lx, ly, cz * CHUNK_WIDTH + lz);
                     if (glm::distance(cell + glm::vec3(0.5f), eye) > kDrawDistance) continue;
-                    const sign::Board b = sign::board(p.pattern == "wall_sign", c->getLocalMetadata(lx, ly, lz));
+                    const sign::Board b = sign::board(p.pattern, c->getLocalMetadata(lx, ly, lz));
                     // the light there (sunlight dimmed by the time of day, or the block light)
                     float bright = 1.0f;
                     if (world.lighting()) {
@@ -112,10 +112,10 @@ void main() {
                  const glm::vec3& normal, const glm::vec3& right, float bright) {
         if (side.empty()) return;
         const int slots = std::max(kSlots, static_cast<int>(side.lines.size()));
-        const float areaH = sign::kHeight * 0.86f, areaW = sign::kWidth * 0.9f;
+        const float areaH = b.height * 0.86f, areaW = b.width * 0.9f;
         const float lineH = areaH / slots;
         const float scale = lineH * 0.95f / FontRenderer::kPixelHeight;   // font pixels -> blocks
-        const glm::vec3 base = cell + b.center + normal * (sign::kThickness * 0.5f + 0.004f);
+        const glm::vec3 base = cell + b.center + normal * (b.thickness * 0.5f + 0.004f);
         glm::vec3 col(((side.color >> 16) & 255) / 255.0f, ((side.color >> 8) & 255) / 255.0f, (side.color & 255) / 255.0f);
         glm::vec3 outline(0.0f);
         if (side.glowing) {

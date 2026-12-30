@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
-// BlockCallbacks.h: Luanti-style per-block callbacks, written right in the block's definition:
+// BlockCallbacks.h: per-block callbacks, written right in the block's definition:
 //
 //   engine.register_block("lamp", 1, 1, 0.5, "lamp.png", nil, {
 //       on_construct     = function(pos) end,                                  -- it was placed (any way)
@@ -19,7 +19,7 @@
 //
 //   pos = {x=, y=, z=}; node = {name=, param2=} (param2 = the block's meta); placer/clicker/digger = the player's name;
 //   itemstack = {name=, count=}; pointed = {type="node", under=pos, above=pos}.
-//   engine.registered_blocks[name] holds each definition, like Luanti's minetest.registered_nodes.
+// engine.registered_blocks[name] holds each definition.
 #include <sol/sol.hpp>
 #include <glm/glm.hpp>
 #include <iostream>

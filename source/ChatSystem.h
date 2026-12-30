@@ -25,6 +25,8 @@ public:
     // The player's own chat look (Settings; video settings chat_scale / chat_width / chat_lines / chat_opacity)
     static inline float textSize = 1.0f, widthShare = 1.0f, opacity = 1.0f;
     static inline int openLines = 14;
+    static inline float lineSpacing = 0.0f;    // extra room between lines, as a share of a line
+    static inline float delaySeconds = 0.0f;   // what players say ("<name> ...") is held back this long
 
     // ---- Opening / input (called from the GLFW callbacks in main.cpp) ----
     void openChat(GLFWwindow* window, int triggerKey);
@@ -39,6 +41,10 @@ public:
     // ---- Messages ----
     void addMessage(const std::string& message);                          // system colour
     void addMessage(const std::string& message, const glm::vec3& color);
+    // One message made of pieces, each with its own colour and, if wanted, something a click on it
+    // does ("open_url", "run_command", "suggest_command", "copy_to_clipboard") and a text shown on hover
+    struct Part { std::string text; glm::vec3 color{1.0f}; std::string action, value, hover; };
+    void addParts(const std::vector<Part>& parts);
     void clearMessages() { m_lines.clear(); }                             // F3+D
 
     // ---- Commands ----
@@ -74,6 +80,8 @@ public:
     using Completer = std::function<std::vector<Suggestion>(const std::string& head, const std::vector<std::string>& before,
                                                             const std::string& word, bool command)>;
     void setCompleter(Completer c) { m_completer = std::move(c); }
+    // Chat preview: how what is being typed would look once sent ("" = nothing to show)
+    void setPreviewer(std::function<std::string(const std::string&)> p) { m_previewer = std::move(p); }
     void refreshSuggestions();
     // Scrolls the log while the chat is open: + = back to older lines (the mouse wheel's up)
     void scrollLog(double lines);
@@ -94,10 +102,12 @@ public:
     size_t maxHistorySize = 200;     // lines kept in the log (scroll back with the wheel / Page Up)
 
 private:
+    struct Span { size_t start = 0, length = 0; glm::vec3 color{1.0f}; std::string action, value, hover; };
     struct ChatLine {
         std::string text;
         glm::vec3 color;
         double timeAdded;
+        std::vector<Span> spans;        // (a message with parts: its pieces on this line)
     };
     struct CommandInfo {
         std::string name;
@@ -145,7 +155,7 @@ private:
     void copyLines(int a, int b, GLFWwindow* window);
     void clearSelection() { m_selA = m_selB = -1; m_selDragging = false; }
     int lineAt(float y, bool nearest) const;
-    struct LinkHit { float x0, y0, x1, y1; std::string url; };
+    struct LinkHit { float x0, y0, x1, y1; std::string url; std::string action, value; };
     std::vector<LinkHit> m_linkHits;    // links drawn this frame (where to click)
     LinkHit m_linkButtons[3] = {};      // Open, Copy, Cancel in the "Open this link?" box
     std::string m_pendingLink;          // asking about this one
@@ -156,6 +166,7 @@ private:
     size_t m_wordStart = 0;             // where that word starts in currentInput
     bool m_plainShown = false;          // plain chat: names show after Tab
     Completer m_completer;
+    std::function<std::string(const std::string&)> m_previewer;
 
     bool m_gpuReady = false;
     rhi::Program m_rectProgram;        // flat coloured rectangles in clip space

@@ -4,6 +4,7 @@
 // A chunk's blocks and metadata - no graphics. Used by the world, saving, world generation
 // and (later) the server and networking. The client builds a ChunkMesh from it to draw it.
 
+#include <set>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -57,6 +58,8 @@ struct BlockData {
 struct ChunkBand {
     BlockId blocks[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
     uint8_t metadata[CHUNK_WIDTH][CHUNK_HEIGHT][CHUNK_WIDTH];
+    std::vector<uint16_t> light;     // like ChunkData's; empty until the light engine lights this band (inside the world's height)
+    std::vector<uint8_t> sunTint;
     ChunkBand() { std::memset(blocks, 0, sizeof(blocks)); std::memset(metadata, 0, sizeof(metadata)); }
 };
 // The bands other than band 0, by band index. Copies are deep (a chunk can be copied for a worker thread).
@@ -100,6 +103,18 @@ public:
     // chunk:keep_caves_out(x1, y1, z1, x2, y2, z2): cells the cave carver must leave alone (a generator's walls and
     // floors). Only used while the chunk is being made; never saved or sent. Coordinates local to the chunk; clipped.
     std::vector<bool> caveProof;
+    // world.set_terrain (api/TerrainPasses.h), while the chunk is being made: chunk:skip_terrain_passes() and
+    // chunk:set_terrain_tag(name). Never saved or sent.
+    bool skipTerrainPasses = false;
+    // chunk:keep(): save this new chunk even if nobody changes it (it holds something to be found again later,
+    // as world.find_block does). Only used while the chunk is being made.
+    bool keepWhenMade = false;
+    void keep() { keepWhenMade = true; }
+    std::set<std::string> terrainTags;
+    void skipPasses() { skipTerrainPasses = true; }
+    void setTerrainTag(const std::string& t) { terrainTags.insert(t); }   // ("no_caves" leaves the noise caves out)
+    float terrainOreScale = 1.0f;                                          // chunk:set_terrain_ore_scale(x): x times the ores
+    void setOreScale(float s) { terrainOreScale = s < 0 ? 0 : (s > 8 ? 8 : s); }
     static int caveProofIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
     void keepCavesOut(int x1, int y1, int z1, int x2, int y2, int z2) {
         const int ax = std::max(std::min(x1, x2), 0), bx = std::min(std::max(x1, x2), CHUNK_WIDTH - 1);
@@ -150,15 +165,53 @@ public:
         if (light.empty()) light.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
         if (colouredSun && sunTint.empty()) sunTint.assign(CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_WIDTH, 0);
     }
-    void clearLight() { std::fill(light.begin(), light.end(), uint16_t(0)); std::fill(sunTint.begin(), sunTint.end(), uint8_t(0)); }
+    void clearLight() {
+        std::fill(light.begin(), light.end(), uint16_t(0)); std::fill(sunTint.begin(), sunTint.end(), uint8_t(0));
+        for (auto& kv : bands.m) { kv.second->light.clear(); kv.second->sunTint.clear(); }
+    }
+    // Lights a band (world.set_height): made if needed, every cell `fill`
+    void enableBandLight(int band, uint16_t fill) {
+        ChunkBand& b = bandForWrite(band);
+        const size_t n = static_cast<size_t>(CHUNK_WIDTH) * CHUNK_HEIGHT * CHUNK_WIDTH;
+        b.light.assign(n, fill);
+        if (!sunTint.empty()) b.sunTint.assign(n, 0);
+    }
+    // Is there a light value to read and write at this height?
+    bool hasLightAt(int y) const {
+        if (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT)) return !light.empty();
+        const ChunkBand* b = bandAt(bandOf(y));
+        return b && !b->light.empty();
+    }
+    const ChunkBand* bandAt(int band) const { const auto it = bands.m.find(band); return it == bands.m.end() ? nullptr : it->second.get(); }
+    ChunkBand* bandAt(int band) { const auto it = bands.m.find(band); return it == bands.m.end() ? nullptr : it->second.get(); }
     // The colour of each cell's sunlight (0 = white; see light::sunColour). Only kept when some block filters sunlight.
     bool hasSunTint() const { return !sunTint.empty(); }
-    uint8_t getLocalSunTint(int x, int y, int z) const { return sunTint.empty() ? 0 : sunTint[lightIndex(x, y, z)]; }
-    void setLocalSunTint(int x, int y, int z, uint8_t v) { if (!sunTint.empty()) sunTint[lightIndex(x, y, z)] = v; }
+    uint8_t getLocalSunTint(int x, int y, int z) const {
+        if (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT)) return sunTint.empty() ? 0 : sunTint[lightIndex(x, y, z)];
+        const ChunkBand* b = bandAt(bandOf(y));
+        return !b || b->sunTint.empty() ? 0 : b->sunTint[lightIndex(x, bandY(y), z)];
+    }
+    void setLocalSunTint(int x, int y, int z, uint8_t v) {
+        if (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT)) { if (!sunTint.empty()) sunTint[lightIndex(x, y, z)] = v; return; }
+        ChunkBand* b = bandAt(bandOf(y));
+        if (b && !b->sunTint.empty()) b->sunTint[lightIndex(x, bandY(y), z)] = v;
+    }
     uint8_t getSunTint(int x, int y, int z) const;   // looks into neighbouring chunks like getLight
     static int lightIndex(int x, int y, int z) { return (x * CHUNK_HEIGHT + y) * CHUNK_WIDTH + z; }
-    uint16_t getLocalLight(int x, int y, int z) const { return light[lightIndex(x, y, z)]; }
-    void setLocalLight(int x, int y, int z, uint16_t v) { light[lightIndex(x, y, z)] = v; }
+    uint16_t getLocalLight(int x, int y, int z) const {
+        if (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT)) return light[lightIndex(x, y, z)];
+        const ChunkBand* b = bandAt(bandOf(y));
+        if (!b || b->light.empty()) return y < 0 ? uint16_t(0) : kFullSky;
+        return b->light[lightIndex(x, bandY(y), z)];
+    }
+    void setLocalLight(int x, int y, int z, uint16_t v) {
+        if (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT)) { light[lightIndex(x, y, z)] = v; return; }
+        ChunkBand* b = bandAt(bandOf(y));
+        if (b && !b->light.empty()) b->light[lightIndex(x, bandY(y), z)] = v;
+    }
+    // The column as the mesher sees band `band` (api/BandView.h): that band's cells as its own 0..255, the bands above and
+    // below as its +1 and -1. `lit`: whether the band had light to copy (if not, the caller works some out).
+    std::unique_ptr<ChunkData> viewOfBand(int band, bool& lit) const;
     // Looks into neighbouring chunks like getBlock. Above the world: open sky; below: dark;
     // a chunk that isn't loaded (or has no light): open sky, so borders never go black
     uint16_t getLight(int x, int y, int z) const;

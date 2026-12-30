@@ -36,7 +36,7 @@ inline bool safe(const std::string& name) {
 // An opened zip, kept until the file changes. null = too big or not a zip.
 inline const modpkg::Zip* zipAt(const std::filesystem::path& file) {
     struct Kept { std::filesystem::file_time_type when; uintmax_t size = 0; std::unique_ptr<modpkg::Zip> zip; };
-    static std::map<std::string, Kept> kept;
+    static thread_local std::map<std::string, Kept> kept;   // (generator threads read too)
     std::error_code ec;
     const auto size = std::filesystem::file_size(file, ec);
     if (ec || size > 32u * 1024u * 1024u) return nullptr;

@@ -73,6 +73,7 @@ enum Msg : uint8_t {
     C_VOICE   = 13,   // u8 codec, u16 seq, u8 flags, rest = the voice data (unreliable; see VoiceChat.h)
     C_VOICE_STATE = 14, // u8 flags (muted, deafened, enabled)
     C_SKIN    = 15,   // u16 length, PNG bytes   what you look like (the server passes it on)
+    C_CHAT_PREVIEW = 16, // str text   "how would this look?" (only if the welcome said the server previews chat)
     C_MOD_MSG = 11,   // str channel, str data   a mod's message to the server's mods (Lua:
                       // engine.send_to_server -> on_mod_message). Text only, never run.
 
@@ -85,7 +86,8 @@ enum Msg : uint8_t {
     S_ADD     = 69,   // u16 id, str name
     S_REMOVE  = 70,   // u16 id
     S_PLAYERS = 71,   // f32 serverTime, u16 count, { u16 id, f32 time, f32 x y z yaw pitch }
-    S_CHAT    = 72,   // str text, f32 r g b
+    S_CHAT_PREVIEW = 107, // str text   what they typed, str how it would look
+    S_CHAT    = 72,   // str text, f32 r g b [, u8 signed, str name, str said, str key, str salt, u32 seq, str signature]
     S_PINGS   = 73,   // u16 count, { u16 id, u16 ping ms }   (for the player list)
     S_STATUS  = 74,   // u32 protocol, str version, str game, str motd, u16 online, u16 max,
                       // u16 nameCount, { str name }    (server list; sent instead of joining)
@@ -260,7 +262,7 @@ static bool validEquipSlot(const std::string& s) {
 }
 static bool validEquipTexture(const std::string& t) {
     if (t.empty() || t.size() > 240 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '!' || c == '~')) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '&' || c == '!' || c == '~')) return false;
     return true;
 }
 static void writeEquip(Writer& w, const std::map<std::string, std::string>& eq) {
@@ -580,6 +582,18 @@ void sendTo(ENetPeer* peer, const Writer& w, bool reliable = true) {
         std::cerr << "[Net] Refused to send a multiplayer packet before encryption was established" << std::endl;
         enet_peer_disconnect_later(peer, 0);
     }
+}
+
+// Signed chat: what a signature covers ties the words to this connection, this player and their order.
+std::string chatSigned(const std::string& salt, const std::string& name, uint32_t seq, const std::string& text) {
+    return "bsc1\n" + salt + "\n" + name + "\n" + std::to_string(seq) + "\n" + text;
+}
+bool chatSignatureGood(const std::string& keyHex, const std::string& what, const std::string& signatureHex) {
+    const std::string key = auth::fromHex(keyHex), sig = auth::fromHex(signatureHex);
+    if (!ensureSodium() || key.size() != crypto_sign_PUBLICKEYBYTES || sig.size() != crypto_sign_BYTES) return false;
+    return crypto_sign_verify_detached(reinterpret_cast<const unsigned char*>(sig.data()),
+                                       reinterpret_cast<const unsigned char*>(what.data()), what.size(),
+                                       reinterpret_cast<const unsigned char*>(key.data())) == 0;
 }
 
 std::string blockName(BlockId id) {
@@ -1199,9 +1213,17 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
         Reader r(data, size);
         std::string text = r.str();
         if (!r.ok) return;
+        const std::string said = text;                    // (as they signed it)
+        uint32_t seq = 0; std::string signature;
+        if (r.p < r.n) { seq = r.u32(); signature = r.str(); }
+        const bool signedOk = r.ok && !c.chatKey.empty() && seq > c.chatSeq && said.size() <= 256
+                              && chatSignatureGood(c.chatKey, chatSigned(c.chatSalt, c.name, seq, said), signature);
+        if (signedOk) c.chatSeq = seq;
+        r.ok = true;
         if (text.size() > 256) text.resize(256);
         text = cleanChatText(text);
         if (text.empty() || !allowChat(c)) return;
+        if (!signedOk && requireSignedChat) { sendMessageTo(c, "This server only takes signed chat messages", kInfoColor); return; }
         if (onChat) {
             const std::string name = c.name;              // (a mod may kick this player)
             const uint16_t cid = c.id;
@@ -1210,7 +1232,23 @@ void GameServer::handlePacket(Client& c, const uint8_t* data, size_t size) {
             text = cleanChatText(text);
             if (m_clients.find(cid) == m_clients.end()) return;
         }
-        broadcastChat("<" + c.name + "> " + text, kChatColor);
+        if (!signedOk) broadcastChat("[Not Secure] <" + c.name + "> " + text, kChatColor);
+        else broadcastSignedChat("<" + c.name + "> " + text, kChatColor, c.name, said, c.chatKey, c.chatSalt, seq, signature);
+        break;
+    }
+    case C_CHAT_PREVIEW: {
+        Reader r(data, size);
+        std::string text = r.str();
+        if (!r.ok || !onChatPreview || net::clockSeconds() < c.previewAt) return;
+        c.previewAt = net::clockSeconds() + 0.1f;
+        if (text.size() > 256) text.resize(256);
+        const std::string clean = cleanChatText(text);
+        std::string look = clean.empty() ? std::string() : onChatPreview(c.name, clean);
+        if (look.size() > 512) look.resize(512);
+        Writer w(S_CHAT_PREVIEW);
+        w.str(text);
+        w.str(cleanChatText(look));
+        sendTo(c.peer, w);
         break;
     }
     case C_COMPLETE: {
@@ -1441,6 +1479,8 @@ void GameServer::handleHello(Client& c, const uint8_t* data, size_t size) {
             if (extra.ok && m <= protocol) theirMin = m;
             const uint8_t caps = extra.u8();                       // bit 0: can take the server's mods
             if (extra.ok) { c.modsCapable = (caps & 1) != 0; c.adoptsGame = (caps & 2) != 0; c.wantsThin = (caps & 4) != 0; }
+            const std::string key = extra.str();
+            if (extra.ok && key.size() == 2 * crypto_sign_PUBLICKEYBYTES && auth::fromHex(key).size() == crypto_sign_PUBLICKEYBYTES) c.chatKey = key;
         }
     }
     c.engineVersion = engine;
@@ -1572,10 +1612,18 @@ void GameServer::finishJoin(Client& c, const std::string& name, int view) {
 
     Writer w(S_WELCOME);
     w.u16(c.id);
-    w.u32(over.seed());
+    w.u32(static_cast<uint32_t>(over.seed()));
     w.f32(spawn.x); w.f32(spawn.y); w.f32(spawn.z);
     w.str(m_hostName);
     w.u32(net::kProtocolVersion);   // (newer clients read it; older ones ignore the end of the packet)
+    w.u32(static_cast<uint32_t>(over.seed() >> 32));      // (the seed's high half, likewise)
+    if (ensureSodium()) {                                 // (chat: what this connection's signatures are tied to)
+        unsigned char salt[16]; randombytes_buf(salt, sizeof(salt));
+        c.chatSalt = auth::toHex(std::string(reinterpret_cast<const char*>(salt), sizeof(salt)));
+    }
+    c.chatSeq = 0;
+    w.u8(previewsChat && previewsChat() ? 1 : 0);
+    w.str(c.chatSalt);
     sendTo(c.peer, w);
 
     // Tell the newcomer who's here, and everyone else about the newcomer
@@ -2101,7 +2149,18 @@ bool GameServer::setPlayerPhysics(const std::string& name, float speed, float ju
     for (auto& [id, c] : m_clients) {
         if (!c.joined || c.name != name) continue;
         const bool glide = c.sim.phys.glide;
-        c.sim.phys = PhysicsMul{speed, jump, gravity, swim, lift, maxFall, glide};
+        const float size = c.sim.phys.size, step = c.sim.phys.step;
+        c.sim.phys = PhysicsMul{speed, jump, gravity, swim, lift, maxFall, glide, size, step};
+        return true;
+    }
+    return false;
+}
+
+bool GameServer::setPlayerBody(const std::string& name, float size, float step) {
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined || c.name != name) continue;
+        c.sim.phys.size = size;
+        c.sim.phys.step = step;
         return true;
     }
     return false;
@@ -2479,13 +2538,13 @@ void GameServer::sendFallingStarts(const std::vector<World::FallingStart>& start
 }
 
 void GameServer::sendPositions() {
-    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; bool hidden = false; };   // (hidden: v43, an invisible game mode)
+    struct Entry { uint16_t id; float time; glm::vec3 p; float yaw, pitch; std::string dim; bool hidden = false; float size = 1.0f; };   // (hidden: v43, an invisible game mode)
     const float serverTime = net::clockSeconds();
     std::vector<Entry> all;
-    if (m_hasHost) all.push_back({0, serverTime, m_hostPos, m_hostYaw, m_hostPitch, m_hostDimension});
+    if (m_hasHost) all.push_back({0, serverTime, m_hostPos, m_hostYaw, m_hostPitch, m_hostDimension, false, g_LocalPhysics.size});
     for (const auto& [id, c] : m_clients) {
         if (c.joined && c.hasPosition) {
-            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension, gamemodes::get(c.mode).invisible});
+            all.push_back({id, static_cast<float>(c.lastSnapTime), c.position, c.yaw, c.pitch, c.dimension, gamemodes::get(c.mode).invisible, c.sim.phys.size});
         }
     }
 
@@ -2501,6 +2560,7 @@ void GameServer::sendPositions() {
         ack.f32(c.sim.shove.x); ack.f32(c.sim.shove.y);
         ack.f32(c.sim.phys.speed); ack.f32(c.sim.phys.jump); ack.f32(c.sim.phys.gravity); ack.f32(c.sim.phys.swim);
         ack.f32(c.sim.phys.lift); ack.u8(c.sim.phys.glide ? 1 : 0); ack.f32(c.sim.phys.maxFall);
+        ack.f32(c.sim.phys.size); ack.f32(c.sim.phys.step);
         sendTo(c.peer, ack, false);
 
         // Everyone else you can see
@@ -2518,6 +2578,7 @@ void GameServer::sendPositions() {
             w.f32(e.time);
             w.f32(e.p.x); w.f32(e.p.y); w.f32(e.p.z);
             w.f32(e.yaw); w.f32(e.pitch);
+            w.f32(e.size);
             ++n;
         }
         if (n == 0) continue;
@@ -2623,6 +2684,20 @@ void GameServer::broadcastChat(const std::string& text, const glm::vec3& color) 
         Writer w(S_CHAT);
         w.str(text);
         w.f32(color.r); w.f32(color.g); w.f32(color.b);
+        sendTo(c.peer, w);
+    }
+}
+
+void GameServer::broadcastSignedChat(const std::string& line, const glm::vec3& color, const std::string& name, const std::string& said,
+                                     const std::string& key, const std::string& salt, uint32_t seq, const std::string& signature) {
+    m_chat.push_back({line == "<" + name + "> " + cleanChatText(said) ? line : line + " [Modified]", color});   // (the host's own screen)
+    for (auto& [id, c] : m_clients) {
+        if (!c.joined) continue;
+        Writer w(S_CHAT);
+        w.str(line);
+        w.f32(color.r); w.f32(color.g); w.f32(color.b);
+        w.u8(1);
+        w.str(name); w.str(said); w.str(key); w.str(salt); w.u32(seq); w.str(signature);
         sendTo(c.peer, w);
     }
 }
@@ -3077,6 +3152,7 @@ void GameClient::sendHello() {
     w.str(BLOCKSMITH_VERSION);
     w.u32(m_legacy ? 1u : net::kMinProtocolVersion);   // (an older server: the player agreed to its older protocol)
     w.u8(m_wantsThin ? 7 : 3);     // bit 0: the server's mods (ModSync.h), bit 1: its game too, bit 2: only its definitions and files
+    w.str(chatPublicKeyHex);                       // (signed chat: servers before it ignore the end of the packet)
     sendTo(m_peer, w);
 }
 
@@ -3138,6 +3214,14 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         wel.hostName = r.str();
         if (!r.ok) return;
         if (!m_legacy) m_serverProtocol = (r.p + 4 <= r.n) ? r.u32() : 11;   // (a server before 12 does not say: 8-bit region palettes)
+        if (r.p + 4 <= r.n) wel.seed |= static_cast<uint64_t>(r.u32()) << 32;
+        m_previewsChat = false; m_chatSalt.clear(); m_chatSeq = 0; m_previewOf.clear(); m_previewText.clear();
+        if (r.p < r.n) {
+            const uint8_t flags = r.u8();
+            const std::string salt = r.str();
+            if (r.ok) { m_previewsChat = (flags & 1) != 0; m_chatSalt = salt; }
+            r.ok = true;
+        }
         // Fresh world that only holds what the server sends
         m_world->reset();
         m_world->setSaveDirectory("");
@@ -3271,7 +3355,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         if (name == dims::kOverworld) name.clear();
         // (the server's rules for it win: our mods may not know this dimension)
         if (!name.empty()) dims::Registry::get().add(t);
-        const uint32_t seed = m_world->seed();
+        const uint64_t seed = m_world->seed();
         m_world->reset();
         m_world->setSaveDirectory("");
         m_world->setSeed(seed);
@@ -3638,9 +3722,10 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
             const glm::vec3 p = r.vec3f();
             const float yaw = r.f32();
             const float pitch = r.f32();
+            const float size = m_serverProtocol >= 22 ? r.f32() : 1.0f;
             if (!r.ok) break;
             auto it = m_views.find(id);
-            if (it != m_views.end()) pushSnapshot(it->second, time, p, yaw, pitch);
+            if (it != m_views.end()) { it->second.size = std::clamp(size, 0.1f, 4.0f); pushSnapshot(it->second, time, p, yaw, pitch); }
         }
         break;
     }
@@ -3737,6 +3822,7 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         server.phys.speed = r.f32(); server.phys.jump = r.f32(); server.phys.gravity = r.f32(); server.phys.swim = r.f32();
         if (m_serverProtocol >= 20) { server.phys.lift = r.f32(); server.phys.glide = r.u8() != 0; }
         if (m_serverProtocol >= 21) server.phys.maxFall = r.f32();   // (an older server has neither)
+        if (m_serverProtocol >= 22) { server.phys.size = r.f32(); server.phys.step = r.f32(); }
         if (r.ok) g_LocalPhysics = server.phys;
         if (r.ok && m_state == State::Joined) reconcile(seq, server);
         break;
@@ -3756,7 +3842,20 @@ void GameClient::handlePacket(const uint8_t* data, size_t size) {
         net::ChatLine line;
         line.text = r.str();
         line.color = r.vec3f();
-        if (r.ok) m_chat.push_back(line);
+        if (!r.ok) break;
+        if (r.p < r.n && r.u8() == 1) {                    // a player's signed line: check it ourselves
+            const std::string name = r.str(), said = r.str(), key = r.str(), salt = r.str();
+            const uint32_t seq = r.u32();
+            const std::string signature = r.str();
+            if (!r.ok || !chatSignatureGood(key, chatSigned(salt, name, seq, said), signature)) line.text = "[Not Secure] " + line.text;
+            else if (line.text != "<" + name + "> " + GameServer::cleanChatText(said)) line.text += " [Modified]";
+        }
+        m_chat.push_back(line);
+        break;
+    }
+    case S_CHAT_PREVIEW: {
+        const std::string of = r.str(), look = r.str();
+        if (r.ok) { m_previewOf = of; m_previewText = look; }
         break;
     }
     default:
@@ -4041,8 +4140,37 @@ void GameServer::setHostSkin(std::string png) {
 void GameClient::sendChat(const std::string& text) {
     if (m_state != State::Joined || text.empty()) return;
     Writer w(C_CHAT);
-    w.str(text);
+    std::string said = text;
+    if (said.size() > 256) said.resize(256);
+    w.str(said);
+    if (!chatSecretKeyHex.empty() && !m_chatSalt.empty() && ensureSodium()) {
+        std::string secret = auth::fromHex(chatSecretKeyHex);
+        if (secret.size() == crypto_sign_SECRETKEYBYTES) {
+            const uint32_t seq = ++m_chatSeq;
+            const std::string what = chatSigned(m_chatSalt, m_name, seq, said);
+            unsigned char sig[crypto_sign_BYTES];
+            if (crypto_sign_detached(sig, nullptr, reinterpret_cast<const unsigned char*>(what.data()), what.size(),
+                                     reinterpret_cast<const unsigned char*>(secret.data())) == 0) {
+                w.u32(seq);
+                w.str(auth::toHex(std::string(reinterpret_cast<const char*>(sig), sizeof(sig))));
+            }
+            sodium_memzero(secret.data(), secret.size());
+        }
+    }
     sendTo(m_peer, w);
+}
+
+std::string GameClient::chatPreview(const std::string& text) {
+    if (m_state != State::Joined || !m_previewsChat || text.empty()) return "";
+    const double now = net::clockSeconds();
+    if (text != m_previewAsked && now >= m_previewNext) {
+        m_previewAsked = text;
+        m_previewNext = now + 0.2;
+        Writer w(C_CHAT_PREVIEW);
+        w.str(text);
+        sendTo(m_peer, w);
+    }
+    return m_previewOf == text ? m_previewText : std::string();
 }
 
 std::vector<net::ChatLine> GameClient::takeChat() {

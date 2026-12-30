@@ -12,6 +12,8 @@
 --
 -- Properties (what a sign does is up to the game; these are the values when you say nothing):
 --   max_chars = 20, lines = 4        -- size of the text
+--   hanging = false                  -- true: hung on chains under a block, or from a bar out from a wall;
+--                                    -- chain_texture = "..." for the chains and bar
 --   floor = true, wall = true        -- where it may be put: standing on a block, hanging on a side
 --   rotations = 16                   -- how many ways a standing sign can turn: 4, 8 or 16
 --   replaces = false                 -- true: put on grass or snow it takes its place (else it goes beside it)
@@ -103,16 +105,18 @@ function S.register(name, def)
                      tool = def.tool or "axe", description = def.description, light = def.light }
     local standing = {}
     for k, v in pairs(common) do standing[k] = v end
-    standing.pattern = "sign"
+    standing.pattern = def.hanging and "hanging_sign" or "sign"
     standing.inventory_image = item
     standing.drops = def.drops
     local wall = {}
     for k, v in pairs(common) do wall[k] = v end
-    wall.pattern = "wall_sign"
+    wall.pattern = def.hanging and "wall_hanging_sign" or "wall_sign"
     wall.drops = def.drops or name
     wall.in_creative = false
-    engine.register_block(name, 1, 1, 1, tex, nil, standing)
-    engine.register_block(def.wall_name, 1, 1, 1, tex, nil, wall)
+    local faces = tex
+    if def.hanging and def.chain_texture then faces = { top = def.chain_texture, bottom = tex, sides = tex } end
+    engine.register_block(name, 1, 1, 1, faces, nil, standing)
+    engine.register_block(def.wall_name, 1, 1, 1, faces, nil, wall)
     S.defs[name] = def
     S.by_block[name] = def
     S.by_block[def.wall_name] = def
@@ -127,11 +131,16 @@ function S.register(name, def)
         end
         if engine.is_replaceable and not engine.is_replaceable(above.x, above.y, above.z) then return true end
         local dx, dy, dz = above.x - under.x, above.y - under.y, above.z - under.z
-        if dy < 0 then return true end                       -- (not under a ceiling)
-        if (dy > 0 and not def.floor) or (dy == 0 and not def.wall) then return true end
+        local ceiling = def.hanging and dy < 0               -- (only a hanging sign goes under a ceiling)
+        if def.hanging then
+            if dy > 0 or (dy == 0 and not def.wall) then return true end
+        else
+            if dy < 0 then return true end
+            if (dy > 0 and not def.floor) or (dy == 0 and not def.wall) then return true end
+        end
         if def.can_place and def.can_place({ x = above.x, y = above.y, z = above.z }, dy > 0) == false then return true end
         local block, meta
-        if dy > 0 then
+        if dy > 0 or ceiling then
             -- standing: the front toward the player, in 16 steps
             -- (yaw 0 looks along +x, 90 along +z; the front faces back at the player)
             local yaw = engine.get_player_look and engine.get_player_look() or 0
@@ -139,6 +148,12 @@ function S.register(name, def)
             local step = 16 // (def.rotations == 4 and 4 or def.rotations == 8 and 8 or 16)
             local rot = (floor(math.deg(back) / (22.5 * step) + 0.5) * step) % 16
             block, meta = name, rot
+        elseif def.hanging then
+            -- a bar out from the wall: the board stands square to it, its front toward the player
+            local px, _, pz = engine.get_player_position()
+            local facing
+            if dx ~= 0 then facing = (pz < above.z + 0.5) and 0 or 2 else facing = (px > above.x + 0.5) and 1 or 3 end
+            block, meta = def.wall_name, facing
         else
             -- on the wall: the front faces away from the block it's on
             local facing = (dz < 0 and 0) or (dx > 0 and 1) or (dz > 0 and 2) or 3
@@ -284,6 +299,7 @@ events.on("mod_message", function(e)
         local x, y, z, side, item = tostring(data):match("^(%-?%d+) (%-?%d+) (%-?%d+) (%a+) (%S+)$")
         x, y, z = tonumber(x), tonumber(y), tonumber(z)
         local style = item and S.style_items[item]
+        if engine.get_player_mode and engine.get_player_mode(name) == "adventure" then return end
         local info = engine.get_player_info and engine.get_player_info(name)
         if not (x and style and info and (side == "front" or side == "back")) then return end
         if (x + 0.5 - info.x) ^ 2 + (y + 0.5 - info.y) ^ 2 + (z + 0.5 - info.z) ^ 2 > 8 * 8 then return end
@@ -300,6 +316,7 @@ events.on("mod_message", function(e)
         if style.glowing ~= nil then t[side].glowing = style.glowing end
         if style.waxed then t.waxed = true end
         engine.set_block_text(x, y, z, t)
+        if S.on_styled then S.on_styled(name, item, style) end      -- (for a game's advancements and such)
         return
     end
 end)
@@ -312,12 +329,30 @@ events.on("block_broken", function(e)
     local block = e.block
     if is_authority() and next(S.by_block) then
         -- standing sign on top, wall signs on the sides facing away
+        -- hanging signs: one under this block, or one on a bar beside it that has no other wall
+        local below = engine.get_block_name(x, y - 1, z)
+        local bd = S.by_block[below]
+        if bd and bd.hanging and below == bd.name and bd.needs_support then
+            engine.set_block(x, y - 1, z, "air")
+            if engine.drop_item then engine.drop_item(bd.drops or bd.name, 1, x + 0.5, y - 0.7, z + 0.5) end
+        end
+        for _, o in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+            local n = engine.get_block_name(x + o[1], y, z + o[2])
+            local d = S.by_block[n]
+            if d and d.hanging and n == d.wall_name and d.needs_support then
+                local other = engine.get_block_name(x + 2 * o[1], y, z + 2 * o[2])
+                if other == "air" or S.by_block[other] then
+                    engine.set_block(x + o[1], y, z + o[2], "air")
+                    if engine.drop_item then engine.drop_item(d.drops or d.name, 1, x + o[1] + 0.5, y + 0.3, z + o[2] + 0.5) end
+                end
+            end
+        end
         local checks = { { 0, 1, 0, false }, { 0, 0, -1, 0 }, { 1, 0, 0, 1 }, { 0, 0, 1, 2 }, { -1, 0, 0, 3 } }
         for _, c in ipairs(checks) do
             local sx, sy, sz = x + c[1], y + c[2], z + c[3]
             local n = engine.get_block_name(sx, sy, sz)
             local def = S.by_block[n]
-            if def then
+            if def and not def.hanging then
                 local attached
                 if c[4] == false then attached = (n == def.name)
                 else attached = (n == def.wall_name) and ((engine.get_metadata(sx, sy, sz) or 0) % 4 == c[4]) end
@@ -483,7 +518,10 @@ function S._click(name, data)
     if sign.on_click and sign.on_click(name, { x = x, y = y, z = z }, side) then return end
     local dim = dim_of_player(name)
     local k = key(dim, x, y, z)
-    local reply = function(t) engine.send_to_player(name, "signs:edit", string.format("%d %d %d %s", x, y, z, side)) end
+    local reply = function(t)
+        if engine.get_player_mode and engine.get_player_mode(name) == "adventure" then return end    -- (reading only)
+        engine.send_to_player(name, "signs:edit", string.format("%d %d %d %s", x, y, z, side))
+    end
 
     -- an operator giving this sign an action (/sign ...)
     local p = pending[name]

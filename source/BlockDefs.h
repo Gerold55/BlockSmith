@@ -17,6 +17,8 @@
 using TextureLoader = std::function<int(const std::string& path)>;   // -> texture layer, or -1
 // connected_texture: layer -> first of its 16 joined-side variants (set by EngineCore.h, which owns the layers)
 inline std::function<int(int)> g_MakeConnectedLayers;
+// texture_variants: (layer, another picture's layer), set by EngineCore.h
+inline std::function<void(int, int)> g_AddTextureVariant;
 
 struct BlockProperty;
 

@@ -479,6 +479,7 @@ local function open_create()
     state.message = nil
     state.game_mode = (has_game_modes() and ((survival and survival.settings and survival.settings.default_mode) or (state.game and state.game.default_mode ~= "" and state.game.default_mode))) or "survival"
     state.world_type = "default"
+    state.rules = {}
     state.world_opts = {}
     state.world_picks = {}
     state.flat_layers, state.flat_biome = flat_default()
@@ -534,6 +535,14 @@ local function create_and_play()
         local _, o = choice_at(c)
         options = options or {}
         options[c.id] = o.id
+    end
+    -- game rules picked in the dialog ("rule=value;..."), followed by the world from its first moment
+    local rules = {}
+    for name, value in pairs(state.rules or {}) do rules[#rules + 1] = name .. "=" .. value end
+    if #rules > 0 then
+        table.sort(rules)
+        options = options or {}
+        options.gamerules = table.concat(rules, ";")
     end
     -- mods chosen in the dialog: carried over to the real world (the one made for choosing is deleted first, so its name is free)
     local choices = {}
@@ -1445,6 +1454,12 @@ end
 function api.cycle_choice(id)
     for _, c in ipairs(world_choices()) do if c.id == id then next_choice(c) end end
 end
+-- game rules for the new world (a game's own page shows the ones it wants): nil = the rule's own default
+function api.rule(name) return state.rules and state.rules[name] end
+function api.set_rule(name, value)
+    state.rules = state.rules or {}
+    state.rules[name] = value ~= nil and tostring(value) or nil
+end
 function api.can_flat() return preset_layers(FLAT_PRESETS2[1]) ~= nil end
 function api.flat_summary() return #(state.flat_layers or {}), biome_label(state.flat_biome or "plains") end
 function api.customize_flat() open_flatc() end
@@ -1453,13 +1468,19 @@ function api.mod_changes() return pending_changes() end
 function api.open_mods() open_create_mods() end
 function api.create() create_and_play() end
 function api.cancel() drop_pending(); state.dialog = nil; state.focus = nil; state.message = nil end
--- a text box: which = "name" or "seed", f = { x, y, w, h }; S = pixels per unit, fs = text scale
+-- a text box: which = "name", "seed" or "rule:<name>" (a number game rule; empty = its usual value),
+-- f = { x, y, w, h }; S = pixels per unit, fs = text scale
+local function typed(which)
+    local rule = which:match("^rule:(.+)")
+    if rule then return state.rules and state.rules[rule] or "" end
+    return state[which]
+end
 function api.field(f, which, placeholder, S, fs)
-    field(f, state[which], state.focus == which, placeholder, "world:" .. which, S, fs)
+    field(f, typed(which), state.focus == which, placeholder, "world:" .. which, S, fs)
 end
 function api.focus(which, mx, f, S, fs)     -- a click in that box
     state.focus = which
-    te.focus("world:" .. which, state[which], mx - (f.x + 5 * S), fs)
+    te.focus("world:" .. which, typed(which), mx - (f.x + 5 * S), fs)
 end
 
 -- A GAME'S OWN WORLD LIST, the same way:
@@ -1667,6 +1688,10 @@ function handle_world_select_key(key, action, mods)
             create_and_play()
         elseif state.focus == "name" or state.focus == "seed" then
             state[state.focus] = te.key("world:" .. state.focus, state[state.focus], key, action, mods)
+        elseif state.focus and state.focus:match("^rule:") then
+            local v = te.key("world:" .. state.focus, typed(state.focus), key, action, mods)
+            v = v:gsub("%D", ""):sub(1, 9)
+            api.set_rule(state.focus:sub(6), v ~= "" and v or nil)
         end
         return true
     end
@@ -1694,6 +1719,12 @@ end
 function handle_world_select_char(codepoint, ch)
     if fc then return char_flatc(codepoint, ch) end
     if not ch or ch == "" or codepoint < 32 or codepoint >= 127 then return state.focus ~= nil end
+    if state.dialog == "create" and state.focus and state.focus:match("^rule:") then
+        if ch:match("^%d$") then
+            api.set_rule(state.focus:sub(6), te.insert("world:" .. state.focus, typed(state.focus), ch, 9))
+        end
+        return true
+    end
     if state.dialog == "create" and (state.focus == "name" or state.focus == "seed") then
         state[state.focus] = te.insert("world:" .. state.focus, state[state.focus], ch, 32)
         return true

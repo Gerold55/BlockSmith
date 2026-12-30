@@ -14,6 +14,26 @@ ba.stop(x, y, z)    ba.get(x, y, z)    ba.count()
 The server remembers them, tells every player, tells whoever joins (a moment after they arrive), and stops a spin when its block is broken. (It travels as an ordinary mod
 message on the channel `blockanim`: no network change.) The spin is **not saved**: after a restart the mod starts it again (kinetics does, when it solves the network).
 
+## Pictures that move (a saw blade, a screen)
+A JSON block model can have one of its textures cycle through several pictures:
+```json
+"textures":  { "w": "saw_0" },
+"animation": { "w": { "frames": ["saw_0", "saw_1", "saw_2"], "frame_time": 0.05 } }
+```
+`frames` are picture names (found like any model texture, so texture packs can replace them), `frame_time` is seconds per picture.
+
+## Blocks that don't all look the same
+```lua
+engine.register_block("stone_bricks", 1, 1, 1, "bricks.png", nil, {
+    texture_variants = { "bricks_2.png", "bricks_3.png" } })
+```
+Each full block shows one of the pictures, picked by where it is (so it stays the same). It applies wherever a full block
+shows the main picture. A texture pack that replaces only the main picture replaces the others too.
+
+## Mobs that open doors
+`self:set_path_through({ "door_bottom", "door_top" })` lets that one mob's paths lead through those blocks; your mod opens them
+as it gets there (`engine.get_block_name` ahead of it). `nil` turns it off.
+
 ## With kinetics
 `kinetics.register("mech:shaft_y", { links = kin.shaft("y"), animate = true })` and the block turns with its speed: 1 turn per minute = 6 degrees a second, about the part's axis,
 reversing with the direction. `animate = { axis = "z", rpm_to_deg = 6, offset = 0 or function(pos) }` to change any of that; cogs get half a tooth of offset on alternate cells by default.
@@ -41,3 +61,8 @@ across it. The block's collision and selection boxes do not turn (a spinning fan
 On a Linux server and a joined Linux client (software OpenGL): five fence gates, still, and turning about y, x and z, forwards, backwards and fast: all drawn at different angles in
 successive screenshots; one stopped on the server stopped on the client; `tests/blockanim_test.lua` (19 checks) and `tests/kinetics_test.lua` (24). Not checked: Windows / Vulkan, the join sync
 on a slow connection, thousands of spinning blocks at once, the picture inside mirrors.
+
+
+## Several pictures for one block: `texture_variants`
+
+`texture_variants = { "bricks_2.png", "bricks_3.png" }` in `engine.register_block`'s properties makes each full cube face use the block's own picture or one of these, chosen by where the block is, so big walls do not repeat. A texture pack that replaces the main picture but not a variant gets its main picture everywhere.

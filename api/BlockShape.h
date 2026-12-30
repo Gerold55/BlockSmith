@@ -41,6 +41,10 @@
 
 namespace shape {
 
+// Bit 0 of a see-through block's metadata once meant "water in it" (waterlogged plants, before bit 7). A game that
+// keeps other things there turns that off: engine.set_plant_waterlogging(false)
+inline bool g_plantWaterlogging = true;
+
 // random_offset = true: how far a block stands to one side of its cell. The same for every height in a column,
 // so a two-block plant stays in one piece.
 inline glm::vec3 plantShift(int wx, int wz) {

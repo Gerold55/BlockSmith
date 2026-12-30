@@ -37,7 +37,7 @@ Operators (turn off with `protection.config.operators_bypass = false`) and playe
 It returns the id, or `nil` and a sentence explaining why not. Change the config table to taste; it is yours.
 
 ## All calls
-`check(x,y,z,player[,action])` `is_protected(...)` (true = refused, Luanti's way) `add_area(def)` `get_area(id)` `update_area(id, patch)`
+`check(x,y,z,player[,action])` `is_protected(...)` (true = refused, the usual way) `add_area(def)` `get_area(id)` `update_area(id, patch)`
 `remove_area(id)` `areas_at(x,y,z)` `areas_of(player)` `list()` `add_member` `remove_member` `set_flag(id, flag, true|false|nil)`
 `claim` `register_rule` `unregister_rule` `set_bypass` `save()`. Areas returned are copies: change them with the calls above.
 

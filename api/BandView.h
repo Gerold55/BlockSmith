@@ -42,19 +42,14 @@ inline bool bandExists(const ChunkData& src, int band) {
 }
 
 // The column as the mesher should see band `band`. Neighbour links are cleared (the caller links the views it makes).
+// Inside the world's height the light engine has lit the band (ChunkData::hasLightAt) and its light is copied; outside it
+// the light is worked out here for the band alone.
 inline std::unique_ptr<ChunkData> make(const ChunkData& src, int band) {
-    auto v = std::make_unique<ChunkData>(src);
-    for (int i = 0; i < 6; ++i) v->neighbors[i] = nullptr;
+    bool lit = false;
+    auto v = src.viewOfBand(band, lit);
+    if (lit) return v;
     auto tmp = std::make_unique<ChunkBand>();
     copyBandInto(src, band, tmp->blocks, tmp->metadata);
-    v->importOwnBand(tmp->blocks, tmp->metadata);
-    // the seam bands: the real ones above and below, shown to the view as its own +1 and -1
-    v->clearExtraBands();
-    for (int d = -1; d <= 1; d += 2) {
-        if (!bandExists(src, band + d)) continue;
-        ChunkBand& nb = v->bandForWrite(d);
-        copyBandInto(src, band + d, nb.blocks, nb.metadata);
-    }
     // Light (Phase 3): worked out for this band alone. Sky light falls straight down through the band (only where the band is at/above 0 and no band
     // above holds an opaque block in that column), then sky and the three block-light colours spread sideways/down losing 1 per block, like Light.h.
     // Light does not cross column borders between band views (a seam of one block of dimness at the edge of a column's band is accepted).

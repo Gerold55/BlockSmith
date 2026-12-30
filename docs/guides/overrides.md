@@ -74,3 +74,15 @@ Load it with `registry.load_overrides_file("overrides.json")` from your `init.lu
   registry) cannot be crafted or dropped.
 - Item data that lives in other systems (food values, armor slots, tooltips) is not on the registry yet: use those
   systems' own calls. They join the registry as they are migrated.
+
+## Changing whether a block can be walked on or aimed at
+
+`engine.override_block(name, props)` also takes `walkable` and `selectable`:
+
+```lua
+engine.override_block("thin_ice", { walkable = false })      -- you fall through it from now on
+engine.override_block("barrier", { selectable = true })      -- now it can be aimed at
+```
+
+The change is for every block of that name, on the computer that makes it. A game can use this per player: for
+example, snow that only someone wearing the right boots stands on.

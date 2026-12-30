@@ -62,6 +62,7 @@ public:
     void fade(int handle, float targetGain, float seconds, bool stopAtZero = true);
     bool isPlaying(int handle) const;
     void stopGroup(const std::string& group);
+    void stopMatching(const std::string& group, const std::string& name);   // "" = any
 
     // Music: one track at a time, streamed. Crossfades when a new one starts.
     int playMusic(const std::string& name, float fadeSeconds = 2.0f, bool loop = false, float gain = 1.0f);
@@ -73,6 +74,8 @@ public:
     float volume(const std::string& group) const;
 
     void setListener(const glm::vec3& pos, const glm::vec3& forward, const glm::vec3& up);
+    // Directional audio: sounds placed around the head for headphones (HRTF). False if this OpenAL cannot.
+    bool setDirectional(bool on);
     void update(float dt);   // every frame: fades, streaming, finished sounds
 
     bool soundExists(const std::string& name, bool sandboxed = false);   // any file for this name?
@@ -84,6 +87,7 @@ private:
         unsigned source = 0;
         int handle = 0;
         std::string group;
+        std::string name;            // the sound it was started as
         float gain = 1.0f;           // before volumes
         float fadeTarget = -1.0f;    // < 0: not fading
         float fadeRate = 0.0f;       // gain per second

@@ -52,7 +52,7 @@ inline bool validSlot(const std::string& s) {
 }
 inline bool validTexture(const std::string& t) {
     if (t.empty() || t.size() > 240 || t.find("..") != std::string::npos) return false;
-    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '!' || c == '~')) return false;
+    for (unsigned char c : t) if (!(std::isalnum(c) || c == '_' || c == '.' || c == '/' || c == ':' || c == '-' || c == '#' || c == '+' || c == '&' || c == '!' || c == '~')) return false;
     return true;
 }
 

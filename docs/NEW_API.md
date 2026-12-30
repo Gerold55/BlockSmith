@@ -1,6 +1,6 @@
 # BlockSmith: what's new for modders
 
-This covers the source layout, models written in code, Luanti-style block callbacks, weather registration (and weather
+This covers the source layout, models written in code, block callbacks, weather registration (and weather
 glass), mod-to-mod APIs, and how to add engine functions without touching `EngineLua.cpp` or `main.cpp`.
 
 ## Where things are now
@@ -11,7 +11,7 @@ glass), mod-to-mod APIs, and how to add engine functions without touching `Engin
 | `source/main.cpp` | The window, sessions (loading/reloading mods) and the main loop |
 | `source/EngineLua.cpp` | The `engine.*`, `ui.*`, `sky.*`, `sound.*`... Lua API (`registerEngineLua`) |
 | `api/ModApi.h`, `api/modules/*.cpp` | **Add new Lua functions here**: one file per feature, picked up by CMake automatically |
-| `source/BlockCallbacks.h` | Luanti-style per-block callbacks |
+| `source/BlockCallbacks.h` | per-block callbacks |
 | `source/LuaJson.h` | Lua table -> JSON (used by models written in code) |
 
 ## 1. Models written in code (no entity, no file)
@@ -39,7 +39,7 @@ engine.register_block("pillar_block", 0.8, 0.8, 0.8, "stone.png", nil, { model =
   Minecraft block models** (`elements` / `textures` / `faces`, `#0` references, missing `uv`).
 * Textures: a Minecraft-style model names them in `textures`; otherwise the block's name + `.png` is used.
 
-## 2. Luanti-style block callbacks
+## 2. block callbacks
 
 Put them right in the definition (see `source/BlockCallbacks.h`). `pos = {x,y,z}`, `node = {name, param2}`, players are
 passed by name, `itemstack = {name, count}`, `pointed = {type="node", under=pos, above=pos}`.
@@ -58,7 +58,7 @@ passed by name, `itemstack = {name, count}`, `pointed = {type="node", under=pos,
 
 `engine.registered_blocks[name]` holds every definition (like `minetest.registered_nodes`).
 `engine.call_block_callback("on_blast", x, y, z, blockname)` runs one yourself. The global hooks
-(`on_block_placed`, `on_right_click_block`, ...) still work and run after the block's own.
+(`on_block_placed`, `on_right_click_block`,...) still work and run after the block's own.
 Notes: `on_rightclick` / `on_place` / `on_punch` / `on_timer` run where the world is played (singleplayer, host);
 node timers are not saved with the world (restart them from `on_construct` or an LBM).
 
@@ -111,7 +111,7 @@ The text shows up in `lua_api.txt`, `engine.api_doc("add_two")` and `engine.has_
 engine.register_block("laptop", 1, 1, 1, "laptop.png", nil, {
     model = "models/laptop.json",   -- file in the mod's folder, a registered model name, or a table written in the code
     rotation = "facing",            -- turns to face the player who places it
-    on_rightclick = function(pos, node, clicker, itemstack, pointed) ... return true end,
+    on_rightclick = function(pos, node, clicker, itemstack, pointed)... return true end,
 })
 ```
 
@@ -130,7 +130,7 @@ an ordinary block; which way the whole faces is in each part's metadata (bits 0-
 the way the placer looked), so nothing extra is saved.
 
 ```lua
-engine.register_block("bed_foot", ...)  engine.register_block("bed_head", ..., { drops = "bed_foot" })
+engine.register_block("bed_foot",...)  engine.register_block("bed_head",..., { drops = "bed_foot" })
 engine.register_multiblock("bed", { parts = {
     { block = "bed_foot" },                    -- the first part: the block you hold, where it is placed
     { block = "bed_head", forward = 1 },       -- one cell ahead of it, the way the placer looks

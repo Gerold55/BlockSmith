@@ -195,7 +195,7 @@ std::vector<std::string> AudioSystem::findFiles(const std::string& name, bool sa
             } else {
                 for (const char* e : { ".ogg", ".wav" }) {
                     accept(dir + name + e, e);
-                    for (int i = 1; i <= 16; ++i) {   // Luanti-style variants: name.1.ogg, name.2.ogg...
+                    for (int i = 1; i <= 16; ++i) {   // variants: name.1.ogg, name.2.ogg...
                         accept(dir + name + "." + std::to_string(i) + e, e);
                     }
                 }
@@ -326,6 +326,7 @@ int AudioSystem::play(const std::string& name, const SoundParams& p) {
     if (!v) return 0;
     v->gain = p.gain;
     v->loop = p.loop;
+    v->name = name;
     alSourcei(v->source, AL_BUFFER, static_cast<ALint>(b->id));
     alSourcef(v->source, AL_PITCH, std::clamp(p.pitch, 0.1f, 4.0f));
     alSourcei(v->source, AL_LOOPING, p.loop ? AL_TRUE : AL_FALSE);
@@ -353,6 +354,13 @@ void AudioSystem::stop(int handle) {
         m_voices.erase(it);
         return;
     }
+}
+
+void AudioSystem::stopMatching(const std::string& group, const std::string& name) {
+    std::vector<int> handles;
+    for (const auto& v : m_voices)
+        if ((group.empty() || v.group == group) && (name.empty() || v.name == name)) handles.push_back(v.handle);
+    for (int h : handles) stop(h);
 }
 
 void AudioSystem::stopGroup(const std::string& group) {
@@ -393,6 +401,18 @@ void AudioSystem::setVolume(const std::string& group, float vol) {
 float AudioSystem::volume(const std::string& group) const {
     const auto it = m_volumes.find(group);
     return it == m_volumes.end() ? 1.0f : it->second;
+}
+
+bool AudioSystem::setDirectional(bool on) {
+    if (!m_device) return false;
+    ALCdevice* dev = static_cast<ALCdevice*>(m_device);
+    if (!alcIsExtensionPresent(dev, "ALC_SOFT_HRTF")) return false;
+    using Reset = ALCboolean (*)(ALCdevice*, const ALCint*);
+    const Reset reset = reinterpret_cast<Reset>(alcGetProcAddress(dev, "alcResetDeviceSOFT"));
+    if (!reset) return false;
+    constexpr ALCint kHrtf = 0x1992;                         // ALC_HRTF_SOFT
+    const ALCint attributes[] = { kHrtf, on ? ALC_TRUE : ALC_FALSE, 0 };
+    return reset(dev, attributes) == ALC_TRUE;               // (playing sounds carry on)
 }
 
 void AudioSystem::setListener(const glm::vec3& pos, const glm::vec3& forward, const glm::vec3& up) {

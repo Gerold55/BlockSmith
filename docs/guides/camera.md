@@ -70,3 +70,13 @@ with `camera.register_shot(name, json.decode(text))`.
 In the editor: add / delete / go to / re-set keys, edit each key's time, position, yaw, pitch, roll, FOV and easing, shot options (path, loop, HUD, lock,
 bars, blend, speed), rescale the length, **Preview** (Escape skips), **Save** and **Load**. `/camera play <name>` plays a saved shot, `/camera stop` ends any shot.
 The editor's model (`mods/camera_editor/shot_model.lua`) has no engine calls and is tested with plain Lua: `lua mods/camera_editor/tests/model_test.lua`.
+
+## Reading the field of view
+
+`engine.get_fov()` returns the field of view in degrees, so a zoom can put it back:
+
+```lua
+local before = engine.get_fov()
+engine.set_fov(before / 8)      -- look far
+engine.set_fov(before)          -- and back
+```

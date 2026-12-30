@@ -173,8 +173,8 @@ player. Only data goes over the network (a particle type's name and a position),
 away or the block goes, so a torch costs one message, not one per flame.
 
   ambient_fx.register(&quot;mymod:candle&quot;, {
-      nodenames = { &quot;candle&quot;, &quot;candle_lit&quot; },      -- block names ...
-      match = &quot;candle&quot;,                             -- ... and/or: every block whose name contains this text
+      nodenames = { &quot;candle&quot;, &quot;candle_lit&quot; },      -- block names...
+      match = &quot;candle&quot;,                             --... and/or: every block whose name contains this text
       emitters = {                                  -- one or more particle emitters (the type is a particles.register name)
           { type = &quot;mymod:candle_flame&quot;, offset = { 0.5, 0.6, 0.5 }, rate = 4 },     -- offset from the block's corner
           { type = &quot;mymod:candle_smoke&quot;, offset = { 0.5, 0.8, 0.5 }, rate = 1 },
@@ -184,11 +184,11 @@ away or the block goes, so a torch costs one message, not one per flame.
       when = function(x, y, z, name) return true end,  -- your own test, run on the server; false = no effect here
       skip_local = false,                           -- true: the player of THIS game already has these some other way
   })
-  ambient_fx.list() / ambient_fx.get(id) / ambient_fx.override(id, { ... }) / ambient_fx.disable(id)     -- a registry
+  ambient_fx.list() / ambient_fx.get(id) / ambient_fx.override(id, {... }) / ambient_fx.disable(id)     -- a registry
   ambient_fx.settings = { range = 15, interval = 1.0, max_per_player = 40 }
 
 Emitter fields: type (required), offset (default the block's middle), rate (per second, default the type's), and any other
-particles.add_emitter option (amount, color, near ...). Options you give win over the particle type.
+particles.add_emitter option (amount, color, near...). Options you give win over the particle type.
 A player in another dimension is handled in that dimension. The player of this game (singleplayer / host) gets the same
 effects unless skip_local = true (Craft &amp; Ruin's torches and lava keep the engine's richer local version).
 Limits: at most `max_per_player` emitters per player at once (the nearest blocks win), a look around every `interval`
@@ -221,7 +221,7 @@ WHAT IT IS FOR
 WHAT IT ADDS TO `engine` (all of it is called from a game's or mod's init.lua):
   engine.set_mapgen_style(&quot;v6&quot; | &quot;v7&quot; | &quot;superflat&quot;)  -- the game's preferred look; returns true, or false + why.
        A style the player saved with the world wins over the game's choice. &quot;normal&quot; means &quot;no override&quot;.
-  engine.set_superflat_layers({ {node=&quot;grass_block&quot;, depth=1}, {node=&quot;dirt&quot;, depth=2}, ... })  -- bottom to top, 1-16 layers
+  engine.set_superflat_layers({ {node=&quot;grass_block&quot;, depth=1}, {node=&quot;dirt&quot;, depth=2},... })  -- bottom to top, 1-16 layers
   engine.register_biome{ name=, node_top=, node_filler=, node_stone=, node_water=, depth_top=, depth_filler=,
                          heat_point=0..100, humidity_point=0..100, y_min=, y_max=, parameters={axis=range},
                          tags={...}, trees={...}, tree_chance=0.01 }
@@ -246,10 +246,10 @@ A game's terrain code decides which biome a place gets. This registry is the sha
 
   biomes.register(&quot;mymod:cherry_grove&quot;, {
       title = &quot;Cherry Grove&quot;,
-      temperature = { 0.0, 0.5 },          -- climate, each -1..1 : a number (a point) or { min, max } (a range)
+      temperature = { 0.0, 0.5 },          -- climate, each -1..1: a number (a point) or { min, max } (a range)
       humidity = { 0.1, 0.6 },
-      continentalness = { 0.1, 1 },        -- sea (-1) .. inland (1)       (optional)
-      erosion = { -1, 0.3 },               -- flat (-1) .. rugged (1)      (optional)
+      continentalness = { 0.1, 1 },        -- sea (-1).. inland (1)       (optional)
+      erosion = { -1, 0.3 },               -- flat (-1).. rugged (1)      (optional)
       y = { 55, 140 },                     -- heights it can occur at      (optional)
       tags = { &quot;forest&quot;, &quot;overworld&quot; },    -- anything you like; &quot;#forest&quot; is how rules ask for it
       weight = 1,                          -- picks between biomes that fit equally well
@@ -271,7 +271,7 @@ heat_point / humidity_point worked out from its climate. Games with their own ge
 <p><em>breeding.lua - feed two animals and a baby appears; babies grow up.</em></p>
 <pre><code class="language-text">
   entities.register(&quot;mymod:cow&quot;, breeding.apply({
-      hitbox = { 0.9, 1.4 }, model = &quot;cow.geo.json&quot;, on_step = function(self, dt) ... end,   -- your mob, as always
+      hitbox = { 0.9, 1.4 }, model = &quot;cow.geo.json&quot;, on_step = function(self, dt)... end,   -- your mob, as always
   }, {
       food = { &quot;wheat&quot; },            -- items that put it &quot;in love&quot; (names or &quot;#tag&quot;)
       baby = &quot;mymod:cow&quot;,            -- what is born (default: the same kind, small)
@@ -284,7 +284,7 @@ heat_point / humidity_point worked out from its climate. Games with their own ge
   }))
 
 It adds on_right_click and on_step to the mob (yours still run first). Use it from the game:
-  breeding.consume = function(player, item) ... remove one `item` from that player's hand ... return true end
+  breeding.consume = function(player, item)... remove one `item` from that player's hand... return true end
 Without that, feeding does not use the item up (the game that owns inventories sets it).
 State is in self.data (saved): data.love, data.cooldown, data.baby / data.age.
 It needs entity_ext (the base mod loads it).
@@ -348,7 +348,7 @@ Two kinds of time, and you choose:
   clock.ticks()               game ticks so far (a whole number)         clock.tick_rate()   ticks per second (20)
   clock.game_seconds()        game ticks / 20
   clock.day() / clock.time_of_day() / clock.clock_text()   the sky's day number, 0..1 time of day, &quot;07:30&quot;
-  clock.time(fn, ...)         run fn, return milliseconds, then fn's results
+  clock.time(fn,...)         run fn, return milliseconds, then fn's results
   local w = clock.stopwatch() w:elapsed() (seconds)  w:ms()  w:lap() (seconds since the last lap)  w:reset()
   clock.after(seconds, fn [, { real = true }])    run fn once later   -&gt; handle
   clock.every(seconds, fn [, { real = true, first = seconds }])      -&gt; handle   (fn returns false to stop)
@@ -373,7 +373,7 @@ a repeating timer carries on. Timers are not saved: after a restart, start them 
   c:take(&quot;main&quot;, &quot;cobble&quot;, 10)              -&gt; how many were taken
   c:stack(&quot;main&quot;, 1)                        -&gt; item, count, meta   (nil when the slot is empty)
   c:set_stack(&quot;main&quot;, 1, &quot;iron&quot;, 3)         c:set_stack(&quot;main&quot;, 1)  empties it
-  c:contents(&quot;main&quot;)                        -&gt; { { item, count, meta, slot }, ... }
+  c:contents(&quot;main&quot;)                        -&gt; { { item, count, meta, slot },... }
   c:count(&quot;main&quot;, &quot;cobble&quot;)  c:is_empty(&quot;main&quot;)  c:size(&quot;main&quot;)  c:resize(&quot;main&quot;, 9)  c:clear()
   c:get(&quot;owner&quot;) / c:set(&quot;owner&quot;, &quot;Gerold&quot;) / c:number(&quot;fuel&quot;, 0)    -- text values (numbers and booleans are saved as text)
   c:drop_all()                              -- everything on the ground (what breaking a chest does)
@@ -398,7 +398,7 @@ so a UI mod can draw the slots. containers.default_open writes the contents in c
   crafts.uses_of(&quot;wheat&quot;)        -&gt; the recipes an item goes into
   crafts.add({ type = &quot;brewing&quot;, title = &quot;Brewing&quot;, cells = { &quot;water_bottle&quot;, &quot;nether_wart&quot; }, w = 2, h = 1,
                output = { item = &quot;potion&quot;, count = 1 }, note = &quot;20 s&quot; })
-  crafts.add_source(&quot;mymod&quot;, function(emit) emit{ ... } end)    -- a mod that keeps its own recipe table
+  crafts.add_source(&quot;mymod&quot;, function(emit) emit{... } end)    -- a mod that keeps its own recipe table
   crafts.remove_source(&quot;mymod&quot;);   crafts.refresh();   crafts.on_change(function() end)
 
 A recipe's cells are the grid row by row (w * h names, nil or &quot;&quot; = empty). Nothing here crafts anything: it is the
@@ -432,7 +432,7 @@ An effect is a plain table. You register it once, then apply it to a player for 
 
 The player is a name; leave it out (nil) in single player to mean &quot;me&quot;.
 
-Stacking (`stack` in the definition, or `stack = ...` in the apply call):
+Stacking (`stack` in the definition, or `stack =...` in the apply call):
   &quot;stronger&quot; (default, like Minecraft) a higher level replaces; the same level keeps the longer time; a lower level is ignored
   &quot;refresh&quot;  the time starts over (the level is the higher one)
   &quot;extend&quot;   the times add up (the level is the higher one)
@@ -469,7 +469,7 @@ Plain tables only in self.data: no functions, no entities (store ids).
 <p><em>events.lua - one place to listen to what happens in the game.</em></p>
 <pre><code class="language-text">
   events.on(&quot;block_broken&quot;, function(e)
-      print(e.player .. &quot; broke &quot; .. e.block .. &quot; at &quot; .. e.x .. &quot;,&quot; .. e.y .. &quot;,&quot; .. e.z)
+      print(e.player.. &quot; broke &quot;.. e.block.. &quot; at &quot;.. e.x.. &quot;,&quot;.. e.y.. &quot;,&quot;.. e.z)
   end)
 
 That is all most mods need. Why use it instead of the old global hooks (function on_block_broken(...) end)?
@@ -489,7 +489,7 @@ What a listener receives is ONE table, e:
   e:cancel(reason)    say no  (same as `return false` from your function)   - events that ask: before_block_edit, player_chat...
   e:handle()          &quot;I took care of it&quot; (same as `return true`)           - events like right_click_block, chat_command
   e.cancelled, e.handled, e.reason                  what happened so far
-Listeners run in order: priority &quot;first&quot; ... &quot;early&quot;, &quot;normal&quot; (the default), &quot;late&quot; ... &quot;last&quot;; then the order they were added.
+Listeners run in order: priority &quot;first&quot;... &quot;early&quot;, &quot;normal&quot; (the default), &quot;late&quot;... &quot;last&quot;; then the order they were added.
 Once somebody cancels or handles an event, the later listeners are skipped, unless they ask for options.always = true.
 A listener that errors is reported (with the mod's name) and the rest carry on.
 </code></pre>
@@ -545,7 +545,7 @@ keys in it (tools.get_data / set_data, enchantments.apply). This library gives t
   local meta = itemdata.new()                                   -- an empty data text
   meta = itemdata.with_name(meta, &quot;Excalibur&quot;)                  -- shown instead of the item's own name
   meta = itemdata.with_lore(meta, { &quot;Pulled from a stone.&quot;, &quot;Once.&quot; })     -- extra grey lines under the name
-  meta = itemdata.with(meta, &quot;owner&quot;, &quot;Alex&quot;)                    -- your own key (letters, digits, _ and .)
+  meta = itemdata.with(meta, &quot;owner&quot;, &quot;Alex&quot;)                    -- your own key (letters, digits, _ and.)
   itemdata.get(meta) -&gt; { wear = 0, enchantments = { sharpness = 3 }, name = &quot;Excalibur&quot;, lore = {...}, data = { owner = &quot;Alex&quot; } }
 
 Or on a stack in the hotbar (nil = the selected slot):
@@ -638,7 +638,7 @@ from can_edit_block):
 <pre><code class="language-text">
 The short ways (these keep working exactly as before - nothing to migrate):
 
-  engine.register_block(&quot;ruby_ore&quot;, ..., { drops = &quot;ruby&quot; })                                   -- one item
+  engine.register_block(&quot;ruby_ore&quot;,..., { drops = &quot;ruby&quot; })                                   -- one item
   entities.register(&quot;mymod:boar&quot;, { drops = { { &quot;pork&quot;, 1, 3 }, { &quot;leather&quot;, 0, 2 } } })       -- { item, fewest, most }
 
 Little additions, still one line each:
@@ -670,12 +670,12 @@ Full tables (Minecraft style: pools, weights, rolls) - for chests, fishing, anyt
           { entries = { { item = &quot;torch&quot;, count = { 2, 6 } } } }, -- a second pool: always some torches
       },
   })
-  local stacks = loot.roll(&quot;mymod:chests/dungeon&quot;, { luck = 1 })      -- { { item = &quot;bread&quot;, count = 2 }, ... }
+  local stacks = loot.roll(&quot;mymod:chests/dungeon&quot;, { luck = 1 })      -- { { item = &quot;bread&quot;, count = 2 },... }
 
 An entry: item = &quot;name&quot; | &quot;#tag&quot; (one random member) | loot = &quot;other:table&quot; (roll that table too) | empty = true
   count = 3 | { min, max }       weight = 1       chance = 0.5  or  { base = 0.05, per_level = 0.02, enchant = &quot;looting&quot; }
 Conditions (all must hold):
-  tool = &quot;pickaxe&quot; (tool type) | &quot;iron_pickaxe&quot; (that item) | &quot;#tag&quot;       not_tool = ...        min_level = 2 (tool level)
+  tool = &quot;pickaxe&quot; (tool type) | &quot;iron_pickaxe&quot; (that item) | &quot;#tag&quot;       not_tool =...        min_level = 2 (tool level)
   enchant = &quot;silk_touch&quot; (or { &quot;a&quot;, &quot;b&quot; }: any)   no_enchant = &quot;silk_touch&quot;         killer = &quot;player&quot;
   when = function(ctx) return true end        -- anything else you can think of
 Bonus: bonus = { enchant = &quot;fortune&quot;, per_level = 1 }   adds 0..level*per_level to the count.
@@ -685,7 +685,7 @@ A pool: rolls (number or { min, max }), bonus_rolls (per luck), mode = &quot;pic
 ctx (what the caller knows): tool, tool_type, tool_level, enchants = { name = level }, luck, killer_is_player, pos,
   random (a function returning 0..1; default math.random). The engine fills it in when a block is dug or a mob dies.
 
-Files: loot.load_file(&quot;loot.json&quot;) with { &quot;mymod:chests/dungeon&quot;: { &quot;pools&quot;: [ ... ] }, &quot;block:ruby_ore&quot;: [ [&quot;ruby&quot;, 1, 2] ] }
+Files: loot.load_file(&quot;loot.json&quot;) with { &quot;mymod:chests/dungeon&quot;: { &quot;pools&quot;: [... ] }, &quot;block:ruby_ore&quot;: [ [&quot;ruby&quot;, 1, 2] ] }
 Seeing: loot.describe(&quot;block:iron_ore&quot;) -&gt; { { item, min, max, chance }... }      /explain block:iron_ore
 Everything here is a registry kind (&quot;loot&quot;): registry.override / disable / explain work on tables.
 </code></pre>
@@ -701,7 +701,7 @@ steer straight at a point, go round what is in the way, and (swimmers) never lea
       self:fly_to(self.nav.x, self.nav.y, self.nav.z, 2.2)
   end
 
-Functions (also methods on every mob once this is loaded: self:fly_to(...) = nav.fly_to(self, ...)):
+Functions (also methods on every mob once this is loaded: self:fly_to(...) = nav.fly_to(self,...)):
   nav.fly_to(self, x, y, z, speed) -&gt; distance left      turns to face the way it goes; goes up and round a solid block ahead
   nav.swim_to(self, x, y, z, speed) -&gt; distance left, ok  ok = false when the next step would leave the water (it stops there)
   nav.pick_air(self, o) -&gt; x, y, z      a point within o.range (8) horizontally, o.low..o.high (1..4) blocks above the ground there;
@@ -724,9 +724,9 @@ The engine already draws particles in each player's game (particles.spawn / add_
   particles.get(id) / has(id) / list() / override(id, changes)              -- a registry like every other (docs: registry.lua)
 
   particles.emit(&quot;mymod:sparkle&quot;, { pos = {x, y, z} })                      -- shows them to the players near pos (64 blocks)
-  particles.emit(id, { pos = ..., to = &quot;Alex&quot;, near = 32, amount = 10, color = &quot;#ff0000&quot;, dimension = &quot;overworld&quot; })
-  particles.add_emitter(id, { pos = ..., rate = 20, time = 5, near = 48 }) -&gt; an id;   particles.remove_emitter(id)
-  particles.spawn(&quot;mymod:sparkle&quot;, { pos = ... })                           -- in a player's own game: the named type, there only
+  particles.emit(id, { pos =..., to = &quot;Alex&quot;, near = 32, amount = 10, color = &quot;#ff0000&quot;, dimension = &quot;overworld&quot; })
+  particles.add_emitter(id, { pos =..., rate = 20, time = 5, near = 48 }) -&gt; an id;   particles.remove_emitter(id)
+  particles.spawn(&quot;mymod:sparkle&quot;, { pos =... })                           -- in a player's own game: the named type, there only
 
 emit / add_emitter work anywhere: on a server, hosting or in singleplayer they send the particles to the players' games (where
 they're drawn); in a client mod they just draw them here. A type is the same fields as particles.spawn takes (pos, velocity,
@@ -742,14 +742,14 @@ blocks (slabs, stairs, doors and water included - the same collision the mobs an
 data: draw it with an entity (`entity = id` keeps one in step), particles, or nothing at all (a trigger).
 
   physics.move(pos, size, delta [, opts])      one-off: move a box through the blocks, no body kept
-  physics.body.create{ ... } -&gt; body           a body that moves by itself (see below)
-  physics.body.get(id)  .list([filter])  .remove(id)  .count()
+  physics.body.create{... } -&gt; body           a body that moves by itself (see below)
+  physics.body.get(id).list([filter]).remove(id).count()
   body:set_velocity(x,y,z)  body:add_velocity(x,y,z)  body:set_pos(x,y,z)  body:get_pos()  body:wake()  body:remove()
 
 Definition fields (all optional except pos):
   pos = {x,y,z}  (feet, middle of the box)     size = {w, h} or one number (a cube)       dimension = &quot;overworld&quot;
   velocity = {x,y,z}      gravity = 24 (blocks/s^2; 0 floats; negative rises)      drag = 0.1 (air, per second)
-  friction = 8 (on the ground, per second)     bounce = 0 (0 dead .. 1 perfect)      step_height = 0 (ledge it climbs)
+  friction = 8 (on the ground, per second)     bounce = 0 (0 dead.. 1 perfect)      step_height = 0 (ledge it climbs)
   buoyancy = 0 (&gt;0 floats in fluid: 1 = floats up, 0.5 = sinks slowly)     fluid_drag = 3
   lifetime = seconds (removed after; nil = forever)    entity = id (an entity that follows the body)
   data = {}  (yours)
@@ -772,7 +772,7 @@ Rotation (degrees; yaw 0 faces +x, like entities). The numbers are kept on the b
       gravity and floors no longer matter, other bodies bounce off it; on_step is not called. It is saved as frozen.
 
 Bodies that are kept in the world save (so they are still there after a restart):
-  physics.body.register(&quot;mymod:crate&quot;, { size = 0.8, mass = 4, collide = true, data = {...}, on_hit = ... })
+  physics.body.register(&quot;mymod:crate&quot;, { size = 0.8, mass = 4, collide = true, data = {...}, on_hit =... })
   local b = physics.body.spawn(&quot;mymod:crate&quot;, { pos = {x, y, z}, velocity = {...} })     -- saved = true unless you say no
   physics.body.get(id) / list() as before. A registered type's functions are looked up by name when the world
   loads, so the saved copy gets its callbacks back; `data` must be plain (numbers, strings, booleans, lists, tables).
@@ -793,10 +793,10 @@ Limits: 500 bodies at once (200 of them can collide); a step is at most 0.05 s.
   p:pos() -&gt; x, y, z      p:position() -&gt; { x=, y=, z= }      p:look() -&gt; { x=, y=, z= } (where the head points)
   p:dimension()   p:mode() (&quot;survival&quot;/&quot;creative&quot;/...)   p:is_operator()   p:is_online()
   p:message(&quot;text&quot;)       p:kick(&quot;why&quot;)          p:teleport(x, y, z)
-  players.list() -&gt; every online player object          players.names() -&gt; { &quot;Gerold&quot;, ... }
-  players.each(function(p) ... end)
+  players.list() -&gt; every online player object          players.names() -&gt; { &quot;Gerold&quot;,... }
+  players.each(function(p)... end)
 
-In events the object is e.who:   events.on(&quot;block_broken&quot;, function(e) e.who:message(&quot;you broke &quot; .. e.block) end)
+In events the object is e.who:   events.on(&quot;block_broken&quot;, function(e) e.who:message(&quot;you broke &quot;.. e.block) end)
 (e.player stays the plain name, as before). Handles are cheap and always ask the engine, so they never go stale: p:pos() is
 where the player is NOW. On a joined game (no server API) get/list return nil/{} - the server is the one that knows its players.
 
@@ -837,12 +837,12 @@ on_player_hit(attacker, victim, info). What happens next is up to the game; this
 
   pvp.enabled = true                                  -- false: nobody can hurt anybody
   pvp.damage = 1                                      -- a hit with an empty hand or an item with no value of its own
-  pvp.set_damage(&quot;sword_iron&quot;, 6)                     -- damage of a held item (or pvp.set_damage{ sword_iron = 6, ... })
+  pvp.set_damage(&quot;sword_iron&quot;, 6)                     -- damage of a held item (or pvp.set_damage{ sword_iron = 6,... })
   pvp.knockback = 5                                   -- how hard they are pushed away (0 = not at all)
   pvp.protect_creative = true                         -- hitting a player in creative mode does nothing
   pvp.filter(function(attacker, victim, info) return false end)     -- veto: return false (or false, &quot;why&quot;) to cancel
   pvp.modify(function(hit, attacker, victim, info) hit.damage = hit.damage * 2 end)    -- change damage / knockback / reason
-  pvp.on_hurt(function(attacker, victim, hit) ... end)             -- after the damage was dealt (kill feed, scores...)
+  pvp.on_hurt(function(attacker, victim, hit)... end)             -- after the damage was dealt (kill feed, scores...)
   pvp.hit(attacker, victim, item)                     -- do the whole thing by hand (a mod's own weapon, a ranged hit)
 
 info (what the engine gives on_player_hit): item, distance, dimension, attacker_pos {x,y,z}, victim_pos {x,y,z}.
@@ -863,7 +863,7 @@ Registering - the Luanti way (an id is made for you):
   recipes.register_craft{ type = &quot;fuel&quot;, recipe = &quot;coal&quot;, burntime = 80 }
   recipes.register_craft{ output = &quot;bucket&quot;, recipe = { {&quot;iron&quot;, &quot;&quot;, &quot;iron&quot;}, {&quot;&quot;, &quot;iron&quot;, &quot;&quot;} },
                           replacements = { { &quot;bucket_water&quot;, &quot;bucket&quot; } } }                     -- what stays behind
-  recipes.register_craft{ output = &quot;chest&quot;, recipe = ..., station = &quot;workbench&quot; }              -- only at a workbench
+  recipes.register_craft{ output = &quot;chest&quot;, recipe =..., station = &quot;workbench&quot; }              -- only at a workbench
   output = &quot;name N&quot; or output = &quot;name&quot;, count = N.   Names can be an item, &quot;#tag&quot;, or &quot;group:name&quot;.
 
 With an id (so it can be found, replaced or removed - the Minecraft way):
@@ -884,16 +884,16 @@ Taking recipes away or changing them:
 
 For a crafting screen:
 
-  local r = recipes.match{ w = 3, h = 3, cells = { &quot;log&quot;, &quot;&quot;, &quot;&quot;, ... }, station = &quot;workbench&quot; }
+  local r = recipes.match{ w = 3, h = 3, cells = { &quot;log&quot;, &quot;&quot;, &quot;&quot;,... }, station = &quot;workbench&quot; }
   -- r = { id, output = { item, count }, replacements = { [item] = what_it_leaves } }  or nil
-  local plan = recipes.craft{ w = 2, h = 2, cells = ..., station = nil }
-  -- plan = { recipe, output = { item, count }, take = { cell numbers, one of each }, give = { { item, count } ... } }
+  local plan = recipes.craft{ w = 2, h = 2, cells =..., station = nil }
+  -- plan = { recipe, output = { item, count }, take = { cell numbers, one of each }, give = { { item, count }... } }
   recipes.cooking_for(&quot;iron_ore&quot;) -&gt; { output = { item, count }, time }      recipes.fuel_time(&quot;coal&quot;) -&gt; seconds (0 if not fuel)
 
-As data: recipes.load_file(&quot;recipes.json&quot;) with { &quot;mymod:id&quot;: { ...same fields... }, ... }  (or a list of them)
+As data: recipes.load_file(&quot;recipes.json&quot;) with { &quot;mymod:id&quot;: {...same fields... },... }  (or a list of them)
 
 New kinds of recipe (a brewing stand, an anvil): recipes.register_type(&quot;brewing&quot;, { title = &quot;Brewing&quot; }) and then
-recipes.register(&quot;mymod:x&quot;, { type = &quot;brewing&quot;, ... any fields ..., output = &quot;potion&quot; }); your machine finds them with
+recipes.register(&quot;mymod:x&quot;, { type = &quot;brewing&quot;,... any fields..., output = &quot;potion&quot; }); your machine finds them with
 recipes.list{ type = &quot;brewing&quot; }. Crafting grids, cooking and fuel are built in.
 </code></pre>
 <p>Source: <code>lualib/recipes.lua</code>.</p>
@@ -901,9 +901,9 @@ recipes.list{ type = &quot;brewing&quot; }. Crafting grids, cooking and fuel are
 <p><em>registry.lua - one way to register, find and list anything a mod adds.</em></p>
 <pre><code class="language-text">
   local items = registry.kind(&quot;example:item&quot;)        -- a registry for one kind of thing (made once, shared by every mod)
-  items.register(&quot;mymod:ruby&quot;, { title = &quot;Ruby&quot; })    -- add: ids are  namespace:name , the namespace is your mod's name
+  items.register(&quot;mymod:ruby&quot;, { title = &quot;Ruby&quot; })    -- add: ids are  namespace:name, the namespace is your mod's name
   items.get(&quot;mymod:ruby&quot;)       -&gt; a COPY of the definition (change things with override, not by editing the copy)
-  items.has(id)   items.count()   items.list()   items.list({ owner = &quot;mymod&quot; })   items.list(function(id, def) return ... end)
+  items.has(id)   items.count()   items.list()   items.list({ owner = &quot;mymod&quot; })   items.list(function(id, def) return... end)
   items.on_register(function(id, def, info) end)     -- called for every thing registered now and later
   items.owner(id)               -&gt; { owner = &quot;mymod&quot;, layer = &quot;mod&quot;, source = &quot;mymod/init.lua:12&quot;, order = 7 }
   items.alias(&quot;mymod:old_name&quot;, &quot;mymod:ruby&quot;)         -- the old id keeps working
@@ -940,7 +940,7 @@ The base API's own version is registry.version. mods/base/mod.conf carries the s
 
   Right-click mounts. W/S forward/back, A/D sidestep, the mouse steers, Ctrl gallops, Space jumps, Shift gets off.
   riding.mount(self, player)  riding.dismount(self)  riding.rider(self) -&gt; player name or nil
-  Mods can listen: events.on(&quot;mymod:mounted&quot;, ...) is emitted as events.emit(&quot;riding:mount&quot; / &quot;riding:dismount&quot;, { mob = self, player = name }).
+  Mods can listen: events.on(&quot;mymod:mounted&quot;,...) is emitted as events.emit(&quot;riding:mount&quot; / &quot;riding:dismount&quot;, { mob = self, player = name }).
 
 A saddle (optional): riding.apply(def, { saddle = &quot;mymod:saddle&quot; }) - the mob can only be ridden once saddled.
   Right-click with the saddle item in hand to put it on (one is used up), right-click with an empty hand to get on.
@@ -960,7 +960,7 @@ A mob with the saddle rule: can_ride(self, player, held) -&gt; true/false (defau
   engine.set_block_meta(x, y, z, &quot;lever&quot;, 1, { update = false })
   engine.set_block(x, y, z, &quot;stone&quot;, { update = true })               the default: same as leaving the flag out
 
-It is the one-call form of engine.without_updates(function() ... end), which stays the way to do many edits at once:
+It is the one-call form of engine.without_updates(function()... end), which stays the way to do many edits at once:
   engine.without_updates(function() for x = 1, 100 do engine.set_block(x, 5, 5, &quot;stone&quot;) end end)
 The flag only silences the block update queue (neighbour callbacks, on_state_change, the block_changed event); the world still
 lights, meshes and saves the change. Where the engine has no update queue (the world generators' own Lua states) the flag is ignored.
@@ -972,7 +972,7 @@ lights, meshes and saves the change. Where the engine has no update queue (the w
 The engine already plays sound files (sound.play, per-block dig/step sounds). This adds names for them:
 
   sounds.register(&quot;mymod:coin&quot;, {
-      files = { &quot;coin1&quot;, &quot;coin2&quot;, &quot;coin3&quot; },     -- one is picked each time (or  file = &quot;coin&quot; )
+      files = { &quot;coin1&quot;, &quot;coin2&quot;, &quot;coin3&quot; },     -- one is picked each time (or  file = &quot;coin&quot;)
       gain = 1, pitch = { 0.95, 1.05 },          -- a number, or { min, max } picked each time
       group = &quot;effects&quot;,                         -- master / music / effects / ambient / ui (the player's volume sliders)
       max_distance = 24,                         -- how far it carries
@@ -982,7 +982,7 @@ The engine already plays sound files (sound.play, per-block dig/step sounds). Th
   sounds.get / has / list / override                              -- a registry like every other
 
   sounds.play(&quot;mymod:coin&quot;, { pos = { x, y, z } })               -- the players within hearing distance hear it
-  sounds.play(id, { pos = ..., to = &quot;Alex&quot;, gain = 0.5, pitch = 1.2, near = 40, dimension = &quot;overworld&quot; })
+  sounds.play(id, { pos =..., to = &quot;Alex&quot;, gain = 0.5, pitch = 1.2, near = 40, dimension = &quot;overworld&quot; })
   sounds.play(id)                                                 -- no pos: heard everywhere by `to` (default everyone)
 
 Works anywhere: on a server, hosting or in singleplayer it sends the sound to the players' games (each one plays it with the
@@ -1011,8 +1011,8 @@ A STRUCTURE is a template (the blocks) plus rules (where it may appear):
       generate = {                        -- leave this out for a structure you only place by hand
           biomes = { &quot;plains&quot;, &quot;#forest&quot; },  -- names or #tags (see biomes.lua); nil = anywhere
           spacing = 96,                   -- one chance in every 96 x 96 block square...
-          separation = 24,                -- ...never nearer than 24 blocks to the next square's
-          chance = 0.5,                   -- ...and only half the squares get one
+          separation = 24,                --...never nearer than 24 blocks to the next square's
+          chance = 0.5,                   --...and only half the squares get one
           rotate = true,                  -- random turn (4 ways);  mirror = true also flips left-right
           max_slope = 3,                  -- how uneven the ground may be under it (blocks)
           foundation = &quot;cobble&quot;,          -- what fills the gap under it on a slope
@@ -1052,13 +1052,13 @@ Chests: &quot;@loot:chest/village&quot; in the palette puts a container block th
 the loot table &quot;chest/village&quot; (loot.lua) the first time the area is loaded near a player - so every chest differs.
 
 Spawns: a &quot;@kind&quot; in a template places a marker block; the first time the area is loaded near a player the marker turns
-into air and structures.on_marker(kind, function(x, y, z) ... end) runs (spawn villagers, fill a chest...).
+into air and structures.on_marker(kind, function(x, y, z)... end) runs (spawn villagers, fill a chest...).
 </code></pre>
 <p>Source: <code>lualib/structures.lua</code>.</p>
 <h3 id="n28-tags"><code>tags</code><a class="hash" href="#n28-tags" aria-label="Link to this section">#</a></h3>
 <p><em>tags.lua - named sets of things: "every log", "every pickaxe", "every flower".</em></p>
 <pre><code class="language-text">
-Written to feel like Luanti's groups, because it is built on them:
+Written to feel  groups, because it is built on them:
 
   groups = { wood = 1 }                       -- on a block, as always: the block is now in #wood
   tags = { &quot;logs&quot;, &quot;flammable_things&quot; }       -- the same, spelled as a list (blocks and mobs)
@@ -1086,7 +1086,7 @@ As data (no code), a file like tags.json next to your init.lua:
     &quot;fuel&quot;:  { &quot;values&quot;: [ &quot;#logs&quot;, &quot;coal&quot; ], &quot;title&quot;: &quot;Fuel&quot;, &quot;description&quot;: &quot;Burns in a furnace&quot; } }
   tags.load_file(&quot;tags.json&quot;)
 
-Built in: #tools (every tool), #tool/pickaxe, #tool/axe ... (by tool type).
+Built in: #tools (every tool), #tool/pickaxe, #tool/axe... (by tool type).
 Who put something in a tag: tags.explain(&quot;logs&quot;) (data) / tags.explain_text(&quot;logs&quot;) (lines), or /explain #logs in chat.
 </code></pre>
 <p>Source: <code>lualib/tags.lua</code>.</p>

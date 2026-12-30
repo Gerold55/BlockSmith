@@ -38,7 +38,7 @@ typedef struct _ENetPacket ENetPacket;
 namespace net {
 
 constexpr uint16_t kDefaultPort      = 30000;
-constexpr uint32_t kProtocolVersion  = 21;   // 21: the position ack carries the fall-speed limit; 20: the position ack carries lift and gliding, entities carry a glow, hits carry the attack charge; 19: the physics multipliers include swimming; 18: the position ack carries a push still wearing off; 17: entities carry a tint (self:set_tint);  16: entities carry worn armour and a held item;  15: entities carry a model and texture override;  14: the position ack carries physics multipliers (speed, jump, gravity); 13: entities carry scale, pitch and roll; 12: block ids are 16 bits (region palettes)
+constexpr uint32_t kProtocolVersion  = 22;   // 22: a player's size and step height (position ack), and others' size; 21: the position ack carries the fall-speed limit; 20: the position ack carries lift and gliding, entities carry a glow, hits carry the attack charge; 19: the physics multipliers include swimming; 18: the position ack carries a push still wearing off; 17: entities carry a tint (self:set_tint);  16: entities carry worn armour and a held item;  15: entities carry a model and texture override;  14: the position ack carries physics multipliers (speed, jump, gravity); 13: entities carry scale, pitch and roll; 12: block ids are 16 bits (region palettes)
                                             // 7: the server decides each player's game mode
                                             // 8: passwords by per-server challenge-response (Auth.h)
                                             // 9: dimensions (S_DIMENSION, S_PLAYER_DIM), mod messages
@@ -80,6 +80,7 @@ struct PlayerView {
     std::string dimension;        // which dimension they're in ("" = the overworld)
     glm::vec3 position{0.0f};     // where to draw them this frame
     float yaw = 0.0f, pitch = 0.0f;
+    float size = 1.0f;            // how big to draw them (engine.set_player_body)
     std::deque<Snapshot> snapshots;   // oldest first
     double lastUpdate = 0.0;      // when the last snapshot arrived (local steady clock)
     // For /netstats: position updates received per second
@@ -263,6 +264,12 @@ public:
     // A player's chat line, before everyone sees it: return false to drop it; `text` may be
     // changed. Optional. (Mods: on_player_chat)
     std::function<bool(const std::string& name, std::string& text)> onChat;
+    // Chat preview: how a line would look once sent (Lua: on_chat_preview). previewsChat says whether to offer it.
+    std::function<bool()> previewsChat;
+    std::function<std::string(const std::string& name, const std::string& text)> onChatPreview;
+    bool requireSignedChat = false;        // drop chat that carries no good signature (else it is marked)
+    // Chat as it is kept: no control characters, no leading or trailing spaces
+    static std::string cleanChatText(const std::string& in);
     // Chat and /commands from one player: a burst of kChatBurst, then one every
     // kChatRefillSeconds. More is dropped; kSpamKickStrikes drops in a row gets them kicked.
     static constexpr double kChatBurst = 6.0;
@@ -351,6 +358,7 @@ public:
     // Gives a player's movement a push (explosions, knockback): their next ACK carries the new speed
     bool pushPlayer(const std::string& name, const glm::vec3& velocity);
     bool setPlayerPhysics(const std::string& name, float speed, float jump, float gravity, float swim = 1.0f, float lift = 0.0f, float maxFall = 0.0f);
+    bool setPlayerBody(const std::string& name, float size, float step);
     bool setPlayerGliding(const std::string& name, bool on);
 
     // Dimensions (Dimensions.h). The world's dimensions are shared by everyone on it; each
@@ -425,6 +433,9 @@ private:
         int viewDistance = 8;
         glm::vec3 position{0.0f};     // = sim.position (kept for reach checks, chunk loading...)
         float yaw = 0.0f, pitch = 0.0f;
+        std::string chatKey, chatSalt; // signed chat: their public key (hex; "" = none), this connection's salt
+        uint32_t chatSeq = 0;
+        float previewAt = 0.0f;
         uint8_t lastKeys = 0;          // movement keys in their newest input (MoveInput::Key bits): riding reads them
         bool hasPosition = false;
         MoveState sim;                // the server's own copy of this player's movement
@@ -502,8 +513,9 @@ private:
     void handleInputs(Client& c, const uint8_t* data, size_t size);
     void kick(Client& c, const std::string& reason);
     void sendMessageTo(Client& c, const std::string& text, const glm::vec3& color);
-    static std::string cleanChatText(const std::string& in);
     bool allowChat(Client& c);
+    void broadcastSignedChat(const std::string& line, const glm::vec3& color, const std::string& name, const std::string& said,
+                             const std::string& key, const std::string& salt, uint32_t seq, const std::string& signature);
     void dropClient(uint16_t id);
     void sendMode(Client& c);
 
@@ -591,7 +603,7 @@ public:
 
     struct Welcome {
         uint16_t playerId = 0;
-        uint32_t seed = 0;
+        uint64_t seed = 0;
         glm::vec3 spawn{0.0f};
         std::string hostName;
     };
@@ -663,6 +675,10 @@ public:
     std::vector<std::string> statsLines() const;
 
     void sendChat(const std::string& text);
+    // This player's chat signing key (hex), set before joining; "" = chat goes unsigned
+    std::string chatPublicKeyHex, chatSecretKeyHex;
+    // How the server would show `text` ("" until it has said, or when it does not preview)
+    std::string chatPreview(const std::string& text);
     // A "/command" (without the slash) for the server to run; it answers in chat.
     void sendCommand(const std::string& command);
     // Asks the server what fits the word being typed in chat (Tab). The answer comes later:
@@ -802,6 +818,10 @@ private:
 
     net::PlayerMap m_views;
     std::vector<net::ChatLine> m_chat;
+    bool m_previewsChat = false;
+    std::string m_chatSalt, m_previewAsked, m_previewOf, m_previewText;
+    uint32_t m_chatSeq = 0;
+    double m_previewNext = 0.0;
     std::unordered_map<std::string, std::string> m_shared;
     float m_posTimer = 0.0f;
 

@@ -77,14 +77,14 @@ constexpr int kDir[6][3] = { {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0
 constexpr int kDown = 3;
 }
 
-bool LightEngine::step(ChunkData*& c, int& x, int& y, int& z, int dir) {
+bool LightEngine::step(ChunkData*& c, int& x, int& y, int& z, int dir) const {
     x += kDir[dir][0]; y += kDir[dir][1]; z += kDir[dir][2];
-    if (y < 0 || y >= CHUNK_HEIGHT) return false;
+    if (y < m_lo || y > m_hi) return false;
     if (x < 0)                 { x += CHUNK_WIDTH; c = c->neighbors[1]; }
     else if (x >= CHUNK_WIDTH) { x -= CHUNK_WIDTH; c = c->neighbors[0]; }
     else if (z < 0)            { z += CHUNK_WIDTH; c = c->neighbors[5]; }
     else if (z >= CHUNK_WIDTH) { z -= CHUNK_WIDTH; c = c->neighbors[4]; }
-    return c != nullptr && c->hasLight();
+    return c != nullptr && c->hasLight() && (static_cast<unsigned>(y) < static_cast<unsigned>(CHUNK_HEIGHT) || c->hasLightAt(y));
 }
 
 // A cell's light changed: its chunk needs redrawing, and so do neighbours whose faces and
@@ -200,7 +200,10 @@ void LightEngine::remove(int ch, ChunkData& start, int sx, int sy, int sz) {
 }
 
 void LightEngine::blockChanged(ChunkData& chunk, int x, int y, int z) {
-    if (!chunk.hasLight() || y < 0 || y >= CHUNK_HEIGHT) return;
+    if (!chunk.hasLight() || y < m_lo || y > m_hi) return;
+    if (!chunk.hasLightAt(y)) {   // a band nothing was in until now: open sky above the world's first 256, dark below
+        chunk.enableBandLight(ChunkData::bandOf(y), y >= 0 && m_sky ? ChunkData::kFullSky : uint16_t(0));
+    }
     for (int ch = 0; ch < 4; ++ch) remove(ch, chunk, x, y, z);
 
     // The block's own light, then everything around flows back in
@@ -218,7 +221,7 @@ void LightEngine::blockChanged(ChunkData& chunk, int x, int y, int z) {
                 m_add.push_back(Node{c, static_cast<int16_t>(nx), static_cast<int16_t>(ny), static_cast<int16_t>(nz)});
             }
         }
-        if (m_sky && y == CHUNK_HEIGHT - 1) {   // the top of the world is open sky
+        if (m_sky && y >= CHUNK_HEIGHT - 1 && (y == m_hi || !chunk.hasLightAt(y + 1))) {   // nothing above: open sky
             chunk.setLocalLight(x, y, z, withChannel(chunk.getLocalLight(x, y, z), 0, std::max(0, 15 - bl.absorb)));
             chunk.setLocalSunTint(x, y, z, throughSunFilter(0, bl));
             m_add.push_back(Node{&chunk, static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(z)});
@@ -233,16 +236,26 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
     chunk.clearLight();
     m_touched.insert(&chunk);
 
+    // The bands inside the world's height: everything below 0 is lit (so caves and lamps work there),
+    // above 255 only the bands something is in
+    for (int b = -1; b >= ChunkData::bandOf(m_lo); --b) chunk.enableBandLight(b, 0);
+    int top = CHUNK_HEIGHT - 1;
+    for (int b = 1; b <= ChunkData::bandOf(m_hi); ++b) {
+        if (!chunk.bandAt(b)) continue;
+        chunk.enableBandLight(b, 0);
+        top = std::min(m_hi, (b + 1) * CHUNK_HEIGHT - 1);
+    }
+
     // 1. Sunlight straight down each column. surface = the highest block that dims or stops it.
     int surface[CHUNK_WIDTH][CHUNK_WIDTH];
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
             int s = m_sky ? 15 : 0;   // (no skylight: the columns start dark)
-            surface[x][z] = -1;
+            surface[x][z] = m_lo - 1;
             uint8_t tint = 0;
-            for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+            for (int y = top; y >= m_lo; --y) {
                 const BlockLight& bl = blockLight(chunk.getLocalBlock(x, y, z));
-                if (!bl.clear() && surface[x][z] < 0) surface[x][z] = y;
+                if (!bl.clear() && surface[x][z] < m_lo) surface[x][z] = y;
                 // Full sunlight goes straight down losing only what the block absorbs;
                 // once dimmed, it loses 1 more per block like any other light
                 if (bl.opaque) s = 0;
@@ -262,11 +275,11 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
     // sunlight can spread sideways into overhangs, caves and under trees
     auto surfaceAt = [&](int x, int z) -> int {
         if (x >= 0 && x < CHUNK_WIDTH && z >= 0 && z < CHUNK_WIDTH) return surface[x][z];
-        if (!chunk.hasColumn(x, z)) return -1;
-        for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+        if (!chunk.hasColumn(x, z)) return m_lo - 1;
+        for (int y = top; y >= m_lo; --y) {
             if (!blockLight(chunk.getBlock(x, y, z)).clear()) return y;
         }
-        return -1;
+        return m_lo - 1;
     };
 
     // 2. Sunlit cells next to darker places start spreading
@@ -277,7 +290,7 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
             hi = std::max(hi, surfaceAt(x - 1, z));
             hi = std::max(hi, surfaceAt(x, z + 1));
             hi = std::max(hi, surfaceAt(x, z - 1));
-            for (int y = 0; y <= hi + 1 && y < CHUNK_HEIGHT; ++y) {
+            for (int y = m_lo; y <= hi + 1 && y <= top; ++y) {
                 const int s = sky(chunk.getLocalLight(x, y, z));
                 if (s <= 1) continue;
                 // Only cells with a darker see-through cell beside them have anywhere to spread
@@ -297,7 +310,7 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
 
     // 3. Light sources in the chunk
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
-        for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+        for (int y = m_lo; y <= top; ++y) {
             for (int z = 0; z < CHUNK_WIDTH; ++z) {
                 const BlockId id = chunk.getLocalBlock(x, y, z);
 
@@ -327,7 +340,8 @@ void LightEngine::chunkAdded(ChunkData& chunk) {
                 // The cell on our side of the border
                 const int ox = (sd.slot == 0) ? CHUNK_WIDTH - 1 : (sd.slot == 1) ? 0 : x;
                 const int oz = (sd.slot == 4) ? CHUNK_WIDTH - 1 : (sd.slot == 5) ? 0 : z;
-                for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+                for (int y = m_lo; y <= m_hi; ++y) {
+                    if (!n->hasLightAt(y) || !chunk.hasLightAt(y)) continue;
                     const uint16_t v = n->getLocalLight(x, y, z);
                     if (v == 0) continue;
                     const uint16_t u = chunk.getLocalLight(ox, y, oz);

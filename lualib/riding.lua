@@ -181,6 +181,7 @@ function riding.apply(entdef, o)
     local prev_step, prev_click, prev_death = entdef.on_step, entdef.on_right_click, entdef.on_death
     entdef.on_step = function(self, dt)
         if not self.rider then
+            if self._unpushed then self:set_pushable(true) self._unpushed = nil end
             if prev_step then return prev_step(self, dt) end
             return
         end
@@ -208,6 +209,9 @@ function riding.apply(entdef, o)
             self._hv = cur
             fwd, v = 1, cur
         end
+        if self.stop then self:stop() end     -- (its own wandering must not fight the rider's steering: the view shook)
+        -- (the riders sit inside its box: without this, "players and mobs push apart" shoved it about every step)
+        if self.set_pushable and not self._unpushed then self:set_pushable(false) self._unpushed = true end
         self:set_yaw(yaw)
         local r = yaw * math.pi / 180
         local vx = math.cos(r) * fwd * v + (-math.sin(r)) * side * v * 0.6

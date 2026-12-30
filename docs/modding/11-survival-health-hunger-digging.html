@@ -246,7 +246,7 @@ engine.override_block(&quot;grass&quot;, { drops = &quot;dirt&quot; })          
 </ul>
 <p><strong>Saving and drawing:</strong></p>
 <ul>
-<li><a id="fn-engine-get_storage"></a><a id="fn-engine-set_storage"></a><code>engine.get_storage(key)</code> / <code>set_storage(key, text)</code> keep text with the world, like Luanti's mod storage.</li>
+<li><a id="fn-engine-get_storage"></a><a id="fn-engine-set_storage"></a><code>engine.get_storage(key)</code> / <code>set_storage(key, text)</code> keep text with the world,  mod storage.</li>
 <li><a id="fn-engine-find_texture"></a><code>engine.find_texture(name)</code> returns a picture's full path (or nil) without loading it.</li>
 <li><a id="fn-hooks-render_hud"></a><a id="fn-hotbar-get_rect"></a><a id="fn-ui-draw_image"></a><code>render_hud(W, H)</code> draws your HUD. <code>ui.draw_image(path, x, y, w, h [, u0, v0, u1, v1])</code> draws a picture, and <code>hotbar.get_rect(W, H)</code> says where the hotbar is.</li>
 </ul>
@@ -259,7 +259,7 @@ engine.override_block(&quot;grass&quot;, { drops = &quot;dirt&quot; })          
 <li><a id="fn-hooks-on_hotbar_full"></a><code>on_hotbar_full(item, count)</code> takes items that don't fit in the hotbar.</li>
 </ul>
 <p><a id="fn-survival-inventory-add"></a>The survival mod has a complete one, drawn on the game's inventory picture (<code>survival_inventory.png</code>, or <code>inventory.png</code> to use your own). It has 8 equipment slots, a 2×2 crafting grid with its output, a bin, 27 storage slots and the hotbar, with click, right-click and shift-click. Other mods can use <code>survival.inventory.add(item, count)</code> (returns how many didn't fit), <a id="fn-survival-inventory-get"></a><a id="fn-survival-inventory-set"></a><a id="fn-survival-inventory-clear"></a><a id="fn-survival-inventory-size"></a><a id="fn-survival-inventory-is_open"></a><code>get(i)</code>, <code>set(i, item, count)</code>, <code>clear()</code>, <code>size()</code> and <code>is_open()</code>. <a id="fn-survival-inventory-pick"></a><code>survival.inventory.pick(item)</code> puts an item from the inventory in the player's hand, by the pick block rules below (returns false if they don't have it).</p>
-<p><a id="fn-engine-set_dig_crack_texture"></a><strong>The crack picture:</strong> <code>engine.set_dig_crack_texture(file [, stages])</code> takes a vertical strip of squares. Leave out <code>stages</code> to count them from the picture. A game's <code>crack_anylength.png</code>, Luanti's name for it, is used automatically.</p>
+<p><a id="fn-engine-set_dig_crack_texture"></a><strong>The crack picture:</strong> <code>engine.set_dig_crack_texture(file [, stages])</code> takes a vertical strip of squares. Leave out <code>stages</code> to count them from the picture. A game's <code>crack_anylength.png</code>, the usual name for it, is used automatically.</p>
 <p><strong>Pictures are found by file name, Luanti style.</strong> At startup the engine indexes every <code>.png</code> in the game's folder and the mods folders, so <code>&quot;heart_bg.png&quot;</code> works wherever that file is: any mod, any subfolder, any capitalisation. A mod's own folder is checked first, so if two mods have a file with the same name, give yours a name only your mod uses (the survival mod's defaults are <code>survival_*.png</code>).</p>
 <p><strong>Survival mod API:</strong></p>
 <ul>

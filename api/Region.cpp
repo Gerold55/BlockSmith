@@ -17,8 +17,8 @@ namespace {
 enum class Facing { None, Four, Sixteen, Axis };   // what a block's low metadata bits say about its turn
 
 Facing facingKind(const BlockProperty& p) {
-    if (shape::isStairs(p) || p.pattern == "door" || p.pattern == "wall_sign" || p.pattern == "mirror") return Facing::Four;
-    if (p.pattern == "sign") return Facing::Sixteen;
+    if (shape::isStairs(p) || p.pattern == "door" || p.pattern == "wall_sign" || p.pattern == "wall_hanging_sign" || p.pattern == "mirror") return Facing::Four;
+    if (p.pattern == "sign" || p.pattern == "hanging_sign") return Facing::Sixteen;
     if (p.rotation == shape::kRotAxis) return Facing::Axis;
     return Facing::None;
 }

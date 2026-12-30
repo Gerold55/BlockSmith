@@ -25,7 +25,7 @@ structures.register("mymod:hut", {
 ```
 
 Or the same table as JSON in your mod: `file = "structures/hut.json"` (`{ "palette": {...}, "layers": [[...]] }`). A flat list also works:
-`template = { blocks = { { x, y, z, "name" }, ... } }`.
+`template = { blocks = { { x, y, z, "name" },... } }`.
 
 **The palette.** A character maps to
 * a block name: `"planks_oak"`
@@ -122,14 +122,14 @@ biomes.pick({ temperature = 0.2, humidity = 0.8 }) --> "mymod:cherry_grove"   (c
 * A game that already names its biomes plainly declares them with `biomes.declare("plains", {...})` (Craft & Ruin does, in `terrain_gen/biomes.lua`).
 * The registry does **not** choose where biomes appear: the game's terrain code does. `biomes.pick` is there for games that want data-driven choice
   (the simple mapgen, new games); today Craft & Ruin's own generator still has its own table and the registry describes it.
-* With a `surface`, the biome is also given to `engine.register_biome` for the engine's simple Luanti-style mapgen.
+* With a `surface`, the biome is also given to `engine.register_biome` for the engine's simple mapgen.
 
 ## From Luanti and Minecraft
 
 | Luanti | here |
 |---|---|
-| `core.register_biome{ name, node_top, heat_point, humidity_point }` | `biomes.register(id, { surface = {...}, temperature = ..., humidity = ... })` |
-| `core.register_decoration{ deco_type = "schematic", schematic = ..., place_on = ..., biomes = ..., sidelen, fill_ratio }` | `structures.register(id, { template = ..., generate = { biomes, spacing, chance } })` |
+| `core.register_biome{ name, node_top, heat_point, humidity_point }` | `biomes.register(id, { surface = {...}, temperature =..., humidity =... })` |
+| `core.register_decoration{ deco_type = "schematic", schematic =..., place_on =..., biomes =..., sidelen, fill_ratio }` | `structures.register(id, { template =..., generate = { biomes, spacing, chance } })` |
 | `core.place_schematic(pos, schematic, rotation)` | `structures.place(id, x, y, z, { rotation = n })` |
 | `core.create_schematic` / `.mts` files | not supported; write the template as text or JSON (an importer for `.mts` is not built) |
 | Minecraft structure sets (`spacing`, `separation`, `salt`) | the same names in `generate` |

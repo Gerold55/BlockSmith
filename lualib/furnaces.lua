@@ -59,6 +59,11 @@ function furnaces.fuel_time(item) return recipes.fuel_time(item) end
 function furnaces.on_smelt(fn) smelt_listeners[#smelt_listeners + 1] = fn end
 
 local function def_of(name) return furnaces.defs[name] end
+-- may this furnace block cook that item? (def.takes(item): a furnace for some things only)
+function furnaces.takes(block, item)
+    local d = furnaces.defs[block]
+    return not d or not d.takes or d.takes(item) == true
+end
 
 function furnaces.is_lit(x, y, z)
     local d = def_of(engine.get_block_name(x, y, z))
@@ -96,7 +101,7 @@ function furnaces.step(x, y, z, dt)
     local function num(k) return tonumber(v[k]) or 0 end
     local function slot(list) local s = data.lists[list] and data.lists[list][1]; if s and s.item ~= "" and s.count > 0 then return s end end
     local input, fuel, out = slot("input"), slot("fuel"), slot("output")
-    local recipe = input and furnaces.recipes[input.item]
+    local recipe = input and furnaces.takes(name, input.item) and furnaces.recipes[input.item]
     local can_cook = recipe and (not out or (out.item == recipe.output and out.count + recipe.count <= containers.max_stack(recipe.output)))
     local burn, burn_total, cook = num("burn"), num("burn_total"), num("cook")
     local was_lit = burn > 0
@@ -144,15 +149,15 @@ end
 function furnaces.register(name, def)
     def = def or {}
     local lit = def.lit_name or (name .. "_lit")
-    local d = { name = name, lit_name = lit, speed = def.speed or 1, fuel_efficiency = def.fuel_efficiency or 1 }
+    local d = { name = name, lit_name = lit, speed = def.speed or 1, fuel_efficiency = def.fuel_efficiency or 1, takes = def.takes }
     local lists = { input = 1, fuel = 1, output = 1 }
     -- what a furnace screen needs: where the three slots are, what each takes, and the flame and arrow
     local common = {
         lists = lists, on_open = def.on_open, props = def.props, sounds = def.sounds, color = def.color,
         hardness = def.hardness or 3.5, tool = def.tool or "pickaxe",
-        accepts = { input = function(item) return furnaces.recipes[item] ~= nil end, fuel = function(item) return furnaces.fuels[item] ~= nil end,
+        accepts = { input = function(item) return furnaces.recipes[item] ~= nil and (not def.takes or def.takes(item)) end, fuel = function(item) return furnaces.fuels[item] ~= nil end,
                     output = function() return false end },
-        quick_list = function(item) if furnaces.recipes[item] then return "input" elseif furnaces.fuels[item] then return "fuel" end end,
+        quick_list = function(item) if furnaces.recipes[item] and (not def.takes or def.takes(item)) then return "input" elseif furnaces.fuels[item] then return "fuel" end end,
         ui_state = function(x, y, z) return { arrow = furnaces.progress(x, y, z), flame = furnaces.burn_left(x, y, z) } end,
         screen = def.screen or {
             title = def.description or name, height = 76,

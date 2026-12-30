@@ -112,7 +112,10 @@ void Player::update(float deltaTime, const World& world, GLFWwindow* window, sol
     // about a tenth of a second, so the camera dips instead of jumping.
     const bool sneaking = (input.keys & MoveInput::Sneak) != 0 && !g_Flying;
     float target = sneaking ? kSneakingEyeHeight : kStandingEyeHeight;
-    if (bodyHeight < 1.8f) target = std::min(target, std::max(0.4f, bodyHeight - 0.2f));   // the eyes stay inside a shorter body
+    const float size = g_LocalPhysics.size;
+    target *= size;
+    dimensions = glm::vec3(0.6f * size, 1.8f * size, 0.6f * size);
+    if (bodyHeight < 1.8f * size) target = std::min(target, std::max(0.4f * size, bodyHeight - 0.2f * size));   // the eyes stay inside a shorter body
     eyeHeight += (target - eyeHeight) * std::min(1.0f, deltaTime * 14.0f);
     if (std::fabs(target - eyeHeight) < 0.001f) eyeHeight = target;
 }

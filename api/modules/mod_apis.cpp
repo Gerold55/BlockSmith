@@ -5,7 +5,7 @@
 //   engine.get_api("mymod")                               -> that table, or nil if no such mod / API
 //   engine.list_apis()                                    -> { "mymod", ... }
 //   engine.api_doc("name")                                -> the description a function or API was given
-// Luanti mods share code through globals named after the mod; here an API has a name that can be asked for
+// mods share code through globals named after the mod; here an API has a name that can be asked for
 // (engine.get_api(...) is nil when the mod isn't there), is listed in lua_api.txt, and can't be overwritten by accident.
 #include "ModApi.h"
 #include <iostream>

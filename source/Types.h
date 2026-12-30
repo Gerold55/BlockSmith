@@ -80,7 +80,11 @@ struct BlockProperty {
     glm::vec3 selMin{0.0f}, selMax{1.0f};
     bool holdsText = false;   // players may write on it (signs): `text = true`, or a sign pattern
     bool hasGravity = false; // Enabled for falling blocks like sand and gravel
+    bool platform = false;       // platform = true: solid only to feet already on top of it, and not while sneaking (scaffolding, a ladder top)
     float bounce = 0.0f;         // bounce = 0.8: what lands on it springs back with that much of its speed (sneaking: none)
+    float speedFactor = 1.0f;    // speed_factor = 0.4: walking on it is that much of the usual speed (mud, honey)
+    float jumpFactor = 1.0f;     // jump_factor = 0.4: and jumping off it is that much of the usual push
+    float wallSlide = 0.0f;      // wall_slide = 1.0: pressed against its side you slide down no faster than this (blocks/s)
     bool hazard = false;         // hazard = true: hurts to stand on or in; mobs find their way around it
     float slipperiness = 0.0f;   // slipperiness = 0.98 (ice): players keep sliding on it. 0 = an ordinary block
     bool in_creative = true; // Controls whether the block appears in the creative inventory menu
@@ -122,9 +126,10 @@ struct BlockProperty {
     // --- Random texture rotation (api/RandomRotation.h): bits 1 top, 2 bottom, 4 sides get a quarter turn chosen from the position ---
     uint8_t randomRotate = 0;
 
-    // --- Sounds the engine plays by itself (Luanti's `sounds`): "" = none ---
+    // --- Sounds the engine plays by itself (the usual `sounds`): "" = none ---
     struct SoundSpec { std::string name; float gain = 1.0f; float pitch = 1.0f; };
     SoundSpec soundFootstep;      // walking on it (and landing)
+    bool soundStepOver = false;   // sounds.over: a thin covering, heard together with the block under it
     SoundSpec soundDig;           // each hit while digging it
     SoundSpec soundDug;           // when it breaks
     SoundSpec soundPlace;         // when it's placed
@@ -158,7 +163,7 @@ struct BlockProperty {
     std::string toolType;         // "pickaxe", "axe", "shovel", "sword"... ("" = not a tool)
     float toolSpeed = 1.0f;       // how many times faster it digs blocks of its type
 
-    // --- Inventory image (like Luanti's inventory_image) ---
+    // --- Inventory image ( inventory_image) ---
     // If set, the creative inventory and hotbar show this flat image instead of the
     // block's 3D cube / face texture. Used for tools and items (stick, hoe, scythe...).
     std::string inventoryImage = "";
@@ -201,6 +206,7 @@ struct BlockProperty {
     // update_diagonals: this block also hears about changes in the 8 cells one step up/down on its four sides (where a wire that
     // climbs a step meets its partner). It gets on_state_change / on_neighbor_change with info.diagonal = true and info.side = "diagonal".
     bool updateDiagonals = false;
+    bool connectHideBetween = false;        // connect_hide_between: no end faces where one of these sits on another (panes, bars)
     bool connects() const { return !connectsTo.empty(); }
     std::string modelTexture = "";    // model_texture: the picture on `model` (else <block name>.png)
     std::string itemModelPath = "";   // item_model: what the hotbar, inventory and hand show instead of `model` (a whole bed, not its foot)

@@ -69,7 +69,7 @@ engine.add_block_rule{ id = "mygame:crystals", words = { "crystal", "gem" }, pri
 
 ```text
 engine.add_model(model, x, y, z [, yaw [, scale]]) -> id   (x,y,z = feet position, yaw in degrees)
----- Models in the world (mobs, decorations, ...) ----
+---- Models in the world (mobs, decorations,...) ----
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -102,10 +102,10 @@ engine.allow_firewall() -> asks Windows again to let this game accept connection
 
 *Defined in `EngineLua.cpp`.*
 
-#### `engine.call_block_callback(cb: string, x: integer, y: integer, z: integer, block: string, ...)`
+#### `engine.call_block_callback(cb: string, x: integer, y: integer, z: integer, block: string,...)`
 
 ```text
-engine.call_block_callback(callback, x, y, z, block [, ...]) -> what the block's callback returned (nil if it has none):
+engine.call_block_callback(callback, x, y, z, block [,...]) -> what the block's callback returned (nil if it has none):
 runs on_blast, on_timer... of a block's definition (BlockCallbacks.h) for mods that fire them themselves
 ```
 
@@ -212,7 +212,7 @@ engine.create_server_profile(displayName) -> folder name, or nil + error
 
 ```text
 engine.create_world(name, seedText [, options]) -> folder name actually used, or nil + error
-  options = { game_mode = "survival", ... }: saved with the world, read by mods as
+  options = { game_mode = "survival",... }: saved with the world, read by mods as
   engine.get_storage("world:game_mode")
 ```
 
@@ -327,7 +327,7 @@ engine.find_texture(name) -> full path, or nil if no such picture (looks in the 
 #### `engine.game_mode_allows(mode: string, what: string, [block: string])`
 
 ```text
-engine.game_mode_allows(mode, "break" | "place" | "interact" | ..., block)  -> bool   (what a given mode may do)
+engine.game_mode_allows(mode, "break" | "place" | "interact" |..., block)  -> bool   (what a given mode may do)
 ```
 
 *Defined in `GameModesLua.h`.*
@@ -390,8 +390,8 @@ inputs = { names }, voice_output = the name voice chat plays through ("" = the g
 
 ```text
 engine.get_block_data(x, y, z) -> nil, or
-    { values = { key = "text", ... },
-      lists  = { name = { { item = "iron", count = 3, meta = "..." }, { item = "", count = 0 }, ... }, ... } }
+    { values = { key = "text",... },
+      lists  = { name = { { item = "iron", count = 3, meta = "..." }, { item = "", count = 0 },... },... } }
     (an empty slot is item = "" and count = 0)
 ```
 
@@ -452,7 +452,7 @@ engine.get_block_state(x, y, z) -> table or nil (air / unloaded):
     shape = "straight"|"inner_left"|"inner_right"|"outer_left"|"outer_right"   (stairs: the
             shape it has now), shape_auto = bool (true: worked out from the stairs around it)
     axis = "x"|"y"|"z"                                     (rotation = "axis": logs)
-    facing = ..., mirror = true                            (mirrors: the way the glass faces)
+    facing =..., mirror = true                            (mirrors: the way the glass faces)
     half = "bottom"|"top"|"double"                         (slabs)
     waterlogged = bool, can_waterlog = bool }
 ```
@@ -463,7 +463,7 @@ engine.get_block_state(x, y, z) -> table or nil (air / unloaded):
 
 ```text
 engine.get_block_text(x, y, z) -> { front = { lines = {...}, color = "#rrggbb", glowing = bool },
-                                     back = { ... }, waxed = bool } or nil
+                                     back = {... }, waxed = bool } or nil
 ```
 
 *Defined in `BlockTextLua.h`.*
@@ -553,7 +553,7 @@ engine.get_game_mode_def(name) -> { name, title, ["break"] = bool, place, intera
 #### `engine.get_graphics_presets()`
 
 ```text
-engine.get_graphics_presets() -> { { name = "Fast", values = { render_distance = 6, ... }, matches = true }, ... }
+engine.get_graphics_presets() -> { { name = "Fast", values = { render_distance = 6,... }, matches = true },... }
 The presets of Settings > Video. `matches` is true when every setting is at the preset's
 value now (a setting this graphics card can't take counts as matching when it is at its limit).
 ```
@@ -575,7 +575,7 @@ engine.get_item_hold() -> seconds the right button has been held on an item that
 #### `engine.get_keybinds()`
 
 ```text
-engine.get_keybinds() -> { { action, label, key, key_name, default_key }, ... } in display order
+engine.get_keybinds() -> { { action, label, key, key_name, default_key },... } in display order
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -583,7 +583,7 @@ engine.get_keybinds() -> { { action, label, key, key_name, default_key }, ... } 
 #### `engine.get_lan_games()`
 
 ```text
-engine.get_lan_games() -> { { address, host, motd, players, max_players }, ... }
+engine.get_lan_games() -> { { address, host, motd, players, max_players },... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -642,7 +642,7 @@ engine.get_metadata(x, y, z) -> 0..255 (water: flow level in the low 3 bits, 8 =
 #### `engine.get_mod_keybinds()`
 
 ```text
-engine.get_mod_keybinds() -> { { action = "mod:<mod>/<id>", mod, mod_title, id, label, key, key_name, default_key }, ... }
+engine.get_mod_keybinds() -> { { action = "mod:<mod>/<id>", mod, mod_title, id, label, key, key_name, default_key },... }
 The controls client mods registered (client.register_keybind), for the Controls screen:
 ```
 
@@ -692,7 +692,7 @@ engine.get_player_dimension(name) -> "overworld" | "mod:name", or nil if they ar
 #### `engine.get_player_list()`
 
 ```text
-engine.get_player_list() -> { title = "...", players = { { name, ping, host, you }, ... } }
+engine.get_player_list() -> { title = "...", players = { { name, ping, host, you },... } }
   ping is in ms (-1 = not known yet). Used by player_list.lua (hold Tab).
 ```
 
@@ -755,7 +755,7 @@ engine.get_server_info() fields
 #### `engine.get_server_profile(profile: string)`
 
 ```text
-engine.get_server_profile(name) -> { name=..., motd=..., game=..., port=..., ... } (all strings)
+engine.get_server_profile(name) -> { name=..., motd=..., game=..., port=...,... } (all strings)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -790,7 +790,7 @@ engine.get_shader_pack() -> the chosen pack's id ("" = none), and why it is not 
 #### `engine.get_shader_pack_options()`
 
 ```text
-engine.get_shader_pack_options() -> the running pack's { { id, label, toggle, min, max, default, value }, ... }
+engine.get_shader_pack_options() -> the running pack's { { id, label, toggle, min, max, default, value },... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -851,7 +851,7 @@ engine.get_update_info() -> { enabled, checked, available, required, current, co
 #### `engine.get_video_settings()`
 
 ```text
-engine.get_video_settings() -> { { id, value, min, max, step, options, note }, ... }
+engine.get_video_settings() -> { { id, value, min, max, step, options, note },... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -860,7 +860,7 @@ engine.get_video_settings() -> { { id, value, min, max, step, options, note }, .
 
 ```text
 engine.get_world_mods(world) -> { game = "...", mods = { { id, title, description,
-    source = "Game"|"Global", required, enabled, default, choice }, ... } }
+    source = "Game"|"Global", required, enabled, default, choice },... } }
   Game mods are always on. For mods/ folder mods: `default` = on for the game (Mods
   screen), `choice` = the world's own (true / false, nil = follows the game),
   `enabled` = what the world runs. `loaded` = running right now.
@@ -1103,7 +1103,7 @@ engine.join_server(address) -> true, or false + error (connecting continues in t
 #### `engine.list_blocks()`
 
 ```text
-engine.list_blocks() -> { "stone", "dirt", ... } every registered block (and item)
+engine.list_blocks() -> { "stone", "dirt",... } every registered block (and item)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1111,7 +1111,7 @@ engine.list_blocks() -> { "stone", "dirt", ... } every registered block (and ite
 #### `engine.list_fluids()`
 
 ```text
-engine.list_fluids()       -> { { name, source, flowing, spread, tick, ... }, ... }
+engine.list_fluids()       -> { { name, source, flowing, spread, tick,... },... }
 ```
 
 *Defined in `Fluids.cpp`.*
@@ -1119,7 +1119,7 @@ engine.list_fluids()       -> { { name, source, flowing, spread, tick, ... }, ..
 #### `engine.list_game_modes()`
 
 ```text
-engine.list_game_modes() -> { "adventure", "creative", ... }
+engine.list_game_modes() -> { "adventure", "creative",... }
 ```
 
 *Defined in `GameModesLua.h`.*
@@ -1127,7 +1127,7 @@ engine.list_game_modes() -> { "adventure", "creative", ... }
 #### `engine.list_games()`
 
 ```text
-engine.list_games() -> { { folder, title, description }, ... }
+engine.list_games() -> { { folder, title, description },... }
 ---- My Servers (server_manager.lua): dedicated servers set up from the game ----
 ```
 
@@ -1137,7 +1137,7 @@ engine.list_games() -> { { folder, title, description }, ... }
 
 ```text
 engine.list_mods() -> { { id, title, author, description, image, version, depends,
-                          source, path, status, error, lua_files, is_folder }, ... }
+                          source, path, status, error, lua_files, is_folder },... }
 ---- Mods screen (used by mods_menu.lua) ----
 status is "loaded", "error" or "not_loaded"
 ```
@@ -1147,7 +1147,7 @@ status is "loaded", "error" or "not_loaded"
 #### `engine.list_mods_for_game(game: string)`
 
 ```text
-engine.list_mods_for_game(game) -> { { id, title, description, source = "Game"|"Global", required }, ... }
+engine.list_mods_for_game(game) -> { { id, title, description, source = "Game"|"Global", required },... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1155,7 +1155,7 @@ engine.list_mods_for_game(game) -> { { id, title, description, source = "Game"|"
 #### `engine.list_server_profiles()`
 
 ```text
-engine.list_server_profiles() -> { "Survival", "Skyblock", ... }   (folders in servers/)
+engine.list_server_profiles() -> { "Survival", "Skyblock",... }   (folders in servers/)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1163,7 +1163,7 @@ engine.list_server_profiles() -> { "Survival", "Skyblock", ... }   (folders in s
 #### `engine.list_servers()`
 
 ```text
-engine.list_servers() -> { { name = "Home", address = "192.168.1.20" }, ... }
+engine.list_servers() -> { { name = "Home", address = "192.168.1.20" },... }
 ---- Multiplayer (used by multiplayer.lua and pause_menu.lua) ----
 ```
 
@@ -1172,7 +1172,7 @@ engine.list_servers() -> { { name = "Home", address = "192.168.1.20" }, ... }
 #### `engine.list_shader_packs()`
 
 ```text
-engine.list_shader_packs() -> { { id, title, author, description, version, game, active }, ... }
+engine.list_shader_packs() -> { { id, title, author, description, version, game, active },... }
 ---- Shader packs (ShaderPacks.h) ----
 ```
 
@@ -1186,7 +1186,7 @@ engine.list_shader_packs() -> { { id, title, author, description, version, game,
 
 ```text
 engine.list_texture_packs() -> { { id, title, author, description, path, image, images,
-                                   replaces, active }, ... }
+                                   replaces, active },... }
   The first entry is always the default textures (id = "").
 ---- Texture packs (used by texture_packs.lua) ----
 ```
@@ -1196,7 +1196,7 @@ engine.list_texture_packs() -> { { id, title, author, description, path, image, 
 #### `engine.list_world_data([under: string])`
 
 ```text
-engine.list_world_data("functions")  -> { "functions/custom/hello.mcfunction", ... }  (every file below it)
+engine.list_world_data("functions")  -> { "functions/custom/hello.mcfunction",... }  (every file below it)
 ```
 
 *Defined in `WorldFiles.h`.*
@@ -1204,7 +1204,7 @@ engine.list_world_data("functions")  -> { "functions/custom/hello.mcfunction", .
 #### `engine.list_worlds()`
 
 ```text
-engine.list_worlds() -> { { name = "My World", seed = "123" }, ... }  newest first
+engine.list_worlds() -> { { name = "My World", seed = "123" },... }  newest first
 ---- World saves (used by world_select.lua) ----
 ```
 
@@ -1229,10 +1229,10 @@ the title screen, which may show a game other than the one the menus were starte
 
 ```text
 engine.load_model(path [, texture [, scale]])
-  path    - .json (Bedrock geometry), .bbmodel (a Blockbench project, textures and all) or
-            .b3d (Luanti mesh), found in the mod's folder or models/
-  texture - image for the model; defaults to the one inside a .bbmodel / named inside a .b3d
-  scale   - size multiplier; .b3d models default to 0.1 (10 units = 1 block)
+  path    -.json (Bedrock geometry),.bbmodel (a Blockbench project, textures and all) or
+.b3d (Luanti mesh), found in the mod's folder or models/
+  texture - image for the model; defaults to the one inside a.bbmodel / named inside a.b3d
+  scale   - size multiplier;.b3d models default to 0.1 (10 units = 1 block)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1253,8 +1253,8 @@ engine.menu_action(id) -> true: what a title screen button does: "play" (the wor
 #### `engine.modpkg_convert(path: string, [opts: table])`
 
 ```text
-engine.modpkg_convert(zip_path [, opts]) -> { ok, kind, id, out, files, notes = { "what was left out / guessed", ... }, error }
-Turns an ordinary .zip (a GitHub download, a resource pack, a loose mod) into a package: finds the mod / texture pack / game
+engine.modpkg_convert(zip_path [, opts]) -> { ok, kind, id, out, files, notes = { "what was left out / guessed",... }, error }
+Turns an ordinary.zip (a GitHub download, a resource pack, a loose mod) into a package: finds the mod / texture pack / game
 inside, tidies names, leaves out what a package may not hold, fills in the config file's missing lines (ModPackage.h, convertZip).
 opts: { keep = true (write <game>/packages/<id>.bsmod, else cache/packages/), kind = "mod"|"texturepack"|"game", id, title, author,
         version, license, description }.  Read-only on the zip; the new package is then judged like any other (engine.modpkg_inspect).
@@ -1266,7 +1266,7 @@ opts: { keep = true (write <game>/packages/<id>.bsmod, else cache/packages/), ki
 
 ```text
 engine.modpkg_inspect(path) -> { ok, kind = "mod" | "texturepack" | "game", id, title, author, version, license, description,
-  depends, engine, homepage, sha256, files = { ... }, file_count, bytes, problems = { ... }, warnings = { ... }, installed,
+  depends, engine, homepage, sha256, files = {... }, file_count, bytes, problems = {... }, warnings = {... }, installed,
   installed_from_package, installed_version, update = "new" | "update" | "same" | "older" }   (reads the package, writes nothing)
 ```
 
@@ -1283,7 +1283,7 @@ engine.modpkg_install(path) -> id, kind, or nil + why      engine.modpkg_uninsta
 #### `engine.modpkg_installed([kind: string])`
 
 ```text
-engine.modpkg_installed(kind) -> { id = version, ... }     engine.modpkg_pack(id, kind [, out_path]) -> path, or nil + why
+engine.modpkg_installed(kind) -> { id = version,... }     engine.modpkg_pack(id, kind [, out_path]) -> path, or nil + why
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1317,7 +1317,7 @@ engine.move_model(id, x, y, z [, yaw])
 
 ```text
 engine.multiblock_info(x, y, z) -> nil, or { group, part (1-based), facing, complete,
-    origin = {x,y,z}, parts = { { part, block, x, y, z, present }, ... } }
+    origin = {x,y,z}, parts = { { part, block, x, y, z, present },... } }
 ```
 
 *Defined in `MultiblockLua.h`.*
@@ -1389,7 +1389,7 @@ call it from a click ("Get" in Online content), never on its own
 
 ```text
 engine.override_block(name, { hardness, tool, needs_tool, drops, tool_type, tool_speed,
-  in_creative, waterlog, always_wet, current }) - change a block another mod registered (like Luanti's override_item)
+  in_creative, waterlog, always_wet, current }) - change a block another mod registered ( override_item)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1541,7 +1541,7 @@ engine.register_fluid{
     infinite = false,              -- 2 sources + gap = new source (default true)
     swimmable = true,              -- players swim in it (default true)
     swim_speed = 1.0,              -- blocks/s while in it (default 2.2)
-    ...any other string fields (e.g. bucket = "lava_bucket") are kept and returned by
+...any other string fields (e.g. bucket = "lava_bucket") are kept and returned by
     engine.list_fluids(), for other mods to use, plus mod_path (the registering mod's folder).
 ```
 
@@ -1559,7 +1559,7 @@ engine.register_fluid_reaction{ fluid = "lava", touching = "water",
 #### `engine.register_game_mode(name: string, [def: table])`
 
 ```text
-engine.register_game_mode(name, { title = "Ghost", from = "survival", ["break"] = false, noclip = true, invisible = true, ... })
+engine.register_game_mode(name, { title = "Ghost", from = "survival", ["break"] = false, noclip = true, invisible = true,... })
 ```
 
 *Defined in `GameModesLua.h`.*
@@ -1567,7 +1567,7 @@ engine.register_game_mode(name, { title = "Ghost", from = "survival", ["break"] 
 #### `engine.register_item(...)`
 
 ```text
-engine.register_item(name, def): a flat item that is never put down: { image = "apple.png", description = ... }
+engine.register_item(name, def): a flat item that is never put down: { image = "apple.png", description =... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -1575,7 +1575,7 @@ engine.register_item(name, def): a flat item that is never put down: { image = "
 #### `engine.register_item_release(item: string, fn: function)`
 
 ```text
-engine.register_item_release(item, function(info) ... end)
+engine.register_item_release(item, function(info)... end)
   The other half of holding right-click with `item` in the hand (a bow, a fishing rod, a spyglass...).
   Called once when the button is let go, or when the hold is broken (another slot, a screen opens).
   info = { item, slot, count, held = seconds the button was held, cancelled = true when it was broken
@@ -1589,7 +1589,7 @@ engine.register_item_release(item, function(info) ... end)
 #### `engine.register_item_use(item: string, fn: function, [opts: table])`
 
 ```text
-engine.register_item_use(item, function(pointed) ... end)
+engine.register_item_use(item, function(pointed)... end)
   Right-clicking with `item` in the active hotbar slot calls fn instead of placing it.
   pointed = { item, slot, count,
               under = {x,y,z,name} (block looked at, or nil),
@@ -1606,7 +1606,7 @@ engine.register_item_use(item, function(pointed) ... end)
 
 ```text
 engine.register_model(name, model): name a model once, then give it to blocks and entities as model = "name".
-  model: a file path (.json Bedrock/Minecraft block model, .bbmodel, .b3d), or a table written in the code:
+  model: a file path (.json Bedrock/Minecraft block model,.bbmodel,.b3d), or a table written in the code:
     { elements = { { from = {0,0,0}, to = {16,8,16}, faces = { up = {uv = {0,0,16,16}, texture = "#0"} } } },
       textures = { ["0"] = "my_block" } }                          -- Minecraft block-model style
     { bones = { { name = "main", cubes = { { origin = {-8,0,-8}, size = {16,8,16}, uv = {0,0} } } } } } -- Bedrock style
@@ -1646,7 +1646,7 @@ changes"). Only in your own world, with nobody else connected.
 #### `engine.remove_block_rule(id: string)`
 
 ```text
-engine.remove_block_rule(id)  -> bool          engine.list_block_rules() -> { { id, builtin, priority, words, ... }, ... }
+engine.remove_block_rule(id)  -> bool          engine.list_block_rules() -> { { id, builtin, priority, words,... },... }
 ```
 
 *Defined in `BlockRulesLua.h`.*
@@ -1760,7 +1760,7 @@ engine.send_to_all(channel, data) -> how many players got it (everyone online, t
 ```text
 engine.send_to_player(name, channel, data) -> true if they're online: a message for that
 player's game (its on_server_message(channel, data)). data is text; numbers are turned
-into text. channel: letters, digits and _ : . - , your mod's name first ("hud").
+into text. channel: letters, digits and _:. -, your mod's name first ("hud").
 ```
 
 *Defined in `ServerLuaApi.h`.*
@@ -1847,7 +1847,7 @@ engine.set_block_data(x, y, z, data or nil) -> true   replaces everything; nil (
 #### `engine.set_block_frames(block: string, list: table, fps: number)`
 
 ```text
-engine.set_block_frames("mod:belt", { "belt_f0", "belt_f1", ... }, frames_per_second)   names from engine.register_model
+engine.set_block_frames("mod:belt", { "belt_f0", "belt_f1",... }, frames_per_second)   names from engine.register_model
 ```
 
 *Defined in `BlockFrames.h`.*
@@ -1889,8 +1889,8 @@ engine.set_block_spin(x, y, z, ax, ay, az, degrees_per_second [, offset_degrees]
 #### `engine.set_block_state(x: integer, y: integer, z: integer, state: table)`
 
 ```text
-engine.set_block_state(x, y, z, { facing = ..., upside_down = ..., shape = ..., axis = ...,
-    half = ..., waterlogged = ... }) -> true   (only what's given changes; the block stays).
+engine.set_block_state(x, y, z, { facing =..., upside_down =..., shape =..., axis =...,
+    half =..., waterlogged =... }) -> true   (only what's given changes; the block stays).
     shape = "auto" goes back to joining with the stairs around it.
 ```
 
@@ -1943,7 +1943,7 @@ engine.set_creative(bool) / engine.is_creative()
 engine.set_dig_crack_texture(file, stages): the crack drawn on a block being dug, a
   vertical strip of `stages` square pictures (first stage at the top), like
   Minecraft's destroy stages. "" goes back to the plain darkening box.
-  Leave out `stages` to count them from the picture (height / width), like Luanti's
+  Leave out `stages` to count them from the picture (height / width),
   crack_anylength.png - which the engine also uses by itself if the game has one.
 ```
 
@@ -1969,7 +1969,7 @@ engine.set_dig_speed(factor) - this player digs that many times as fast (1 = nor
 #### `engine.set_entity_reach(blocks: number)`
 
 ```text
-engine.set_entity_reach(blocks): how far this player can hit or use an entity (default 4.5; 1 .. 6)
+engine.set_entity_reach(blocks): how far this player can hit or use an entity (default 4.5; 1.. 6)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -2103,7 +2103,7 @@ engine.set_hud_visible(on) / engine.is_hud_visible(): the HUD, crosshair and han
 engine.set_icon_turn(turn) - which way block icons (hotbar, inventory, every screen) are turned:
   vertical strip of `stages` square pictures (first stage at the top), like
   Minecraft's destroy stages. "" goes back to the plain darkening box.
-  Leave out `stages` to count them from the picture (height / width), like Luanti's
+  Leave out `stages` to count them from the picture (height / width),
   crack_anylength.png - which the engine also uses by itself if the game has one.
   ordinary block, and after one that breaks at once (both 0.25 unless changed)
 "left" = the engine's own view (a block's +Z face on the left), "right" = that face on the
@@ -2428,7 +2428,7 @@ engine.set_texture_pack(id) -> true, or false + reason. "" = default. Applies im
 #### `engine.set_texture_packs(list: table)`
 
 ```text
-engine.set_texture_packs({ id, ... }) -> true, or false + reason: several at once, the first one wins. {} = default.
+engine.set_texture_packs({ id,... }) -> true, or false + reason: several at once, the first one wins. {} = default.
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -2462,8 +2462,8 @@ player model's hand in F5 (default on), and which bone is the hand (its bottom e
 #### `engine.set_title_labels(labels: table)`
 
 ```text
-engine.set_title_labels({ singleplayer = "...", multiplayer = ..., settings = ..., credits = ...,
-  quit = ..., texturepacks = ..., mods = ... }): the words on the title screen's buttons
+engine.set_title_labels({ singleplayer = "...", multiplayer =..., settings =..., credits =...,
+  quit =..., texturepacks =..., mods =... }): the words on the title screen's buttons
   (what the language support, lang.lua, uses). Names not given keep their text.
 ```
 
@@ -2557,7 +2557,7 @@ engine.swing_hand(): play the hand swing (e.g. when a mod's item is used)
 #### `engine.take_dropped_package()`
 
 ```text
-engine.take_dropped_package() -> path or nil: a .bsmod dropped on the window (once)
+engine.take_dropped_package() -> path or nil: a.bsmod dropped on the window (once)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -2591,7 +2591,7 @@ engine.take_world_error() -> why the last world was closed or couldn't be opened
 
 *Defined in `BlockUpdates.h`.*
 
-#### `engine.without_updates(fn: function, ...)`
+#### `engine.without_updates(fn: function,...)`
 
 *Defined in `BlockUpdates.h`.*
 
@@ -2903,6 +2903,10 @@ set_scale(f, true) scales the hitbox too (a baby is smaller to hit and fits thro
 
 *Defined in `EntityLua.h`.*
 
+#### `self:set_pushable(on: boolean)`
+
+`false`: players and mobs bumping into this entity no longer move it (a mount while it is ridden, for example). `true` puts that back.
+
 #### `self:stop()`
 
 *Defined in `EntityLua.h`.*
@@ -3001,7 +3005,7 @@ entities.get_attack_damage(item, player) -> damage   (replace it to change weapo
 #### `entities.get_players()`
 
 ```text
-entities.get_players() -> { {name=, x=, y=, z=}, ... }
+entities.get_players() -> { {name=, x=, y=, z=},... }
 ```
 
 *Defined in `EntityLua.h`.*
@@ -3025,7 +3029,7 @@ entities.get_players() -> { {name=, x=, y=, z=}, ... }
 #### `entities.items_near(x, y, z, r)`
 
 ```text
-The dropped items lying within r: { { id =, item =, count =, x =, y =, z = }, ... } (the authority only)
+The dropped items lying within r: { { id =, item =, count =, x =, y =, z = },... } (the authority only)
 ```
 
 *Defined in `EntityLua.h`.*
@@ -3045,7 +3049,7 @@ The dropped items lying within r: { { id =, item =, count =, x =, y =, z = }, ..
 #### `entities.move_box(dimension, x, y, z, width, height, dx, dy, dz, step)`
 
 ```text
-A walkable route for a kind of entity: { {x=,y=,z=}, ... } and whether it reaches the end
+A walkable route for a kind of entity: { {x=,y=,z=},... } and whether it reaches the end
 Moves a free box through the blocks (the physics library uses it): feet position, width, height, the move, and the
 ledge height it climbs. Returns the new position and what stopped it.
 ```
@@ -3075,7 +3079,7 @@ the stack's data text <-> { name = level }
 #### `entities.register(name, def)`
 
 ```text
-entities.register(name, def)        a kind of mob (hitbox, health, model, on_step, ...)
+entities.register(name, def)        a kind of mob (hitbox, health, model, on_step,...)
 The friendly API
 ```
 
@@ -3152,7 +3156,7 @@ The types a tool counts as: its own, changed by enchantments with sets_type / ad
 #### `world.get_falling_blocks()`
 
 ```text
-world.get_falling_blocks() -> { { name, x, y, z }, ... }: sand, gravel... in the air now.
+world.get_falling_blocks() -> { { name, x, y, z },... }: sand, gravel... in the air now.
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -3212,7 +3216,7 @@ ui.draw_button(x, y, w, h [, state [, danger]]) -> true if drawn: the game's but
 
 *Defined in `EngineLua.cpp`.*
 
-#### `ui.draw_image(path: string, x: number, y: number, w: number, h: number, ...)`
+#### `ui.draw_image(path: string, x: number, y: number, w: number, h: number,...)`
 
 ```text
 ui.draw_image(path, x, y, w, h, { u0, v0, u1, v1, tint = {r, g, b [, a]}, alpha,
@@ -3240,7 +3244,7 @@ ui.draw_player_preview(x, y, w, h, yaw [, skin])   The player model (g_PlayerMod
   Optional 7th argument { head_yaw = degrees, head_pitch = degrees (+ = looks down) } turns the head on top of that (like Minecraft's inventory model following the mouse).
   The same table takes `worn`, to dress the model (Equipment.h: the game's armour models, and accessories):
     worn = true                               what this player wears (engine.set_worn)
-    worn = { head = "iron_layer_1.png", ... } these pictures instead, by slot (an armour stand, "try it on")
+    worn = { head = "iron_layer_1.png",... } these pictures instead, by slot (an armour stand, "try it on")
   Without `worn` the model is shown undressed.
   Works on the title screen and in menus. Returns false when the game has no player model. Turn it with the clock for a spinning preview:
   ui.draw_player_preview(x, y, w, h, ui.get_time() * 40)
@@ -3256,7 +3260,7 @@ ui.draw_server_icon(address, x, y, size) -> true if drawn, false if that server 
 
 *Defined in `EngineLua.cpp`.*
 
-#### `ui.draw_text(text: string, x: number, y: number, ...)`
+#### `ui.draw_text(text: string, x: number, y: number,...)`
 
 ```text
 ui.draw_text(text, x, y, r, g, b)                    (old style, scale 1)
@@ -3299,7 +3303,7 @@ ui.get_mouse() -> x, y, left_down, right_down   (framebuffer pixels, same as cli
 #### `ui.load_font(file: string)`
 
 ```text
-ui.load_font(file) -> handle (1, 2, ...) or nil, "why": a TrueType (.ttf / .otf) file from the game's folder or the mod's folder
+ui.load_font(file) -> handle (1, 2,...) or nil, "why": a TrueType (.ttf /.otf) file from the game's folder or the mod's folder
   (fonts/MyFont.ttf). The same file gives the same handle. ui.set_font(handle) makes ui.draw_text / text_width / text_height
   use it from now on; ui.set_font() (or 0) goes back to the main font (the game's `font =` in game.conf, else the engine's).
   ui.get_font() -> the handle in use (0 = the main font). Draw with the font you want, then set it back.
@@ -3362,7 +3366,7 @@ ui.world_thumbnail(world) -> a path for ui.draw_image (the world's thumbnail.png
 
 ```text
 menu.get_menu_games() -> the games as the title screen lists them (the order menu.select_game uses):
-  { { folder, title, author, description, header (logo picture path or ""), icon, has_panorama, splashes }, ... }
+  { { folder, title, author, description, header (logo picture path or ""), icon, has_panorama, splashes },... }
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -3385,6 +3389,10 @@ menu.select_game(index) -> true: pick a game on the title screen (the index in m
 #### `chat.register_command(name: string, usage: string, description: string)`
 
 *Defined in `EngineLua.cpp`.*
+
+#### `chat.send_parts(parts: table)`
+
+One chat message made of pieces `{ text, color = {r,g,b}, click = { action, value }, hover }`. Click actions: `open_url`, `run_command`, `suggest_command`, `copy_to_clipboard`.
 
 #### `chat.send(text: string, [r: number], [g: number], [b: number])`
 
@@ -3585,7 +3593,7 @@ sound.fade(handle, gain, seconds): to 0 stops it at the end
 
 ```text
 sound.play(name [, { pos = {x,y,z}, gain, pitch, loop, group, max_distance }]) -> handle / nil
-  name: "my_mod_click" plays my_mod_click.ogg/.wav (or a random .1/.2/... variant)
+  name: "my_mod_click" plays my_mod_click.ogg/.wav (or a random.1/.2/... variant)
   from any mod's folder or sounds/ folder. With `pos` it's heard from that place.
   group: "effects" (default), "ambient", "music" or "ui" - each has its own volume.
 ```
@@ -3635,7 +3643,7 @@ sound.set_volume(group, 0..1) / sound.get_volume(group): "master", "music", "eff
 #### `particles.add_spawner(def: table)`
 
 ```text
-particles.add_spawner{ ...the same, plus rate = 10 (a second), time = 0 (seconds, 0 =
+particles.add_spawner{...the same, plus rate = 10 (a second), time = 0 (seconds, 0 =
     until removed), follow_player = false, life = {min, max}, size = {min, max} } -> id
 ```
 
@@ -3648,7 +3656,7 @@ particles.add_spawner{ ...the same, plus rate = 10 (a second), time = 0 (seconds
 #### `particles.line(def: table)`
 
 ```text
-particles.line{ from = {x,y,z}, to = {x,y,z}, step = 0.5, ...the same as spawn }: one particle every `step` blocks along the line
+particles.line{ from = {x,y,z}, to = {x,y,z}, step = 0.5,...the same as spawn }: one particle every `step` blocks along the line
   (a fast meteor or arrow leaves an unbroken trail instead of one puff per frame). At most 400 per call.
 ```
 
@@ -3852,7 +3860,7 @@ sky.move_light(id, x, y, z [, r, g, b, radius, intensity]), sky.remove_light(id)
 #### `sky.remove_layer(id: string)`
 
 ```text
-sky.remove_layer(id), sky.clear_layers(), sky.get_layers() -> { id, ... }. Not saved: mods set them again when a world loads.
+sky.remove_layer(id), sky.clear_layers(), sky.get_layers() -> { id,... }. Not saved: mods set them again when a world loads.
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -3895,7 +3903,7 @@ sky.reset_bloom() -> the engine's defaults
 sky.set_aurora(def): the aurora in this game's sky (like the rest of sky.*, what each
 player's game shows; mods decide when and where). Fields, all optional - left out keeps
 what's set:
-  strength 0 = none .. 1 = strong (up to 2), fade = seconds to get there (default 0),
+  strength 0 = none.. 1 = strong (up to 2), fade = seconds to get there (default 0),
   colors = { low, high }: the bottom of the curtains and the top ("#rrggbb" or {r,g,b}),
   speed = 1 (how fast it ripples), size = 1 (how big its folds are), direction = 0
   (where it hangs, compass degrees: 0 north, 90 east), night_only = true,
@@ -3918,7 +3926,7 @@ sky.set_block_light_strength(v): how strong torches and other light sources are 
 #### `sky.set_bloom(arg: value, [threshold: number])`
 
 ```text
-sky.set_bloom(strength [, threshold])  or  sky.set_bloom{ strength = 0.6, threshold = 0.75, up_weight = 0.8, ... }:
+sky.set_bloom(strength [, threshold])  or  sky.set_bloom{ strength = 0.6, threshold = 0.75, up_weight = 0.8,... }:
 how much bright things glow (default 0.6, 0..2) and how bright they must be (0..1, default 0.75) - when the
 player has Bloom on (Settings; their Bloom Amount slider multiplies the strength). The table can change every
 other number of the look too (all with defaults and ranges: mods/base/bloom.lua); only the fields you give
@@ -3994,8 +4002,8 @@ sky.set_light(level): sunlight on the world, 1 = normal, 0.5 = stormy, 0 = black
 #### `sky.set_light_wells(arg: value)`
 
 ```text
-sky.set_light_wells{ strength = 1, wells = { {x=, y=, z=, radius=8, length=70, dir={dx,dy,dz}, phase=0, intensity=1}, ... },
-                     gain = ..., ... }: volumetric shafts of coloured light that fall from a point (LightWells.h) -
+sky.set_light_wells{ strength = 1, wells = { {x=, y=, z=, radius=8, length=70, dir={dx,dy,dz}, phase=0, intensity=1},... },
+                     gain =...,... }: volumetric shafts of coloured light that fall from a point (LightWells.h) -
 a ceiling lens, a stained-glass window. Up to 12 wells; the list has to be refreshed at least every 3 seconds or the
 beams switch off by themselves. Only the fields you give change (the look numbers are listed in mods/base/lightwells.lua).
 ```
@@ -4018,7 +4026,7 @@ sky.set_min_light(v): the darkest anything gets, 0..1 (default 0.02; 0 = pitch b
 #### `sky.set_moon_size(s: number)`
 
 ```text
-sky.set_moon_size(scale): the moon's size on screen, 1 = the usual (0.2 .. 8)
+sky.set_moon_size(scale): the moon's size on screen, 1 = the usual (0.2.. 8)
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -4054,7 +4062,7 @@ sky.set_precipitation{ type = "rain"|"snow"|any, intensity = 0..1, fall_speed, s
   sheets = true (with a texture): a standing picture in every column round the camera, sliding down
   `type` starts from that preset; other fields change only what you give, so
   sky.set_precipitation{ intensity = 0.3 } just thins out the current rain.
-  other = { type = "snow", ... } and column = function(x, z, y) return type end: two kinds at once,
+  other = { type = "snow",... } and column = function(x, z, y) return type end: two kinds at once,
   each column (y = its top) getting the type the function names, or nothing for nil / false.
 ---- Weather effects (drawn by WeatherEffects; DECIDED by Lua, see mods/weather) ----
 ```
@@ -4158,7 +4166,7 @@ clouds.get_look(name) -> table or nil; clouds.looks() -> sorted list of names
 
 ```text
 clouds.register_look(name, { threshold, clump, darken, thickness, height, speed, cell_size, opacity,
-    fade_start, fade_end, color = {r,g,b} | "#rrggbb", night_color = ... }): a named look clouds.set_weather(name, seconds)
+    fade_start, fade_end, color = {r,g,b} | "#rrggbb", night_color =... }): a named look clouds.set_weather(name, seconds)
     fades to. Only the fields you give change (threshold: higher = fewer clouds, above 1 = none; below 0 = one solid mass).
     Registering a name again replaces it.
     speed = a FACTOR on the drift speed for this look (1 = the base speed; storms 1.5). The base speed is
@@ -4175,7 +4183,7 @@ clouds.register_look(name, { threshold, clump, darken, thickness, height, speed,
 #### `clouds.set(t: table)`
 
 ```text
-clouds.set{ ...the same fields... }: change the clouds now (no fade). clouds.get() -> the clouds as they are now.
+clouds.set{...the same fields... }: change the clouds now (no fade). clouds.get() -> the clouds as they are now.
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -4211,7 +4219,7 @@ clouds.set_clump(0..1): 0 scattered puffs, 1 bunched into big masses
 #### `clouds.set_shape(t: table)`
 
 ```text
-clouds.set_shape{ ... }: the SHAPE of the sky - how the pattern is made and drawn (looks change the weather,
+clouds.set_shape{... }: the SHAPE of the sky - how the pattern is made and drawn (looks change the weather,
 the shape changes what the clouds are made of). Only the fields you give change. All fields, ranges and the
 engine's defaults are listed in mods/base/clouds.lua. Numbers outside the range are clamped, NaN is ignored,
 an unknown field is reported once on the console. clouds.get_shape() -> table; clouds.reset_shape() -> defaults.
@@ -4401,7 +4409,7 @@ lights.remove(id), lights.list() -> ids, lights.clear(), lights.set_haze(amount 
 #### `lights.set(id: integer, t: table)`
 
 ```text
-lights.set(id, { ...any of those... }), lights.get(id) -> table, lights.aim(id, x, y, z),
+lights.set(id, {...any of those... }), lights.get(id) -> table, lights.aim(id, x, y, z),
 ```
 
 *Defined in `EngineLua.cpp`.*
@@ -4428,7 +4436,7 @@ camera.ease(name, t) -> number, camera.eases() -> names, camera.shot_length(def)
 #### `camera.follow(fn: function, [opts: table])`
 
 ```text
-camera.follow(function() return x, y, z, yaw, pitch [, roll [, fov]] end [, { blend_in = , + the flags }])
+camera.follow(function() return x, y, z, yaw, pitch [, roll [, fov]] end [, { blend_in =, + the flags }])
                                                      the camera goes where the function says each frame (nil = the player's)
 ```
 
@@ -4437,7 +4445,7 @@ camera.follow(function() return x, y, z, yaw, pitch [, roll [, fov]] end [, { bl
 #### `camera.free(on: value, [opts: table])`
 
 ```text
-camera.free(true [, { speed = 8, ... }]) / camera.free(false)       a detached free-flying camera (WASD, jump = up, sneak = down)
+camera.free(true [, { speed = 8,... }]) / camera.free(false)       a detached free-flying camera (WASD, jump = up, sneak = down)
 ```
 
 *Defined in `CameraLua.h`.*
@@ -4522,7 +4530,7 @@ camera.orbit{ center = {x, y, z}, radius = 8, height = 3, speed = 12 (degrees/se
 
 ```text
 camera.play{ keys = { {t = 0, pos = {x, y, z}, look = {x, y, z}, fov = 70, ease = "in_out_sine"},
-                      {t = 4, pos = {...}, yaw = 90, pitch = -10, roll = 0}, ... },
+                      {t = 4, pos = {...}, yaw = 90, pitch = -10, roll = 0},... },
              path = "smooth" | "linear", loop = false, speed = 1, blend_in = 0.6, blend_out = 0.6,
              lock_input = true, hide_hud = false, hide_hand = true, hide_body = false, bars = 0.12, skippable = false,
              on_finish = function(finished) end }                       -> true | false, why
@@ -4553,7 +4561,7 @@ camera.register_shot(name, def) / camera.get_shot(name) -> def | nil / camera.li
 #### `camera.set(d: table)`
 
 ```text
-camera.set{ pos = {x, y, z}, look = {x, y, z} | yaw = , pitch = , roll = , fov = , blend_in = , + the flags }    hold a pose
+camera.set{ pos = {x, y, z}, look = {x, y, z} | yaw =, pitch =, roll =, fov =, blend_in =, + the flags }    hold a pose
 ```
 
 *Defined in `CameraLua.h`.*
@@ -4637,7 +4645,7 @@ client.get_light_level(x, y, z) -> 0..15 like engine.get_light_level (nil out of
 #### `client.get_players()`
 
 ```text
-client.get_players() -> { { name, x, y, z, yaw }, ... } other players (empty if the server says no)
+client.get_players() -> { { name, x, y, z, yaw },... } other players (empty if the server says no)
 ```
 
 *Defined in `EngineCore.h`.*
@@ -4712,7 +4720,7 @@ Network input (UdpInput.h): only if the player turned it on in Settings, only on
 they allow. Packets are data (strings of bytes); nothing in them is ever run.
   client.udp_status() -> { mode = "off"|"local"|"network", ports = { allowed }, listening = { ports }, received }
   client.udp_listen(port) -> true, or false + why
-  client.udp_receive(port [, max]) -> { { data, from, port, time }, ... } (since the last call)
+  client.udp_receive(port [, max]) -> { { data, from, port, time },... } (since the last call)
   client.udp_reply(port, address, to_port, data) -> true, or false + why (only to who just sent here)
 ```
 

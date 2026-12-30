@@ -9,6 +9,7 @@
 //   on_player_hit(attacker, victim, info)   a player hit another (checked); info = { item, distance, dimension, attacker_pos, victim_pos }
 //   on_player_leave(name, x, y, z)
 //   on_player_chat(name, text) -> false to drop the line, or a string to replace it
+//   on_chat_preview(name, text) -> how that line would look (shown to the typer before sending)
 //   can_edit_block(name, x, y, z, old_block, new_block, old_meta, new_meta) -> false[, reason] to
 //       refuse (asked when the block or its metadata changes)
 //   on_block_broken(x, y, z, block, meta, player) / on_block_placed(x, y, z, block, player)
@@ -92,6 +93,7 @@ public:
     std::function<void(const std::string& name, float amount, const std::string& reason)> damagePlayer;
     std::function<bool(const std::string& name, const glm::vec3& velocity)> pushPlayer;
     std::function<bool(const std::string& name, float speed, float jump, float gravity, float swim, float lift, float maxFall)> setPhysics;
+    std::function<bool(const std::string& name, float size, float step)> setBody;
     std::function<bool(const std::string& name, bool on)> setGliding;
 
     // ---- Events ----
@@ -111,6 +113,20 @@ public:
             else if (v.get_type() == sol::type::string) text = v.as<std::string>();
         }, name, text);
         return keep;
+    }
+    // Chat preview: on_chat_preview(name, text) -> how the line would look, or nothing
+    bool previewsChat() {
+        if (!lua) return false;
+        return sol::state_view(*lua)["on_chat_preview"].get_type() == sol::type::function;
+    }
+    std::string chatPreview(const std::string& name, const std::string& text) {
+        std::string look;
+        call("on_chat_preview", [&](sol::protected_function_result& r) {
+            if (r.return_count() < 1) return;
+            const sol::object v = r.get<sol::object>(0);
+            if (v.get_type() == sol::type::string) look = v.as<std::string>();
+        }, name, text);
+        return look;
     }
     // A player hit another player (the server checked it: same dimension, in reach, not too fast): on_player_hit(attacker,
     // victim, info), info = { item, distance, dimension, attacker_pos = {x,y,z}, victim_pos = {x,y,z} }. Without that function,
@@ -282,6 +298,17 @@ public:
             float maxFall = 0.0f;
             if (t) { sol::optional<float> o = (*t)["max_fall"]; if (o && std::isfinite(*o)) maxFall = std::clamp(*o, 0.0f, 100.0f); }
             return setPhysics(name, get("speed", 0.0f, 10.0f), get("jump", 0.0f, 4.0f), get("gravity", -2.0f, 4.0f), get("swim", 0.0f, 10.0f), lift, maxFall);
+        };
+        // engine.set_player_body(name, { size = 1, step = 0 }): how big a player is (hitbox, eyes, model; 0.1 to 4) and
+        // how high a ledge they walk up (0 = the game's step_height). nil: back to normal. Apart from set_player_physics.
+        engine["set_player_body"] = [this](const std::string& name, sol::optional<sol::table> t) {
+            if (!setBody) return false;
+            float size = 1.0f, step = 0.0f;
+            if (t) {
+                if (sol::optional<float> o = (*t)["size"]; o && std::isfinite(*o)) size = std::clamp(*o, 0.1f, 4.0f);
+                if (sol::optional<float> o = (*t)["step"]; o && std::isfinite(*o)) step = std::clamp(*o, 0.0f, 4.0f);
+            }
+            return setBody(name, size, step);
         };
         // engine.set_attack_speed(item, hits_per_second): turns the attack cooldown on (AttackCharge.h). "" is an empty
         // hand and everything not listed; 0 takes an item off the list.

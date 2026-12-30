@@ -1,15 +1,15 @@
 # Tags
 
-A tag is a named set of things: every log, every pickaxe, every kind of meat. If you know Luanti's groups, you already
+A tag is a named set of things: every log, every pickaxe, every kind of meat. If you know the usual groups, you already
 know tags: **a block's `groups` are its tags**, and `"group:wood"` and `"#wood"` mean the same thing everywhere.
 
 Runnable example: `examples/tags_basics/`. Tests: `lua tests/tags_test.lua`.
 
 ```lua
--- on the thing itself (as in Luanti)
+-- on the thing itself ()
 engine.register_block("ruby", 1, 1, 1, "ruby.png", nil, { groups = { gem = 1 } })   -- now in #gem
--- ... or as a list, handy for mobs and items
-entities.register("mymod:wolf", { tags = { "hostile" }, ... })
+--... or as a list, handy for mobs and items
+entities.register("mymod:wolf", { tags = { "hostile" },... })
 
 -- from anywhere, any time (also before the thing exists, also for things other mods own)
 tags.add("gems", "ruby", "sapphire")

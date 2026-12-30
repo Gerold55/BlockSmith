@@ -160,3 +160,12 @@ Test of the logic alone: `g++ -std=c++17 -I source tests/perf_governor_test.cpp 
 
 ## Far land shading (distance LOD)
 Land far from the camera is shaded calmer so tall mountains do not look like big flat blocks of colour: past about 30% of the fog distance the block texture is replaced by the average of four taps (the block array has no mip levels), colours move toward grey, a slow world-space variation breaks up flat patches, and an extra aerial haze (up to 30%) is added on top of the fog. It is in the voxel fragment shader (`farLod` in `source/EngineCore.h`) and in the Vulkan blobs. It cannot smooth the stair-stepped silhouette itself: that is geometry (a mesh LOD is still to do).
+
+
+## Chat spacing, chat delay, entity distance
+
+The video settings list also carries `chat_spacing` (extra room between chat lines, percent of a line), `chat_delay` (tenths of a second before what players say appears) and `entity_distance` (percent; 100 draws creatures and items out to 96 blocks). Read and set them like the other video settings.
+
+## F3 key combinations a game can use
+
+`function on_debug_key(key, shift)` is called for F3+I (`key == "i"`), F3+N (`"n"`) and F3+F4 (`"f4"`), and with `"release"` when F3 is let go after one of them. Return `true` for `"n"` and `"f4"` if you used the key. Chain the function as usual.

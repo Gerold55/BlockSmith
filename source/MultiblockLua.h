@@ -28,7 +28,7 @@
 namespace multiblock {
 
 inline bool cellFree(World& w, const glm::ivec3& p) {
-    if (p.y < 0 || p.y >= CHUNK_HEIGHT || !w.isLoaded(p)) return false;
+    if (!w.inHeight(p.y) || !w.isLoaded(p)) return false;
     const BlockId id = w.getBlockAt(p);
     if (id == 0) return true;
     return FluidRegistry::get().forBlock(id) != nullptr || BlockRegistry::getInstance().getBlock(id).pattern == "plantlike";
@@ -38,7 +38,7 @@ inline bool canPlace(World& w, const Group& g, const glm::ivec3& at, int facing,
     for (size_t i = 0; i < g.parts.size(); ++i) {
         const glm::ivec3 p = partPos(g, 0, at, static_cast<int>(i), facing);
         if (!cellFree(w, p)) {
-            if (why) *why = (p.y < 0 || p.y >= CHUNK_HEIGHT) ? "out of the world" : (w.isLoaded(p) ? "no room" : "not loaded");
+            if (why) *why = !w.inHeight(p.y) ? "out of the world" : (w.isLoaded(p) ? "no room" : "not loaded");
             return false;
         }
     }

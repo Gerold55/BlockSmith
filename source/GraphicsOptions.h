@@ -23,6 +23,7 @@
 #include <chrono>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 inline bool  g_FastLeaves   = false;
 inline bool  g_Items3D      = true;    // Settings > Video "3D Items": dropped flat items have thickness (main.cpp)
@@ -33,6 +34,7 @@ inline int   g_PerfLodStart = 8;         // (set by the governor) chunks farther
 inline float g_PerfDrawScale = 1.0f;     // (set by the governor) fraction of the view distance drawn
 inline bool  g_DistantDetail = true;     // Settings > Video "Distant Detail": far chunks are meshed with fewer vertices (see WorldRenderer::lodFor)
 inline float g_ParticleKeep = 1.0f;
+inline float g_EntityDistance = 1.0f;    // Settings > Video "Entity Distance": 1 = creatures and items are drawn out to 96 blocks
 inline int   g_CloudsMode   = 2;
 inline int   g_MaxFps       = 0;
 inline float g_WeatherKeep  = 1.0f;
@@ -42,6 +44,10 @@ inline int   g_AntiAlias    = 0;   // Settings > Video "Anti-Aliasing": 0 off, 1
 // texture layer -> first of its 16 "connected" variants (layer + mask; mask bits: 1 left, 2 right,
 // 4 top, 8 bottom of the picture = the sides that touch the same glass). Filled by makeConnectedLayers.
 inline std::unordered_map<int, int> g_ConnectedBase;
+
+// texture_variants: texture layer -> the other pictures a face showing it may show instead, one picked
+// by the block's position. Filled while blocks are registered, only read while meshing.
+inline std::unordered_map<int, std::vector<int>> g_LayerVariants;
 
 // The three levels of "particles" (0 = all, 1 = decreased, 2 = minimal)
 inline float particleKeepFor(int level) { return level <= 0 ? 1.0f : (level == 1 ? 0.5f : 0.15f); }

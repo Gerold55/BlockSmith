@@ -58,6 +58,7 @@ struct ServerConfig {
     int autosaveSeconds = 60;
     double dayLengthMinutes = 20.0;   // one whole day (DayTime.h); 'time' in the console
     int spawnProtection = 16;         // blocks around spawn only operators may change (0 = off)
+    bool enforceSecureChat = false;   // refuse chat without a good signature
     int opLevel = 4;                  // the level 'op <name>' gives when no level is said (1-4)
     double luaTimeLimit = 5.0;   // seconds one mod event may run before it's stopped (0 = no limit)
     bool remoteContent = true;   // mods may download data (JSON, text, pictures, sounds) - never code

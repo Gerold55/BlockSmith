@@ -161,7 +161,7 @@
 <article>
 <p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
 <h2 id="n15-luanti-and-blocksmith-side-by-side">N15. Luanti and BlockSmith side by side<a class="hash" href="#n15-luanti-and-blocksmith-side-by-side" aria-label="Link to this section">#</a></h2>
-<p>Left: how you write it in Luanti (Minetest). Right: how you write it here today. Where BlockSmith has no equivalent yet, it says so.
+<p>Left: how you write it in the original (Minetest). Right: how you write it here today. Where BlockSmith has no equivalent yet, it says so.
 The Luanti-named wrappers (<code>core.register_*</code>) are in the optional mod <code>mods/luanti_compat/luanti.lua</code>: see <code>luanti_compat.md</code> for what works and the audit of what does not.</p>
 <h3 id="n15-a-block">A block<a class="hash" href="#n15-a-block" aria-label="Link to this section">#</a></h3>
 <pre><code class="language-lua">-- Luanti
@@ -201,7 +201,7 @@ core.override_item(&quot;default:stone&quot;, { groups = {cracky = 1}, drop = &q
 </code></pre>
 <pre><code class="language-lua">-- BlockSmith
 registry.override(&quot;stone&quot;, { groups = { cracky = 1 }, drops = &quot;cobble&quot; })          -- any mod, even one outside the game
-registry.wrap(&quot;workbench&quot;, &quot;on_rightclick&quot;, function(original, ...) return original(...) end)
+registry.wrap(&quot;workbench&quot;, &quot;on_rightclick&quot;, function(original,...) return original(...) end)
 registry.explain_text(&quot;stone&quot;)                                                     -- who changed what (/explain stone)
 </code></pre>
 <p>Extra here: override layers (engine &lt; base &lt; game &lt; mods &lt; world), <code>final = {...}</code> to protect a field, <code>disable</code>.</p>
@@ -224,7 +224,7 @@ events.on(&quot;player_chat&quot;, function(e) e:cancel() end)                  
 core.register_chatcommand(&quot;hello&quot;, {
     params = &quot;&lt;name&gt;&quot;, description = &quot;Greets&quot;,
     privs = {shout = true},
-    func = function(name, param) return true, &quot;Hello &quot; .. param end,
+    func = function(name, param) return true, &quot;Hello &quot;.. param end,
 })
 </code></pre>
 <pre><code class="language-lua">-- BlockSmith
@@ -232,7 +232,7 @@ chat.register_command(&quot;hello&quot;, &quot;/hello &lt;name&gt;&quot;, &quot;
 events.on(&quot;chat_command&quot;, function(e)
     local cmd, arg = e.text:match(&quot;^(%S+)%s*(.*)&quot;)
     if cmd ~= &quot;hello&quot; then return end
-    e.reply(&quot;Hello &quot; .. arg)
+    e.reply(&quot;Hello &quot;.. arg)
     e:handle()
 end)
 </code></pre>

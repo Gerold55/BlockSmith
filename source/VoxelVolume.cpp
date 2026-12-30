@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
+#include "SignShape.h"
 #include "VoxelVolume.h"
 #include "Block.h"
 #include "BlockShape.h"
@@ -33,7 +34,7 @@ void buildOpacity() {
                  p.lightEmit[0] + p.lightEmit[1] + p.lightEmit[2] == 0))
                 ? VoxelVolume::kWater : 255;
         }
-        else if (p.pattern == "plantlike" || p.pattern == "sign" || p.pattern == "wall_sign" || p.pattern == "mirror") o = 0;
+        else if (p.pattern == "plantlike" || sign::isSign(p.pattern) || p.pattern == "mirror") o = 0;
         else if (p.pattern == "door") o = 0;                           // (a thin panel: let light past)
         else if (shape::isLayers(p)) o = 40;                           // (snow layers: the light gets nearly all the way through)
         else if (shape::isPartial(p)) o = 200;                         // slabs, stairs: mostly solid (201 waterlogged: fillColumn)

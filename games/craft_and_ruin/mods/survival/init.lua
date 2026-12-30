@@ -59,7 +59,7 @@ local settings = {
 
     -- The crack on a block being dug: a vertical strip of square pictures, first stage on
     -- top; the number of stages is worked out from the picture. The first file found is used
-    -- (the game's crack_anylength.png, Luanti's name for it, then this mod's own).
+    -- (the game's crack_anylength.png, the usual name for it, then this mod's own).
     crack = { "crack_anylength.png", "destroy_stages.png" },
 }
 survival.settings = settings

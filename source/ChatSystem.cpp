@@ -240,9 +240,39 @@ void ChatSystem::addMessage(const std::string& message, const glm::vec3& color) 
     if (m_messageListener) m_messageListener(message);
 }
 
+void ChatSystem::addParts(const std::vector<Part>& parts) {
+    std::string whole;
+    std::vector<Span> spans;
+    for (const auto& p : parts) {
+        if (p.text.empty()) continue;
+        spans.push_back(Span{whole.size(), p.text.size(), p.color, p.action, p.value, p.hover});
+        whole += p.text;
+    }
+    size_t at = 0;
+    for (const auto& piece : wrapText(whole, static_cast<size_t>(std::max(20.0f, kWrapChars * std::min(1.0f, widthShare / textSize))))) {
+        const size_t found = whole.find(piece, at);
+        if (found == std::string::npos) continue;
+        at = found + piece.size();
+        if (piece.empty()) continue;
+        pushLine(piece, glm::vec3(1.0f));
+        if (m_lines.empty()) continue;
+        for (const auto& s : spans) {
+            const size_t a = std::max(s.start, found), b = std::min(s.start + s.length, at);
+            if (a >= b) continue;
+            Span cut = s;
+            cut.start = a - found;
+            cut.length = b - a;
+            m_lines.back().spans.push_back(cut);
+        }
+    }
+    if (m_messageListener) m_messageListener(whole);
+}
+
 void ChatSystem::pushLine(const std::string& text, const glm::vec3& color) {
     if (text.empty()) return;
-    m_lines.push_back(ChatLine{text, color, glfwGetTime()});
+    // (a chat delay holds back what players say; the game's own messages come at once)
+    const bool said = !text.empty() && text[0] == '<';
+    m_lines.push_back(ChatLine{text, color, glfwGetTime() + (said ? static_cast<double>(delaySeconds) : 0.0)});
     while (m_lines.size() > maxHistorySize) {
         m_lines.pop_front();
         if (m_selA >= 0) --m_selA;
@@ -267,6 +297,24 @@ bool ChatSystem::handleMouseClick(double x, double y, GLFWwindow* window) {
         return true;
     }
     for (const auto& hit : m_linkHits) {
+        if (inside(hit) && !hit.action.empty()) {
+            const std::string value = hit.value, action = hit.action;     // (acting may redraw the list)
+            if (action == "copy_to_clipboard") {
+                if (window) glfwSetClipboardString(window, value.c_str());
+                m_copyNote = "Copied to clipboard";
+                m_copyNoteUntil = glfwGetTime() + 2.0;
+            } else if (action == "suggest_command") {
+                currentInput = value;
+                m_cursor = currentInput.size();
+                refreshSuggestions();
+            } else if (action == "run_command") {
+                sendText(value);
+            } else if (action == "open_url") {
+                m_pendingLink = value;
+                m_linkNote.clear();
+            }
+            return true;
+        }
         if (inside(hit) && !hit.url.empty()) {
             m_pendingLink = hit.url;
             m_linkNote.clear();
@@ -611,7 +659,8 @@ void ChatSystem::executeCommand(const std::string& rawCmd) {
         return;
     }
 
-    addMessage("Unknown command: /" + name + " (type /help for a list)", kErrorColor);
+    addMessage("Unknown or incomplete command, see below for error", kErrorColor);
+    addMessage("/" + name + "<--[HERE]  (type /help for a list)", kErrorColor);
 }
 
 void ChatSystem::showHelp(const std::string& topicRaw) {
@@ -673,7 +722,7 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     const float boxLeft  = W * 0.05f;
     const float boxWidth = W * 0.90f * widthShare;
     const float size = textSize;
-    const float lineH = kLinePixelH * size, textDrop = kLineTextDropY * size;
+    const float lineH = kLinePixelH * size * (1.0f + lineSpacing), textDrop = kLineTextDropY * size + kLinePixelH * size * lineSpacing * 0.5f;
     const size_t linesOpen = static_cast<size_t>(std::clamp(openLines, 1, 40));
 
     // The chat's bottom edge sits just above the hotbar.
@@ -721,6 +770,17 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     const int shown = std::min(total, static_cast<int>(kMaxSuggestions));
     const float suggestTop = inputTopY - static_cast<float>(shown) * lineH;
 
+    float logBottom = suggestTop;          // (the log moves up to make room for the preview)
+    // the preview of what is being typed, above the input bar and the suggestions (the game says for what)
+    if (isOpen && m_previewer && !currentInput.empty() && currentInput[0] != '.') {
+        const std::string look = m_previewer(currentInput);
+        if (!look.empty() && look != currentInput) {
+            addRectTask(boxLeft, suggestTop - lineH, boxWidth, lineH, glm::vec4(0.05f, 0.1f, 0.2f, 0.65f));
+            textTasks.push_back({look.substr(0, 80), boxLeft + kTextInsetX, suggestTop - lineH + kInputTextDropY, glm::vec4(0.75f, 0.85f, 1.0f, 1.0f)});
+            logBottom = suggestTop - lineH;
+        }
+    }
+
     for (int i = 0; i < shown; ++i) {
         const int index = m_suggestTop + i;
         const Suggestion& sg = m_sugg[static_cast<size_t>(index)];
@@ -762,7 +822,7 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
     const int selLo = std::min(m_selA, m_selB), selHi = std::max(m_selA, m_selB);
 
     // Log lines stack upward from the suggestions when open, or from the hotbar line when closed.
-    const float baseY = isOpen ? suggestTop : chatBottom;
+    const float baseY = isOpen ? logBottom : chatBottom;
     const size_t maxLines = isOpen ? linesOpen : kLinesClosed;
     size_t row = 0;
     // Scrolled back (wheel / Page Up): start that many lines up from the newest
@@ -779,8 +839,11 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
         addRectTask(boxLeft + boxWidth - 4.0f, thumbTop, 4.0f, thumbH, glm::vec4(0.8f, 0.8f, 0.85f, 0.8f));
     }
 
+    std::string hoverText;                   // what the pointed-at part says about itself
+    float hoverX = 0.0f, hoverY = 0.0f;
     for (auto it = m_lines.rbegin() + static_cast<std::ptrdiff_t>(skip); it != m_lines.rend() && row < maxLines; ++it, ++row) {
         const double age = now - it->timeAdded;
+        if (age < 0.0) { --row; continue; }          // (held back by the chat delay: its turn has not come)
 
         float alpha = 1.0f;
         if (!isOpen) {
@@ -800,6 +863,24 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             m_lineHits.push_back({lineTop, lineTop + lineH, lineIndex});
             if (m_selA >= 0 && lineIndex >= selLo && lineIndex <= selHi)
                 addRectTask(boxLeft, lineTop, boxWidth, lineH, glm::vec4(0.3f, 0.5f, 1.0f, 0.38f));
+        }
+        if (!it->spans.empty()) {                  // a message with parts: each in its colour, clickable ones underlined
+            float x = boxLeft + kTextInsetX;
+            for (const auto& s : it->spans) {
+                const std::string text = it->text.substr(s.start, s.length);
+                const float w = fontRenderer->textWidth(text, size, screen) / textScaleX;
+                const bool over = isOpen && m_pendingLink.empty() && mouseX >= x && mouseX < x + w &&
+                                  mouseY >= lineTop && mouseY < lineTop + lineH;
+                const glm::vec3 shade = over && !s.action.empty() ? glm::min(s.color * 0.6f + glm::vec3(0.4f), glm::vec3(1.0f)) : s.color;
+                textTasks.push_back({text, x, lineTop + textDrop, glm::vec4(shade, alpha), size});
+                if (!s.action.empty()) {
+                    addRectTask(x, lineTop + textDrop + 2.0f, w, over ? 2.0f : 1.0f, glm::vec4(shade, alpha));
+                    if (isOpen) m_linkHits.push_back({x, lineTop, x + w, lineTop + lineH, "", s.action, s.value});
+                }
+                if (over && !s.hover.empty()) { hoverText = s.hover; hoverY = lineTop - lineH; hoverX = x; }
+                x += w;
+            }
+            continue;
         }
         const auto links = weblink::find(it->text);
         if (links.empty()) {
@@ -833,6 +914,13 @@ void ChatSystem::renderChatOverlay(FontRenderer* fontRenderer, GLuint fontShader
             from = start + length;
         }
         piece(it->text.substr(from), glm::vec4(it->color, alpha));
+    }
+
+    if (!hoverText.empty()) {
+        if (now < m_copyNoteUntil) hoverY -= lineH;
+        const float hw = fontRenderer->textWidth(hoverText, size, screen) / textScaleX + 2.0f * kTextInsetX;
+        addRectTask(hoverX, hoverY, hw, lineH, glm::vec4(0.06f, 0.02f, 0.1f, 0.94f));
+        textTasks.push_back({hoverText, hoverX + kTextInsetX, hoverY + textDrop, glm::vec4(1.0f), size});
     }
 
     // "Copied 3 lines": above the log for a moment

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
+#include "SignShape.h"
 #include "BlockDefs.h"
 #include "BlockRules.h"
 #include "Multiblock.h"
@@ -145,6 +146,7 @@ void applySoundProperties(BlockProperty& block, const sol::table& props) {
         }
     };
     read("footstep", block.soundFootstep);
+    block.soundStepOver = sounds->get_or("over", false);   // a covering: heard along with what is under it
     read("dig", block.soundDig);
     read("dug", block.soundDug);
     read("place", block.soundPlace);
@@ -201,7 +203,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     std::vector<std::string> modelByMeta;
     std::vector<std::string> connectsTo;
     std::string joinsLabel, connectModel, connectModels_[6], centerModels_[16], connectStepModel;
-    bool connectSteps = false, updateDiagonals = false;
+    bool connectSteps = false, updateDiagonals = false, connectHideBetween = false;
     if (propsTable.has_value()) {
         sol::table props = propsTable.value();
         {   // item_model: the same forms as model
@@ -242,6 +244,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         connectModel = modelForm(props["connect_model"]);
         connectSteps = props.get_or("connect_steps", false);
         updateDiagonals = props.get_or("update_diagonals", false);
+        connectHideBetween = props.get_or("connect_hide_between", false);
         connectStepModel = modelForm(props["connect_step_model"]);
         sol::object cms = props["connect_models"];
         if (cms.is<sol::table>()) {
@@ -352,6 +355,7 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
     block.modelPath = modelPath;
     block.modelByMeta = modelByMeta;
     block.connectsTo = connectsTo; block.joins = joinsLabel; block.connectModel = connectModel;
+    block.connectHideBetween = connectHideBetween;
     block.updateDiagonals = updateDiagonals; block.connectSteps = connectSteps; block.connectStepModel = connectStepModel;
     for (int i = 0; i < 6; ++i) block.connectModels[i] = connectModels_[i];
     for (int i = 0; i < 16; ++i) block.centerModels[i] = centerModels_[i];
@@ -372,13 +376,17 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
         block.isSelectable  = props.get_or("selectable", (name != "water" && name != "flowing_water" && name != "air" && name != "short_grass" && name != "flower_red"));
         {
             const std::string pat = props.get_or("pattern", std::string(hasModel ? "custom_model" : "cube"));
-            block.holdsText = props.get_or("text", pat == "sign" || pat == "wall_sign");
+            block.holdsText = props.get_or("text", sign::isSign(pat));
             block.pattern = pat;
         }
         block.hasGravity    = props.get_or("gravity", false);
         block.hazard        = props.get_or("hazard", false);
         block.slipperiness  = std::clamp(props.get_or("slipperiness", 0.0f), 0.0f, 1.0f);
         block.bounce        = std::clamp(props.get_or("bounce", 0.0f), 0.0f, 1.0f);
+        block.speedFactor   = std::clamp(props.get_or("speed_factor", 1.0f), 0.05f, 4.0f);
+        block.jumpFactor    = std::clamp(props.get_or("jump_factor", 1.0f), 0.0f, 4.0f);
+        block.wallSlide     = std::clamp(props.get_or("wall_slide", 0.0f), 0.0f, 20.0f);
+        block.platform      = props.get_or("platform", false);
         block.waterlog      = props.get_or("waterlog", false);
         block.alwaysWet     = props.get_or("always_wet", false);
         block.current       = std::clamp(props.get_or("current", 0.0f), -20.0f, 20.0f);
@@ -544,6 +552,20 @@ void registerBlockDefinition(const std::string& name, float r, float g, float b,
             if (name == "grass") block.faces[2].tintBase = true;
             else { for (int f = 0; f < 6; ++f) block.faces[f].tintBase = true; }
         }
+    }
+
+    // texture_variants = { "a.png", ... }: other looks of the block's picture (its sides', or its only one),
+    // mixed with it from block to block by position
+    if (propsTable.has_value()) {
+        sol::optional<sol::table> others = propsTable.value()["texture_variants"];
+        const int base = block.faces[0].baseLayer;
+        if (others && base >= 0)
+            for (size_t i = 1; i <= others->size(); ++i) {
+                sol::optional<std::string> file = (*others)[i];
+                if (!file) continue;
+                const int layer = loadTextureToLayer(*file);
+                if (layer >= 0 && layer != base && g_AddTextureVariant) g_AddTextureVariant(base, layer);
+            }
     }
 
     // connected_texture = true (glass): 16 pictures per face, one for every combination of joined sides;

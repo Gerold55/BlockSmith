@@ -223,6 +223,11 @@
 <td>slabs and stairs can hold water; <code>false</code> stops it</td>
 </tr>
 <tr>
+<td><code>platform</code></td>
+<td>false</td>
+<td>holds up only players whose feet are on top of it: you walk in from the side, climb through it from below and drop through by sneaking (scaffolding)</td>
+</tr>
+<tr>
 <td><code>stairs_connect</code></td>
 <td>true</td>
 <td>stairs join into corners with the stairs around them; <code>false</code>: always straight unless a shape is set (<a href="#stair-corners">corners</a>)</td>
@@ -231,6 +236,21 @@
 <td><code>gravity</code></td>
 <td>false</td>
 <td>falls like sand: with nothing solid below, it drops smoothly (speeding up as it falls) and lands on the first solid block. It falls through air, fluids and things you walk through (grass, flowers, torches are crushed). See <a href="4-changing-the-world.html#fn-world-get_falling_blocks"><code>world.get_falling_blocks</code></a>.</td>
+</tr>
+<tr>
+<td><code>speed_factor</code></td>
+<td>1</td>
+<td>how fast players and walking creatures move on it (<code>0.4</code> is Minecraft's honey and soul sand)</td>
+</tr>
+<tr>
+<td><code>jump_factor</code></td>
+<td>1</td>
+<td>how high players jump from it (<code>0.5</code>: half the push)</td>
+</tr>
+<tr>
+<td><code>wall_slide</code></td>
+<td>0</td>
+<td>a player falling against its side slides down no faster than this many blocks a second (<code>0</code>: off)</td>
 </tr>
 <tr>
 <td><code>tint</code></td>
@@ -245,7 +265,7 @@
 <tr>
 <td><code>description</code></td>
 <td>made from the name</td>
-<td>the name players see, like Luanti's: <code>&quot;Oak Log&quot;</code>. It's shown above the hotbar for a moment when it's picked, in the inventory, and in <code>/give</code>'s answer. Without one, <code>log_oak</code> shows as &quot;Log Oak&quot;.</td>
+<td>the name players see,: <code>&quot;Oak Log&quot;</code>. It's shown above the hotbar for a moment when it's picked, in the inventory, and in <code>/give</code>'s answer. Without one, <code>log_oak</code> shows as &quot;Log Oak&quot;.</td>
 </tr>
 <tr>
 <td><code>inventory_image</code></td>
@@ -305,6 +325,7 @@ engine.register_block(&quot;mymod:oak_log&quot;, 1, 1, 1, { top = &quot;log_top.
 <li><strong>inner</strong>: the stair in front of it faces left or right of it, likewise.</li>
 </ul>
 <p>Build with that and corners take care of themselves. To choose one yourself (a structure, a roof edge, a corner the automatic rule doesn't make), set it: <code>engine.set_block_state(x, y, z, { shape = &quot;outer_left&quot; })</code>. A set shape stays whatever is built around it; <code>shape = &quot;auto&quot;</code> goes back to joining. <code>engine.get_block_state</code> says the shape it has now and <code>shape_auto</code> (whether it's worked out). Stairs registered with <code>stairs_connect = false</code> never join by themselves (only a set shape turns them).</p>
+<p><strong>The older water bit.</strong> <code>engine.set_plant_waterlogging(false)</code> stops bit 0 of a see-through block's metadata meaning "has water in it". Turned blocks (<code>rotation</code>) and blocks with <code>waterloggable = false</code> never follow that rule.</p>
 <p><a id="waterlogging"></a><strong>Waterlogging.</strong> Slabs and stairs can hold water. A slab or stairs placed into a water source holds it; a water bucket used on one fills it, and an empty bucket takes the water back (the <code>buckets</code> mods do this). The water in it is a <strong>source</strong>: it flows out sideways like any source, but not down through a solid bottom (a bottom slab, upright stairs), and breaking the block leaves the water behind. Lava touching it reacts as with water but never replaces the block. A double slab is a full block and holds none. <code>waterloggable = false</code> turns this off for a block.</p>
 <p><a id="fn-engine-get_block_state"></a><a id="fn-engine-set_block_state"></a><a id="fn-engine-place_block"></a><a id="fn-engine-rotate_block"></a><a id="fn-engine-is_waterlogged"></a><a id="fn-engine-can_waterlog"></a><a id="fn-engine-set_waterlogged"></a></p>
 <div class="table-wrap"><table>
@@ -440,7 +461,7 @@ signs.set_action(x, y, z, &quot;warp&quot;, &quot;market&quot;)    -- (nil remov
 </code></pre>
 <p>Actions are kept with the world and removed when the sign is broken. Only operators can give signs actions (in singleplayer, you are one).</p>
 <p><code>signs.register</code> makes two blocks: <code>mymod:oak_sign</code> (standing, the item) and <code>mymod:oak_sign_wall</code> (on a wall; it drops the item). A sign whose block underneath, or wall behind, is broken drops as its item. Other functions: <code>signs.open_editor(x, y, z [, side])</code> (opens the screen for this game's player), <code>signs.is_sign(block)</code>, <code>signs.get_text</code> / <code>signs.set_text</code>.</p>
-<p><strong>Sign properties.</strong> A game decides how its signs behave. Give any of these to <code>signs.register</code>, set <code>signs.defaults.&lt;name&gt;</code> for every sign registered afterwards, or change a sign that already exists with <code>signs.set(name, { ... })</code>.</p>
+<p><strong>Sign properties.</strong> A game decides how its signs behave. Give any of these to <code>signs.register</code>, set <code>signs.defaults.&lt;name&gt;</code> for every sign registered afterwards, or change a sign that already exists with <code>signs.set(name, {... })</code>.</p>
 <table>
 <thead>
 <tr>
@@ -669,7 +690,7 @@ signs.set_action(x, y, z, &quot;warp&quot;, &quot;market&quot;)    -- (nil remov
 <li><strong>What it reflects.</strong> The world (blocks, water and glass), the sky, the player looking into it (in first person too: it's their reflection), other players, mobs and models. Not reflected: particles, clouds, and the hand and held item of first person.</li>
 <li><strong>Which mirror is live.</strong> The mirror you're looking at reflects: the one in the middle of the screen, otherwise the one covering most of it, within 40 blocks. Other mirrors in view at the same time (on another wall) show plain glass in their <code>glass</code> colour, as does the live one's reflection of them. Mirrors out of view or further away cost nothing.</li>
 <li><strong>Cost.</strong> While a live mirror is in view, the scene is drawn a second time, but only the part of the screen the mirror covers. It works on any graphics card and with every Lighting setting.</li>
-<li><strong>The player's choice.</strong> Settings &gt; Video &gt; <strong>Mirror Reflections</strong> (On by default; listed with <strong>Advanced</strong> on) turns reflections off on slow computers: mirrors then show plain glass. Like Lighting and Bloom, only the player can change it (<code>engine.set_video_setting(&quot;mirrors&quot;, ...)</code> is refused for mods).</li>
+<li><strong>The player's choice.</strong> Settings &gt; Video &gt; <strong>Mirror Reflections</strong> (On by default; listed with <strong>Advanced</strong> on) turns reflections off on slow computers: mirrors then show plain glass. Like Lighting and Bloom, only the player can change it (<code>engine.set_video_setting(&quot;mirrors&quot;,...)</code> is refused for mods).</li>
 </ul>
 <p><strong>Without the library.</strong> The engine's part is the block option <code>mirror</code>: <code>engine.register_block(name, 1, 1, 1, &quot;frame.png&quot;, nil, { mirror = true })</code>, or <code>mirror = { tint = &quot;#f2cf98&quot;, clarity = 0.8, glass = &quot;#9eabb8&quot; }</code>. A block like that is placed by hand the same way (on a wall facing out, on a floor facing the player), as long as it has no <code>inventory_image</code> (which makes a block an item that's never placed: the library gives its mirrors a picture and places them itself). Its metadata 0..3 is the way the front faces: 0 north (-Z), 1 east (+X), 2 south (+Z), 3 west (-X), the same as wall signs.</p>
 

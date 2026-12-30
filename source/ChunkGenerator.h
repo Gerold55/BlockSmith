@@ -43,7 +43,7 @@ public:
 
     // threads <= 0: one per CPU core, minus `reserveCores` left free for the main thread
     // (and the graphics driver on the client); at least 1, at most 8.
-    ChunkGenerator(int threads, LuaFactory factory, uint32_t seed, int reserveCores = 1);
+    ChunkGenerator(int threads, LuaFactory factory, uint64_t seed, int reserveCores = 1);
     ~ChunkGenerator();
     ChunkGenerator(const ChunkGenerator&) = delete;
     ChunkGenerator& operator=(const ChunkGenerator&) = delete;
@@ -51,10 +51,10 @@ public:
     // `seed`: the world seed for this chunk (the game can switch worlds; each thread
     // re-seeds its Lua when it changes). Defaults to the seed given to the constructor.
     void request(int cx, int cz, unsigned epoch);
-    void request(int cx, int cz, unsigned epoch, uint32_t seed);
+    void request(int cx, int cz, unsigned epoch, uint64_t seed);
     // A chunk of one dimension (Dimensions.h): "" or "overworld" = the overworld. `caves`: the
     // engine's cave carver runs on it (that dimension type's caves).
-    void request(int cx, int cz, unsigned epoch, uint32_t seed, const std::string& dimension, bool caves);
+    void request(int cx, int cz, unsigned epoch, uint64_t seed, const std::string& dimension, bool caves);
     // Drops every request that hasn't started (switching or leaving a world). With a dimension:
     // only that dimension's (the others' worlds are still waiting for theirs).
     void clearQueue();
@@ -75,11 +75,11 @@ private:
     void workerLoop(int index);
 
     LuaFactory m_factory;
-    uint32_t m_seed;
+    uint64_t m_seed;
     std::vector<std::thread> m_threads;
     mutable std::mutex m_mutex;
     std::condition_variable m_wake;
-    struct Job { int cx, cz; unsigned epoch; uint32_t seed; std::string dimension; bool caves = true; };
+    struct Job { int cx, cz; unsigned epoch; uint64_t seed; std::string dimension; bool caves = true; };
     void updateRate();
     std::deque<Job> m_jobs;
     std::vector<Result> m_done;

@@ -5,7 +5,7 @@
 // and that the outline is drawn around - a flower is picked by its stem, not by the whole empty cell around it.
 //
 //   selection_box = { 0.25, 0.0, 0.25,  0.75, 0.7, 0.75 }      -- x1, y1, z1, x2, y2, z2 inside the cell (0 to 1)
-//   selection_box = { type = "fixed", fixed = { -0.25, -0.5, -0.25,  0.25, 0.25, 0.25 } }   -- Luanti's form (-0.5 to 0.5)
+// selection_box = { type = "fixed", fixed = { -0.25, -0.5, -0.25, 0.25, 0.25, 0.25 } } -- the usual form (-0.5 to 0.5)
 //   selection_box = false                                       -- back to the whole cell
 //   collision_box = true                                        -- collide with only that box too (a bed is 9/16 high)
 //   collision_height = 1.5                                      -- (with collision_box) that tall to walk into: a fence you can't jump over
@@ -36,7 +36,7 @@ inline void applySelectionBox(BlockProperty& b, const sol::table& props) {
         sol::object n = box[i + 1];
         if (!n.is<double>()) return;                  // (not six numbers: ignored)
         v[i] = static_cast<float>(n.as<double>());
-        if (v[i] < 0.0f) luanti = true;               // negative numbers: Luanti's -0.5..0.5 cell
+        if (v[i] < 0.0f) luanti = true;               // negative numbers: the usual -0.5..0.5 cell
     }
     if (luanti) for (float& f : v) f += 0.5f;
     glm::vec3 mn(std::min(v[0], v[3]), std::min(v[1], v[4]), std::min(v[2], v[5]));

@@ -484,7 +484,7 @@ builders.simple_block = function(def)
     local need = def.next_to_count or 1
     return function(w, pos, rng)
         if not ground_ok(w, pos.x, pos.y, pos.z, on) then return false end
-        if next_to then                 -- Luanti's spawn_by: some of the four neighbours must be these blocks (neighbours outside the chunk can't be read: those pass)
+        if next_to then                 -- the usual spawn_by: some of the four neighbours must be these blocks (neighbours outside the chunk can't be read: those pass)
             local found, unknown = 0, 0
             for _, d in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
                 local r = w:is(pos.x + d[1], pos.y, pos.z + d[2], next_to)
@@ -700,7 +700,7 @@ function worldgen.run(chunk, cx, cz, dimension, seed)
     end
 end
 
--- ---------------------------------------------------------------------------------------------------------------- Luanti-style registrations
+-- ---------------------------------------------------------------------------------------------------------------- registrations
 local luanti_n = 0
 local function anon(prefix) luanti_n = luanti_n + 1; return "worldgen:" .. prefix .. "_" .. luanti_n end
 

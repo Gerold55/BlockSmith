@@ -43,7 +43,7 @@ inline int safeFeet(const World& w, int x, int z) {
     auto& reg = BlockRegistry::getInstance();
     auto& fl = FluidRegistry::get();
     fl.ensureFresh();                                                     // (a dedicated server never meshes: the fluids' block ids may not be read yet)
-    for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+    for (int y = w.maxY(); y >= 0; --y) {   // (a safe spawn is above 0: -1 means none)
         const BlockId id = w.getBlockAt(glm::ivec3(x, y, z));
         if (id == 0) continue;
         if (fl.forBlock(id) || isFluidName(reg.getBlock(id).name)) return -1;   // water, lava, any fluid: the surface or what lies under it

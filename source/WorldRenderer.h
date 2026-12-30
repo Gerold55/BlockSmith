@@ -101,11 +101,13 @@ private:
     std::vector<Visible> m_visible;     // this frame's chunks (renderOpaque -> renderTransparent)
 
     std::unordered_map<ChunkCoord, std::unique_ptr<ChunkMesh>, PairHash> m_meshes;
-    // One mesh per (column x, column z, band) for blocks outside y 0..255. Built on the main thread within a small budget (bands are rare).
+    // One mesh per (column x, column z, band) for blocks outside y 0..255, built by the same workers as the columns
+    // (a world with its floor below 0 has one under every column).
     std::map<std::tuple<int, int, int>, std::unique_ptr<ChunkMesh>> m_bandMeshes;
     std::set<ChunkCoord> m_bandDirty;                         // columns whose bands must be meshed again
     void dropBandMeshes(const ChunkCoord& c);
-    void rebuildBands(const World& world);
+    void rebuildBands(const World& world, const glm::vec3& playerPos);
+    std::set<std::tuple<int, int, int>> m_bandInFlight, m_bandUpload;
     std::unordered_set<ChunkCoord, PairHash> m_needsMesh;     // waiting to be (re)built
     std::unordered_set<ChunkCoord, PairHash> m_needsUpload;   // built, waiting for the GPU
     std::unordered_set<ChunkCoord, PairHash> m_inFlight;      // on a mesh worker right now (MeshWorker.h)

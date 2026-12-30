@@ -42,6 +42,7 @@ public:
     struct Result {
         World::ChunkCoord coord;
         std::unique_ptr<ChunkMesh> mesh;      // holds the finished vertex lists (never uploaded itself)
+        int band = 0;                         // 0 = the column's own 0..255; else a band above or below it
     };
 
     explicit MeshWorker(int threads) {
@@ -85,8 +86,8 @@ public:
         return s;
     }
 
-    void submit(const World::ChunkCoord& coord, std::unique_ptr<Snapshot> snap, int lod = 0) {
-        { std::lock_guard<std::mutex> l(m_mutex); m_jobs.push_back(Job{coord, std::move(snap), lod}); ++m_pending; }
+    void submit(const World::ChunkCoord& coord, std::unique_ptr<Snapshot> snap, int lod = 0, int band = 0) {
+        { std::lock_guard<std::mutex> l(m_mutex); m_jobs.push_back(Job{coord, std::move(snap), lod, band}); ++m_pending; }
         m_wake.notify_one();
     }
     // Finished meshes (main thread collects them and uploads)
@@ -111,7 +112,7 @@ public:
     int threadCount() const { return static_cast<int>(m_threads.size()); }
 
 private:
-    struct Job { World::ChunkCoord coord; std::unique_ptr<Snapshot> snap; int lod = 0; };
+    struct Job { World::ChunkCoord coord; std::unique_ptr<Snapshot> snap; int lod = 0; int band = 0; };
 
     void loop() {
         for (;;) {
@@ -129,7 +130,7 @@ private:
             job.snap.reset();
             {
                 std::lock_guard<std::mutex> l(m_mutex);
-                m_done.push_back(Result{job.coord, std::move(mesh)});
+                m_done.push_back(Result{job.coord, std::move(mesh), job.band});
                 --m_running;
             }
             m_idle.notify_all();

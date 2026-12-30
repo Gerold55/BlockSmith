@@ -203,7 +203,7 @@
 </tr>
 <tr>
 <td><a id="fn-world-get_falling_blocks"></a><code>world.get_falling_blocks()</code></td>
-<td>the blocks falling right now (sand, gravel...): <code>{ { name, x, y, z }, ... }</code>. <code>x, y, z</code> is the block's bottom corner; <code>y</code> has a fraction while it falls. A falling block isn't in the world (<code>engine.get_block_name</code> says air) until it lands.</td>
+<td>the blocks falling right now (sand, gravel...): <code>{ { name, x, y, z },... }</code>. <code>x, y, z</code> is the block's bottom corner; <code>y</code> has a fraction while it falls. A falling block isn't in the world (<code>engine.get_block_name</code> says air) until it lands.</td>
 </tr>
 <tr>
 <td><a id="fn-world-get_caves_enabled"></a><a id="fn-world-set_caves_enabled"></a><code>world.set_caves_enabled(bool)</code> / <code>get_caves_enabled()</code></td>
@@ -243,7 +243,7 @@
     label = &quot;grass spreads onto dirt&quot;,       -- shown if the action has an error
     nodenames = { &quot;dirt&quot; },                  -- the blocks it acts on
     neighbors = { &quot;grass&quot; },                 -- only if one of these is among the 26 around it (optional)
-    without_neighbors = { &quot;lava&quot; },          -- ...and none of these (optional)
+    without_neighbors = { &quot;lava&quot; },          --...and none of these (optional)
     interval = 6,                            -- seconds between rounds
     chance = 15,                             -- 1 in 15 matching blocks each round
     min_y = 0, max_y = 255,                  -- (optional)
@@ -373,8 +373,8 @@ Whole boxes of blocks at once: copy a build, write it somewhere else, fill, repl
   &quot;format&quot;: &quot;blocksmith-region&quot;, &quot;version&quot;: 1,
   &quot;size&quot;: [5, 5, 5],
   &quot;palette&quot;: [&quot;air&quot;, &quot;terracotta_red&quot;, &quot;planks_birch&quot;],
-  &quot;cells&quot;: [[1, 0, 5], [0, 0, 3], ...],
-  &quot;texts&quot;: [{ &quot;cell&quot;: 12, &quot;waxed&quot;: false, &quot;front&quot;: { &quot;color&quot;: &quot;#000000&quot;, &quot;glowing&quot;: false, &quot;lines&quot;: [&quot;Hello&quot;] }, &quot;back&quot;: { ... } }]
+  &quot;cells&quot;: [[1, 0, 5], [0, 0, 3],...],
+  &quot;texts&quot;: [{ &quot;cell&quot;: 12, &quot;waxed&quot;: false, &quot;front&quot;: { &quot;color&quot;: &quot;#000000&quot;, &quot;glowing&quot;: false, &quot;lines&quot;: [&quot;Hello&quot;] }, &quot;back&quot;: {... } }]
 }
 </code></pre>
 <p><code>palette</code> names the blocks (so ids never matter: a block another game calls the same loads the same). <code>cells</code> are runs of <code>[palette index, metadata, how many]</code> through the box in x, then y, then z order: cell (x, y, z) is number <code>(x * sy + y) * sz + z</code>. <code>region:to_text()</code> gives the same JSON, and <code>world.region_from_text</code> reads it. Names are letters, numbers, <code>_</code> and <code>-</code> (up to 40).</p>
@@ -396,7 +396,7 @@ Whole boxes of blocks at once: copy a build, write it somewhere else, fill, repl
 </tr>
 <tr>
 <td><code>world.list_schematics()</code></td>
-<td><code>{ name, ... }</code>, sorted</td>
+<td><code>{ name,... }</code>, sorted</td>
 </tr>
 <tr>
 <td><code>world.delete_schematic(name)</code></td>
@@ -405,7 +405,7 @@ Whole boxes of blocks at once: copy a build, write it somewhere else, fill, repl
 </tbody>
 </table></div>
 <p><a id="fn-engine-set_outline"></a><a id="fn-engine-clear_outline"></a><a id="fn-engine-clear_outlines"></a><strong>Outline boxes.</strong> <code>engine.set_outline(key, p1, p2 [, color])</code> draws an outline round the blocks from <code>p1</code> to <code>p2</code> in this game, faintly visible through walls: a selection, a plot, a build site. <code>color</code> is <code>&quot;#rrggbb&quot;</code> or <code>{ r, g, b [, a] }</code> (0..1), default white. Setting a key again moves it; up to 64 at once. <code>engine.clear_outline(key)</code>, <code>engine.clear_outlines()</code>. They're only drawn in the game that sets them: a server mod sends its players what to draw (<a href="17-multiplayer-and-servers.html#fn-engine-send_to_player">mod messages</a>).</p>
-<p><a id="worldedit"></a><strong>The WorldEdit mod</strong> (<code>mods/worldedit</code>, switch it on for your game) is all of this for players, in the style of Luanti's WorldEdit. <strong>Creative mode only</strong>, and on a server operators only. Select a box with the <strong>WorldEdit Wand</strong> (in the creative inventory: right-click a block for corner 1, sneak + right-click for corner 2), or <code>//pos1</code> and <code>//pos2</code> where you stand; the selection shows as a yellow outline.</p>
+<p><a id="worldedit"></a><strong>The WorldEdit mod</strong> (<code>mods/worldedit</code>, switch it on for your game) is all of this for players, in the style of the usual WorldEdit. <strong>Creative mode only</strong>, and on a server operators only. Select a box with the <strong>WorldEdit Wand</strong> (in the creative inventory: right-click a block for corner 1, sneak + right-click for corner 2), or <code>//pos1</code> and <code>//pos2</code> where you stand; the selection shows as a yellow outline.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>

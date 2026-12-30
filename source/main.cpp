@@ -20,6 +20,11 @@
 #include "ItemCooldowns.h"
 #include "SafeSpawn.h"   // v64
 
+static void handle_char_input(GLFWwindow* win, unsigned int codepoint);
+static void handle_key_input(GLFWwindow* win, int key, int scancode, int action, int mods);
+static void open_inventory(GLFWwindow* win);
+static void handle_mouse_input(GLFWwindow* win, int button, int action, int mods);
+
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 // A game can hide a player from all but some: the shared value "unseen:<player>" = ",name,name," (the ones who still see
 // them). The player's held item and armour are drawn all the same.
@@ -29,6 +34,12 @@ static bool hiddenFromMe(const std::string& who) {
     else if (const auto it = g_SharedValues.find("unseen:" + who); it != g_SharedValues.end()) v = it->second;
     return !v.empty() && v.find("," + playerName() + ",") == std::string::npos;
 }
+
+// Clicks made in the game, counted as they happen: the loop looks at the buttons once a frame, so a
+// quick click (or two) between two looks would otherwise be lost. [0] left, [1] right.
+static int g_PendingClicks[2] = { 0, 0 };
+// What is still to be eased out of the camera after the server moved us (joined games)
+static glm::vec3 g_CameraEase(0.0f);
 
 int main(int argc, char** argv) {
     product::enterExeFolder(argc > 0 ? argv[0] : nullptr);     // (a single-game build: Product.h)
@@ -102,7 +113,7 @@ int main(int argc, char** argv) {
         // SESSIONS. Everything mods make - the Lua state, blocks, textures, entities, sounds,
         // the menus' objects - belongs to one session. Playing a world that runs other mods
         // (or another game) ends the session behind the loading screen, forgets all of it and
-        // starts a new one with that world's mods, which then opens the world: like Luanti, but
+        // starts a new one with that world's mods, which then opens the world:, but
         // in the same window without a restart. (The body below keeps its old indentation.)
         // ===================================================================================
         for (;;) {
@@ -186,6 +197,7 @@ int main(int argc, char** argv) {
         g_Clouds->init();
         if (g_SessionGeneration == 0 && !g_Weather.init()) std::cerr << "[Weather] Couldn't set up weather effects" << std::endl;
         g_Audio.init();   // no sound card: the game runs silently
+        if (currentVideoSetting("directional_audio")) g_Audio.setDirectional(true);
         for (const char* group : { "master", "music", "effects", "ambient" }) {
             const std::string id = std::string("volume_") + group;
             g_Audio.setVolume(group, currentVideoSetting(id) / 100.0f);
@@ -210,305 +222,8 @@ int main(int argc, char** argv) {
         EngineContext ctx;
         glfwSetWindowUserPointer(window, &ctx);
 
-        glfwSetCharCallback(window, [](GLFWwindow* win, unsigned int codepoint) {
-            if (g_ChatSystem && g_ChatSystem->isOpen) {
-                g_ChatSystem->handleCharInput(codepoint);
-                return;
-            }
-            uidraw::addChar(codepoint);           // ui.get_typed_text(), for every screen
-
-            EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-
-            // Settings screen text fields (player name)
-            if (settingsOpen()) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_settings_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            // Creative inventory search box (inventory.lua decides if it wants the character)
-            if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeChar(codepoint)) {
-                return;
-            }
-
-            // Multiplayer screen text fields (player name, server address)
-            if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_multiplayer_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            // World select screen text fields (world name / seed)
-            if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_world_select_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            if (c && c->lua) {
-                try {
-                    sol::state* lua = c->lua;
-                    sol::function charLua = (*lua)["on_char_input"];
-                    if (charLua.valid()) charLua(codepoint);
-                } catch (...) {}
-            }
-        });
-
-        glfwSetKeyCallback(window, [](GLFWwindow* win, int key, int scancode, int action, int mods) {
-            EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-            if (!c) return;
-            if (action == GLFW_PRESS) gamepad::noteKeyboard();   // key pressed: keyboard mode (Gamepad.h)
-            if (action == GLFW_PRESS && key == GLFW_KEY_F11) { fullscreen::toggle(win); return; }   // F11: full screen on every screen (Fullscreen.h)
-            modapi::onKey(key, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
-                          glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_key(key, action, mods) for mods
-            // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
-            if (action == GLFW_PRESS && key == GLFW_KEY_B && (mods & GLFW_MOD_CONTROL)) {
-                if (callLuaUI(c->lua, "on_narrator_key", key, mods)) return;
-            }
-            if (!(g_ChatSystem && g_ChatSystem->isOpen)) {
-                uidraw::addKey(key, action, mods);   // ui.get_key_events(), for every screen
-                if (action == GLFW_PRESS) uidraw::noteShortcut(key, mods, glfwGetTime());   // Ctrl+C/X/V: clipboard allowed
-            }
-
-            if (g_ChatSystem && g_ChatSystem->isOpen) {
-                g_ChatSystem->handleKeyInput(key, scancode, action, mods, win);
-                return;
-            }
-
-            // Settings (title screen or pause menu): Lua gets every key first, so it can
-            // capture a key for rebinding. Otherwise Escape closes the settings.
-            if (settingsOpen()) {
-                if (callLuaUI(c->lua, "handle_settings_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) closeSettings();
-                return;
-            }
-
-            // While typing in the creative search box, inventory.lua gets the keys first
-            // (so 'E', 'T' or Escape don't close the inventory / open chat mid-typing).
-            if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeKey(key, action, mods)) {
-                return;
-            }
-
-            // World select: Lua gets the key first; otherwise Escape goes back to the title
-            if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                if (callLuaUI(c->lua, "handle_world_select_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Multiplayer screen: same idea
-            if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                if (callLuaUI(c->lua, "handle_multiplayer_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Mods screen: same idea
-            if (g_CurrentGameState == GameState::MODS) {
-                if (callLuaUI(c->lua, "handle_mods_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Texture packs screen
-            if (g_CurrentGameState == GameState::LANGUAGE) {
-                if (callLuaUI(c->lua, "handle_language_key", key, action, mods)) return;
-            }
-            if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
-                if (callLuaUI(c->lua, "handle_texture_packs_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            if (g_CurrentGameState == GameState::MENU && action == GLFW_PRESS) {
-                if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(win, true);
-                return;
-            }
-            // Stuck loading (the ground under the player can't be loaded): Esc leaves the world
-            if (g_CurrentGameState == GameState::LOADING && g_SpawnChunkWaiting && action == GLFW_PRESS &&
-                key == GLFW_KEY_ESCAPE) {
-                g_SpawnChunkWaiting = false;
-                sol::protected_function quit = (*c->lua)["engine"]["quit_to_menu"];
-                if (quit.valid()) quit();
-                return;
-            }
-
-            // Client mods see the keys pressed while playing (they can't take them away)
-            if (g_CurrentGameState == GameState::PLAYING && g_ClientMods && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
-                g_ClientMods->key(key, action, mods);
-            }
-
-            // Game mods see the keys pressed while playing too: on_key(key, action, mods)
-            if (g_CurrentGameState == GameState::PLAYING && c && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
-                callLuaUI(c->lua, "on_key", key, action, mods);
-            }
-
-            // A mod's screen is open (engine.set_inventory_open / toggle_main_inventory): it sees
-            // every key first. handle_inventory_key(key, action, mods) -> true keeps the key (so a
-            // text field can take E, or Escape can leave the field before closing the screen)
-            if (g_CurrentGameState == GameState::PLAYING && g_LuaInventoryOpen && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen)) {
-                if (callLuaUI(c->lua, "handle_inventory_key", key, action, mods)) return;
-            }
-
-            if (g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS) {
-                // While paused, only Escape does anything (it resumes the game)
-                if (g_Paused) {
-                    if (g_ClientMods && g_ClientMods->screenOpen() && g_ClientMods->screenKey(key, action, mods)) return;   // a client mod's screen
-                    if (key == GLFW_KEY_ESCAPE) {
-                        g_Paused = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                    }
-                    return;
-                }
-
-                // Keys come from the Controls settings (see keyActions())
-                // (not while an inventory is open: the creative inventory's search box and the mods' screens use those keys)
-                if ((key == keyForAction("chat") || key == keyForAction("command")) && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
-                    // The chat system expects T (plain chat) or Slash (starts with "/")
-                    g_ChatSystem->openChat(win, key == keyForAction("command") ? GLFW_KEY_SLASH : GLFW_KEY_T);
-                    return;
-                }
-
-                // Up: the chat opens with what you sent last, ready to send again
-                if (key == GLFW_KEY_UP && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen() && g_ChatSystem->hasHistory()) {
-                    g_ChatSystem->openWithLastSent(win);
-                    return;
-                }
-
-                if (key == keyForAction("hide_hud")) {
-                    g_HudHidden = !g_HudHidden;
-                    return;
-                }
-
-                if (key != GLFW_KEY_UNKNOWN && key == keyForAction("cinematic")) {
-                    EngineContext* cine = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                    if (cine && cine->player) cine->player->setSmoothLook(!cine->player->isSmoothLook());
-                    return;
-                }
-
-                if (key == keyForAction("third_person")) {
-                    // Like Minecraft: first person -> behind the player -> in front of them -> first person
-                    if (!g_ThirdPerson) { g_ThirdPerson = true; g_ThirdPersonFront = false; }
-                    else if (!g_ThirdPersonFront) g_ThirdPersonFront = true;
-                    else { g_ThirdPerson = false; g_ThirdPersonFront = false; }
-                    return;
-                }
-
-                // F3+Q: what F3 does with other keys. F3+F: render distance up one (with Shift: down). F3+D: clear the chat.
-                if ((key == GLFW_KEY_Q || key == GLFW_KEY_F || key == GLFW_KEY_D) && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
-                    g_ShowDebugInfo = !g_ShowDebugInfo;
-                    if (key == GLFW_KEY_Q) {
-                        for (const char* line : { "F3 + Q: this list", "F3 + H: detailed item tooltips", "F3 + G: chunk borders",
-                                                  "F3 + F: render distance up (Shift: down)", "F3 + D: clear the chat" })
-                            g_ChatSystem->addMessage(line);
-                        if (c && c->lua && (*c->lua)["on_debug_key"].get_type() == sol::type::function)
-                            g_ChatSystem->addMessage("F3 + I: copy what you look at (Shift: without its data)");
-                    } else if (key == GLFW_KEY_D) {
-                        g_ChatSystem->clearMessages();
-                    } else {
-                        const int step = (mods & GLFW_MOD_SHIFT) ? -1 : 1;
-                        const int now = std::clamp(currentVideoSetting("render_distance") + step, 2, 16);
-                        applyVideoSetting("render_distance", now);
-                        g_Settings["render_distance"] = std::to_string(now);
-                        saveSettings();
-                        g_ChatSystem->addMessage("Render distance: " + std::to_string(now));
-                    }
-                    return;
-                }
-
-                // F3+H: detailed item tooltips (the F3 press that began it is undone)
-                if (key == GLFW_KEY_H && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
-                    g_ShowDebugInfo = !g_ShowDebugInfo;
-                    g_AdvancedTooltips = !g_AdvancedTooltips;
-                    g_ChatSystem->addMessage(std::string("Advanced tooltips: ") + (g_AdvancedTooltips ? "shown" : "hidden"));
-                    return;
-                }
-
-                // F3+G: chunk borders (the F3 press that began it is undone)
-                if (key == GLFW_KEY_G && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
-                    g_ShowDebugInfo = !g_ShowDebugInfo;
-                    g_ChunkBorders = !g_ChunkBorders;
-                    g_ChatSystem->addMessage(std::string("Chunk borders: ") + (g_ChunkBorders ? "shown" : "hidden"));
-                    return;
-                }
-
-                // F3+I (with Shift too): a game may copy what you're looking at - on_debug_key("i", shift)
-                if (key == GLFW_KEY_I && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS && c && c->lua) {
-                    sol::protected_function hook = (*c->lua)["on_debug_key"];
-                    if (hook.valid()) {
-                        g_ShowDebugInfo = !g_ShowDebugInfo;
-                        const auto r = hook("i", (mods & GLFW_MOD_SHIFT) != 0);
-                        if (!r.valid()) { sol::error err = r; std::cerr << "[Debug] on_debug_key: " << err.what() << std::endl; }
-                        return;
-                    }
-                }
-
-                if (key == keyForAction("debug_info")) {
-                    g_ShowDebugInfo = !g_ShowDebugInfo;
-                    return;
-                }
-
-                if (key == keyForAction("inventory")) {
-                    // Creative, with a mod's screen open (e.g. the survival inventory, opened from the
-                    // creative one's Inventory tab): E just closes it
-                    if (g_Creative && g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                        g_LuaInventoryOpen = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    // Survival: no creative menu (free blocks); a mod may show its own inventory
-                    if (!g_Creative && !g_Inventory.isCreativeOpen()) {
-                        // toggle_main_inventory() -> true if it's now open
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) {
-                            auto r = toggleInv();
-                            g_LuaInventoryOpen = r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
-                            glfwSetInputMode(win, GLFW_CURSOR, g_LuaInventoryOpen ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
-                        }
-                        return;
-                    }
-                    // Use native C++ inventory toggle & cursor update
-                    g_Inventory.toggleCreative();
-                    int currentMode = glfwGetInputMode(win, GLFW_CURSOR);
-                    if (currentMode == GLFW_CURSOR_DISABLED) glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                    else glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-
-                    try {
-                        sol::state* lua = c->lua;
-                        sol::function toggleInv = (*lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                    } catch (...) {}
-                    return;
-                }
-
-                if (key == GLFW_KEY_ESCAPE && camera::director().skip()) return;   // v43: Escape skips a skippable cutscene
-                if (key == GLFW_KEY_ESCAPE) {
-                    // Escape closes the inventory first; otherwise it opens the pause menu
-                    if (g_LuaInventoryOpen) {
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                        g_LuaInventoryOpen = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    if (g_Inventory.isCreativeOpen()) {
-                        g_Inventory.setCreativeOpen(false);
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    g_Paused = true;
-                    glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                }
-            }
-        });
+        glfwSetCharCallback(window, handle_char_input);
+        glfwSetKeyCallback(window, handle_key_input);
 
         rhi::setDepthTest(true);
         rhi::setBlend(rhi::Blend::Alpha);
@@ -604,6 +319,19 @@ int main(int argc, char** argv) {
         g_ChatSystem->setPlayerName(ensurePlayerName());
         g_ChatSystem->registerCommand("name", "[new name]", "Show or change your player name.");
         g_ChatSystem->registerCommand("netstats", "", "Show FPS, ping and multiplayer update rates.");
+        {   // this player's key for signing chat (made once, kept in settings.txt)
+            std::string pub = g_Settings["chat_key_public"], secret = g_Settings["chat_key_secret"];
+            std::string check;
+            if (secret.empty() || !net::signingPublicKeyFromSecret(secret, check) || check != pub) {
+                if (net::generateSigningKeyPair(pub, secret)) {
+                    g_Settings["chat_key_public"] = pub;
+                    g_Settings["chat_key_secret"] = secret;
+                    saveSettings();
+                } else { pub.clear(); secret.clear(); }
+            }
+            g_Client.chatPublicKeyHex = pub;
+            g_Client.chatSecretKeyHex = secret;
+        }
         // Typed chat goes to everyone when playing online (returns false offline = show locally)
         g_ChatSystem->setMessageSender([](const std::string& text) -> bool {
             if (g_Server.running()) { g_Server.sendChat(text); return true; }
@@ -665,7 +393,7 @@ int main(int argc, char** argv) {
                     const std::string modId = (relEc || rel.empty()) ? "" : rel.begin()->string();
                     if (modId == "clientmods") continue;   // mods/clientmods/: the player's client mods, not game mods
                     if (!modId.empty()) {
-                        // On for this game and the world being opened (Luanti-style world mods)
+                        // On for this game and the world being opened (world mods)
                         const bool on = modId == "base" || sessionGlobalMods.count(modId) > 0;   // (base always runs: it holds the screens and libraries)
                         g_ModEnabledAtStartup[modId] = on;
                         if (g_MenuOnlySession && modId != "base") continue;   // (loaded when a world is opened)
@@ -955,7 +683,7 @@ int main(int argc, char** argv) {
                 g_ServerApi.edited(name, pos, oldId, newId);   // on_block_broken / on_block_placed (with the player)
             };
         }
-        // Luanti's crack picture, if the game has one and no mod chose another
+        // the usual crack picture, if the game has one and no mod chose another
         if (g_CrackTexture == 0) {
             const std::vector<std::string> places = { "textures/crack_anylength.png", "../../textures/crack_anylength.png",
                 "games/" + g_ActiveGameFolder + "/textures/crack_anylength.png",
@@ -979,7 +707,8 @@ int main(int argc, char** argv) {
         lua.new_usertype<ChunkData>("Chunk",
             "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
             "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-            "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
+            "set_block_with_meta", &ChunkData::setBlockWithMeta, "skip_terrain_passes", &ChunkData::skipPasses, "set_terrain_tag", &ChunkData::setTerrainTag, "set_terrain_ore_scale", &ChunkData::setOreScale,
+            "keep_caves_out", &ChunkData::keepCavesOut, "keep", &ChunkData::keep,
             "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -1100,159 +829,7 @@ int main(int argc, char** argv) {
             }
         });
 
-        glfwSetMouseButtonCallback(window, [](GLFWwindow* win, int button, int action, int mods) {
-            if (action == GLFW_PRESS) gamepad::noteKeyboard();   // click: mouse mode (Gamepad.h)
-            modapi::onMouseButton(button, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
-                                  glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_mouse_button(button, action, mods)
-            // ui.get_mouse_events(): presses and releases (with double-clicks), for every screen
-            if (action == GLFW_PRESS || action == GLFW_RELEASE) {
-                uidraw::MouseEvent e;
-                e.button = button;
-                e.pressed = action == GLFW_PRESS;
-                e.mods = mods;
-                int fw = 0, fh = 0;
-                glfwGetFramebufferSize(win, &fw, &fh);
-                glfwGetCursorPos(win, &e.x, &e.y);
-                scaleCursorToFramebuffer(win, e.x, e.y, fw, fh);
-                uidraw::addMouse(e);
-            }
-            // Chat open: a click on a web address in it ("Open this link?" first)
-            if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS &&
-                (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
-                int fw = 0, fh = 0;
-                glfwGetFramebufferSize(win, &fw, &fh);
-                double mx = 0.0, my = 0.0;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, fw, fh);
-                // (a right-click on a log line copies that line; a left-click starts selecting / opens a link)
-                if (button == GLFW_MOUSE_BUTTON_RIGHT ? g_ChatSystem->handleRightClick(mx, my, win)
-                                                      : g_ChatSystem->handleMouseClick(mx, my, win)) return;
-            }
-            // Settings > Controls waiting for a new key: any mouse button can be the answer.
-            // handle_settings_mouse(code) -> true = used (code = 1000 + button, as keybinds store it)
-            if (action == GLFW_PRESS && settingsOpen()) {
-                EngineContext* sctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (sctx && sctx->lua) {
-                    sol::protected_function f = (*sctx->lua)["handle_settings_mouse"];
-                    if (f.valid()) {
-                        auto r = f(kMouseKeyBase + button);
-                        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] handle_settings_mouse: " << err.what() << std::endl; }
-                        else if (r.get_type() == sol::type::boolean && r.get<bool>()) return;
-                    }
-                }
-            }
-            // A mod's inventory screen: handle_inventory_click(mx, my, W, H, "left"|"right", shift)
-            if (g_LuaInventoryOpen && g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS &&
-                (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
-                EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (!ctx) return;
-                int sw, sh;
-                glfwGetFramebufferSize(win, &sw, &sh);
-                double mx, my;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, sw, sh);
-                callLuaUI(ctx->lua, "handle_inventory_click", mx, my, sw, sh,
-                          std::string(button == GLFW_MOUSE_BUTTON_LEFT ? "left" : "right"),
-                          (mods & GLFW_MOD_SHIFT) != 0);
-                return;
-            }
-            if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
-                EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (!ctx) return;
-
-                int sw, sh;
-                glfwGetFramebufferSize(win, &sw, &sh);
-                double mx, my;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, sw, sh);
-
-                if (g_CurrentGameState == GameState::MENU && g_MainMenu) {
-                    std::string actionResult;
-                    {
-                        sol::object luaTitle = (*ctx->lua)["render_main_menu"];
-                        if (luaTitle.valid() && luaTitle.get_type() == sol::type::function) {
-                            callLuaUI(ctx->lua, "handle_main_menu_click", mx, my, sw, sh);   // main_menu.lua
-                        } else {
-                            actionResult = g_MainMenu->handleMouseClick(mx, my, sw, sh);
-                        }
-                    }
-                    if (actionResult == "play") {
-                        // Singleplayer -> world selection screen (world_select.lua)
-                        g_CurrentGameState = GameState::WORLD_SELECT;
-                        callLuaUI(ctx->lua, "on_world_select_opened");
-                    } else if (actionResult == "update") {
-                        // The new version's download page, in the player's own browser (they clicked
-                        // it). Only an https GitHub page or the version file's own site gets here
-                        // (UpdateCheck.h), and WebLink opens only a plain, safe address.
-                        if (g_Updates && !g_Updates->info().download.empty() &&
-                            !weblink::open(g_Updates->info().download)) {
-                            std::cerr << "[Update] Couldn't open " << g_Updates->info().download << std::endl;
-                        }
-                    } else if (actionResult == "multiplayer") {
-                        // Multiplayer -> server list (multiplayer.lua)
-                        g_CurrentGameState = GameState::MULTIPLAYER;
-                        callLuaUI(ctx->lua, "on_multiplayer_opened");
-                    } else if (actionResult == "mods") {
-                        // Mods -> installed mods screen (mods_menu.lua)
-                        g_CurrentGameState = GameState::MODS;
-                        callLuaUI(ctx->lua, "on_mods_opened");
-                    } else if (actionResult == "language") {
-                        g_CurrentGameState = GameState::LANGUAGE;
-                        callLuaUI(ctx->lua, "on_language_opened");
-                    } else if (actionResult == "texturepacks") {
-                        // Textures -> texture pack picker (texture_packs.lua)
-                        g_CurrentGameState = GameState::TEXTURE_PACKS;
-                        callLuaUI(ctx->lua, "on_texture_packs_opened");
-                    } else if (actionResult == "settings") {
-                        // Settings -> key bindings and video settings (settings_menu.lua)
-                        g_CurrentGameState = GameState::SETTINGS;
-                        callLuaUI(ctx->lua, "on_settings_opened");
-                    } else if (actionResult == "quit") {
-                        glfwSetWindowShouldClose(win, true);
-                    }
-                } else if (settingsOpen()) {
-                    // (the player's own click: the only thing allowed to change their lighting and
-                    // bloom - see setVideoSetting)
-                    g_PlayerSettingsClick = true;
-                    callLuaUI(ctx->lua, "handle_settings_click", mx, my, sw, sh);
-                    g_PlayerSettingsClick = false;
-                } else if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                    callLuaUI(ctx->lua, "handle_world_select_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                    callLuaUI(ctx->lua, "handle_multiplayer_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::MODS) {
-                    callLuaUI(ctx->lua, "handle_mods_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::LANGUAGE) {
-                    callLuaUI(ctx->lua, "handle_language_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
-                    callLuaUI(ctx->lua, "handle_texture_packs_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::PLAYING && g_Paused) {
-                    // Forwarded to handle_pause_click in pause_menu.lua
-                    try {
-                        sol::protected_function clickFn = (*ctx->lua)[(g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_click" : "handle_pause_click"];
-                        if (clickFn.valid()) {
-                            sol::protected_function_result res = clickFn(mx, my, sw, sh);
-                            if (!res.valid()) {
-                                sol::error err = res;
-                                std::cerr << "[Pause Lua] handle_pause_click: " << err.what() << std::endl;
-                            }
-                        }
-                    } catch (...) {}
-                } else if (g_CurrentGameState == GameState::PLAYING && g_Inventory.isCreativeOpen()) {
-                    // Forwarded to handle_creative_click in inventory.lua
-                    g_Inventory.handleCreativeClick(mx, my, static_cast<float>(sw), static_cast<float>(sh), "left",
-                                                    (mods & GLFW_MOD_SHIFT) != 0);   // shift-click: to the trash
-
-                    try {
-                        sol::state* lua = ctx->lua;
-                        sol::function handleInvClick = (*lua)["handle_inventory_click"];
-                        if (handleInvClick.valid()) {
-                            handleInvClick(mx, my, sw, sh);
-                        }
-                    } catch (...) {}
-                }
-            }
-        });
+        glfwSetMouseButtonCallback(window, handle_mouse_input);
 
         float lastFrameTime = static_cast<float>(glfwGetTime());
         bool leftMousePressedLast = false;
@@ -1378,6 +955,7 @@ int main(int argc, char** argv) {
             modapi::frame(deltaTime);   // engine modules' per-frame work (api/ModApi.h)
             renderprof::hitch::mark("events");
             // Controller: its presses become key / mouse / scroll events, held buttons answer isActionDown (Gamepad.h)
+            updateHeldToggles(window, g_CurrentGameState == GameState::PLAYING);
             gamepad::poll(window, deltaTime, [&](float dyaw, float dpitch) {
                 if (g_CurrentGameState != GameState::PLAYING || g_Paused || (g_ChatSystem && g_ChatSystem->isOpen)) return;
                 player.yaw += dyaw;
@@ -1595,7 +1173,7 @@ int main(int argc, char** argv) {
                     g_BlockMods.update(std::min(deltaTime, 0.25f), w, byDim[d]);
                     blockupdates::update(std::min(deltaTime, 0.25f), w);
                 });
-                // Luanti's order in a step: global steps (on_update, above), then ABMs / random ticks, then block timers and
+                // the usual order in a step: global steps (on_update, above), then ABMs / random ticks, then block timers and
                 // block updates, then mobs
                 g_EntityLua.step(std::min(deltaTime, 0.1f));
                 // the background dimensions load around their players, flow, and unload when empty
@@ -1652,6 +1230,9 @@ int main(int argc, char** argv) {
                 // (with our newer inputs already replayed on top)
                 MoveState corrected;
                 if (g_Client.takeCorrection(corrected)) {
+                    // (a small one is eased into on screen: carried by a mount or vehicle, it comes many times a second)
+                    const glm::vec3 jump = player.position - corrected.position;
+                    if (glm::length(jump) < 4.0f) g_CameraEase += jump; else g_CameraEase = glm::vec3(0.0f);
                     player.position = corrected.position;
                     player.velocity = corrected.velocity;
                     player.isGrounded = corrected.grounded;
@@ -1828,15 +1409,22 @@ int main(int argc, char** argv) {
                                                static_cast<int>(std::floor(player.position.z)));
                         const BlockId ground = world.getBlockAt(under);
 
+                        // A thin covering in the feet's own cell (a carpet, a layer of snow, petals): its
+                            // step is heard with the ground's (a block whose sounds say over = true)
+                        const BlockId over = world.getBlockAt(glm::ivec3(under.x, static_cast<int>(std::floor(player.position.y + 0.01f)), under.z));
+                        const bool covered = over != 0 && over != ground && BlockRegistry::getInstance().getBlock(over).soundStepOver;
+
                         if (player.isGrounded && ground != 0) {
                             const glm::vec2 moved(player.position.x - stepFrom.x, player.position.z - stepFrom.z);
                             stepDistance += glm::length(moved);
                             const bool sneaking = (g_LastMoveKeys & MoveInput::Sneak) != 0;
                             if (!wasGrounded && fallSpeed > 4.0f) {
                                 playBlockSound(ground, "footstep", player.position, 0.8f);
+                                if (covered) playBlockSound(over, "footstep", player.position, 0.8f);
                                 stepDistance = 0.0f;
                             } else if (stepDistance > g_FootstepDistance && glm::length(moved) < 2.0f) {
                                 playBlockSound(ground, "footstep", player.position, sneaking ? 0.3f : 0.6f);
+                                if (covered) playBlockSound(over, "footstep", player.position, sneaking ? 0.3f : 0.6f);
                                 stepDistance = 0.0f;
                             }
                             // Particles, Minecraft's way: a puff of the ground's bits on landing (more
@@ -1951,10 +1539,15 @@ int main(int argc, char** argv) {
             rayDir.z = sin(glm::radians(player.yaw)) * cos(glm::radians(player.pitch));
             rayDir = glm::normalize(rayDir);
 
-            RaycastResult rayResult = raycastBlock(rayOrigin, rayDir, 6.0f, world);
+            RaycastResult rayResult = raycastBlock(rayOrigin, rayDir, g_BlockReach, world);
 
             bool leftPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS || gamepad::mouseDown(0);
             bool rightPress = glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || gamepad::mouseDown(1);
+            // (one counted click is used each frame, even if the button is up again by now)
+            bool leftFresh = false, rightFresh = false;
+            if (g_PendingClicks[0] > 0) { --g_PendingClicks[0]; leftFresh = leftPress = true; }
+            if (g_PendingClicks[1] > 0) { --g_PendingClicks[1]; rightFresh = rightPress = true; }
+            if (!isCursorDisabled) g_PendingClicks[0] = g_PendingClicks[1] = 0;
             // A button still held from a click that closed a menu / the inventory / the pause screen is not a new attack or
             // placement: when the cursor goes back to the game, a button that is already down is ignored until it is let go
             // (before this, the held click carried on as "keep digging / hitting" and punched the first thing in front of you).
@@ -2033,8 +1626,8 @@ int main(int argc, char** argv) {
                 // Mods get clicks first (e.g. the survival death screen):
                 // on_player_click("left"|"right") -> true = used, nothing else happens
                 bool clickUsed = false;
-                const bool leftClick = leftPress && !leftMousePressedLast;
-                const bool rightClick = rightPress && !rightMousePressedLast;
+                const bool leftClick = leftPress && (!leftMousePressedLast || leftFresh);
+                const bool rightClick = rightPress && (!rightMousePressedLast || rightFresh);
                 // A scythe reaped crops with this press (on_use_scythe returned true): the rest of
                 // the press digs nothing (not the replanted crop either). Cleared at the start of
                 // every new left press, wherever it's aimed (air too), before anything else.
@@ -2162,6 +1755,9 @@ int main(int argc, char** argv) {
                             t1 = std::min(t1, tb);
                         }
                         blockDist = t0;
+                        // a plant you can walk through (grass, flowers) is not in the way of what stands in it
+                        const BlockProperty& inWay = BlockRegistry::getInstance().getBlock(world.getBlockAt(rayResult.blockPos));
+                        if (inWay.pattern == "plantlike" && !inWay.isWalkable) blockDist = 1e9f;
                     }
                     // engine.set_attack_speed: a click that isn't the start of digging is an attack, and uses up the charge
                     attackcharge::current = 1.0f;
@@ -2540,7 +2136,7 @@ int main(int argc, char** argv) {
                             sol::protected_function clickFunc = lua["on_right_click_block"];
                             bool handled = false;
                             // the block's own on_rightclick(pos, node, clicker, itemstack, pointed) (BlockCallbacks.h); sneaking with
-                            // something in hand places instead, as in Luanti
+                            // something in hand places instead, 
                             if (!(sneaking && g_Hotbar->getActiveBlockId() != 0) && !rightRepeat)
                                 handled = blockcb::onRightClick(lua, hitPos, targetProp.name, world.getMetadataAt(hitPos), playerName(), activeItemName,
                                                                 hitPos + glm::ivec3(glm::round(glm::vec3(rayResult.faceNormal))));
@@ -2773,6 +2369,8 @@ int main(int argc, char** argv) {
             float aspectRatio = static_cast<float>(width) / static_cast<float>(height);
             glm::mat4 proj = glm::perspective(glm::radians(g_FieldOfView), aspectRatio, 0.1f, 500.0f);
             glm::mat4 view = player.getViewMatrix();
+            g_CameraEase *= std::exp(-10.0f * std::min(deltaTime, 0.1f));
+            if (g_Client.active() && glm::length(g_CameraEase) > 0.001f) view = view * glm::translate(glm::mat4(1.0f), -g_CameraEase);
             // View bobbing (like Minecraft): the whole camera sways with the steps, not only the hand. The pick ray and
             // the player's real position are untouched: only what is drawn moves.
             g_FirstPerson.bobEnabled = settingInt("view_bobbing", 1) != 0;
@@ -3244,14 +2842,16 @@ int main(int argc, char** argv) {
                                 for (int i = 0; i < px; ++i)
                                     for (int j = 0; j < pz; ++j) {
                                         auto& piece = vis.pieces[static_cast<size_t>(i) * pz + j];
-                                        piece.at = glm::ivec3(i * CHUNK_WIDTH, 0, j * CHUNK_WIDTH);
+                                        // the piece's own y 0..255 sits around the region, wherever in the world that is
+                                        const int base = m.from.y - 8;
+                                        piece.at = glm::ivec3(i * CHUNK_WIDTH, base, j * CHUNK_WIDTH);
                                         piece.data = std::make_unique<ChunkData>();
                                         ChunkData& d = *piece.data;
                                         d.enableLight();
                                         for (int lx = 0; lx < CHUNK_WIDTH; ++lx)
                                             for (int lz = 0; lz < CHUNK_WIDTH; ++lz) {
                                                 const int rx = piece.at.x + lx, rz = piece.at.z + lz;
-                                                for (int y = 0; y < CHUNK_HEIGHT; ++y) d.setLocalLight(lx, y, lz, lightAt(rx, y - m.from.y, rz));
+                                                for (int y = 0; y < CHUNK_HEIGHT; ++y) d.setLocalLight(lx, y, lz, lightAt(rx, y - 8, rz));
                                                 // the biome colours where it started (grass stays its colour)
                                                 if (const ChunkData* src = world.chunkData(World::ChunkCoord{
                                                         static_cast<int>(std::floor(static_cast<float>(m.from.x + rx) / CHUNK_WIDTH)),
@@ -3263,7 +2863,7 @@ int main(int argc, char** argv) {
                                                 }
                                                 if (rx >= r.size.x || rz >= r.size.z) continue;
                                                 for (int y = 0; y < r.size.y; ++y) {
-                                                    const int wy = m.from.y + y;
+                                                    const int wy = m.from.y + y - base;      // (the piece's own y)
                                                     if (wy < 0 || wy >= CHUNK_HEIGHT) continue;
                                                     const size_t idx = r.index(rx, y, rz);
                                                     if (r.ids[idx] != 0 && breg.getBlock(r.ids[idx]).id == r.ids[idx]) d.setBlockWithMeta(lx, wy, lz, r.ids[idx], r.metas[idx]);
@@ -3310,7 +2910,15 @@ int main(int argc, char** argv) {
                 // Entities this frame (ours or the server's), and dropped items: a small spinning,
                 // bobbing copy of the block, or a flat picture for items and plants. Mobs whose
                 // model isn't known here (a server-only mod) are a plain box the size of their hitbox.
-                const std::vector<EntityView> entityViews = currentEntityViews();
+                std::vector<EntityView> entityViews = currentEntityViews();
+                {   // (Entity Distance: what is farther off than that is not drawn)
+                    const glm::vec3 eye = glm::vec3(glm::inverse(view)[3]);
+                    const float far2 = (96.0f * g_EntityDistance) * (96.0f * g_EntityDistance);
+                    entityViews.erase(std::remove_if(entityViews.begin(), entityViews.end(), [&](const EntityView& v) {
+                        const glm::vec3 d = v.pos - eye;
+                        return glm::dot(d, d) > far2;
+                    }), entityViews.end());
+                }
                 // Mobs drawn this frame, to draw again in a mirror (Mirrors.h)
                 struct MirrorMob {
                     std::shared_ptr<AnimatedModel> model;
@@ -3340,8 +2948,8 @@ int main(int argc, char** argv) {
                         const uint16_t l = world.getLightAt(cell);
                         const float lv[4] = { light::sky(l) / 15.0f, light::red(l) / 15.0f, light::green(l) / 15.0f, light::blue(l) / 15.0f };
                         const BlockProperty& bp = breg.getBlock(id);
-                        // an item with its own model lies there as that model
-                        if (item && !bp.itemModelPath.empty() && modelitem::g_draw) {
+                        // an item with its own model, or of a model block (a lectern, an anvil...), lies there as that model
+                        if (item && (!bp.itemModelPath.empty() || (!bp.modelPath.empty() && bp.inventoryLayer < 0)) && modelitem::g_draw) {
                             const float bob = std::sin(now * 2.5f + static_cast<float>(v.id)) * 0.05f;
                             glm::mat4 unit = glm::translate(glm::mat4(1.0f), v.pos + glm::vec3(0.0f, 0.3f + bob, 0.0f));
                             unit = glm::rotate(unit, glm::radians(v.yaw + now * 60.0f), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -3601,6 +3209,7 @@ int main(int argc, char** argv) {
                         }
                         glm::mat4 mm = glm::translate(glm::mat4(1.0f), pv.position);
                         mm = glm::rotate(mm, glm::radians(-pv.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));   // (as the local model: faces where they look)
+                        if (pv.size != 1.0f) mm = glm::scale(mm, glm::vec3(pv.size));
                         const glm::vec3 lit = modelLightAt(pv.position + glm::vec3(0.0f, 1.0f, 0.0f));
                         localLight.setVec3(lit.r, lit.g, lit.b);
                         const GLuint keepTex = theirs->texture;
@@ -3699,6 +3308,7 @@ int main(int argc, char** argv) {
                 glm::mat4 modelMatrix = glm::translate(glm::mat4(1.0f), player.position);
                 // Models face -Z; turn that to where the player looks (yaw 0 = +X), so F5 shows its back
                 modelMatrix = glm::rotate(modelMatrix, glm::radians(-player.yaw - 90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+                if (g_LocalPhysics.size != 1.0f) modelMatrix = glm::scale(modelMatrix, glm::vec3(g_LocalPhysics.size));
 
                 // Player model: only in third person (in first person the camera is inside its head)
                 {
@@ -3854,7 +3464,7 @@ int main(int argc, char** argv) {
                         for (const BoneTurn& turn : v.bones)
                             if (auto bone = model.getBone(turn.bone)) bone->rotation += turn.degrees;
                         // light where it stands (sunlight in caves is dark; torches light it)
-                        const glm::vec3 lit = modelLightAt(v.pos + glm::vec3(0.0f, std::min(v.height * 0.5f, 1.0f), 0.0f));
+                        const glm::vec3 lit = v.fullBright ? glm::vec3(1.0f) : modelLightAt(v.pos + glm::vec3(0.0f, std::min(v.height * 0.5f, 1.0f), 0.0f));
                         localLight.setVec3(lit.r, lit.g, lit.b);
                         if (now < look.hurtUntil) tintLoc.setVec4(1.0f, 0.15f, 0.1f, 0.45f);
                         else tintLoc.setVec4(((v.tint >> 24) & 255) / 255.0f, ((v.tint >> 16) & 255) / 255.0f,
@@ -4353,8 +3963,8 @@ int main(int argc, char** argv) {
                                 selMin = cb[0].mn; selMax = cb[0].mx;
                                 for (int i = 1; i < cn; ++i) { selMin = glm::min(selMin, cb[i].mn); selMax = glm::max(selMax, cb[i].mx); }
                             }
-                        } else if (selId != 0 && (selPattern == "sign" || selPattern == "wall_sign")) {
-                            sign::bounds(selPattern == "wall_sign", world.getMetadataAt(rayResult.blockPos), selMin, selMax);
+                        } else if (selId != 0 && sign::isSign(selPattern)) {
+                            sign::bounds(selPattern, world.getMetadataAt(rayResult.blockPos), selMin, selMax);
                         } else if (selId != 0 && BlockRegistry::getInstance().getBlock(selId).hasSelectionBox && !shape::isPartial(BlockRegistry::getInstance().getBlock(selId))) {
                             selMin = BlockRegistry::getInstance().getBlock(selId).selMin;      // selection_box (SelectionBox.h)
                             selMax = BlockRegistry::getInstance().getBlock(selId).selMax;
@@ -4383,9 +3993,9 @@ int main(int argc, char** argv) {
                     rhi::setDepthTest(true);
                     rhi::setDepthFuncLessEqual(false);
                     rhi::setDepthWrite(true);
-                    rhi::setBlend(rhi::Blend::None);
+                    rhi::setBlend(rhi::Blend::Alpha);
                     rhi::setCull(false);
-                    rhi::setLineWidth(3.0f);
+                    rhi::setLineWidth(2.0f);
 
                     static rhi::VertexBuffer& boxBuf = *new rhi::VertexBuffer;
                     if (!boxBuf.valid()) {
@@ -4409,8 +4019,9 @@ int main(int argc, char** argv) {
                         boxBuf.setData(vertices, sizeof(vertices) / sizeof(float));
                     }
 
-                    rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.0f, 0.0f, 0.0f, 0.9f);
+                    rhi::ProgramView(wireframeProgram).setVec4("u_Color", 0.0f, 0.0f, 0.0f, 0.4f);   // (thin and see-through, as in Minecraft)
                     boxBuf.drawLines(0, 24);
+                    rhi::setBlend(rhi::Blend::None);
 
                     // Survival digging: the crack picture (engine.set_dig_crack_texture) grows stage by
                     // stage over the block; without one, the block darkens in steps
@@ -4652,6 +4263,18 @@ int main(int argc, char** argv) {
                     rhi::setDepthTest(false);
                 }
 
+                // "Saving world", bottom right, just after a save (singleplayer and the host)
+                if (g_FontRenderer && glfwGetTime() < g_SavingShownUntil && currentVideoSetting("autosave_indicator") != 0) {
+                    const Dimensions2D screen{width, height};
+                    const glm::vec2 sc = uiTextScale(1.0f, screen);
+                    const std::string text = "Saving world";
+                    const float x = static_cast<float>(width) - g_FontRenderer->textWidth(text, sc.x, screen) - 16.0f;
+                    const float y = static_cast<float>(height) - 16.0f;
+                    rhi::useProgram(fontProgram);
+                    g_FontRenderer->renderText(fontProgram, text, x + 2.0f, y + 2.0f, sc.x, sc.y, glm::vec4(0.1f, 0.1f, 0.1f, 0.85f), screen);
+                    g_FontRenderer->renderText(fontProgram, text, x, y, sc.x, sc.y, glm::vec4(1.0f), screen);
+                }
+
                 // The held item's name above the hotbar for a moment after switching, like Minecraft
                 if (g_ShowBlockNames && !noHands && g_FontRenderer && !g_Paused && !g_Inventory.isCreativeOpen() && !g_LuaInventoryOpen) {
                     const Dimensions2D screen{width, height};
@@ -4732,15 +4355,28 @@ int main(int argc, char** argv) {
                             for (const auto& [pid, pv] : others) if (pv.name == tag.text && pv.skin == skins::clearSkin()) unseen = true;
                             if (unseen || hiddenFromMe(tag.text)) continue;
                             // A game can colour a player's name and put a line under it: the shared value
-                            // "nametag:<player>" = "RRGGBB|line" (either part may be empty)
+                            // "nametag:<player>" = "RRGGBB|line" (either part may be empty), and then, if wanted,
+                            // "|shown instead of the name|,viewer,viewer," (who sees no tag at all)
                             std::string style;
                             if (g_Client.state() == GameClient::State::Joined) style = g_Client.getShared("nametag:" + tag.text);
                             else if (const auto it = g_SharedValues.find("nametag:" + tag.text); it != g_SharedValues.end()) style = it->second;
                             glm::vec4 colour(1.0f);
                             std::string under;
                             const size_t bar = style.find('|');
+                            std::string shown = tag.text;
                             if (bar != std::string::npos) {
                                 under = style.substr(bar + 1);
+                                const size_t second = under.find('|');
+                                if (second != std::string::npos) {
+                                    std::string label = under.substr(second + 1);
+                                    under.resize(second);
+                                    const size_t third = label.find('|');
+                                    if (third != std::string::npos) {
+                                        if (label.substr(third + 1).find("," + playerName() + ",") != std::string::npos) continue;
+                                        label.resize(third);
+                                    }
+                                    if (!label.empty()) shown = label;
+                                }
                                 if (bar == 6) {
                                     const unsigned long rgb = std::strtoul(style.substr(0, 6).c_str(), nullptr, 16);
                                     colour = glm::vec4(((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, 1.0f);
@@ -4753,7 +4389,7 @@ int main(int argc, char** argv) {
                                                            glm::vec4(0.0f, 0.0f, 0.0f, 0.8f), screen);
                                 g_FontRenderer->renderText(fontProgram, text, x, y, scale, scale, tint, screen);
                             };
-                            line(tag.text, under.empty() ? tag.y : tag.y - 14.0f, colour);
+                            line(shown, under.empty() ? tag.y : tag.y - 14.0f, colour);
                             if (!under.empty()) line(under, tag.y, glm::vec4(1.0f));
                         }
                     }
@@ -4818,13 +4454,14 @@ int main(int argc, char** argv) {
                         static unsigned cachedReset = 0;
                         static int cachedGeneration = -1;
                         static std::string cachedDimension, cachedGame, cachedBiome = "unavailable";
-                        static int cachedX = 0, cachedZ = 0;
+                        static int cachedX = 0, cachedY = 0, cachedZ = 0;
                         static std::string lastBiomeError;
                         static bool hasCache = false;
                         if (!hasCache || cachedLua != &lua || cachedReset != world.resetCount() ||
                             cachedGeneration != g_SessionGeneration ||
                             cachedDimension != world.dimension() || cachedGame != g_ActiveGameFolder ||
-                            cachedX != bx || cachedZ != bz) {
+                            cachedX != bx || cachedY != static_cast<int>(std::floor(player.position.y)) || cachedZ != bz) {
+                            cachedY = static_cast<int>(std::floor(player.position.y));
                             hasCache = true;
                             cachedLua = &lua;
                             cachedReset = world.resetCount();
@@ -4836,7 +4473,7 @@ int main(int argc, char** argv) {
                             cachedBiome = "unavailable";
                             sol::protected_function getBiome = lua["get_biome"];
                             if (getBiome.valid()) {
-                                sol::protected_function_result result = getBiome(bx, bz);
+                                sol::protected_function_result result = getBiome(bx, bz, cachedY);
                                 if (!result.valid()) {
                                     sol::error err = result;
                                     if (lastBiomeError != err.what()) {
@@ -5190,5 +4827,493 @@ int main(int argc, char** argv) {
         return -1;
     }
     return 0;
+}
+
+void handle_char_input(GLFWwindow* win, unsigned int codepoint)
+{
+    if (g_ChatSystem && g_ChatSystem->isOpen) {
+        g_ChatSystem->handleCharInput(codepoint);
+        return;
+    }
+    uidraw::addChar(codepoint);           // ui.get_typed_text(), for every screen
+
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+
+    // Settings screen text fields (player name)
+    if (settingsOpen()) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_settings_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    // Creative inventory search box (inventory.lua decides if it wants the character)
+    if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeChar(codepoint)) {
+        return;
+    }
+
+    // Multiplayer screen text fields (player name, server address)
+    if (g_CurrentGameState == GameState::MULTIPLAYER) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_multiplayer_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    // World select screen text fields (world name / seed)
+    if (g_CurrentGameState == GameState::WORLD_SELECT) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_world_select_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    if (c && c->lua) {
+        try {
+            sol::state* lua = c->lua;
+            sol::function charLua = (*lua)["on_char_input"];
+            if (charLua.valid()) charLua(codepoint);
+        } catch (...) {}
+    }
+}
+
+void handle_key_input(GLFWwindow* win, int key, int scancode, int action, int mods)
+{
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+    if (!c) return;
+    if (action == GLFW_PRESS) gamepad::noteKeyboard();   // key pressed: keyboard mode (Gamepad.h)
+    if (action == GLFW_PRESS && key == GLFW_KEY_F11) { fullscreen::toggle(win); return; }   // F11: full screen on every screen (Fullscreen.h)
+    modapi::onKey(key, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
+                  glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_key(key, action, mods) for mods
+    // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
+    if (action == GLFW_PRESS && key == GLFW_KEY_B && (mods & GLFW_MOD_CONTROL)) {
+        if (callLuaUI(c->lua, "on_narrator_key", key, mods)) return;
+    }
+    if (!(g_ChatSystem && g_ChatSystem->isOpen)) {
+        uidraw::addKey(key, action, mods);   // ui.get_key_events(), for every screen
+        if (action == GLFW_PRESS) uidraw::noteShortcut(key, mods, glfwGetTime());   // Ctrl+C/X/V: clipboard allowed
+    }
+
+    if (g_ChatSystem && g_ChatSystem->isOpen) {
+        g_ChatSystem->handleKeyInput(key, scancode, action, mods, win);
+        return;
+    }
+
+    // Settings (title screen or pause menu): Lua gets every key first, so it can
+    // capture a key for rebinding. Otherwise Escape closes the settings.
+    if (settingsOpen()) {
+        if (callLuaUI(c->lua, "handle_settings_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) closeSettings();
+        return;
+    }
+
+    // F3 let go after a key the game took (F3+F4: the choice is made then)
+    if (action == GLFW_RELEASE && g_DebugCombo && key == keyForAction("debug_info") && c && c->lua) {
+        g_DebugCombo = false;
+        sol::protected_function hook = (*c->lua)["on_debug_key"];
+        if (hook.valid()) {
+            const auto r = hook("release", false);
+            if (!r.valid()) { sol::error err = r; std::cerr << "[Debug] on_debug_key: " << err.what() << std::endl; }
+        }
+        return;
+    }
+
+    // While typing in the creative search box, inventory.lua gets the keys first
+    // (so 'E', 'T' or Escape don't close the inventory / open chat mid-typing).
+    if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeKey(key, action, mods)) {
+        return;
+    }
+
+    // World select: Lua gets the key first; otherwise Escape goes back to the title
+    if (g_CurrentGameState == GameState::WORLD_SELECT) {
+        if (callLuaUI(c->lua, "handle_world_select_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Multiplayer screen: same idea
+    if (g_CurrentGameState == GameState::MULTIPLAYER) {
+        if (callLuaUI(c->lua, "handle_multiplayer_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Mods screen: same idea
+    if (g_CurrentGameState == GameState::MODS) {
+        if (callLuaUI(c->lua, "handle_mods_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Texture packs screen
+    if (g_CurrentGameState == GameState::LANGUAGE) {
+        if (callLuaUI(c->lua, "handle_language_key", key, action, mods)) return;
+    }
+    if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
+        if (callLuaUI(c->lua, "handle_texture_packs_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    if (g_CurrentGameState == GameState::MENU && action == GLFW_PRESS) {
+        if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(win, true);
+        return;
+    }
+    // Stuck loading (the ground under the player can't be loaded): Esc leaves the world
+    if (g_CurrentGameState == GameState::LOADING && g_SpawnChunkWaiting && action == GLFW_PRESS &&
+        key == GLFW_KEY_ESCAPE) {
+        g_SpawnChunkWaiting = false;
+        sol::protected_function quit = (*c->lua)["engine"]["quit_to_menu"];
+        if (quit.valid()) quit();
+        return;
+    }
+
+    // Client mods see the keys pressed while playing (they can't take them away)
+    if (g_CurrentGameState == GameState::PLAYING && g_ClientMods && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        g_ClientMods->key(key, action, mods);
+    }
+
+    // Game mods see the keys pressed while playing too: on_key(key, action, mods)
+    if (g_CurrentGameState == GameState::PLAYING && c && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        callLuaUI(c->lua, "on_key", key, action, mods);
+    }
+
+    // A mod's screen is open (engine.set_inventory_open / toggle_main_inventory): it sees
+    // every key first. handle_inventory_key(key, action, mods) -> true keeps the key (so a
+    // text field can take E, or Escape can leave the field before closing the screen)
+    if (g_CurrentGameState == GameState::PLAYING && g_LuaInventoryOpen && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen)) {
+        if (callLuaUI(c->lua, "handle_inventory_key", key, action, mods)) return;
+    }
+
+    if (g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS) {
+        // While paused, only Escape does anything (it resumes the game)
+        if (g_Paused) {
+            if (g_ClientMods && g_ClientMods->screenOpen() && g_ClientMods->screenKey(key, action, mods)) return;   // a client mod's screen
+            if (key == GLFW_KEY_ESCAPE) {
+                g_Paused = false;
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            }
+            return;
+        }
+
+        // Keys come from the Controls settings (see keyActions())
+        // (not while an inventory is open: the creative inventory's search box and the mods' screens use those keys)
+        if ((key == keyForAction("chat") || key == keyForAction("command")) && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
+            // The chat system expects T (plain chat) or Slash (starts with "/")
+            g_ChatSystem->openChat(win, key == keyForAction("command") ? GLFW_KEY_SLASH : GLFW_KEY_T);
+            return;
+        }
+
+        // Up: the chat opens with what you sent last, ready to send again
+        if (key == GLFW_KEY_UP && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen() && g_ChatSystem->hasHistory()) {
+            g_ChatSystem->openWithLastSent(win);
+            return;
+        }
+
+        if (key == keyForAction("hide_hud")) {
+            g_HudHidden = !g_HudHidden;
+            return;
+        }
+
+        if (key != GLFW_KEY_UNKNOWN && key == keyForAction("cinematic")) {
+            EngineContext* cine = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+            if (cine && cine->player) cine->player->setSmoothLook(!cine->player->isSmoothLook());
+            return;
+        }
+
+        if (key == keyForAction("third_person")) {
+            // Like Minecraft: first person -> behind the player -> in front of them -> first person
+            if (!g_ThirdPerson) { g_ThirdPerson = true; g_ThirdPersonFront = false; }
+            else if (!g_ThirdPersonFront) g_ThirdPersonFront = true;
+            else { g_ThirdPerson = false; g_ThirdPersonFront = false; }
+            return;
+        }
+
+        // F3+Q: what F3 does with other keys. F3+F: render distance up one (with Shift: down). F3+D: clear the chat.
+        if ((key == GLFW_KEY_Q || key == GLFW_KEY_F || key == GLFW_KEY_D) && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
+            g_ShowDebugInfo = !g_ShowDebugInfo;
+            if (key == GLFW_KEY_Q) {
+                for (const char* line : { "F3 + Q: this list", "F3 + H: detailed item tooltips", "F3 + G: chunk borders",
+                                          "F3 + F: render distance up (Shift: down)", "F3 + D: clear the chat" })
+                    g_ChatSystem->addMessage(line);
+                if (c && c->lua && (*c->lua)["on_debug_key"].get_type() == sol::type::function)
+                    g_ChatSystem->addMessage("F3 + I: copy what you look at (Shift: without its data)");
+                if (c && c->lua && (*c->lua)["on_debug_key"].get_type() == sol::type::function)
+                    g_ChatSystem->addMessage("F3 + N: spectator and back.  F3 + F4: game mode switcher");
+            } else if (key == GLFW_KEY_D) {
+                g_ChatSystem->clearMessages();
+            } else {
+                const int step = (mods & GLFW_MOD_SHIFT) ? -1 : 1;
+                const int now = std::clamp(currentVideoSetting("render_distance") + step, 2, 16);
+                applyVideoSetting("render_distance", now);
+                g_Settings["render_distance"] = std::to_string(now);
+                saveSettings();
+                g_ChatSystem->addMessage("Render distance: " + std::to_string(now));
+            }
+            return;
+        }
+
+        // F3+H: detailed item tooltips (the F3 press that began it is undone)
+        if (key == GLFW_KEY_H && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
+            g_ShowDebugInfo = !g_ShowDebugInfo;
+            g_AdvancedTooltips = !g_AdvancedTooltips;
+            g_ChatSystem->addMessage(std::string("Advanced tooltips: ") + (g_AdvancedTooltips ? "shown" : "hidden"));
+            return;
+        }
+
+        // F3+G: chunk borders (the F3 press that began it is undone)
+        if (key == GLFW_KEY_G && glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS) {
+            g_ShowDebugInfo = !g_ShowDebugInfo;
+            g_ChunkBorders = !g_ChunkBorders;
+            g_ChatSystem->addMessage(std::string("Chunk borders: ") + (g_ChunkBorders ? "shown" : "hidden"));
+            return;
+        }
+
+        // F3+I (with Shift too), F3+N and F3+F4: a game may give them a use - on_debug_key("i"|"n"|"f4", shift),
+        // and on_debug_key("release") when F3 is let go after one of them
+        if ((key == GLFW_KEY_I || key == GLFW_KEY_N || key == GLFW_KEY_F4) &&
+            glfwGetKey(win, keyForAction("debug_info")) == GLFW_PRESS && c && c->lua) {
+            sol::protected_function hook = (*c->lua)["on_debug_key"];
+            if (hook.valid()) {
+                const char* which = key == GLFW_KEY_I ? "i" : key == GLFW_KEY_N ? "n" : "f4";
+                const auto r = hook(which, (mods & GLFW_MOD_SHIFT) != 0);
+                if (!r.valid()) { sol::error err = r; std::cerr << "[Debug] on_debug_key: " << err.what() << std::endl; }
+                else if (key == GLFW_KEY_I || (r.get_type() == sol::type::boolean && r.get<bool>())) {
+                    if (!g_DebugCombo) { g_DebugCombo = true; g_ShowDebugInfo = !g_ShowDebugInfo; }   // (undo the F3 press, once)
+                    return;
+                }
+            }
+        }
+
+        if (key == keyForAction("debug_info")) {
+            g_DebugCombo = false;
+            g_ShowDebugInfo = !g_ShowDebugInfo;
+            return;
+        }
+
+        if (key == keyForAction("inventory")) { open_inventory(win); return; }
+
+        if (key == GLFW_KEY_ESCAPE && camera::director().skip()) return;   // v43: Escape skips a skippable cutscene
+        if (key == GLFW_KEY_ESCAPE) {
+            // Escape closes the inventory first; otherwise it opens the pause menu
+            if (g_LuaInventoryOpen) {
+                sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+                if (toggleInv.valid()) toggleInv();
+                g_LuaInventoryOpen = false;
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                return;
+            }
+            if (g_Inventory.isCreativeOpen()) {
+                g_Inventory.setCreativeOpen(false);
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                return;
+            }
+            g_Paused = true;
+            glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+    }
+}
+
+// The inventory key: the creative menu, or the game's own inventory screen
+void open_inventory(GLFWwindow* win)
+{
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+    if (!c) return;
+    // Creative, with a mod's screen open (e.g. the survival inventory, opened from the
+    // creative one's Inventory tab): E just closes it
+    if (g_Creative && g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
+        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) toggleInv();
+        g_LuaInventoryOpen = false;
+        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        return;
+    }
+    // Survival: no creative menu (free blocks); a mod may show its own inventory
+    if (!g_Creative && !g_Inventory.isCreativeOpen()) {
+        // toggle_main_inventory() -> true if it's now open
+        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) {
+            auto r = toggleInv();
+            g_LuaInventoryOpen = r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
+            glfwSetInputMode(win, GLFW_CURSOR, g_LuaInventoryOpen ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
+        }
+        return;
+    }
+    // Use native C++ inventory toggle & cursor update
+    g_Inventory.toggleCreative();
+    int currentMode = glfwGetInputMode(win, GLFW_CURSOR);
+    if (currentMode == GLFW_CURSOR_DISABLED) glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    else glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
+    try {
+        sol::state* lua = c->lua;
+        sol::function toggleInv = (*lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) toggleInv();
+    } catch (...) {}
+    return;
+}
+
+void handle_mouse_input(GLFWwindow* win, int button, int action, int mods)
+{
+    if (action == GLFW_PRESS) gamepad::noteKeyboard();   // click: mouse mode (Gamepad.h)
+    modapi::onMouseButton(button, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
+                          glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_mouse_button(button, action, mods)
+    if (action == GLFW_PRESS && (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT) &&
+        g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
+        glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        int& n = g_PendingClicks[button == GLFW_MOUSE_BUTTON_LEFT ? 0 : 1];
+        n = std::min(n + 1, 4);
+    }
+    // ui.get_mouse_events(): presses and releases (with double-clicks), for every screen
+    if (action == GLFW_PRESS || action == GLFW_RELEASE) {
+        uidraw::MouseEvent e;
+        e.button = button;
+        e.pressed = action == GLFW_PRESS;
+        e.mods = mods;
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(win, &fw, &fh);
+        glfwGetCursorPos(win, &e.x, &e.y);
+        scaleCursorToFramebuffer(win, e.x, e.y, fw, fh);
+        uidraw::addMouse(e);
+    }
+    // Chat open: a click on a web address in it ("Open this link?" first)
+    if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS &&
+        (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(win, &fw, &fh);
+        double mx = 0.0, my = 0.0;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, fw, fh);
+        // (a right-click on a log line copies that line; a left-click starts selecting / opens a link)
+        if (button == GLFW_MOUSE_BUTTON_RIGHT ? g_ChatSystem->handleRightClick(mx, my, win)
+                                              : g_ChatSystem->handleMouseClick(mx, my, win)) return;
+    }
+    // Settings > Controls waiting for a new key: any mouse button can be the answer.
+    // handle_settings_mouse(code) -> true = used (code = 1000 + button, as keybinds store it)
+    if (action == GLFW_PRESS && settingsOpen()) {
+        EngineContext* sctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (sctx && sctx->lua) {
+            sol::protected_function f = (*sctx->lua)["handle_settings_mouse"];
+            if (f.valid()) {
+                auto r = f(kMouseKeyBase + button);
+                if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] handle_settings_mouse: " << err.what() << std::endl; }
+                else if (r.get_type() == sol::type::boolean && r.get<bool>()) return;
+            }
+        }
+    }
+    // A mod's inventory screen: handle_inventory_click(mx, my, W, H, "left"|"right", shift)
+    if (g_LuaInventoryOpen && g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS &&
+        (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
+        EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (!ctx) return;
+        int sw, sh;
+        glfwGetFramebufferSize(win, &sw, &sh);
+        double mx, my;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, sw, sh);
+        callLuaUI(ctx->lua, "handle_inventory_click", mx, my, sw, sh,
+                  std::string(button == GLFW_MOUSE_BUTTON_LEFT ? "left" : "right"),
+                  (mods & GLFW_MOD_SHIFT) != 0);
+        return;
+    }
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+        EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (!ctx) return;
+
+        int sw, sh;
+        glfwGetFramebufferSize(win, &sw, &sh);
+        double mx, my;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, sw, sh);
+
+        if (g_CurrentGameState == GameState::MENU && g_MainMenu) {
+            std::string actionResult;
+            {
+                sol::object luaTitle = (*ctx->lua)["render_main_menu"];
+                if (luaTitle.valid() && luaTitle.get_type() == sol::type::function) {
+                    callLuaUI(ctx->lua, "handle_main_menu_click", mx, my, sw, sh);   // main_menu.lua
+                } else {
+                    actionResult = g_MainMenu->handleMouseClick(mx, my, sw, sh);
+                }
+            }
+            if (actionResult == "play") {
+                // Singleplayer -> world selection screen (world_select.lua)
+                g_CurrentGameState = GameState::WORLD_SELECT;
+                callLuaUI(ctx->lua, "on_world_select_opened");
+            } else if (actionResult == "update") {
+                // The new version's download page, in the player's own browser (they clicked
+                // it). Only an https GitHub page or the version file's own site gets here
+                // (UpdateCheck.h), and WebLink opens only a plain, safe address.
+                if (g_Updates && !g_Updates->info().download.empty() &&
+                    !weblink::open(g_Updates->info().download)) {
+                    std::cerr << "[Update] Couldn't open " << g_Updates->info().download << std::endl;
+                }
+            } else if (actionResult == "multiplayer") {
+                // Multiplayer -> server list (multiplayer.lua)
+                g_CurrentGameState = GameState::MULTIPLAYER;
+                callLuaUI(ctx->lua, "on_multiplayer_opened");
+            } else if (actionResult == "mods") {
+                // Mods -> installed mods screen (mods_menu.lua)
+                g_CurrentGameState = GameState::MODS;
+                callLuaUI(ctx->lua, "on_mods_opened");
+            } else if (actionResult == "language") {
+                g_CurrentGameState = GameState::LANGUAGE;
+                callLuaUI(ctx->lua, "on_language_opened");
+            } else if (actionResult == "texturepacks") {
+                // Textures -> texture pack picker (texture_packs.lua)
+                g_CurrentGameState = GameState::TEXTURE_PACKS;
+                callLuaUI(ctx->lua, "on_texture_packs_opened");
+            } else if (actionResult == "settings") {
+                // Settings -> key bindings and video settings (settings_menu.lua)
+                g_CurrentGameState = GameState::SETTINGS;
+                callLuaUI(ctx->lua, "on_settings_opened");
+            } else if (actionResult == "quit") {
+                glfwSetWindowShouldClose(win, true);
+            }
+        } else if (settingsOpen()) {
+            // (the player's own click: the only thing allowed to change their lighting and
+            // bloom - see setVideoSetting)
+            g_PlayerSettingsClick = true;
+            callLuaUI(ctx->lua, "handle_settings_click", mx, my, sw, sh);
+            g_PlayerSettingsClick = false;
+        } else if (g_CurrentGameState == GameState::WORLD_SELECT) {
+            callLuaUI(ctx->lua, "handle_world_select_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::MULTIPLAYER) {
+            callLuaUI(ctx->lua, "handle_multiplayer_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::MODS) {
+            callLuaUI(ctx->lua, "handle_mods_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::LANGUAGE) {
+            callLuaUI(ctx->lua, "handle_language_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
+            callLuaUI(ctx->lua, "handle_texture_packs_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::PLAYING && g_Paused) {
+            // Forwarded to handle_pause_click in pause_menu.lua
+            try {
+                sol::protected_function clickFn = (*ctx->lua)[(g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_click" : "handle_pause_click"];
+                if (clickFn.valid()) {
+                    sol::protected_function_result res = clickFn(mx, my, sw, sh);
+                    if (!res.valid()) {
+                        sol::error err = res;
+                        std::cerr << "[Pause Lua] handle_pause_click: " << err.what() << std::endl;
+                    }
+                }
+            } catch (...) {}
+        } else if (g_CurrentGameState == GameState::PLAYING && g_Inventory.isCreativeOpen()) {
+            // Forwarded to handle_creative_click in inventory.lua
+            g_Inventory.handleCreativeClick(mx, my, static_cast<float>(sw), static_cast<float>(sh), "left",
+                                            (mods & GLFW_MOD_SHIFT) != 0);   // shift-click: to the trash
+
+            try {
+                sol::state* lua = ctx->lua;
+                sol::function handleInvClick = (*lua)["handle_inventory_click"];
+                if (handleInvClick.valid()) {
+                    handleInvClick(mx, my, sw, sh);
+                }
+            } catch (...) {}
+        }
+    }
 }
 

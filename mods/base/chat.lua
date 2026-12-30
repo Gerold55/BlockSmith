@@ -9,7 +9,7 @@
 --   /rain                    rain for a bit
 --   /gamerule [rule] [true|false|default], /clear, /kill, /tp <x y z>
 --   /give [@s|@p|@a|you] <item> [count]   like Minecraft: the item by its name ("basalt"), or
---                            its full name like Luanti ("core_blocks:basalt"; any "mod:" or
+-- its full name ("core_blocks:basalt"; any "mod:" or
 --                            "game:" in front works, the name after it decides)
 --                            in your own world (singleplayer, or hosting); on a server, the
 --                            server's commands of the same names answer instead
@@ -55,12 +55,21 @@ local RULES = { "doDaylightCycle", "keepInventory", "naturalRegeneration", "fall
                 "doWeatherCycle", "maxEntityCramming", "announceAdvancements", "doLimitedCrafting", "maxCommandChainLength", "gameLoopFunction" }
 local TEXT = { gameLoopFunction = true }                                  -- rules that name something
 local NUMERIC = { randomTickSpeed = "3", maxEntityCramming = "24", maxCommandChainLength = "65536" }      -- rules that are numbers (their default)
+-- a game adds its own with engine.register_gamerule(name, default) (the dedicated server has its own)
+engine.register_gamerule = engine.register_gamerule or function(name, default)
+    for _, r in ipairs(RULES) do if r == name then return false end end
+    RULES[#RULES + 1] = name
+    if tostring(default):match("^%d+$") then NUMERIC[name] = tostring(default) end
+    return true
+end
 local function find_rule(n)
     for _, r in ipairs(RULES) do if r:lower() == (n or ""):lower() then return r end end
 end
 local function load_rules()
     local out = {}
-    for k, v in ((engine.get_storage("base:gamerules") or "") .. ";"):gmatch("(%w+)=([%w_:/%.%-]+);") do out[k] = v end
+    local text = engine.get_storage("base:gamerules") or ""
+    if text == "" then text = engine.get_storage("world:gamerules") or "" end     -- (chosen when the world was made)
+    for k, v in (text .. ";"):gmatch("(%w+)=([%w_:/%.%-]+);") do out[k] = v end
     return out
 end
 local function apply_rules(rules)

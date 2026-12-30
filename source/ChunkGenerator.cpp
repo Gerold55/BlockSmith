@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <iostream>
 
-ChunkGenerator::ChunkGenerator(int threads, LuaFactory factory, uint32_t seed, int reserveCores)
+ChunkGenerator::ChunkGenerator(int threads, LuaFactory factory, uint64_t seed, int reserveCores)
     : m_factory(std::move(factory)), m_seed(seed) {
     if (threads <= 0) {
         const int cores = static_cast<int>(std::thread::hardware_concurrency());
@@ -47,11 +47,11 @@ ChunkGenerator::~ChunkGenerator() {
 
 void ChunkGenerator::request(int cx, int cz, unsigned epoch) { request(cx, cz, epoch, m_seed); }
 
-void ChunkGenerator::request(int cx, int cz, unsigned epoch, uint32_t seed) {
+void ChunkGenerator::request(int cx, int cz, unsigned epoch, uint64_t seed) {
     request(cx, cz, epoch, seed, std::string(), true);
 }
 
-void ChunkGenerator::request(int cx, int cz, unsigned epoch, uint32_t seed, const std::string& dimension, bool caves) {
+void ChunkGenerator::request(int cx, int cz, unsigned epoch, uint64_t seed, const std::string& dimension, bool caves) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         Job j;
@@ -153,9 +153,9 @@ void ChunkGenerator::workerLoop(int index) {
     bool generatorLost = false;
     std::string lastSeedError;
     bool seeded = false;          // luaSeed is what set_world_seed last ran with successfully
-    uint32_t luaSeed = 0;
+    uint64_t luaSeed = 0;
     bool reportedFailure = false; // set_world_seed errors are logged once per seed, not per chunk
-    uint32_t reportedSeed = 0;
+    uint64_t reportedSeed = 0;
     for (;;) {
         Job job;
         {
@@ -187,7 +187,7 @@ void ChunkGenerator::workerLoop(int index) {
             {   // (everything referring to this Lua state ends here - it may be replaced below)
                 sol::protected_function setSeed = (*lua)["set_world_seed"];
                 if (setSeed.valid()) {
-                    auto r = setSeed(job.seed);
+                    auto r = setSeed(static_cast<int64_t>(job.seed));
                     if (!r.valid()) {
                         ok = false;
                         sol::error err = r;

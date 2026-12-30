@@ -194,6 +194,11 @@ local function groups_done(d, st)
 end
 
 function advancements.has(player, id) local st = state_of(who(player))[id]; return st ~= nil and st.done end
+-- one criterion of an advancement: has this player met it?
+function advancements.has_criterion(player, id, criterion)
+    local st = state_of(who(player))[id]
+    return st ~= nil and st.crit[criterion] == true
+end
 function advancements.progress(player, id)
     local d = defs[id]
     if not d then return 0, 0 end

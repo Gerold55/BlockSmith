@@ -117,16 +117,50 @@ uint32_t ChunkData::getColumnTint(int x, int z, int channel) const {
 }
 
 uint8_t ChunkData::getSunTint(int x, int y, int z) const {
-    if (y < 0 || y >= CHUNK_HEIGHT) return 0;
     const ChunkData* c = resolve(x, z);
     if (!c || !c->hasLight()) return 0;
     return c->getLocalSunTint(x, y, z);
 }
 
 uint16_t ChunkData::getLight(int x, int y, int z) const {
-    if (y >= CHUNK_HEIGHT) return kFullSky;
-    if (y < 0) return 0;
     const ChunkData* c = resolve(x, z);
-    if (!c || !c->hasLight()) return kFullSky;
-    return c->getLocalLight(x, y, z);
+    if (!c || !c->hasLight()) return y < 0 ? uint16_t(0) : kFullSky;
+    return c->getLocalLight(x, y, z);   // (outside 0..255: the band's light, else open sky above and dark below)
+}
+
+std::unique_ptr<ChunkData> ChunkData::viewOfBand(int band, bool& lit) const {
+    auto v = std::make_unique<ChunkData>();
+    v->chunkX = chunkX; v->chunkZ = chunkZ;
+    std::memcpy(v->tint, tint, sizeof(tint));
+    std::memcpy(v->tintSet, tintSet, sizeof(tintSet));
+    const ChunkBand* own = band == 0 ? nullptr : bandAt(band);
+    lit = false;
+    if (band == 0) {
+        std::memcpy(v->blocks, blocks, sizeof(blocks));
+        std::memcpy(v->metadata, metadata, sizeof(metadata));
+        v->light = light; v->sunTint = sunTint;
+        lit = !light.empty();
+    } else if (own) {
+        std::memcpy(v->blocks, own->blocks, sizeof(blocks));
+        std::memcpy(v->metadata, own->metadata, sizeof(metadata));
+        v->light = own->light; v->sunTint = own->sunTint;
+        lit = !own->light.empty();
+    }
+    for (int d = -1; d <= 1; d += 2) {
+        const int b = band + d;
+        if (b == 0) {
+            ChunkBand& nb = v->bandForWrite(d);
+            std::memcpy(nb.blocks, blocks, sizeof(blocks));
+            std::memcpy(nb.metadata, metadata, sizeof(metadata));
+            nb.light = light; nb.sunTint = sunTint;
+        } else if (const ChunkBand* src = bandAt(b)) {
+            v->bandForWrite(d) = *src;
+        }
+    }
+    // signs, skins and chiselled shapes of this band, at their local heights
+    for (const auto& kv : texts) {
+        int x, y, z; textPos(kv.first, x, y, z);
+        if (bandOf(y) == band) v->texts[textKey(x, bandY(y), z)] = kv.second;
+    }
+    return v;
 }

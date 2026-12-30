@@ -183,7 +183,7 @@ end
 <p>Games can keep their custom <code>generate_chunk</code> for complete control, or explicitly select the
 simple biome mapgen for an easier, declarative setup. The simple layer offers <code>v6</code>- and
 <code>v7</code>-inspired terrain styles; these are BlockSmith implementations, not binary-compatible
-reproductions of Luanti's generators. Both use the registered biomes' heat and humidity points
+reproductions of the usual generators. Both use the registered biomes' heat and humidity points
 and lay down top, filler, stone and water blocks. The <code>v6</code> style makes gentler rolling terrain;
 <code>v7</code> adds broader height variation and ridges.</p>
 <p><a id="fn-engine-set_mapgen_style"></a><strong>Selecting a style:</strong> <code>engine.set_mapgen_style(&quot;v6&quot;)</code> or
@@ -294,7 +294,7 @@ world.set_caves_enabled(false)        -- no built-in caves at all (your mapgen m
     local _, temp, hum = get_biome_parameters(x, z)
     return 80 + 110 * temp * (1 - hum), 190 + 25 * hum, 120 - 60 * temp
 end
-function get_foliage_color(x, z) ... end   -- optional, for leaves
+function get_foliage_color(x, z)... end   -- optional, for leaves
 </code></pre>
 <ul>
 <li><strong>When it's asked:</strong> the engine asks every 4 blocks of each new chunk, on the generator threads, and blends smoothly in between and from block to block.</li>

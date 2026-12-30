@@ -4,8 +4,7 @@
 -- weather, WHEN and HOW it changes is here, so games and mods can change any of it.
 --
 -- Feels like Minecraft out of the box: long clear spells, rain now and then, sometimes a
--- thunderstorm, snow instead of rain where it's cold. Mods add or change weathers Luanti
--- style:
+-- thunderstorm, snow instead of rain where it's cold. Mods add or change weathers like this:
 --
 --   weather.register("sandstorm", {
 --       light = 0.7,                                   -- sunlight on the world (1 = normal)

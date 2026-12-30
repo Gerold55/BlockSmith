@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #include "Model.h"
+#include "TextureAnim.h"   // animationClock()
 #include <unordered_map>
 #include <fstream>
 #include <iostream>
@@ -127,6 +128,10 @@ AnimatedModel::~AnimatedModel() {
 }
 
 unsigned int AnimatedModel::textureFor(int index) const {
+    if (index >= 0 && index < static_cast<int>(textures.size()) && !textures[index].frames.empty()) {
+        const ModelTexture& t = textures[index];
+        return t.frames[static_cast<size_t>(animationClock() / t.frameTime) % t.frames.size()];
+    }
     if (index > 0 && index < static_cast<int>(textures.size()) && textures[index].id) return textures[index].id;
     return texture != 0 ? texture : 0;
 }
@@ -249,8 +254,12 @@ void appendCube(const json& cube, float texW, float texH, bool boneMirror, std::
     const float inflate    = cube.value("inflate", 0.0f);
     const bool mirror      = cube.value("mirror", boneMirror);
 
-    const glm::vec3 lo = (origin - inflate) / 16.0f;
-    const glm::vec3 hi = (origin + size + inflate) / 16.0f;
+    glm::vec3 lo = (origin - inflate) / 16.0f;
+    glm::vec3 hi = (origin + size + inflate) / 16.0f;
+    // A flat cube has its two faces in the same place, so they flicker against each other (z-fighting):
+    // pull them a hair apart, each towards the side it is seen from
+    for (int a = 0; a < 3; ++a)
+        if (hi[a] - lo[a] < 1e-5f) { lo[a] -= 0.02f / 16.0f; hi[a] += 0.02f / 16.0f; }
 
     // ---- UV rectangles for each face (in pixels)
     UVRect uv[6];
@@ -412,7 +421,16 @@ static json javaBlockModelToBB(const json& j) {
         const size_t slash = v.find_last_of("/:");
         std::string name = slash == std::string::npos ? v : v.substr(slash + 1);
         if (name.size() < 4 || name.substr(name.size() - 4) != ".png") name += ".png";
-        texs.push_back({ { "id", key }, { "name", name } });
+        json tex = { { "id", key }, { "name", name } };
+        // "animation": { "<texture key>": { "frames": [ picture names ], "frame_time": seconds } }
+        if (j.contains("animation") && j["animation"].is_object() && j["animation"].contains(key)) {
+            const json& a = j["animation"][key];
+            if (a.is_object() && a.contains("frames") && a["frames"].is_array()) {
+                tex["frames"] = a["frames"];
+                if (a.contains("frame_time") && a["frame_time"].is_number()) tex["frame_time"] = a["frame_time"];
+            }
+        }
+        texs.push_back(tex);
     }
     bb["textures"] = texs;
     json els = json::array();
@@ -854,6 +872,15 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
                 std::string name = t.value("name", std::string());
                 if (name.empty()) name = fileNameOf(t.value("path", std::string()));
                 mt.name = fileNameOf(name);
+                if (t.contains("frames") && t["frames"].is_array()) {
+                    for (const json& f : t["frames"])
+                        if (f.is_string()) {
+                            std::string n = fileNameOf(f.get<std::string>());
+                            if (n.size() < 4 || n.substr(n.size() - 4) != ".png") n += ".png";
+                            mt.frameNames.push_back(n);
+                        }
+                    if (t.contains("frame_time") && t["frame_time"].is_number()) mt.frameTime = std::max(0.01f, t["frame_time"].get<float>());
+                }
                 const std::string src = t.value("source", std::string());
                 if (src.rfind("data:", 0) == 0) {
                     std::string why;
@@ -1031,7 +1058,7 @@ void AnimatedModel::loadFromBBModelText(const std::string& text, const std::stri
 }
 
 // ===========================================================================
-// B3D (Blitz3D, used by Luanti mods)
+// B3D (Blitz3D, used by mods)
 //   Chunks: [tag(4)][size(4)][data(size)] - size does NOT include the 8-byte header.
 //   B3D is left-handed, so Z is flipped and triangles are reversed to keep faces outward.
 //   Static pose only: skinned meshes are shown in their bind pose (BONE/KEYS are skipped).
@@ -1175,7 +1202,7 @@ void AnimatedModel::loadFromB3D(const std::string& filepath) {
     }
     readInt(file);   // version
     isB3D = true;
-    scale = 0.1f;    // Luanti-style meshes: 10 units = 1 block
+    scale = 0.1f;    // meshes: 10 units = 1 block
 
     ChunkHeader c;
     while (file.good() && readChunk(file, top.end, c)) {

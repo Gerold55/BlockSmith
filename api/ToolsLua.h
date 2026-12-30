@@ -327,15 +327,23 @@ end
 --   (a nil value removes it; keys are letters, digits, "_" and "."; values are text or numbers, read back as text)
 -- For stacks that aren't in the hotbar, the same on the stack's data text:
 --   tools.read_data(meta) -> { key = value }      tools.with_data(meta, key, value_or_nil) -> new meta
+--   tools.read_wear(meta) -> uses spent
+-- The key "wear" means the stack's real wear in both (read_data(meta).wear, with_data(meta, "wear", uses)).
 local function check_key(key)
     assert(type(key) == "string" and key:match("^[%w_%.]+$"), "a data key is letters, digits, \"_\" and \".\"")
 end
-function T.read_data(meta) return decode(meta).data end
+function T.read_data(meta)
+    local m = decode(meta)
+    if m.wear > 0 then m.data.wear = tostring(math.floor(m.wear)) end
+    return m.data
+end
 function T.read_wear(meta) return decode(meta).wear or 0 end     -- uses spent, from a stack's data text
 function T.with_data(meta, key, value)
     check_key(key)
     local m = decode(meta)
-    m.data[key] = value ~= nil and tostring(value) or nil
+    if key == "wear" then
+        m.wear, m.data.wear = math.max(0, math.floor(tonumber(value) or 0)), nil
+    else m.data[key] = value ~= nil and tostring(value) or nil end
     return encode(m)
 end
 function T.data(slot)

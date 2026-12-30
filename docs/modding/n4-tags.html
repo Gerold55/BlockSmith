@@ -161,13 +161,13 @@
 <article>
 <p class="crumb"><a href="part-4-the-native-api.html">Part 4: The native API</a></p>
 <h2 id="n4-tags">N4. Tags<a class="hash" href="#n4-tags" aria-label="Link to this section">#</a></h2>
-<p>A tag is a named set of things: every log, every pickaxe, every kind of meat. If you know Luanti's groups, you already
+<p>A tag is a named set of things: every log, every pickaxe, every kind of meat. If you know the usual groups, you already
 know tags: <strong>a block's <code>groups</code> are its tags</strong>, and <code>"group:wood"</code> and <code>"#wood"</code> mean the same thing everywhere.</p>
 <p>Runnable example: <code>examples/tags_basics/</code>. Tests: <code>lua tests/tags_test.lua</code>.</p>
-<pre><code class="language-lua">-- on the thing itself (as in Luanti)
+<pre><code class="language-lua">-- on the thing itself ()
 engine.register_block(&quot;ruby&quot;, 1, 1, 1, &quot;ruby.png&quot;, nil, { groups = { gem = 1 } })   -- now in #gem
--- ... or as a list, handy for mobs and items
-entities.register(&quot;mymod:wolf&quot;, { tags = { &quot;hostile&quot; }, ... })
+--... or as a list, handy for mobs and items
+entities.register(&quot;mymod:wolf&quot;, { tags = { &quot;hostile&quot; },... })
 
 -- from anywhere, any time (also before the thing exists, also for things other mods own)
 tags.add(&quot;gems&quot;, &quot;ruby&quot;, &quot;sapphire&quot;)

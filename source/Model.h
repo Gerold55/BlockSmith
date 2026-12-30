@@ -3,7 +3,7 @@
 #pragma once
 // 3D models for entities: Bedrock-style .json geometry, Blockbench project files (.bbmodel: the
 // file Blockbench saves, with its textures and animations inside) and Blitz3D .b3d meshes (the
-// format Luanti mods use). Bones can be posed from Lua with set_rotation / set_position.
+// format mods use). Bones can be posed from Lua with set_rotation / set_position.
 
 #include "rhi/Rhi.h"
 #include <glm/glm.hpp>
@@ -70,6 +70,9 @@ struct ModelTexture {
     std::string name;
     unsigned int id = 0;          // 0 = not loaded (yet): the model's main texture is used instead
     bool owned = false;     // made from the file's embedded picture: deleted with the model
+    std::vector<std::string> frameNames;    // animation: pictures shown in turn, frameTime seconds each
+    std::vector<unsigned int> frames;       // (loaded)
+    float frameTime = 0.1f;
 };
 
 class AnimatedModel {

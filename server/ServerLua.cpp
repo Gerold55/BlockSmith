@@ -18,6 +18,7 @@
 #include "MultiblockLua.h"
 #include "BlockUpdates.h"
 #include "WorldFiles.h"
+#include "TerrainPasses.h"
 
 #include <sol/sol.hpp>
 #include <cstdio>
@@ -131,7 +132,8 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
     lua.new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut, "keep", &ChunkData::keep,
+        "skip_terrain_passes", &ChunkData::skipPasses, "set_terrain_tag", &ChunkData::setTerrainTag, "set_terrain_ore_scale", &ChunkData::setOreScale,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -233,6 +235,19 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
                                        sol::optional<int> maxCount, sol::this_state ts) {
             return blocksearch::findInBox(sol::state_view(ts), ctx.here(), x1, y1, z1, x2, y2, z2, name, maxCount.value_or(4096));
         };
+        engine["find_block"] = [&ctx](sol::table names, int x, int y, int z, int radius, sol::this_state ts) {
+            sol::variadic_results out;
+            std::vector<BlockId> ids;
+            for (const auto& kv : names) {
+                if (!kv.second.is<std::string>()) continue;
+                const BlockId id = BlockRegistry::getInstance().getBlockId(kv.second.as<std::string>());
+                if (id != 0) ids.push_back(id);
+            }
+            glm::ivec3 at;
+            if (ctx.here()->findNearestBlock(ids, glm::ivec3(x, y, z), radius, at))
+                for (const int v : {at.x, at.y, at.z}) out.push_back({ts, sol::in_place, v});
+            return out;
+        };
         engine["get_block_name"] = [&ctx](int x, int y, int z) -> std::string {
             const BlockId id = ctx.here()->getBlockAt(glm::ivec3(x, y, z));
 
@@ -277,6 +292,10 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
             return sol::make_object(ts, it->second);
         };
         engine["set_storage"] = [](sol::variadic_args) {};
+        // generators may read the world's own files (read only), as they can in the game
+        worldfiles::install(engine, [&ctx]() { return ctx.worldDir; });
+        engine["get_active_world"] = [&ctx]() { return std::filesystem::path(ctx.worldDir).filename().string(); };
+        engine["world_session"] = []() { return 1; };     // (a server opens one world, once)
     }
     engine["get_player_name"] = [&ctx]() { return ctx.config->name; };
     engine["send_chat"] = [&ctx](const std::string& text) {
@@ -324,6 +343,11 @@ void setupLua(sol::state& lua, ServerContext& ctx, bool worker) {
     // Mods also run on the world generator threads: only the main copy changes the settings
     if (worker) world["set_cave_settings"] = [](sol::variadic_args) {};
     else world["set_cave_settings"] = [](sol::table t) { applyCaveSettings(t); };
+    // world.set_height / world.set_terrain (api/TerrainPasses.h): the main state sets them, generator states only read
+    if (worker) { world["set_height"] = [](sol::variadic_args) {}; world["set_terrain"] = [](sol::variadic_args) {}; }
+    else { world["set_height"] = [](int lo, int hi) { worldheight::set(lo, hi); }; world["set_terrain"] = [](sol::table t) { terrain::set(t); }; }
+    world["get_height"] = []() { return std::make_tuple(worldheight::overworld().lo, worldheight::overworld().hi); };
+    world["get_old_terrain"] = [](int cx, int cz, sol::this_state ts) { return terrain::oldTerrain(cx, cz, ts); };
     world["get_cave_settings"] = [](sol::this_state ts) { return caveSettingsTable(ts); };
 
     auto chat = lua.create_named_table("chat");

@@ -1,6 +1,6 @@
 # Luanti and BlockSmith side by side
 
-Left: how you write it in Luanti (Minetest). Right: how you write it here today. Where BlockSmith has no equivalent yet, it says so.
+Left: how you write it in the original (Minetest). Right: how you write it here today. Where BlockSmith has no equivalent yet, it says so.
 The Luanti-named wrappers (`core.register_*`) are in the optional mod `mods/luanti_compat/luanti.lua`: see `luanti_compat.md` for what works and the audit of what does not.
 
 ## A block
@@ -51,7 +51,7 @@ core.override_item("default:stone", { groups = {cracky = 1}, drop = "default:cob
 ```lua
 -- BlockSmith
 registry.override("stone", { groups = { cracky = 1 }, drops = "cobble" })          -- any mod, even one outside the game
-registry.wrap("workbench", "on_rightclick", function(original, ...) return original(...) end)
+registry.wrap("workbench", "on_rightclick", function(original,...) return original(...) end)
 registry.explain_text("stone")                                                     -- who changed what (/explain stone)
 ```
 Extra here: override layers (engine < base < game < mods < world), `final = {...}` to protect a field, `disable`.
@@ -81,7 +81,7 @@ Same idea, one table `e` with named fields. Cancelling: `e:cancel()` or `return 
 core.register_chatcommand("hello", {
     params = "<name>", description = "Greets",
     privs = {shout = true},
-    func = function(name, param) return true, "Hello " .. param end,
+    func = function(name, param) return true, "Hello ".. param end,
 })
 ```
 ```lua
@@ -90,7 +90,7 @@ chat.register_command("hello", "/hello <name>", "Greets")
 events.on("chat_command", function(e)
     local cmd, arg = e.text:match("^(%S+)%s*(.*)")
     if cmd ~= "hello" then return end
-    e.reply("Hello " .. arg)
+    e.reply("Hello ".. arg)
     e:handle()
 end)
 ```

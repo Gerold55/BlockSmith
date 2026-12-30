@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
+#include "TerrainPasses.h"
 #include "World.h"
 #include "Vfs.h"   // v44: the game pack
 #include "Light.h"
@@ -224,13 +225,13 @@ void World::ensureLuaSeeded(sol::state& lua) {
     if (!m_dimension.empty()) {
         // Another dimension: its generator gets the seed with each chunk, and its terrain
         // version is the one its dimensions.register gave (the overworld's hooks aren't its own)
-        CaveGenerator::setSeed(m_seed);
+        CaveGenerator::setSeed(static_cast<uint32_t>(m_seed));
         if (m_generator) CaveGenerator::prepare();
         m_terrainVersion = static_cast<uint16_t>(std::clamp(m_dimType.terrainVersion, 0, 65535));
         m_luaSeeded = true;
         return;
     }
-    CaveGenerator::setSeed(m_seed);
+    CaveGenerator::setSeed(static_cast<uint32_t>(m_seed));
     if (m_generator) CaveGenerator::prepare();   // before the threads carve caves
     // The world generator's terrain version (its global terrain_version, if it has one)
     {
@@ -238,9 +239,33 @@ void World::ensureLuaSeeded(sol::state& lua) {
         m_terrainVersion = (v.get_type() == sol::type::number)
                          ? static_cast<uint16_t>(std::clamp(v.as<double>(), 0.0, 65535.0)) : 0;
     }
+    // Where old land is, for world.set_terrain's `blend` (read on generator threads: nothing of this World is touched)
+    if (m_saveDir.empty() || m_terrainVersion == 0) terrain::setBlendSource({});
+    else {
+        const std::string chunks = (std::filesystem::path(m_saveDir) / "chunks").string();
+        const uint16_t version = m_terrainVersion;
+        // which chunks were saved when this world was opened (anything saved after is current, so never old)
+        auto saved = std::make_shared<std::unique_ptr<std::set<std::string>>>();
+        terrain::setBlendSource([chunks, version, saved](int cx, int cz, ChunkData& old) {
+            if (!*saved) {                                          // (called under the blend state's lock)
+                *saved = std::make_unique<std::set<std::string>>();
+                std::error_code ec;
+                for (std::filesystem::directory_iterator it(chunks, ec), end; !ec && it != end; it.increment(ec))
+                    (*saved)->insert(it->path().filename().string());
+            }
+            const std::string name = "c." + std::to_string(cx) + "." + std::to_string(cz) + ".bin";
+            if (!(*saved)->count(name)) return false;
+            bsvfs::ifstream f((std::filesystem::path(chunks) / name).string(), std::ios::binary);
+            if (!f) return false;
+            const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            if (bytes.empty() || !decodeChunk(bytes, old)) return false;
+            if (!old.terrainKnown) return true;                    // (saved before versions were recorded)
+            return old.terrainVersion != version && old.built;     // (old and unbuilt is made again instead)
+        });
+    }
     sol::protected_function setSeed = lua["set_world_seed"];
     if (setSeed.valid()) {
-        auto result = setSeed(m_seed);
+        auto result = setSeed(static_cast<int64_t>(m_seed));      // (Lua's whole numbers are signed)
         if (!result.valid()) {
             sol::error err = result;
             std::cerr << "[Mapgen Error]: " << err.what() << std::endl;
@@ -325,6 +350,7 @@ void World::loadQueuedChunks(sol::state& lua) {
         // Saved chunks are read here (fast); new ones are handed to the generator's threads,
         // nearest first, a few at a time so the closest are always next in line.
         collectGenerated();
+        const auto requesting = Clock::now();   // (asking for more has its own time: taking chunks in mustn't starve it)
         const size_t maxInFlight = static_cast<size_t>(m_generator->threadCount()) * 3;
         std::vector<ChunkCoord> notYet;   // waiting for a generator slot or a disk retry (kept, in queue order)
         // A chunk the generator must make: ask now if a slot is free, else keep it for later
@@ -343,7 +369,7 @@ void World::loadQueuedChunks(sol::state& lua) {
             // The time budget holds on every path (disk loads, missing files, a busy generator).
             // At least one chunk is handled per update; everything not reached stays queued,
             // untouched - no allocation and no disk access for it.
-            if (consumed > 0 && elapsedMs(start) >= m_loadBudgetMs) break;
+            if (consumed > 0 && elapsedMs(requesting) >= m_loadBudgetMs) break;
             const ChunkCoord c = m_loadQueue[consumed++];
             if (chunks.count(c) || m_generating.count(c)) continue;
 
@@ -380,6 +406,7 @@ void World::loadQueuedChunks(sol::state& lua) {
                     break;
                 }
                 computeBiomeTint(*chunk, c.first, c.second, &lua);   // saved before biome colours
+                upgradeDepth(*chunk, c.first, c.second, lua);
                 addLoadedChunk(c.first, c.second, std::move(chunk), true);
                 break;
             case DiskLoad::Missing:                     // deleted since the check: as never saved
@@ -423,15 +450,36 @@ void World::collectGenerated() {
     for (auto& r : m_generator->takeFinished(m_dimension)) {
         const ChunkCoord c{r.cx, r.cz};
         if (r.epoch != m_resetCount) continue;          // from before a reset (another world)
-        m_generating.erase(c);
         if (!r.chunk) {                                 // the job failed: ask for it again later
+            m_generating.erase(c);
             m_queueDirty = true;                        // (the rebuilt queue includes it)
             if (!r.seedError.empty()) noteSeedFailure(r.seedError);
             continue;
         }
         m_seedFailures = 0;                             // the generator works (again)
-        if (chunks.count(c) || !wantedChunk(c)) continue;   // already there / player went away
-        addLoadedChunk(r.cx, r.cz, std::move(r.chunk));
+        m_ready.emplace_back(c, std::move(r.chunk));
+    }
+    // Taking a chunk in (its light, its water, its multi-block parts) costs a few milliseconds of the
+    // main thread, so it shares the load budget: a few each frame, nearest first. Without the limit every
+    // chunk the threads had finished arrived in one frame - tens of milliseconds on a fast computer -
+    // and the slower the frames got, the more were waiting for the next one.
+    if (!m_ready.empty()) {
+        auto distance = [this](const ChunkCoord& c) {
+            const long long dx = c.first - m_playerChunk.first, dz = c.second - m_playerChunk.second;
+            return dx * dx + dz * dz;
+        };
+        std::sort(m_ready.begin(), m_ready.end(),
+                  [&](const auto& a, const auto& b) { return distance(a.first) > distance(b.first); });
+        const auto start = Clock::now();
+        while (!m_ready.empty()) {                      // (at least one a call)
+            auto next = std::move(m_ready.back());
+            m_ready.pop_back();
+            const ChunkCoord c = next.first;
+            m_generating.erase(c);
+            if (chunks.count(c) || !wantedChunk(c)) continue;   // already there / player went away
+            addLoadedChunk(c.first, c.second, std::move(next.second));
+            if (elapsedMs(start) >= m_loadBudgetMs) break;
+        }
     }
     // Requests for places nobody is near any more: drop them if they haven't started
     for (auto it = m_generating.begin(); it != m_generating.end();) {
@@ -469,6 +517,7 @@ void World::addLoadedChunk(int cx, int cz, std::shared_ptr<ChunkData> chunk, boo
         chunk->terrainVersion = m_terrainVersion;
         chunk->terrainKnown = true;
         chunk->built = false;
+        if (chunk->keepWhenMade) m_modified.insert(ChunkCoord{cx, cz});   // chunk:keep()
     }
     ChunkData& added = *chunk;
     chunks[ChunkCoord{cx, cz}] = std::move(chunk);
@@ -503,7 +552,7 @@ void World::settleNewChunk(int cx, int cz, const ChunkData& chunk) {
     static const int side[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
     for (int x = 0; x < CHUNK_WIDTH; ++x) {
         for (int z = 0; z < CHUNK_WIDTH; ++z) {
-            for (int y = 1; y < CHUNK_HEIGHT; ++y) {
+            for (int y = minY() + 1; y <= maxY(); ++y) {
                 const BlockId id = chunk.getLocalBlock(x, y, z);
                 const glm::ivec3 p(ox + x, y, oz + z);
                 const bool edge = x == 0 || z == 0 || x == CHUNK_WIDTH - 1 || z == CHUNK_WIDTH - 1;
@@ -626,9 +675,18 @@ bool World::loadChunk(int chunkX, int chunkZ, sol::state& lua) {
         generateNewChunk(*chunk, chunkX, chunkZ, &lua, m_seed, m_dimension, m_dimType.caves);
     } else {
         computeBiomeTint(*chunk, chunkX, chunkZ, &lua);   // saved before biome colours
+        upgradeDepth(*chunk, chunkX, chunkZ, lua);
     }
     addLoadedChunk(chunkX, chunkZ, std::move(chunk), fromDisk);
     return true;
+}
+
+// A chunk saved before this world went below 0 (world.set_height): make the same place again and take its depth
+void World::upgradeDepth(ChunkData& chunk, int cx, int cz, sol::state& lua) {
+    if (minY() >= 0 || chunk.bandAt(-1) || !terrain::get()) return;
+    ChunkData fresh;
+    generateNewChunk(fresh, cx, cz, &lua, m_seed, m_dimension, m_dimType.caves);
+    terrain::upgrade(chunk, fresh);
 }
 
 // Biome colours from the game's Lua: get_grass_color(x, z) and get_foliage_color(x, z) return
@@ -684,7 +742,7 @@ void World::computeBiomeTint(ChunkData& chunk, int cx, int cz, sol::state* lua) 
     }
 }
 
-void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, uint32_t seed,
+void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, uint64_t seed,
                              const std::string& dimension, bool caves) {
     sol::protected_function genFunc;
     if (dimension.empty() || dimension == "overworld") {
@@ -703,7 +761,7 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         if (gens.get_type() == sol::type::table) {
             sol::protected_function fn = gens.as<sol::table>()[dimension];
             if (fn.valid()) {
-                auto result = fn(&chunk, cx, cz, seed);
+                auto result = fn(&chunk, cx, cz, static_cast<int64_t>(seed));
                 if (!result.valid()) {
                     sol::error err = result;
                     std::cerr << "[Mapgen Error] (" << dimension << "): " << err.what() << std::endl;
@@ -719,8 +777,28 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         sol::object value = (*lua)["_basic_mapgen_disable_caves"];
         disableCaves = value.get_type() == sol::type::boolean && value.as<bool>();
     }
+    const bool mainWorld = dimension.empty() || dimension == "overworld";
+    if (mainWorld && !disableCaves) terrain::fillAndHollow(chunk, cx, cz, static_cast<uint32_t>(seed));   // world.set_terrain: the depth and the noise caves
     if (caves && !disableCaves) CaveGenerator::carveChunk(chunk, cx, cz);
     std::vector<bool>().swap(chunk.caveProof);      // (only the carver reads it)
+    if (mainWorld && !disableCaves) terrain::finish(chunk, cx, cz, static_cast<uint32_t>(seed));
+    if (mainWorld) terrain::blend(chunk, cx, cz);                 // ease into land an older terrain version made
+    // structure.register_on_generated: what mods add to the finished terrain (ores, decorations, cave dressing)
+    if (lua) {
+        sol::object list = lua->registry()["blocksmith.on_generated"];
+        if (list.get_type() == sol::type::table) {
+            sol::table fns = list.as<sol::table>();
+            for (size_t i = 1; i <= fns.size(); ++i) {
+                sol::protected_function fn = fns[i];
+                if (!fn.valid()) continue;
+                auto result = fn(&chunk, cx, cz, dimension.empty() ? std::string("overworld") : dimension, static_cast<int64_t>(seed));
+                if (!result.valid()) {
+                    sol::error err = result;
+                    std::cerr << "[Mapgen Error] (on_generated): " << err.what() << std::endl;
+                }
+            }
+        }
+    }
     // Infinite height (v69): the band generators mods registered with structure.register_band_generator(min, max, fn). For each band in their range (band 0 is
     // the normal terrain above) fn(chunk, cx, cz, band, dimension, seed) fills a scratch chunk whose y 0..255 is that band's own height; whatever it
     // placed becomes the column's band. On generator threads.
@@ -736,7 +814,7 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
                 for (int band = lo; band <= hi; ++band) {
                     if (band == 0) continue;
                     ChunkData scratch;
-                    auto result = fn(&scratch, cx, cz, band, dimension.empty() ? std::string("overworld") : dimension, seed);
+                    auto result = fn(&scratch, cx, cz, band, dimension.empty() ? std::string("overworld") : dimension, static_cast<int64_t>(seed));
                     if (!result.valid()) {
                         sol::error err = result;
                         std::cerr << "[Mapgen Error] (band generator, band " << band << "): " << err.what() << std::endl;
@@ -757,6 +835,7 @@ void World::generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, 
         }
     }
     computeBiomeTint(chunk, cx, cz, lua);
+    if (mainWorld && !disableCaves) terrain::blendTint(chunk, cx, cz);
 }
 
 // ---------------------------------------------------------------------------
@@ -771,6 +850,7 @@ void World::reset() {
     m_unloaded.clear();
     m_justLoaded.clear();
     m_generating.clear();   // results still on their way carry the old reset count: ignored
+    m_ready.clear();
     if (m_generator) m_generator->clearQueue(m_dimension);
     ++m_resetCount;
     m_remote = false;
@@ -1146,6 +1226,49 @@ World::DiskLoad World::loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::
     return DiskLoad::Loaded;
 }
 
+bool World::findNearestBlock(const std::vector<BlockId>& wanted, const glm::ivec3& from, int radius, glm::ivec3& found) const {
+    if (wanted.empty() || radius < 0) return false;
+    radius = std::min(radius, 512);
+    const int fx = floorDiv(from.x, CHUNK_WIDTH), fz = floorDiv(from.z, CHUNK_WIDTH);
+    const int reach = radius / CHUNK_WIDTH + 1;
+    double best = static_cast<double>(radius) * radius + 0.5;
+    bool any = false;
+    auto look = [&](int cx, int cz) {
+        const int ox = cx * CHUNK_WIDTH, oz = cz * CHUNK_WIDTH;
+        const int nx = std::clamp(from.x, ox, ox + CHUNK_WIDTH - 1) - from.x, nz = std::clamp(from.z, oz, oz + CHUNK_WIDTH - 1) - from.z;
+        if (static_cast<double>(nx) * nx + static_cast<double>(nz) * nz > best) return;
+        const ChunkData* chunk = nullptr;
+        ChunkData saved;
+        const auto it = chunks.find(ChunkCoord{cx, cz});
+        if (it != chunks.end()) chunk = it->second.get();
+        else if (!m_saveDir.empty()) {
+            bsvfs::ifstream f(chunkPath(cx, cz), std::ios::binary);
+            if (!f) return;
+            const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            if (bytes.empty() || !decodeChunk(bytes, saved)) return;
+            chunk = &saved;
+        }
+        if (!chunk) return;
+        for (int x = 0; x < CHUNK_WIDTH; ++x)
+            for (int z = 0; z < CHUNK_WIDTH; ++z)
+                for (int y = minY(); y <= maxY(); ++y) {
+                    const BlockId id = chunk->getLocalBlock(x, y, z);
+                    if (id == 0 || std::find(wanted.begin(), wanted.end(), id) == wanted.end()) continue;
+                    const double dx = ox + x - from.x, dy = y - from.y, dz = oz + z - from.z;
+                    const double d = dx * dx + dy * dy + dz * dz;
+                    if (d < best) { best = d; found = glm::ivec3(ox + x, y, oz + z); any = true; }
+                }
+    };
+    for (int ring = 0; ring <= reach; ++ring) {
+        const double gap = static_cast<double>(std::max(ring - 1, 0)) * CHUNK_WIDTH;
+        if (gap * gap > best) break;                          // (nothing further out can be nearer)
+        for (int dx = -ring; dx <= ring; ++dx)
+            for (int dz = -ring; dz <= ring; ++dz)
+                if (std::max(std::abs(dx), std::abs(dz)) == ring) look(fx + dx, fz + dz);
+    }
+    return any;
+}
+
 bool World::decodeChunk(const std::vector<uint8_t>& d, ChunkData& chunk) {
     if (d.size() < 12) return false;
     if (get32(d, 0) != kChunkMagic) return false;
@@ -1458,8 +1581,9 @@ void World::landFalling(const FallingBlock& f, int cellY) {
     // Normally the cell it fell into; if someone built there meanwhile, the first free one above
     glm::ivec3 at(f.x, cellY, f.z);
     int tries = 0;
-    while (!canFallInto(at) && ++tries <= CHUNK_HEIGHT) ++at.y;
-    if (tries > CHUNK_HEIGHT) return;
+    const int tall = maxY() - minY() + 1;
+    while (!canFallInto(at) && ++tries <= tall) ++at.y;
+    if (tries > tall) return;
     setBlockWithMetaAt(at, f.id, f.meta);
 }
 
@@ -1645,7 +1769,7 @@ void World::repairMultiparts(ChunkData& chunk) {
     std::vector<glm::ivec3> orphans;
     for (int x = 0; x < CHUNK_WIDTH; ++x)
         for (int z = 0; z < CHUNK_WIDTH; ++z)
-            for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+            for (int y = minY(); y <= maxY(); ++y) {
                 const BlockId id = chunk.getLocalBlock(x, y, z);
                 if (!reg.isPartBlock(id)) continue;
                 const uint8_t meta = chunk.getMetadata(x, y, z);
@@ -1656,7 +1780,7 @@ void World::repairMultiparts(ChunkData& chunk) {
                 for (size_t i = 0; i < grp.parts.size(); ++i) {
                     if (static_cast<int>(i) == p) continue;
                     const glm::ivec3 at = mb::partPos(grp, p, here, static_cast<int>(i), meta & 3);
-                    if (at.y < 0 || at.y >= CHUNK_HEIGHT || !isLoaded(at)) continue;   // (can't tell yet)
+                    if (!inHeight(at.y) || !isLoaded(at)) continue;   // (can't tell yet)
                     const uint8_t m = getMetadataAt(at);
                     if (getBlockAt(at) != grp.parts[i].id || (m & 3) != (meta & 3) || (m & grp.parts[i].mask) != grp.parts[i].value) {
                         orphans.push_back(here);
@@ -1687,6 +1811,40 @@ void World::setMetadataAt(const glm::ivec3& loc, uint8_t meta) {
 // ---------------------------------------------------------------------------
 // Multiplayer
 // ---------------------------------------------------------------------------
+
+bool World::blockLightAbove(const glm::ivec3& loc, int limit) const {
+    if (limit >= 15) return false;
+    if (m_lightingOn) {
+        const uint16_t l = getLightAt(loc);
+        return std::max({light::red(l), light::green(l), light::blue(l)}) > limit;
+    }
+    // No light map: walk outward. A source of strength e, d steps away through open cells, lights this one by e - d.
+    constexpr int R = 15, W = 2 * R + 1;
+    std::vector<uint8_t> seen(static_cast<size_t>(W) * W * W, 0);
+    auto mark = [&](const glm::ivec3& o) {
+        uint8_t& s = seen[(static_cast<size_t>(o.x + R) * W + (o.y + R)) * W + (o.z + R)];
+        const bool was = s != 0;
+        s = 1;
+        return !was;
+    };
+    std::vector<glm::ivec3> here{glm::ivec3(0)}, next;
+    mark(glm::ivec3(0));
+    static const glm::ivec3 kSides[6] = {{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}};
+    for (int d = 0; d < 15 - limit && !here.empty(); ++d) {
+        next.clear();
+        for (const glm::ivec3& o : here) {
+            const light::BlockLight& bl = light::blockLight(getBlockAt(loc + o));
+            if (std::max({bl.emit[0], bl.emit[1], bl.emit[2]}) - d > limit) return true;
+            if (bl.opaque && d > 0) continue;               // light stops here
+            for (const glm::ivec3& s : kSides) {
+                const glm::ivec3 n = o + s;
+                if (std::max({std::abs(n.x), std::abs(n.y), std::abs(n.z)}) <= R && mark(n)) next.push_back(n);
+            }
+        }
+        here.swap(next);
+    }
+    return false;
+}
 
 void World::recordChange(const glm::ivec3& loc) {
     if (!m_recordChanges && !m_remote) return;
@@ -1761,7 +1919,7 @@ void World::applyNetworkText(const glm::ivec3& loc, const BlockText* text) {
 // A chiseled block's shape is its text (ChiselShape.h): when that changes, the chunk is drawn again
 // (and a block wearing a skin, ChunkData.h skinName: `skinChanged` says the skin was or is set)
 void World::remeshIfChiseled(const glm::ivec3& loc, bool skinChanged) {
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;
+    if (!inHeight(loc.y)) return;
     const BlockId id = getBlockAt(loc);
     if (id != 0 && (skinChanged || BlockRegistry::getInstance().getBlock(id).pattern == "chisel")) markBlockChanged(loc);
 }
@@ -1856,7 +2014,7 @@ float World::areaLoadProgress(const glm::vec3& pos, int radius) const {
 
 // First air block above the highest walkable block in this column, or -1 if none is loaded.
 int World::groundHeightAt(int x, int z) const {
-    for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+    for (int y = maxY(); y >= minY(); --y) {
         const BlockId id = getBlockAt(glm::ivec3(x, y, z));
 
         if (id == 0) continue;
@@ -1894,15 +2052,14 @@ void World::setLighting(bool on) {
 }
 
 uint16_t World::getLightAt(const glm::ivec3& loc) const {
-    if (loc.y >= CHUNK_HEIGHT) return ChunkData::kFullSky;
-    if (loc.y < 0) return 0;
     const ChunkData* chunk = chunkAt(loc);
-    if (!chunk || !chunk->hasLight()) return ChunkData::kFullSky;
+    if (!chunk || !chunk->hasLight()) return loc.y < 0 ? uint16_t(0) : ChunkData::kFullSky;
     return chunk->getLocalLight(positiveMod(loc.x, CHUNK_WIDTH), loc.y, positiveMod(loc.z, CHUNK_WIDTH));
 }
 
 void World::lightChunkAdded(ChunkData& chunk) {
     if (!m_light) return;
+    m_light->setRange(minY(), maxY());
     m_light->chunkAdded(chunk);
     markLightTouched();
 }
@@ -1910,7 +2067,8 @@ void World::lightChunkAdded(ChunkData& chunk) {
 void World::lightBlockChanged(const glm::ivec3& loc, BlockId oldId) {
 
     if (!m_light) return;
-    if (loc.y < 0 || loc.y >= CHUNK_HEIGHT) return;   // (blocks in the bands above/below are not lit by the light engine yet)
+    if (!inHeight(loc.y)) return;   // (outside the world's height nothing is lit)
+    m_light->setRange(minY(), maxY());
     ChunkData* chunk = chunkAt(loc);
     if (!chunk || !chunk->hasLight()) return;
     const int lx = positiveMod(loc.x, CHUNK_WIDTH), lz = positiveMod(loc.z, CHUNK_WIDTH);
@@ -1957,8 +2115,8 @@ bool World::regionLoaded(const glm::ivec3& a, const glm::ivec3& b) const {
 bool World::readRegion(const glm::ivec3& a, const glm::ivec3& b, Region& out, std::string& why) const {
     glm::ivec3 mn, mx;
     sortCorners(a, b, mn, mx);
-    mn.y = std::max(mn.y, 0);
-    mx.y = std::min(mx.y, CHUNK_HEIGHT - 1);
+    mn.y = std::max(mn.y, minY());
+    mx.y = std::min(mx.y, maxY());
     if (mx.y < mn.y) { why = "the box is above or below the world"; return false; }
     const glm::ivec3 size = mx - mn + glm::ivec3(1);
     if (!Region::validSize(size)) {
@@ -1995,7 +2153,7 @@ size_t World::writeRegion(const Region& r, const glm::ivec3& origin, bool withAi
         for (int z = 0; z < r.size.z; ++z)
             for (int y = 0; y < r.size.y; ++y) {
                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
-                if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+                if (!inHeight(p.y)) continue;
                 const size_t i = r.index(x, y, z);
                 const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
                 if (id == 0 && !withAir) continue;
@@ -2037,7 +2195,7 @@ uint32_t World::startMove(const glm::ivec3& a, const glm::ivec3& b, const glm::i
         why = "too big to move (" + std::to_string(kMaxMoveCells) + " blocks at most)";
         return 0;
     }
-    if (mn.y + offset.y < 0 || mx.y + offset.y >= CHUNK_HEIGHT) { why = "it would leave the world"; return 0; }
+    if (mn.y + offset.y < minY() || mx.y + offset.y > maxY()) { why = "it would leave the world"; return 0; }
     if (!regionLoaded(mn + offset, mx + offset)) { why = "where it's going isn't loaded"; return 0; }
     // (no overlapping moves: one would take the other's blocks halfway)
     for (const auto& m : m_moves) {

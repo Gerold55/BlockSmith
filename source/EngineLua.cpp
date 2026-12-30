@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 // EngineLua.cpp: the Lua API mods call - ui.*, hotbar.*, sky.*, clouds.*, fog.*, chat.*, world.*, underwater.*, menu.*,
 // sound.*, engine.* and the rest. main() makes the Lua state and calls registerEngineLua once per session.
+#include "TerrainPasses.h"
+#include "Reports.h"
 #include "WorldFiles.h"
 #include "ItemTint.h"
 #include "Vfs.h"   // v44: the game pack
@@ -378,7 +380,8 @@ void registerEngineLua(EngineLuaCtx& c) {
             resetUIRenderState();
             rhi::useProgram(fontProgram);
             const glm::vec2 s = uiTextScale(scale, windowSize);   // same size at any window size
-            font->renderText(fontProgram, text, x, y, s.x, s.y, glm::vec4(r, g, b, a), windowSize);
+            const float slant = v.size() >= 6 ? v[5] : 0.0f;
+            font->renderText(rhi::ProgramView(fontProgram), text, x, y, s.x, s.y, glm::vec4(r, g, b, a), windowSize, slant);
         };
 
         // ui.load_font(file) -> handle (1, 2, ...) or nil, "why": a TrueType (.ttf / .otf) file from the game's folder or the mod's folder
@@ -981,6 +984,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         skyTable["get_light"] = []() { return g_Weather.light(); };
         // sky.flash(strength 0..1, seconds): a lightning flash
         skyTable["flash"] = [](float strength, sol::optional<float> seconds) {
+            const auto it = g_Settings.find("lightning_flashes");            // (the player may turn flashing off)
+            if (it != g_Settings.end() && it->second == "0") return;
             g_Weather.flash(strength, seconds.value_or(0.35f));
         };
         // sky.lightning_bolt(x, z [, top_y [, seconds]]): a bolt from the clouds (or top_y) down to
@@ -1629,6 +1634,47 @@ void registerEngineLua(EngineLuaCtx& c) {
             }
         };
 
+        // chat.send_parts({ { text=, color={r,g,b}, click={action=, value=}, hover= }, ... }): one message whose
+        // pieces have their own colours; click actions "open_url", "run_command", "suggest_command",
+        // "copy_to_clipboard" work while the chat is open
+        chatTable["send_parts"] = [](sol::table list) {
+            if (!g_ChatSystem) return;
+            std::vector<ChatSystem::Part> parts;
+            const size_t n = std::min<size_t>(list.size(), 200);
+            for (size_t i = 1; i <= n; ++i) {
+                sol::optional<sol::table> t = list[i];
+                if (!t) continue;
+                ChatSystem::Part p;
+                p.text = t->get_or<std::string>("text", "").substr(0, 2000);
+                if (sol::optional<sol::table> c = (*t)["color"]) p.color = glm::vec3(c->get_or(1, 1.0f), c->get_or(2, 1.0f), c->get_or(3, 1.0f));
+                if (sol::optional<sol::table> k = (*t)["click"]) {
+                    p.action = k->get_or<std::string>("action", "");
+                    p.value = k->get_or<std::string>("value", "").substr(0, 2000);
+                }
+                p.hover = t->get_or<std::string>("hover", "").substr(0, 200);
+                parts.push_back(std::move(p));
+            }
+            g_ChatSystem->addParts(parts);
+        };
+
+        // The preview above the chat box: the server's when joined, else this game's own on_chat_preview
+        g_ChatSystem->setPreviewer([&lua](const std::string& text) -> std::string {
+            if (g_Client.state() == GameClient::State::Joined) return g_Client.chatPreview(text);
+            static std::string of, look;
+            static double at = 0.0;
+            if (text != of || net::clockSeconds() - at > 1.0) {
+                of = text; at = net::clockSeconds(); look.clear();
+                try {
+                    sol::protected_function fn = lua["on_chat_preview"];
+                    if (fn.valid()) {
+                        auto r = fn(playerName(), text);
+                        if (r.valid() && r.get_type() == sol::type::string) look = r.get<std::string>();
+                    }
+                } catch (...) {}
+            }
+            return look;
+        });
+
         // Tab in chat (ChatSystem::refreshSuggestions): mods' completions for their commands
         // (on_chat_complete(words, word) -> { ... }), the server's when online (asked, and
         // shown when its answer comes), and player names in plain chat
@@ -1794,6 +1840,11 @@ void registerEngineLua(EngineLuaCtx& c) {
         // world.set_cave_settings({ tunnels, tunnel_frequency, ravines, caverns, noodles, lava_level... })
         worldTable["set_cave_settings"]   = [](sol::table t) { applyCaveSettings(t); };
         worldTable["get_cave_settings"]   = [](sol::this_state ts) { return caveSettingsTable(ts); };
+        // world.set_height(min_y, max_y) and world.set_terrain{...} (api/WorldHeight.h, api/TerrainPasses.h)
+        worldTable["set_height"]          = [](int lo, int hi) { worldheight::set(lo, hi); };
+        worldTable["get_height"]          = []() { return std::make_tuple(worldheight::overworld().lo, worldheight::overworld().hi); };
+        worldTable["set_terrain"]         = [](sol::table t) { terrain::set(t); };
+        worldTable["get_old_terrain"]     = [](int cx, int cz, sol::this_state ts) { return terrain::oldTerrain(cx, cz, ts); };
 
         auto underwaterTable = lua.create_named_table("underwater");
         underwaterTable["set_shallow_color"] = [](float r, float g, float b) { g_Underwater.shallowColor = glm::vec3(r, g, b); g_Underwater.colorsFromLua = true; };
@@ -1970,8 +2021,15 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_Server.running()) g_Server.setShared("engine:player_physics", v);   // LAN players move the same way
         };
         g_ServerApi.setPhysics = [](const std::string& name, float s, float j, float g, float w, float lift, float maxFall) {
-            if (name == playerName() && !g_Client.active()) { g_LocalPhysics = PhysicsMul{s, j, g, w, lift, maxFall, g_LocalPhysics.glide}; return true; }
+            if (name == playerName() && !g_Client.active()) {
+                g_LocalPhysics = PhysicsMul{s, j, g, w, lift, maxFall, g_LocalPhysics.glide, g_LocalPhysics.size, g_LocalPhysics.step};
+                return true;
+            }
             return g_Server.running() && g_Server.setPlayerPhysics(name, s, j, g, w, lift, maxFall);
+        };
+        g_ServerApi.setBody = [](const std::string& name, float size, float step) {
+            if (name == playerName() && !g_Client.active()) { g_LocalPhysics.size = size; g_LocalPhysics.step = step; return true; }
+            return g_Server.running() && g_Server.setPlayerBody(name, size, step);
         };
         g_ServerApi.setGliding = [](const std::string& name, bool on) {
             if (name == playerName() && !g_Client.active()) { g_LocalPhysics.glide = on; return true; }
@@ -2042,6 +2100,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             return b.inventoryImage.empty() || b.placeable;
         };
         engineTable["set_fov"] = [](float fov) { g_FieldOfView = fov; };
+        engineTable["get_fov"] = []() { return g_FieldOfView; };
         // engine.is_server() -> false here, true on BlockSmithServer (for mods that run on both)
         engineTable["is_server"] = []() { return false; };
         // engine.set_picture(name, width, height, pixels): makes or replaces a picture this game draws with,
@@ -2364,6 +2423,20 @@ void registerEngineLua(EngineLuaCtx& c) {
                 apiWorld()->setBlockAt(glm::ivec3(x, y, z), id);
             }
         };
+        // engine.find_block(names, x, y, z, radius) -> x, y, z of the nearest, in loaded and saved land, or nil
+        engineTable["find_block"] = [](sol::table names, int x, int y, int z, int radius, sol::this_state ts) {
+            sol::variadic_results out;
+            std::vector<BlockId> ids;
+            for (const auto& kv : names) {
+                if (!kv.second.is<std::string>()) continue;
+                const BlockId id = BlockRegistry::getInstance().getBlockId(kv.second.as<std::string>());
+                if (id != 0) ids.push_back(id);
+            }
+            glm::ivec3 at;
+            if (apiWorld() && apiWorld()->findNearestBlock(ids, glm::ivec3(x, y, z), radius, at))
+                for (const int v : {at.x, at.y, at.z}) out.push_back({ts, sol::in_place, v});
+            return out;
+        };
         engineTable["get_block_name"] = [](int x, int y, int z) -> std::string {
             if (apiWorld()) {
                 BlockId id = apiWorld()->getBlockAt(glm::ivec3(x, y, z));
@@ -2387,6 +2460,10 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (g_LightingSystem) day = std::max(0.0f, std::min(1.0f, g_LightingSystem->getSunDirection().y * 2.0f + 0.5f));
             const int skyNow = std::max(0, light::sky(l) - std::max(g_SkyDarkness, static_cast<int>(std::lround((1.0f - day) * 11.0f))));
             return std::max(skyNow, std::max(light::red(l), std::max(light::green(l), light::blue(l))));
+        };
+        // engine.block_light_above(x, y, z [, limit]) -> true if lamp light (not the sky's) brighter than limit reaches there
+        engineTable["block_light_above"] = [](int x, int y, int z, sol::optional<int> limit) -> bool {
+            return apiWorld() && apiWorld()->blockLightAbove(glm::ivec3(x, y, z), std::clamp(limit.value_or(0), 0, 15));
         };
         // engine.set_smooth_lighting(on) / engine.set_ambient_occlusion(on): how chunks are shaded
         // (both on by default). Every chunk is redrawn.
@@ -2547,6 +2624,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         engineTable["set_place_repeat"] = [](float seconds) { g_PlaceRepeatSeconds = std::max(0.0f, seconds); };
         // engine.set_entity_reach(blocks): how far this player can hit or use an entity (default 4.5; 1 .. 6)
         engineTable["set_entity_reach"] = [](float blocks) { g_EntityReach = std::clamp(blocks, 1.0f, 6.0f); };
+        // engine.set_block_reach(blocks): how far this player can dig, place and use blocks (default 6; 1 .. 8)
+        engineTable["set_block_reach"] = [](float blocks) { if (std::isfinite(blocks)) g_BlockReach = std::clamp(blocks, 1.0f, 8.0f); };
         // v43: game modes (GameModes.h). engine.set_game_mode("adventure"), engine.register_game_mode(...) and the rest come from
         // GameModesLua.h; set_creative(true/false) is "creative"/"survival" and keeps working.
         static const auto applyLocalMode = [](const std::string& mode) -> bool {
@@ -2582,6 +2661,8 @@ void registerEngineLua(EngineLuaCtx& c) {
         };
         // engine.set_footstep_distance(blocks): how far you walk between footstep sounds (1.3)
         engineTable["set_footstep_distance"] = [](float blocks) { g_FootstepDistance = std::clamp(blocks, 0.3f, 10.0f); };
+        // engine.set_plant_waterlogging(false): bit 0 of a see-through block's metadata is not water (BlockShape.h)
+        engineTable["set_plant_waterlogging"] = [](bool on) { shape::g_plantWaterlogging = on; };
 
         // engine.get_player_state() -> { x, y, z, vx, vy, vz, yaw, pitch, on_ground, moving,
         //   sprinting, sneaking, jumping, feet_fluid, head_fluid }   (fluid names or nil)
@@ -2681,7 +2762,7 @@ void registerEngineLua(EngineLuaCtx& c) {
         // engine.set_dig_crack_texture(file, stages): the crack drawn on a block being dug, a
         //   vertical strip of `stages` square pictures (first stage at the top), like
         //   Minecraft's destroy stages. "" goes back to the plain darkening box.
-        //   Leave out `stages` to count them from the picture (height / width), like Luanti's
+        // Leave out `stages` to count them from the picture (height / width), 
         //   crack_anylength.png - which the engine also uses by itself if the game has one.
         // engine.set_dig_delay(seconds [, instant_seconds]) - the pause before the next block can be dug: after an
         //   ordinary block, and after one that breaks at once (both 0.25 unless changed)
@@ -2786,6 +2867,10 @@ void registerEngineLua(EngineLuaCtx& c) {
             return playSound(name, opts, ts, true);
         };
         soundTable["stop"] = [](int h) { g_Audio.stop(h); };
+        // sound.stop_all([group], [name]): everything playing, or only one group's / one sound's
+        soundTable["stop_all"] = [](sol::optional<std::string> group, sol::optional<std::string> name) {
+            g_Audio.stopMatching(group.value_or(""), name.value_or(""));
+        };
         // sound.fade(handle, gain, seconds): to 0 stops it at the end
         soundTable["fade"] = [](int h, float gain, sol::optional<float> seconds) { g_Audio.fade(h, gain, seconds.value_or(1.0f)); };
         soundTable["set_gain"] = [](int h, float gain) { g_Audio.setGain(h, gain); };
@@ -2830,7 +2915,7 @@ void registerEngineLua(EngineLuaCtx& c) {
             return { g_Dig.progress, g_Dig.pos.x, g_Dig.pos.y, g_Dig.pos.z };
         };
         // engine.override_block(name, { hardness, tool, needs_tool, drops, tool_type, tool_speed,
-        //   in_creative, waterlog, always_wet, current }) - change a block another mod registered (like Luanti's override_item)
+        // in_creative, waterlog, always_wet, current, walkable, selectable }) - change a block another mod registered ( override_item)
         engineTable["override_block"] = [](const std::string& name, sol::table props) {
             auto& reg = BlockRegistry::getInstance();
             const BlockId id = reg.getBlockId(name);
@@ -2848,8 +2933,13 @@ void registerEngineLua(EngineLuaCtx& c) {
             b.creativeDig = props.get_or("creative_dig", b.creativeDig);
             b.randomOffset = props.get_or("random_offset", b.randomOffset);
             b.filterSunlight = props.get_or("filter_sunlight", b.filterSunlight);
+            b.isWalkable = props.get_or("walkable", b.isWalkable);       // (on this computer: what its own player bumps into and aims at)
+            b.isSelectable = props.get_or("selectable", b.isSelectable);
             b.slipperiness = std::clamp(props.get_or("slipperiness", b.slipperiness), 0.0f, 1.0f);
             b.bounce = std::clamp(props.get_or("bounce", b.bounce), 0.0f, 1.0f);
+            b.speedFactor = std::clamp(props.get_or("speed_factor", b.speedFactor), 0.05f, 4.0f);
+            b.jumpFactor = std::clamp(props.get_or("jump_factor", b.jumpFactor), 0.0f, 4.0f);
+            b.wallSlide = std::clamp(props.get_or("wall_slide", b.wallSlide), 0.0f, 20.0f);
             b.waterlog = props.get_or("waterlog", b.waterlog);
             b.alwaysWet = props.get_or("always_wet", b.alwaysWet);
             b.current = std::clamp(props.get_or("current", b.current), -20.0f, 20.0f);
@@ -3353,6 +3443,7 @@ void registerEngineLua(EngineLuaCtx& c) {
                     } else if (sid == "items_3d") {
                         names = { "Off", "On" };
                         note = "Items lying on the ground are thick, not flat cards";
+                        e["label"] = std::string("3D Items");   // (named here, so any menu shows it properly)
                     } else if (sid == "clouds") {
                         names = { "Off", "Fast", "Fancy" };
                         note = "Fast draws fewer clouds around you. Off draws none";
@@ -3762,6 +3853,9 @@ void registerEngineLua(EngineLuaCtx& c) {
             if (!g_Updates || g_Updates->info().download.empty()) return false;
             return weblink::open(g_Updates->info().download);
         };
+        engineTable["save_report"] = [](const std::string& name, const std::string& text, sol::this_state ts) {
+            return reports::save(name, text, ts);
+        };
         engineTable["save_world"] = []() {
             if (g_CurrentGameState == GameState::PLAYING) saveCurrentWorld();
         };
@@ -4047,6 +4141,8 @@ void registerEngineLua(EngineLuaCtx& c) {
                 return ok;
             };
             g_Server.onChat = [](const std::string& name, std::string& text) { return g_ServerApi.chat(name, text); };
+            g_Server.previewsChat = []() { return g_ServerApi.previewsChat(); };
+            g_Server.onChatPreview = [](const std::string& name, const std::string& text) { return g_ServerApi.chatPreview(name, text); };
             g_Server.onPlayerHit = [](const std::string& attacker, const std::string& victim, const std::string& item,
                                       const glm::vec3& aPos, const glm::vec3& vPos, const std::string& dim) {
                 g_ServerApi.playerHit(attacker, victim, item, aPos, vPos, dim);

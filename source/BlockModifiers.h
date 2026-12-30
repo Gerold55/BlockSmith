@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
-// Block modifiers, as in Luanti (and Minecraft's random ticks): how the world changes by itself.
+// Block modifiers, (and Minecraft's random ticks): how the world changes by itself.
 //
 //   engine.register_random_tick{ ... }   MINECRAFT'S RANDOM TICKS: every game tick (20 a second),
 //       3 random blocks in each 16x16x16 section near players are picked (the randomTickSpeed
@@ -61,7 +61,7 @@ public:
     void saveDimension(const std::string& dimension, const std::string& dir);
     void forgetDimension(const std::string& dimension);
 
-    // How far from a player blocks are "active" (chunks, each way). Luanti's default is about 3.
+    // How far from a player blocks are "active" (chunks, each way). the usual default is about 3.
     int activeRadius = 3;
     // Random ticks: chunks around each player that get them (Minecraft's simulation distance),
     // and blocks picked per 16x16x16 section per 1/20 s (the randomTickSpeed game rule; 0 = off)

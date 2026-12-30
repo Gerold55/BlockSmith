@@ -27,7 +27,7 @@ namespace {
 // A block's collision boxes (world coordinates); none = nothing to bump into. Slabs, stairs and
 // doors are their parts (BlockShape.h), the same as for players.
 int solidBoxes(const World& world, int x, int y, int z, shape::Box out[shape::kMaxBoxes]) {
-    if (y < 0 || y >= CHUNK_HEIGHT) return 0;
+    if (!world.inHeight(y)) return 0;
     return shape::worldBoxes(world, x, y, z, [](BlockId id) { return FluidRegistry::get().forBlock(id) != nullptr; }, out);
 
 }
@@ -96,12 +96,16 @@ bool dangerousBlock(BlockId id) {
 }
 
 // Can a body be in this cell? (air, plants, water - not solid blocks, not lava)
+// while a path is being planned for a mob that opens things: what it may go through
+thread_local const std::unordered_set<uint16_t>* g_pathThrough = nullptr;
+
 bool passable(const World& world, int x, int y, int z) {
-    if (y < 0 || y >= CHUNK_HEIGHT) return false;
+    if (!world.inHeight(y)) return false;
     if (!world.isLoaded({x, y, z})) return false;
     const BlockId id = world.getBlockAt({x, y, z});
 
     if (id == 0) return true;
+    if (g_pathThrough && g_pathThrough->count(static_cast<uint16_t>(id))) return true;
     if (dangerousBlock(id)) return false;
     if (FluidRegistry::get().forBlock(id)) return true;
     return !BlockRegistry::getInstance().getBlock(id).isWalkable;
@@ -146,6 +150,36 @@ std::string unescapeField(const std::string& s) {
         }
     }
     return out;
+}
+
+// which way, and how fast, the fluid in this cell carries a body: downhill along its levels
+glm::vec3 fluidPush(const World& world, const glm::ivec3& at) {
+    auto& fluids = FluidRegistry::get();
+    const FluidCell here = fluids.cell(world.getBlockAt(at), world.getMetadataAt(at));
+    if (!here.fluid) return glm::vec3(0.0f);
+    float speed = here.fluid->push;
+    if (const auto it = here.fluid->pushIn.find(dims::current()); it != here.fluid->pushIn.end()) speed = it->second;
+    if (speed <= 0.0f) return glm::vec3(0.0f);
+    const int level = here.falling ? 0 : here.level;
+    glm::vec2 dir(0.0f);
+    const glm::ivec3 sides[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+    for (const glm::ivec3& s : sides) {
+        const glm::ivec3 n = at + s;
+        const BlockId id = world.getBlockAt(n);
+        const FluidCell there = fluids.cell(id, world.getMetadataAt(n));
+        float drop = 0.0f;
+        if (there.fluid == here.fluid) drop = static_cast<float>((there.falling ? 0 : there.level) - level);
+        else if (id == 0) {                              // over an edge: towards the fall
+            const glm::ivec3 under = n + glm::ivec3(0, -1, 0);
+            const FluidCell below = fluids.cell(world.getBlockAt(under), world.getMetadataAt(under));
+            if (below.fluid == here.fluid) drop = static_cast<float>(8 - level);
+        }
+        dir += glm::vec2(static_cast<float>(s.x), static_cast<float>(s.z)) * drop;
+    }
+    const float len = glm::length(dir);
+    if (len < 1e-4f) return glm::vec3(0.0f);
+    dir /= len;
+    return glm::vec3(dir.x, 0.0f, dir.y) * speed;
 }
 
 } // namespace
@@ -225,8 +259,9 @@ uint32_t EntityManager::dropItem(const std::string& item, int count, const glm::
 }
 
 const EntityType& EntityManager::effective(const Entity& e, const EntityType& base, EntityType& tmp) const {
-    if (e.hitScale == 1.0f && e.maxDrop < 0) return base;
+    if (e.hitScale == 1.0f && e.maxDrop < 0 && !e.pathThrough) return base;
     tmp = base;
+    tmp.pathThrough = e.pathThrough;
     if (e.maxDrop >= 0) tmp.maxDrop = e.maxDrop;
     tmp.width = std::max(0.05f, base.width * e.hitScale);
     tmp.height = std::max(0.05f, base.height * e.hitScale);
@@ -253,6 +288,12 @@ void EntityManager::detach(uint32_t child) {
 
 bool EntityManager::damage(Entity& e, float amount, const glm::vec3* from, float knockback) {
     const EntityType* t = type(e.type);
+    if (amount > 0.0f) {
+        amount *= e.damageScale;
+        const float soaked = std::min(e.absorption, amount);
+        e.absorption -= soaked;
+        amount -= soaked;
+    }
     e.health -= amount;
     e.hurtTimer = 0.5f;
     ++e.hurtCount;
@@ -297,7 +338,13 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
     if (e.walking) {
         const float k = e.onGround || e.inWater ? 12.0f : 2.0f;
         // swimming is slower than walking (legs in the water)
-        const glm::vec2 want = e.inWater && submerged > t.height * 0.3f ? e.walk * 0.55f : e.walk;
+        glm::vec2 want = e.inWater && submerged > t.height * 0.3f ? e.walk * 0.55f : e.walk;
+        want *= e.speedFactor;
+        if (e.onGround && t.gravity) {                       // (register_block's speed_factor)
+            const BlockId on = world.getBlockAt({static_cast<int>(std::floor(e.pos.x)),
+                static_cast<int>(std::floor(e.pos.y - 0.05f)), static_cast<int>(std::floor(e.pos.z))});
+            if (on != 0) want *= BlockRegistry::getInstance().getBlock(on).speedFactor;
+        }
         const glm::vec2 v = horiz + (want - horiz) * std::min(1.0f, k * dt);
         e.vel.x = v.x; e.vel.z = v.y;
     } else {
@@ -313,7 +360,8 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
             // Floats with about half its body under the water (legs down, head and back out),
             // like Minecraft's animals; dropped items float on top. In water shallower than that
             // it just stands on the bottom.
-            const float floatDepth = t.isItem ? t.height * 0.4f : std::min(t.height * 0.55f, 1.0f);
+            const float floatDepth = t.floatDepth >= 0.0f ? t.floatDepth
+                : t.isItem ? t.height * 0.4f : std::min(t.height * 0.55f, 1.0f);
             const float target = std::clamp((submerged - floatDepth) * 4.0f, -2.0f, 2.5f);
             e.vel.y += ((current != 0.0f ? current : target) - e.vel.y) * std::min(1.0f, 5.0f * dt);
         } else {
@@ -334,6 +382,11 @@ void EntityManager::moveAndCollide(Entity& e, const EntityType& t, float dt, con
 
     // In small pieces so nothing tunnels through a block
     glm::vec3 move = e.vel * dt;
+    if (submerged > 0.0f) {   // (engine.set_fluid_push: a flowing fluid carries what stands in it)
+        const glm::vec3 carried = fluidPush(world, {static_cast<int>(std::floor(e.pos.x)),
+            static_cast<int>(std::floor(e.pos.y + 0.05f)), static_cast<int>(std::floor(e.pos.z))});
+        move += carried * dt;
+    }
     const int pieces = std::max(1, static_cast<int>(std::ceil(glm::length(move) / 0.4f)));
     move /= static_cast<float>(pieces);
     const bool wasOnGround = e.onGround;
@@ -432,7 +485,7 @@ void EntityManager::step(float dt, const World& world, const std::vector<glm::ve
 
         // Despawning (mobs that don't stay, and items left lying around for 5 minutes)
         if (t->despawn && !e.persistent) {
-            if (nearest > 128.0f) { e.removed = true; continue; }
+            if (nearest > t->despawnDistance) { e.removed = true; continue; }
             if (nearest > 32.0f) {
                 e.noPlayerTime += dt;
                 if (e.noPlayerTime > 30.0f && random01() < dt / 20.0f) { e.removed = true; continue; }
@@ -441,7 +494,7 @@ void EntityManager::step(float dt, const World& world, const std::vector<glm::ve
             }
         }
         if (t->isItem && e.age > 300.0f) { e.removed = true; continue; }
-        if (e.pos.y < -64.0f) { e.removed = true; continue; }      // fell out of the world
+        if (e.pos.y < world.minY() - 64.0f) { e.removed = true; continue; }      // fell out of the world
 
         // Frozen when its chunk (or the one under it) isn't loaded, or nobody is near
         const glm::ivec3 cell(glm::floor(e.pos));
@@ -521,7 +574,7 @@ void EntityManager::pushApart(float dt, const World& world, const std::vector<gl
         const EntityType* t = type(e->type);
         if (!t || t->isItem || !t->solid || !t->collides || e->removed) continue;
         const float k = e->hitScale * hs;
-        bodies.push_back(Body{e, t, e->pos, t->width * k * 0.5f, t->height * k, t->width * t->width * t->height * k * k * k, t->pushable});
+        bodies.push_back(Body{e, t, e->pos, t->width * k * 0.5f, t->height * k, t->width * t->width * t->height * k * k * k, t->pushable && !e->noPush});
     }
     if (bodies.empty()) return;
     for (const auto& p : players) bodies.push_back(Body{nullptr, nullptr, p, 0.3f, 1.8f, 1.0f, false});
@@ -543,6 +596,12 @@ void EntityManager::pushApart(float dt, const World& world, const std::vector<gl
                 if (j <= i) continue;
                 Body& b = bodies[j];
                 if (!a.movable && !b.movable) continue;
+                const auto allows = [](const Entity* me, const Entity* other) {       // (set_push_rule)
+                    if (!me || me->pushRule == 0) return true;
+                    const bool same = other && !me->pushGroup.empty() && other->pushGroup == me->pushGroup;
+                    return me->pushRule == 2 ? same : me->pushRule == 3 ? !same : false;
+                };
+                if (!allows(a.e, b.e) || !allows(b.e, a.e)) continue;
                 // overlapping in height?
                 if (a.pos.y >= b.pos.y + b.h || b.pos.y >= a.pos.y + a.h) continue;
                 // ...and across (boxes): how far they overlap on x and on z
@@ -607,6 +666,12 @@ uint32_t EntityManager::raycast(const glm::vec3& o, const glm::vec3& d, float ma
 
 bool EntityManager::standable(const World& world, const EntityType& t, int x, int y, int z) const {
     if (!columnClear(world, x, y, z, bodyCells(t.height))) return false;
+    // Wider than a block (1.4): it reaches into the cells beside it, so it needs room on at least one side each way
+    if (t.width > 1.0f) {
+        const int h = bodyCells(t.height);
+        if (!columnClear(world, x + 1, y, z, h) && !columnClear(world, x - 1, y, z, h)) return false;
+        if (!columnClear(world, x, y, z + 1, h) && !columnClear(world, x, y, z - 1, h)) return false;
+    }
     // Swimming: at the surface only (the top water block, with no water above it). The air
     // over the water isn't somewhere to stand - that was mobs walking on lakes.
     if (isWaterAt(world, x, y, z)) return !isWaterAt(world, x, y + 1, z);
@@ -625,10 +690,24 @@ struct PathNode { int x, y, z; float g, f; int64_t parent; };
 std::vector<glm::vec3> EntityManager::findPath(const World& world, const EntityType& t, const glm::vec3& from,
                                                const glm::vec3& to, bool* reached, int maxNodes) const {
     if (reached) *reached = false;
+    struct Through { explicit Through(const std::unordered_set<uint16_t>* s) { g_pathThrough = s; } ~Through() { g_pathThrough = nullptr; } }
+        through(t.pathThrough.get());
     const int h = bodyCells(t.height);
     auto findStand = [&](const glm::vec3& p, int range) -> glm::ivec3 {
         const glm::ivec3 c(glm::floor(p + glm::vec3(0.0f, 0.01f, 0.0f)));
         if (standable(world, t, c.x, c.y, c.z)) return c;
+        // A wide body at an edge stands on a block beside the one its middle is over: start from that one,
+        // not from the floor below (it walked back and forth between the two)
+        if (t.width > 1.0f) {
+            glm::ivec3 spot(0);
+            float best = t.width * 0.5f + 0.5f;
+            for (int dx = -1; dx <= 1; ++dx)
+                for (int dz = -1; dz <= 1; ++dz) {
+                    const float d = std::max(std::fabs(c.x + dx + 0.5f - p.x), std::fabs(c.z + dz + 0.5f - p.z));
+                    if (d < best && standable(world, t, c.x + dx, c.y, c.z + dz)) { best = d; spot = {c.x + dx, c.y, c.z + dz}; }
+                }
+            if (best < t.width * 0.5f + 0.5f) return spot;
+        }
         for (int d = 1; d <= range; ++d) {
             if (standable(world, t, c.x, c.y - d, c.z)) return {c.x, c.y - d, c.z};
             if (standable(world, t, c.x, c.y + d, c.z)) return {c.x, c.y + d, c.z};
@@ -739,6 +818,21 @@ std::vector<glm::vec3> EntityManager::findPath(const World& world, const EntityT
         out.push_back(cells[j]);
         i = j;
     }
+    // A wide body keeps off the walls beside each point, or it scrapes along them and catches on corners
+    if (t.width > 1.0f) {
+        const float spill = t.width * 0.5f - 0.5f + 0.02f;
+        for (glm::vec3& w : out) {
+            const int x = static_cast<int>(std::floor(w.x)), y = static_cast<int>(w.y), z = static_cast<int>(std::floor(w.z));
+            // (diagonals too: the corner of a wall is what a wide body catches on)
+            auto wall = [&](int dx, int dz) { return !columnClear(world, x + dx, y, z + dz, h); };
+            float sx = 0.0f, sz = 0.0f;
+            if (wall(1, 0) || wall(1, 1) || wall(1, -1)) sx -= spill;
+            if (wall(-1, 0) || wall(-1, 1) || wall(-1, -1)) sx += spill;
+            if (wall(0, 1) || wall(1, 1) || wall(-1, 1)) sz -= spill;
+            if (wall(0, -1) || wall(1, -1) || wall(-1, -1)) sz += spill;
+            w.x += sx; w.z += sz;
+        }
+    }
     return out;
 }
 
@@ -781,7 +875,8 @@ void EntityManager::followPath(Entity& e, const EntityType& t, float dt, const W
         const glm::vec3& w = e.path[e.pathIndex];
         const float d = glm::distance(glm::vec2(w.x, w.z), glm::vec2(e.pos.x, e.pos.z));
         // (swimming: only across counts - it bobs up and down in the water)
-        if (d < (e.inWater ? 0.5f : 0.3f) && (e.inWater || std::fabs(w.y - e.pos.y) < 1.1f)) ++e.pathIndex;
+        // (one going through doorways keeps closer to the line, or a shoulder catches on the frame)
+        if (d < (e.inWater ? 0.5f : t.pathThrough ? 0.15f : 0.3f) && (e.inWater || std::fabs(w.y - e.pos.y) < 1.1f)) ++e.pathIndex;
         else break;
     }
     if (e.pathIndex >= e.path.size()) {
@@ -909,7 +1004,7 @@ EntityManager::BoxMove EntityManager::moveBox(const World& world, glm::vec3 pos,
     width = std::clamp(width, 0.05f, 16.0f);
     height = std::clamp(height, 0.05f, 16.0f);
     if (!std::isfinite(pos.x + pos.y + pos.z + delta.x + delta.y + delta.z)) return r;
-    if (pos.y < -256.0f || pos.y >= CHUNK_HEIGHT + 256.0f) { r.pos = pos + delta; return r; }
+    if (pos.y < world.minY() - 256.0f || pos.y >= world.maxY() + 257.0f) { r.pos = pos + delta; return r; }
     if (!world.isLoaded(glm::ivec3(glm::floor(pos)))) { r.unloaded = true; return r; }
     delta = glm::clamp(delta, glm::vec3(-64.0f), glm::vec3(64.0f));
     FluidRegistry::get().ensureFresh();
@@ -953,7 +1048,7 @@ EntityManager::BoxMove EntityManager::moveBox(const World& world, glm::vec3 pos,
         for (float y = r.pos.y + 0.05f; y < r.pos.y + height; y += 0.25f) {
             ++total;
             const int cy = static_cast<int>(std::floor(y));
-            if (cy >= 0 && cy < CHUNK_HEIGHT && FluidRegistry::get().forBlock(world.getBlockAt({cx, cy, cz}))) ++wet;
+            if (world.inHeight(cy) && FluidRegistry::get().forBlock(world.getBlockAt({cx, cy, cz}))) ++wet;
         }
         r.submerged = total ? static_cast<float>(wet) / total : 0.0f;
     }
@@ -984,7 +1079,7 @@ bool EntityManager::lineOfSight(const World& world, const glm::vec3& a, const gl
         if (tMax[axis] > len) return true;
         cell[axis] += step[axis];
         tMax[axis] += tDelta[axis];
-        if (cell.y < 0 || cell.y >= CHUNK_HEIGHT) continue;
+        if (!world.inHeight(cell.y)) continue;
         const BlockId id = world.getBlockAt(cell);
 
         if (id == 0 || FluidRegistry::get().forBlock(id)) continue;
@@ -1033,9 +1128,10 @@ EntityView EntityManager::view(const Entity& e) const {
     v.health = e.health;
     v.version = e.version;
     if (const EntityType* t = type(e.type)) {
+        v.fullBright = t->fullBright;
         v.width = t->width * e.hitScale;
         v.height = t->height * e.hitScale;
-        v.maxHealth = t->maxHealth;
+        v.maxHealth = e.maxHealthOwn > 0.0f ? e.maxHealthOwn : t->maxHealth;
     }
     return v;
 }
@@ -1174,8 +1270,8 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
             const float dist = set.minDistance + random01() * std::max(0.0f, set.maxDistance - set.minDistance);
             const int x = static_cast<int>(std::floor(player.x + std::cos(angle) * dist));
             const int z = static_cast<int>(std::floor(player.z + std::sin(angle) * dist));
-            const int top = std::min(CHUNK_HEIGHT - 2, static_cast<int>(player.y) + 20);
-            const int bottom = std::max(1, static_cast<int>(player.y) - 30);
+            const int top = std::min(world.maxY() - 1, static_cast<int>(std::floor(player.y)) + 20);
+            const int bottom = std::max(world.minY() + 1, static_cast<int>(std::floor(player.y)) - 30);
             if (!world.isLoaded({x, top, z})) continue;
             // Every spot in the column that fits: solid below, room for the mob
             std::vector<int> spots;
@@ -1198,6 +1294,7 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                 if (!room) continue;
                 const int light = lightLevel(x, y, z);
                 if (light < rule.minLight || light > rule.maxLight) continue;
+                if (world.blockLightAbove({x, y, z}, rule.maxBlockLight)) continue;
                 if (rule.canSpawn && !rule.canSpawn(x, y, z)) continue;
                 if (rule.needsSky) {
                     const bool sky = skyVisible ? skyVisible(x, y, z) : light::sky(world.getLightAt({x, y, z})) >= 15;
@@ -1220,6 +1317,8 @@ std::vector<uint32_t> EntityManager::trySpawning(float dt, const World& world, c
                                                    g == 0 ? 0.0f : (random01() - 0.5f) * 3.0f);
                 const float hw = t->width * 0.5f;
                 if (g > 0 && !boxFree(world, glm::vec3(p.x - hw, p.y, p.z - hw), glm::vec3(p.x + hw, p.y + t->height, p.z + hw))) continue;
+                // the rule's own say goes for every member of a pack, not only the first
+                if (g > 0 && rule.canSpawn && !rule.canSpawn(static_cast<int>(std::floor(p.x)), y, static_cast<int>(std::floor(p.z)))) continue;
                 const uint32_t id = spawn(rule.type, p);
                 if (id) {
                     get(id)->yaw = random01() * 360.0f;

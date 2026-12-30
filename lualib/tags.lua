@@ -2,7 +2,7 @@
 -- Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 -- tags.lua - named sets of things: "every log", "every pickaxe", "every flower".
 --
--- Written to feel like Luanti's groups, because it is built on them:
+-- Written to feel groups, because it is built on them:
 --
 --   groups = { wood = 1 }                       -- on a block, as always: the block is now in #wood
 --   tags = { "logs", "flammable_things" }       -- the same, spelled as a list (blocks and mobs)

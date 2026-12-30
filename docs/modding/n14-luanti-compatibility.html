@@ -166,10 +166,10 @@
 <p>Write or run mods in the Luanti (Minetest) spelling. It is a thin layer: every call ends in the APIs BlockSmith mods use directly
 (registry, recipes, events, entities, engine functions). There is no second system and nothing to migrate later.</p>
 <pre><code class="language-lua">-- with the mod enabled, `luanti` and these globals exist already; this is what its init.lua does:
-luanti = dofile(modPath .. &quot;/luanti.lua&quot;)
+luanti = dofile(modPath.. &quot;/luanti.lua&quot;)
 luanti.install()                    -- also sets the globals core, minetest, vector, PseudoRandom: an old mod runs as it is
 </code></pre>
-<p>Test: <code>tests/luanti_test.lua</code> (43 checks). Checked on a real server too: a Luanti-style mod with <code>register_node</code>, <code>register_craftitem</code>,
+<p>Test: <code>tests/luanti_test.lua</code> (43 checks). Checked on a real server too: a mod with <code>register_node</code>, <code>register_craftitem</code>,
 <code>register_craft</code>, <code>register_chatcommand</code>, <code>register_globalstep</code>, <code>after</code>, <code>register_abm</code> loaded and ran.
 Compare side by side: <code>luanti_comparison.md</code>.</p>
 <h3 id="n14-names">Names<a class="hash" href="#n14-names" aria-label="Link to this section">#</a></h3>

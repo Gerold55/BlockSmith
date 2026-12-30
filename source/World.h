@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+#include "WorldHeight.h"
 #include "Dimensions.h"
 // The world's block data: loading, generating, saving and unloading chunks, water flow
 // and block access. No graphics - WorldRenderer draws it on the client, so a server can
@@ -91,9 +92,16 @@ public:
 
     // Lands every block still in the air at once (before saving a world that's being closed)
     void finishFalling();
+    void upgradeDepth(ChunkData& chunk, int cx, int cz, sol::state& lua);
+    // This world's height (world.set_height, api/WorldHeight.h): 0..255 in other dimensions
+    int minY() const { return m_dimension.empty() ? worldheight::overworld().lo : 0; }
+    int maxY() const { return m_dimension.empty() ? worldheight::overworld().hi : CHUNK_HEIGHT - 1; }
+    bool inHeight(int y) const { return y >= minY() && y <= maxY(); }
+    // The nearest of these blocks within `radius` of `from`, in loaded and saved chunks (nothing is generated).
+    bool findNearestBlock(const std::vector<BlockId>& wanted, const glm::ivec3& from, int radius, glm::ivec3& found) const;
     // Nothing above this block up to the top of the world (rain and snow reach it)
     bool hasSkyAbove(const glm::ivec3& loc) const {
-        for (int y = loc.y + 1; y < CHUNK_HEIGHT; ++y) if (getBlockAt(glm::ivec3(loc.x, y, loc.z)) != 0) return false;
+        for (int y = loc.y + 1; y <= maxY(); ++y) if (getBlockAt(glm::ivec3(loc.x, y, loc.z)) != 0) return false;
         return true;
     }
     // ---------------- Regions (Region.h, StructureAPI.h): boxes of blocks ----------------
@@ -152,6 +160,9 @@ public:
     void markAllDirty() { for (auto& entry : chunks) m_dirty.insert(entry.first); }
     // Packed light at a block (see light::sky/red/green/blue). Open sky if not known.
     uint16_t getLightAt(const glm::ivec3& loc) const;
+    // Does block light (lamps, torches, lava...) brighter than `limit` reach this cell? With lighting off (a dedicated
+    // server) it is found by searching outward from the cell, so it's for occasional questions such as spawning.
+    bool blockLightAbove(const glm::ivec3& loc, int limit) const;
 
     // Is the chunk holding this block loaded?
     bool isLoaded(const glm::ivec3& loc) const { return chunkAt(loc) != nullptr; }
@@ -264,7 +275,7 @@ public:
     // configured, the chunk remains empty. Safe to call from any thread with its own lua.
     // `dimension`: "" (the overworld: generate_chunk) or a registered dimension (its generator,
     // from dimensions.register; none = an empty chunk). caves: run the engine's cave carver.
-    static void generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, uint32_t seed,
+    static void generateNewChunk(ChunkData& chunk, int cx, int cz, sol::state* lua, uint64_t seed,
                                  const std::string& dimension = std::string(), bool caves = true);
 
     // Which dimension this world is (Dimensions.h): "" = the overworld. Set before chunks load
@@ -308,8 +319,8 @@ public:
     const std::string& saveDirectory() const { return m_saveDir; }
 
     // The seed passed to Lua's set_world_seed. Changing it re-seeds Lua on the next update.
-    uint32_t seed() const { return m_seed; }
-    void setSeed(uint32_t seed) { m_seed = seed; m_luaSeeded = false; }
+    uint64_t seed() const { return m_seed; }
+    void setSeed(uint64_t seed) { m_seed = seed; m_luaSeeded = false; }
 
     // Writes every chunk that changed since it was last saved. Returns chunks written.
     int saveAll();
@@ -379,7 +390,7 @@ private:
     // saved). Error: the file couldn't be opened or read - try again later. `why` is set on Error.
     DiskLoad loadChunkFromDisk(int cx, int cz, ChunkData& chunk, std::string* why = nullptr) const;
 
-    uint32_t m_seed = 0;
+    uint64_t m_seed = 0;
     bool m_luaSeeded = false;
 
     int m_renderDistance = 10;
@@ -393,6 +404,8 @@ private:
     // Background generation
     ChunkGenerator* m_generator = nullptr;
     std::unordered_set<ChunkCoord, PairHash> m_generating;   // requested, not back yet
+    // Made by the generator's threads and waiting to be taken in (still counted in m_generating)
+    std::vector<std::pair<ChunkCoord, std::shared_ptr<ChunkData>>> m_ready;
 
     // Multiplayer
     bool m_remote = false;

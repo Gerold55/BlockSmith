@@ -165,7 +165,7 @@
 (<code>examples/power_mod/</code> is one in about 70 lines).</p>
 <pre><code class="language-lua">engine.register_block(&quot;my_lamp&quot;, 1, 1, 0.5, &quot;lamp.png&quot;, nil, {
     on_neighbor_change = function(pos, info)          -- a block next to me was placed, removed or replaced
-        print(&quot;something changed to my &quot; .. info.side .. &quot;: &quot; .. info.old .. &quot; -&gt; &quot; .. info.new)
+        print(&quot;something changed to my &quot;.. info.side.. &quot;: &quot;.. info.old.. &quot; -&gt; &quot;.. info.new)
     end,
     on_state_change = function(pos, info) end,        -- the same, and also when only its state (metadata) changed (an observer)
     on_scheduled_tick = function(pos)                 -- I asked to be woken: engine.schedule_tick
@@ -236,7 +236,7 @@ the metadata changed (a door opened, a lever flipped). A bud/observer block uses
 <td>this block also hears about changes in the 8 cells one step up/down on its four sides (<code>info.diagonal = true</code>, <code>info.side = "diagonal"</code>): for wires that climb steps</td>
 </tr>
 <tr>
-<td><code>engine.without_updates(function() ... end)</code></td>
+<td><code>engine.without_updates(function()... end)</code></td>
 <td>edits inside tell nobody. This is the "no update" flag: use it for big edits and when you already know the answer</td>
 </tr>
 <tr>
@@ -256,7 +256,7 @@ the metadata changed (a door opened, a lever flipped). A bud/observer block uses
 <p>Operators also get a chat command: <code>/ticks</code> (show), <code>/ticks freeze</code>, <code>/ticks step 5</code>, <code>/ticks rate 5</code>, <code>/ticks run</code>.
 Slow it down or step it to watch a circuit work, one tick at a time.</p>
 <h3 id="n7-the-order-you-can-rely-on-it">The order (you can rely on it)<a class="hash" href="#n7-the-order-you-can-rely-on-it" aria-label="Link to this section">#</a></h3>
-<p>Like Luanti's server step, every tick (20 a second) runs in this order:
+<p>Like the usual server step, every tick (20 a second) runs in this order:
 1. <strong>Global steps</strong>: <code>events.on("update")</code> / <code>on_update</code> mod code.
 2. <strong>ABMs and random ticks</strong> (<code>engine.register_abm</code>, <code>engine.register_random_tick</code>).
 3. <strong>Block timers</strong> (<code>start_block_timer</code>), then <strong>scheduled ticks that are due</strong> (earliest first, then higher <code>priority</code>, then asked-for order).
@@ -328,13 +328,13 @@ use <code>engine.get_block_state</code> / <code>set_block_state</code>.</p>
 </tr>
 <tr>
 <td><code>minetest.swap_node(pos, node)</code> (no callbacks)</td>
-<td><code>engine.set_block(x, y, z, name, { update = false })</code> or <code>engine.without_updates(function() ... end)</code></td>
+<td><code>engine.set_block(x, y, z, name, { update = false })</code> or <code>engine.without_updates(function()... end)</code></td>
 </tr>
 </tbody>
 </table></div>
 <p>Example: <code>examples/power_mod/</code>. Test: run it in a world and use <code>/ticks step</code>.</p>
 <h3 id="n7-a-stopwatch-for-mods">A stopwatch for mods<a class="hash" href="#n7-a-stopwatch-for-mods" aria-label="Link to this section">#</a></h3>
-<p>The sandbox has no <code>os</code>. <code>engine.clock()</code> returns monotonic seconds since the engine started (it says nothing about the real date): use it to time your own work, e.g. <code>local t = engine.clock(); ...; print((engine.clock() - t) * 1000 .. " ms")</code>. The game and the dedicated server both have it.</p>
+<p>The sandbox has no <code>os</code>. <code>engine.clock()</code> returns monotonic seconds since the engine started (it says nothing about the real date): use it to time your own work, e.g. <code>local t = engine.clock();...; print((engine.clock() - t) * 1000.. " ms")</code>. The game and the dedicated server both have it.</p>
 <hr />
 
 <nav class="prevnext"><a class="prev" href="n6-loot-tables.html"><small>Previous</small>N6. Loot tables</a><a class="next" href="n8-mob-upgrades-saved-data-size-projectiles-breeding-riding.html"><small>Next</small>N8. Mob upgrades: saved data, size, projectiles, breeding, riding</a></nav>

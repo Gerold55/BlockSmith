@@ -6,7 +6,7 @@ The engine has no redstone. It gives you three small things; a power, pipe or "b
 ```lua
 engine.register_block("my_lamp", 1, 1, 0.5, "lamp.png", nil, {
     on_neighbor_change = function(pos, info)          -- a block next to me was placed, removed or replaced
-        print("something changed to my " .. info.side .. ": " .. info.old .. " -> " .. info.new)
+        print("something changed to my ".. info.side.. ": ".. info.old.. " -> ".. info.new)
     end,
     on_state_change = function(pos, info) end,        -- the same, and also when only its state (metadata) changed (an observer)
     on_scheduled_tick = function(pos)                 -- I asked to be woken: engine.schedule_tick
@@ -41,7 +41,7 @@ the metadata changed (a door opened, a lever flipped). A bud/observer block uses
 | `engine.update_neighbors(x,y,z)` | tell the six neighbours as if this block had been replaced (you changed something the engine cannot see) |
 | `engine.notify_state_change(x,y,z)` | tell them as if its state changed (after you changed its block data) |
 | block option `update_diagonals = true` | this block also hears about changes in the 8 cells one step up/down on its four sides (`info.diagonal = true`, `info.side = "diagonal"`): for wires that climb steps |
-| `engine.without_updates(function() ... end)` | edits inside tell nobody. This is the "no update" flag: use it for big edits and when you already know the answer |
+| `engine.without_updates(function()... end)` | edits inside tell nobody. This is the "no update" flag: use it for big edits and when you already know the answer |
 | `engine.tick_control{ rate=, frozen=, step= }` | the clock: speed (20 is normal), freeze, advance by hand |
 | `engine.tick_info()` | `{ rate, frozen, tick, scheduled, queued, last_updates, throttled, limits }` |
 | `engine.update_limits{ per_tick=, loop_limit=, queue_limit= }` | the safety limits below |
@@ -51,7 +51,7 @@ Slow it down or step it to watch a circuit work, one tick at a time.
 
 ## The order (you can rely on it)
 
-Like Luanti's server step, every tick (20 a second) runs in this order:
+Like the usual server step, every tick (20 a second) runs in this order:
 1. **Global steps**: `events.on("update")` / `on_update` mod code.
 2. **ABMs and random ticks** (`engine.register_abm`, `engine.register_random_tick`).
 3. **Block timers** (`start_block_timer`), then **scheduled ticks that are due** (earliest first, then higher `priority`, then asked-for order).
@@ -110,10 +110,10 @@ use `engine.get_block_state` / `set_block_state`.
 | `minetest.check_for_falling(pos)` / `nodeupdate` | `on_neighbor_change` |
 | `register_abm` / `register_lbm` | `engine.register_abm` / `register_lbm` (already there) |
 | `on_construct`, `on_destruct`, `after_destruct` | the same names (already there) |
-| `minetest.swap_node(pos, node)` (no callbacks) | `engine.set_block(x, y, z, name, { update = false })` or `engine.without_updates(function() ... end)` |
+| `minetest.swap_node(pos, node)` (no callbacks) | `engine.set_block(x, y, z, name, { update = false })` or `engine.without_updates(function()... end)` |
 
 Example: `examples/power_mod/`. Test: run it in a world and use `/ticks step`.
 
 ## A stopwatch for mods
 
-The sandbox has no `os`. `engine.clock()` returns monotonic seconds since the engine started (it says nothing about the real date): use it to time your own work, e.g. `local t = engine.clock(); ...; print((engine.clock() - t) * 1000 .. " ms")`. The game and the dedicated server both have it.
+The sandbox has no `os`. `engine.clock()` returns monotonic seconds since the engine started (it says nothing about the real date): use it to time your own work, e.g. `local t = engine.clock();...; print((engine.clock() - t) * 1000.. " ms")`. The game and the dedicated server both have it.

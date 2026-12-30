@@ -83,6 +83,8 @@ public:
     void forget(ChunkData* chunk) { m_touched.erase(chunk); }
     // Sunlight (false: a dimension without skylight - only blocks give light)
     void setSkylight(bool on) { m_sky = on; }
+    // The heights that are lit (world.set_height; 0..255 unless a game says otherwise)
+    void setRange(int lo, int hi) { m_lo = lo; m_hi = hi; }
     bool skylight() const { return m_sky; }
 
 private:
@@ -92,10 +94,11 @@ private:
     void spread();                                   // m_add queue -> light flows outward
     void remove(int channel, ChunkData& c, int x, int y, int z);   // -> m_add gets the edges
     void touch(ChunkData* c, int x, int z);
-    static bool step(ChunkData*& c, int& x, int& y, int& z, int dir);
+    bool step(ChunkData*& c, int& x, int& y, int& z, int dir) const;
 
     std::vector<Node> m_add;
     std::vector<RemoveNode> m_remove;
     std::unordered_set<ChunkData*> m_touched;
     bool m_sky = true;
+    int m_lo = 0, m_hi = 255;
 };

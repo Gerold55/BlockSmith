@@ -134,7 +134,7 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
                     if (shapeNormal == glm::ivec3(0)) shapeNormal = normal;   // (started inside it)
                 }
             } else if (prop.isSelectable && prop.hasSelectionBox && prop.pattern != "door" && prop.pattern != "mirror" &&
-                       prop.pattern != "sign" && prop.pattern != "wall_sign") {
+                       !sign::isSign(prop.pattern)) {
                 // selection_box (SelectionBox.h): only that part of the cell can be aimed at
                 const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
                 float t; glm::ivec3 n;
@@ -156,9 +156,9 @@ inline RaycastResult raycastBlock(const glm::vec3& rayOrigin, const glm::vec3& r
                 float t; glm::ivec3 n;
                 hitShape = rayEntersBox(rayOrigin, rayDir, cell + mn, cell + mx, t, n) && t <= maxDistance;
                 if (hitShape) { shapeT = t; shapeNormal = n == glm::ivec3(0) ? normal : n; }
-            } else if (prop.isSelectable && (prop.pattern == "sign" || prop.pattern == "wall_sign")) {
+            } else if (prop.isSelectable && sign::isSign(prop.pattern)) {
                 glm::vec3 mn, mx;
-                sign::bounds(prop.pattern == "wall_sign", world.getMetadataAt({x, y, z}), mn, mx);
+                sign::bounds(prop.pattern, world.getMetadataAt({x, y, z}), mn, mx);
                 const glm::vec3 cell(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
                 hitShape = rayHitsBox(rayOrigin, rayDir, cell + mn, cell + mx);
             }

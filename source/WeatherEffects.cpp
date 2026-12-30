@@ -120,8 +120,8 @@ int WeatherEffects::surfaceY(int x, int z, const glm::vec3& camera, const World&
     const int64_t key = columnKey(x, z);
     const auto it = m_surface.find(key);
     if (it != m_surface.end()) return it->second;
-    const int top = std::min(CHUNK_HEIGHT - 1, static_cast<int>(camera.y + m_precip.height) + 2);
-    const int bottom = std::max(0, static_cast<int>(camera.y) - 48);
+    const int top = std::min(worldheight::overworld().hi, static_cast<int>(camera.y + m_precip.height) + 2);
+    const int bottom = std::max(worldheight::overworld().lo, static_cast<int>(camera.y) - 48);
     int y = -1000;   // nothing below: falls out of view
     for (int by = top; by >= bottom; --by) {
         const BlockId id = world.getBlockAt(glm::ivec3(x, by, z));

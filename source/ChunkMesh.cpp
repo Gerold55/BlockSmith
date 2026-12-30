@@ -374,11 +374,12 @@ inline bool canWaterlog(const BlockProperty& p) {
     // facing east or west has bit 0 set, which isn't water)
     return (isPlantLike(p) || p.isTransparent) && !fluidOf(p.id) && p.pattern != "door" && p.pattern != "tank"
         && p.pattern != "mirror" && !p.waterlog && !p.alwaysWet      // (those two: bit 7, BlockShape.h)
+        && p.rotation == 0 && p.waterloggable      // (a block that turns keeps its facing there; `waterloggable = false`)
         && !shape::isPartial(p);   // (slabs and stairs use bit 7: BlockShape.h)
 }
 // Does the block hold water: a waterlogged plant (bit 0) or slab / stairs (bit 7)?
 inline bool holdsWater(const BlockProperty& p, uint8_t meta) {
-    return (canWaterlog(p) && (meta & 1) != 0) || shape::isWaterlogged(p, meta);
+    return (shape::g_plantWaterlogging && canWaterlog(p) && (meta & 1) != 0) || shape::isWaterlogged(p, meta);
 }
 
 // Fluids never hide what's next to them (even opaque ones like lava: their surface is
@@ -1008,15 +1009,17 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
     // a standing sign's post. Textured with the block's picture: the board shows its top half
     // (its sides and edges a thin strip), the post a strip from the middle. The text is drawn
     // separately (it changes without the chunk being meshed again).
-    auto emitSign = [&](int x, int y, int z, const BlockProperty& prop, bool wall) {
+    auto emitSign = [&](int x, int y, int z, const BlockProperty& prop) {
+        const bool wall = sign::isWall(prop.pattern), hanging = sign::isHanging(prop.pattern);
         int layer = prop.faces[4].baseLayer;
         for (int f : { 0, 2, 1, 5, 3 }) if (layer < 0) layer = prop.faces[f].baseLayer;
         if (layer < 0) return;
         const uint8_t meta = data.getLocalMetadata(x, y, z);
-        const sign::Board b = sign::board(wall, meta);
+        const sign::Board b = sign::board(prop.pattern, meta);
+        const int chainLayer = hanging && prop.faces[2].baseLayer >= 0 ? prop.faces[2].baseLayer : layer;
         // one box, oriented: centre, its three half-axes, and the picture's area for each face
         auto box = [&](const glm::vec3& c, const glm::vec3& ax, const glm::vec3& ay, const glm::vec3& az,
-                       float u0, float v0, float u1, float v1) {
+                       float u0, float v0, float u1, float v1, int picture) {
             // faces: +az (front), -az (back), +ay (top), -ay (bottom), +ax, -ax
             const glm::vec3 faces[6][4] = {
                 { c - ax - ay + az, c + ax - ay + az, c + ax + ay + az, c - ax + ay + az },
@@ -1029,7 +1032,7 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
             const float shades[6] = { 1.0f, 0.75f, 1.0f, 0.5f, 0.8f, 0.8f };
             for (int f = 0; f < 6; ++f) {
                 const FaceStyle style{ prop.defaultTint.r, prop.defaultTint.g, prop.defaultTint.b,
-                                       static_cast<float>(layer), -1.0f, 0.0f, 0.0f, shades[f] };
+                                       static_cast<float>(picture), -1.0f, 0.0f, 0.0f, shades[f] };
                 // big faces get the whole area; edges a thin strip of it
                 const bool big = f < 2;
                 const float uv[4][2] = { { u0, v1 }, { u1, v1 }, { u1, big ? v0 : v1 - (v1 - v0) * 0.15f }, { u0, big ? v0 : v1 - (v1 - v0) * 0.15f } };
@@ -1042,12 +1045,22 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                 pushDoubleSided(cpuOpaqueVertices, q);
             }
         };
-        box(b.center, b.right * (sign::kWidth * 0.5f), b.up * (sign::kHeight * 0.5f), b.normal * (sign::kThickness * 0.5f),
-            0.0f, 0.0f, 1.0f, 0.5f);
-        if (!wall) {
+        box(b.center, b.right * (b.width * 0.5f), b.up * (b.height * 0.5f), b.normal * (b.thickness * 0.5f),
+            0.0f, 0.0f, 1.0f, hanging ? 1.0f : 0.5f, layer);
+        if (hanging) {
+            const float h = (1.0f - b.height) * 0.5f;
+            // two flat chains, crossed so they show from any side: the left three columns of the chain's picture
+            for (const float side : { -0.3f, 0.3f }) {
+                const glm::vec3 at = glm::vec3(0.5f, b.height + h, 0.5f) + b.right * side;
+                box(at, b.right * 0.094f, glm::vec3(0, h, 0), b.normal * 0.002f, 0.0f, 0.0f, 0.1875f, h * 2.0f, chainLayer);
+                box(at, b.normal * 0.094f, glm::vec3(0, h, 0), b.right * 0.002f, 0.1875f, 0.0f, 0.375f, h * 2.0f, chainLayer);
+            }
+            if (prop.pattern == "wall_hanging_sign")
+                box(glm::vec3(0.5f, 0.9375f, 0.5f), b.right * 0.5f, glm::vec3(0, 0.0625f, 0), b.normal * 0.125f, 0.0f, 0.0f, 1.0f, 0.25f, layer);
+        } else if (!wall) {
             const float h = sign::kPostTop * 0.5f;
             box(glm::vec3(0.5f, h, 0.5f), b.right * (sign::kPostWidth * 0.5f), glm::vec3(0, h, 0),
-                b.normal * (sign::kPostWidth * 0.5f), 0.45f, 0.5f, 0.55f, 1.0f);
+                b.normal * (sign::kPostWidth * 0.5f), 0.45f, 0.5f, 0.55f, 1.0f, layer);
         }
     };
 
@@ -1308,6 +1321,17 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                         baseLayerF = static_cast<float>(it->second + mask);
                 }
             }
+            // texture_variants: this face may show another look of its picture, always the same one here
+            if (!renderingWater && !g_LayerVariants.empty()) {
+                if (auto it = g_LayerVariants.find(faceProp.baseLayer); it != g_LayerVariants.end()) {
+                    uint32_t h = static_cast<uint32_t>(data.chunkX * CHUNK_WIDTH + x) * 73856093u
+                               ^ static_cast<uint32_t>(y) * 19349663u
+                               ^ static_cast<uint32_t>(data.chunkZ * CHUNK_WIDTH + z) * 83492791u;
+                    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+                    const size_t pick = h % (it->second.size() + 1);
+                    if (pick > 0) baseLayerF = static_cast<float>(it->second[pick - 1]);
+                }
+            }
             const FaceStyle style{
                 renderProp.defaultTint.r, renderProp.defaultTint.g, renderProp.defaultTint.b,
                 baseLayerF,
@@ -1400,8 +1424,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                     emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
                     continue;
                 }
-                if (waterlogged && (prop.pattern == "sign" || prop.pattern == "wall_sign")) {
-                    emitSign(x, y, z, prop, prop.pattern == "wall_sign");
+                if (waterlogged && sign::isSign(prop.pattern)) {
+                    emitSign(x, y, z, prop);
                     emitCube(x, y, z, blockId, prop, waterFluid && waterFluid->sourceId != 0 ? registry.getBlock(waterFluid->sourceId) : prop, waterFluid);
                     continue;
                 }
@@ -1425,8 +1449,8 @@ void ChunkMesh::generateMeshData(const ChunkData& data, bool onWorker, int lod) 
                     emitChisel(x, y, z, prop);
                     continue;
                 }
-                if (prop.pattern == "sign" || prop.pattern == "wall_sign") {
-                    emitSign(x, y, z, prop, prop.pattern == "wall_sign");
+                if (sign::isSign(prop.pattern)) {
+                    emitSign(x, y, z, prop);
                     continue;
                 }
                 if (shape::isPartial(prop)) {

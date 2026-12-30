@@ -6,7 +6,7 @@ It works on top of whatever made the terrain: Craft & Ruin's, the engine's simpl
 It has two faces that mix freely:
 
 * **Minecraft-like**: a *feature* (what) + *placement steps* (where) = a *placed feature*, sorted into *stages* (when).
-* **Luanti-like**: `register_ore`, `register_decoration`, `register_on_generated`, with Luanti's field names.
+* **Luanti-like**: `register_ore`, `register_decoration`, `register_on_generated`, with the usual field names.
 
 ## When it runs, and what it needs
 
@@ -16,7 +16,7 @@ The engine calls the hook `structure.register_on_generated` for every **new** ch
 **The same world every time.** Everything is worked out from the world seed and the position, never from which chunk happened to be made first. A feature bigger than a chunk
 is started by the chunks around it too: each chunk asks its neighbours "do you start something that reaches me?" and draws the part that falls inside it. No tree is cut off at a
 border. This needs to know the ground height and biome of chunks that do not exist yet, so it uses the game's own **`get_surface_height(x, z)`** and **`get_biome(x, z)`**
-(Craft & Ruin has both; so does anything that uses `structures.generate`). A game without them can set `worldgen.height_provider = function(x, z) ... end` and
+(Craft & Ruin has both; so does anything that uses `structures.generate`). A game without them can set `worldgen.height_provider = function(x, z)... end` and
 `worldgen.biome_provider`; without any, features start inside their own chunk and are clipped at the border (`reach = 0`).
 
 ## 1. A first example
@@ -42,7 +42,7 @@ Read the placement list top to bottom. It starts with **one position, the corner
 
 ## 2. Features
 
-`worldgen.register_feature(id, def)` or inline `feature = { ... }`. `def.type` is one of:
+`worldgen.register_feature(id, def)` or inline `feature = {... }`. `def.type` is one of:
 
 | type | fields |
 |---|---|
@@ -51,9 +51,9 @@ Read the placement list top to bottom. It starts with **one position, the corner
 | `patch` | like `simple_block`, plus `tries` (24), `xz_spread` (6), `y_spread` (2): flowers, mushrooms |
 | `disk` | `block`, `radius = {2, 4}`, `half_height` (1), `targets`: sand / gravel / clay disks at the shore |
 | `structure` | `structure = "mymod:ruin"`, `rotate` (true), `offset_y` |
-| `random_selector` | `features = { { feature, weight }, ... }`, `default`: one of several, e.g. three kinds of tree |
-| `sequence` | `features = { ... }`: all of them in turn |
-| (none) | `place = function(w, pos, rng, def) ... end`: your own; `return true` if it placed something |
+| `random_selector` | `features = { { feature, weight },... }`, `default`: one of several, e.g. three kinds of tree |
+| `sequence` | `features = {... }`: all of them in turn |
+| (none) | `place = function(w, pos, rng, def)... end`: your own; `return true` if it placed something |
 
 Ores only replace the blocks in `wherein`, one block at a time, so a vein through air or water just has gaps. They never write outside the chunk being made (the neighbour's
 own turn draws its part).
@@ -72,7 +72,7 @@ own turn draws its part).
 | `P.y_filter(min, max)` | drops positions outside that height |
 | `P.biome(list)` / `P.not_biome(list)` | biome names, `#tags`, or a list |
 | `P.random_offset(dx, dy, dz)` | each moved by -d..d |
-| `P.filter(fn)` / `P.chance_by(fn)` | your own yes/no, or your own chance (distance to spawn, a noise ...) |
+| `P.filter(fn)` / `P.chance_by(fn)` | your own yes/no, or your own chance (distance to spawn, a noise...) |
 
 Your own step is any `function(ctx, positions) -> positions`. `ctx = { rng, seed, cx, cz, height(x, z, kind), biome(x, z) }`.
 
@@ -84,9 +84,7 @@ Minecraft's order: `lakes`, `local_modifications`, `underground_structures`, `su
 A placed feature's other fields: `dimensions` (`{ "overworld" }` by default; `"*"` for all, or a list), `reach` (how many chunks around its start it can stretch into; 1),
 `radius` (how far in blocks, 16: **make it smaller for ores and small features, it saves time**), `enabled`, `order`.
 
-## 5. Luanti-style
-
-```lua
+## 5. ```lua
 worldgen.register_ore({ ore_type = "scatter", ore = "mymod:ruby_ore", wherein = "stone",
     clust_scarcity = 12 * 12 * 12, clust_num_ores = 4, clust_size = 3, y_min = 5, y_max = 40, biomes = { "mountains" } })
 
@@ -96,7 +94,7 @@ worldgen.register_decoration({ deco_type = "simple", place_on = { "grass" }, fil
 worldgen.register_decoration({ deco_type = "schematic", schematic = "mymod:cherry_tree", place_on = { "grass" }, fill_ratio = 0.003, rotation = "random" })
 
 worldgen.register_on_generated(function(w, info)          -- info = { minp, maxp, seed, blockseed, chunk = { cx, cz }, dimension }
-    -- w:set / get_id / is / fill / replace ...: world coordinates, only the chunk being made
+    -- w:set / get_id / is / fill / replace...: world coordinates, only the chunk being made
 end)
 ```
 
@@ -128,7 +126,14 @@ for your own. They depend only on the world seed and the position, which is what
 
 ## 8. Tests, limits
 
-`tests/worldgen_test.lua` (plain Lua with a fake chunk): numbers, steps, the four ore shapes, order-independence and borders, Luanti-style ore and decoration counts, stages, enable/modify/remove,
+`tests/worldgen_test.lua` (plain Lua with a fake chunk): numbers, steps, the four ore shapes, order-independence and borders, ore and decoration counts, stages, enable/modify/remove,
 dimensions, errors. Not there yet: `lake` and `spring` features (they need to read fluids around them in neighbouring chunks), noise-driven ores and decorations, cave and ravine carvers
 (the engine's own carver still runs first; add your own with `mapgen.register_density{ mode = "carve" }`), a feature that depends on what an earlier feature built in a *neighbour* chunk.
 A joined player's game does not generate chunks: the server does.
+
+## The engine hook directly
+
+`structure.register_on_generated(function(chunk, cx, cz, dimension, seed) end)` runs for every new chunk, on the
+world generator threads, with the same `chunk` object as `generate_chunk` (`get_block`, `set_block`,
+`set_block_with_meta`). Those threads have their own Lua: they load the same mod files, but `print`, the world, the
+player and entities do nothing there. Anything the function calls must be defined while the mod files load.

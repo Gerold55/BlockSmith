@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
-// Client mods: a player's own Lua scripts (the clientmods/ folder), like Luanti's client-side
+// Client mods: a player's own Lua scripts (the clientmods/ folder), client-side
 // mods. They run only in that player's game, in their own Lua state, separate from the game's
 // mods: a minimap, waypoints, a coordinates HUD, chat helpers...
 //

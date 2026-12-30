@@ -161,7 +161,7 @@
 <article>
 <p class="crumb"><a href="part-1-learn.html">Part 1: Learn</a></p>
 <h2 id="l10-client-mods-scripts-for-your-own-game">L10. Client mods: scripts for your own game<a class="hash" href="#l10-client-mods-scripts-for-your-own-game" aria-label="Link to this section">#</a></h2>
-<p>Everything so far has been about <strong>game mods</strong>: they decide how the game works, and every player on a server needs the same ones. Some things aren't the game's business at all, though: a minimap, waypoints, a light-level display, a chat helper. In many games you'd add those to your own copy of the game. BlockSmith has <strong>client mods</strong> for this, like Luanti's client-side mods (CSM).</p>
+<p>Everything so far has been about <strong>game mods</strong>: they decide how the game works, and every player on a server needs the same ones. Some things aren't the game's business at all, though: a minimap, waypoints, a light-level display, a chat helper. In many games you'd add those to your own copy of the game. BlockSmith has <strong>client mods</strong> for this,  client-side mods (CSM).</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -207,7 +207,7 @@
 <pre><code class="language-lua">client.register_chat_command(&quot;hello&quot;, {
     description = &quot;Say hello to yourself&quot;,
     func = function(param)
-        return true, &quot;Hello, &quot; .. client.get_player_name() .. &quot;!&quot;
+        return true, &quot;Hello, &quot;.. client.get_player_name().. &quot;!&quot;
     end,
 })
 

@@ -176,6 +176,17 @@ function effects.apply(player, id, opts)
     if cur then
         if stack == "none" then return false end
         if stack == "stronger" then
+            -- effects.keep_hidden = true: the one overruled is kept, and comes back when the other runs out
+            if effects.keep_hidden and level < cur.level and duration > cur.remaining then
+                local h = cur.hidden
+                if not h or level > h.level or (level == h.level and duration > h.remaining) then
+                    cur.hidden = { level = level, remaining = duration }
+                end
+                return false
+            end
+            if effects.keep_hidden and level > cur.level and cur.remaining > duration then
+                cur.hidden = { level = cur.level, remaining = cur.remaining }
+            end
             if level < cur.level then return false end
             if level == cur.level then
                 if duration <= cur.remaining then return false end
@@ -281,6 +292,15 @@ function effects._step(dt)
         for cid, st in pairs(list) do
             local def = Kind.get(cid) or {}
             st.remaining = st.remaining - dt
+            if st.hidden then
+                st.hidden.remaining = st.hidden.remaining - dt
+                if st.remaining <= 0 and st.hidden.remaining > 0 then
+                    st.level, st.remaining, st.duration = st.hidden.level, st.hidden.remaining, st.hidden.remaining
+                    st.hidden = nil
+                    dirty[player] = true
+                    push_physics(player)
+                end
+            end
             if def.particle and particles and particles.emit then
                 st.pt = (st.pt or 0) + dt
                 if st.pt >= (def.particle_every or 0.5) then

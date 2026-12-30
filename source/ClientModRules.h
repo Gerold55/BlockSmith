@@ -3,7 +3,7 @@
 #pragma once
 // What a server lets its players' client mods do (clientmods/ - a player's own scripts, like a
 // minimap). The server decides; it's sent to players as the shared value "engine:client_mods",
-// and each player's game holds its client mods to it. Like Luanti's CSM restrictions, this is
+// and each player's game holds its client mods to it. Like the usual CSM restrictions, this is
 // kept by honest games: it can't stop a modified game from doing more.
 //
 //   server.conf:   client_mods = true

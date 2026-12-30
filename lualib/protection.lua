@@ -21,7 +21,7 @@
 -- owner and members. "explode" and "fire" have no player: pass nil as the player and only a true flag allows them.
 --
 --   protection.check(x, y, z, player [, action])  -> allowed (boolean), reason, area      "edit" by default; asks the rules, then the areas
---   protection.is_protected(x, y, z, player [, action])   -> true when it is NOT allowed (Luanti's way round)
+-- protection.is_protected(x, y, z, player [, action]) -> true when it is NOT allowed (the usual way round)
 --   protection.add_area(def) -> id            def: owner, min, max (two corners, any order), name, members (list), flags (table), priority
 --   protection.get_area(id) / protection.remove_area(id) / protection.update_area(id, { name=, members=, flags=, owner=, min=, max= })
 --   protection.areas_at(x, y, z) -> list      protection.areas_of(player) -> list      protection.list() -> every area

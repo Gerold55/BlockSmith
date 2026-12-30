@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright (c) 2026 Gerold55 - part of the BlockSmith engine (see LICENSE and COPYING.LESSER)
 #pragma once
+
+#include "WorldFiles.h"
 #include "VfsLua.h"   // v44
 #include "AttackCharge.h"
 #include "Vfs.h"   // the game pack / memory layer (bsvfs::)
@@ -67,6 +69,7 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "PackZips.h"
 #include "ClientMods.h"
 #include "SelectionBox.h"
+#include <nlohmann/json.hpp>
 #include "ClientSettings.h"
 #include "ClientModSync.h"
 #include "Auth.h"
@@ -91,6 +94,8 @@ inline std::vector<glm::ivec3>& g_DigQueue = modapi::digQueue();   // engine.dig
 #include "BlockUpdates.h"
 #include "BlockStateLua.h"
 #include "StructureAPI.h"
+#include "TerrainPasses.h"
+#include "WorldSeed.h"
 #include "BlockSpin.h"       // animated block models: a model block that turns (engine.set_block_spin)
 #include "BlockFrames.h"     // moving textures on model blocks (engine.set_block_frames)
 #include "AssemblyLua.h"    // assemblies: blocks that move as one thing (assembly.*)
@@ -275,7 +280,7 @@ inline WeatherEffects g_Weather;   // rain/snow/sky tint/flashes - decided in Lu
 inline AudioSystem g_Audio;        // OpenAL: block sounds, Lua's sound.*, music
 
 // A block's sound (footstep, dig, dug, place - see BlockProperty), in the world at `pos`.
-// Falls back like Luanti: no dig sound -> footstep; no dug sound -> dig, then footstep.
+// Falls back: no dig sound -> footstep; no dug sound -> dig, then footstep.
 inline void playBlockSound(BlockId id, const char* kind, const glm::vec3& pos, float gainScale = 1.0f) {
 
     if (id == 0 || !g_Audio.available()) return;
@@ -338,6 +343,10 @@ inline std::shared_ptr<const std::unordered_map<std::string, std::string>> g_Wor
 inline void publishWorldGenStorage() {
     std::atomic_store(&g_WorldGenStorage, std::make_shared<const std::unordered_map<std::string, std::string>>(g_ModStorage));
 }
+// The open world's folder, as the generator threads see it (engine.read_world_data there).
+inline std::shared_ptr<const std::string> g_WorldGenDir = std::make_shared<const std::string>();
+inline std::atomic<int> g_WorldGenSession{ 0 };   // counts the openings, so a reopened world is read afresh
+inline void publishWorldGenDir(const std::string& dir) { ++g_WorldGenSession; std::atomic_store(&g_WorldGenDir, std::make_shared<const std::string>(dir)); }
 inline bool g_ModStorageDirty = false;
 inline uint8_t g_LastMoveKeys = 0;   // movement keys held this frame (after engine.set_player_controls)
 
@@ -463,6 +472,7 @@ inline bool g_DimensionSwitched = false; // the main loop throws the old dimensi
 World* apiWorld();
 inline float g_PlaceRepeatSeconds = 0.2f;   // holding right-click places again this often (0 = off)
 inline float g_EntityReach = 4.5f;           // how far off a creature or thing can be hit or used (engine.set_entity_reach)
+inline float g_BlockReach = 6.0f;            // how far off a block can be dug, placed or used (engine.set_block_reach)
 inline FirstPersonView g_FirstPerson;        // the hand / held block in first person (FirstPerson.h)
 inline FirstPersonView g_FirstPersonOff;     // the same for the offhand, on the other side (only drawn while something is in it)
 
@@ -624,6 +634,7 @@ inline std::string g_WorldError;
 inline bool g_SpawnChunkWaiting = false;
 inline bool g_LoadingBackdrop = false;   // the loading screen has the game's panorama behind it (render_loading gets it as info.backdrop)
 inline bool g_ShowDebugInfo = false;   // F3: FPS, ping and multiplayer info in the top-left corner
+inline bool g_DebugCombo = false;      // F3 is down and another key has been used with it
 inline bool g_AdvancedTooltips = false; // F3+H: games show item ids, durability and such (engine.advanced_tooltips)
 inline std::string g_GpuName;          // graphics card in use (shown on F3)
 inline float g_Fps = 0.0f;       // frames per second, updated twice a second (shown by /netstats)   // why the last connection failed/ended (shown on the Multiplayer screen)
@@ -866,6 +877,7 @@ inline ReloadRequest g_Reload;
 inline std::string g_JoinAfterReload;
 inline int g_SessionGeneration = 0;              // goes up with every reload (caches of the old mods check it)
 inline double g_LastAutosave = 0.0;
+inline double g_SavingShownUntil = 0.0;   // the "Saving world" mark in the corner stays until then
 constexpr double kAutosaveSeconds = 120.0;
 
 inline fs::path savesRoot() {
@@ -878,22 +890,12 @@ inline uint32_t randomSeed() {
     return rd() ^ (rd() << 16);
 }
 
-// Empty -> random. A number -> that number. Any other text -> a hash of it.
-inline uint32_t seedFromText(std::string t) {
+// Empty -> random. Otherwise as api/WorldSeed.h reads it (Java's way).
+inline uint64_t seedFromText(std::string t) {
     while (!t.empty() && std::isspace(static_cast<unsigned char>(t.back()))) t.pop_back();
     while (!t.empty() && std::isspace(static_cast<unsigned char>(t.front()))) t.erase(t.begin());
     if (t.empty()) return randomSeed();
-
-    const bool numeric = t.size() <= 10 &&
-        std::all_of(t.begin(), t.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
-    if (numeric) {
-        const unsigned long long v = std::stoull(t);
-        if (v <= 0xFFFFFFFFull) return static_cast<uint32_t>(v);
-    }
-
-    uint32_t h = 2166136261u;   // FNV-1a
-    for (unsigned char c : t) { h ^= c; h *= 16777619u; }
-    return h;
+    return worldseed::fromText(t);
 }
 
 // Keeps letters, digits, spaces, '-' and '_' so the name is a safe folder name.
@@ -911,7 +913,7 @@ inline std::string sanitizeWorldName(const std::string& raw) {
 
 struct WorldMeta {
     bool valid = false;
-    uint32_t seed = 0;
+    uint64_t seed = 0;
     bool hasPlayer = false;
     glm::vec3 position{0.0f};
     float yaw = 0.0f, pitch = 0.0f;
@@ -938,7 +940,9 @@ inline bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
         std::istringstream val(line.substr(eq + 1));
 
         if (key == "seed") {
-            val >> meta.seed;
+            long long typed = 0;
+            val >> typed;
+            meta.seed = static_cast<uint64_t>(typed);
             meta.valid = !val.fail();
         } else if (key == "player") {
             val >> meta.position.x >> meta.position.y >> meta.position.z;
@@ -977,7 +981,7 @@ inline bool readWorldMeta(const fs::path& file, WorldMeta& meta) {
 // withHotbar: write the hotbar that's on screen now. Only for the world being played - a world
 // that is just being created must not get it (that was the hotbar of the last world played, so
 // every new world started with the previous world's items).
-inline bool writeWorldMeta(const fs::path& file, uint32_t seed, const Player* player, const std::string& game,
+inline bool writeWorldMeta(const fs::path& file, uint64_t seed, const Player* player, const std::string& game,
                     bool withHotbar = true) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
@@ -989,7 +993,7 @@ inline bool writeWorldMeta(const fs::path& file, uint32_t seed, const Player* pl
         out << std::fixed << std::setprecision(3);
         out << "version=1\n";
         if (!game.empty()) out << "game=" << game << "\n";
-        out << "seed=" << seed << "\n";
+        out << "seed=" << worldseed::toText(seed) << "\n";
         if (player) {
             out << "player=" << player->position.x << " " << player->position.y << " " << player->position.z << "\n";
             out << "look=" << player->yaw << " " << player->pitch << "\n";
@@ -1028,6 +1032,7 @@ inline void saveCurrentWorld() {
     World* w = g_WorldInstance;
     if (!w || w->saveDirectory().empty() || g_WorldDir.empty()) return;
 
+    g_SavingShownUntil = glfwGetTime() + 2.0;
     // Every dimension's chunks (the one we're in, and any running in the background)
     const int written = w->saveAll() + g_DimWorlds.saveAll();
     g_BlockMods.saveDimension(w->dimension(), w->saveDirectory());
@@ -1313,6 +1318,7 @@ inline bool openActiveWorld(World& world, Player& player) {
     g_Dig = DigState{};
     g_DimWorlds.unloadAll();
     g_WorldDir = dir.string();
+    publishWorldGenDir(g_WorldDir);
     g_DimWorlds.primary = &world;
     g_DimWorlds.worldDir = g_WorldDir;
     if (!g_WorldDir.empty()) chunktickets::Registry::get().setFile((fs::path(g_WorldDir) / "chunk_tickets.txt").string());   // v66
@@ -1390,7 +1396,7 @@ inline bool openActiveWorld(World& world, Player& player) {
     g_LastAutosave = glfwGetTime();
 
     std::cout << "[World] " << (existing ? "Loaded" : "Created") << " world '" << g_ActiveWorldName
-              << "' (seed " << world.seed() << ", game " << g_LoadedGameFolder << ")" << std::endl;
+              << "' (seed " << worldseed::toText(world.seed()) << ", game " << g_LoadedGameFolder << ")" << std::endl;
     return true;
 }
 
@@ -1560,7 +1566,7 @@ inline std::vector<SavedWorldInfo> listSavedWorlds() {
 
         WorldMeta meta;
         const fs::path dat = entry.path() / "world.dat";
-        info.seed = readWorldMeta(dat, meta) ? std::to_string(meta.seed) : "?";
+        info.seed = readWorldMeta(dat, meta) ? worldseed::toText(meta.seed) : "?";
         info.game = meta.game;
         if (!info.game.empty() && info.game != g_ActiveGameFolder) continue;   // another game's world
 
@@ -1964,7 +1970,7 @@ inline bool setModEnabled(const std::string& id, bool on, std::string& error) {
 }
 
 // ---------------------------------------------------------------------------
-// Which mods a world runs (like Luanti's world.mt, with Minecraft-style game-wide defaults)
+// Which mods a world runs ( world.mt, with Minecraft-style game-wide defaults)
 //   - A game's own mods (games/<game>/mods) always run with it.
 //   - Mods in the mods/ folder run only where they're switched on:
 //       mods/game_mods_<game>.txt      the game's defaults: "my_mod = true" (Mods screen)
@@ -2245,6 +2251,7 @@ struct TextureSource {
     std::string resolved;    // file it was found at without a pack ("" = not found)
     int frame = 0;           // an animated picture's frame (a vertical strip: 0 = the top one)
     int connMask = 0;        // connected glass: edge strips to clear (1 left, 2 right, 4 top, 8 bottom)
+    std::string like;        // a texture variant's main picture: a pack that redraws only that one is used for this too
 };
 
 // Connected glass: clears the frame along the sides that touch the same glass. The frame is as
@@ -2401,7 +2408,8 @@ inline void bleedIntoClear(std::vector<unsigned char>& px, int size) {
 // (Re)uploads one block texture layer: pack image, else the original, else white.
 inline void uploadLayer(int layer, const TextureSource& src) {
     std::vector<unsigned char> px;
-    const std::string override = packOverride(src.requested);
+    std::string override = packOverride(src.requested);
+    if (override.empty() && !src.like.empty()) override = packOverride(src.like);
     bool ok = !override.empty() && loadImageScaled(override, TEX_SIZE, px, src.frame);
     if (!ok && !src.resolved.empty()) ok = loadImageScaled(src.resolved, TEX_SIZE, px, src.frame);
     if (!ok) px.assign(static_cast<size_t>(TEX_SIZE) * TEX_SIZE * 4, 255);   // missing texture: white
@@ -2886,7 +2894,8 @@ inline std::string resolveAssetPath(const std::string& path, const std::string& 
 // file names as its main texture, then any other picture a .bbmodel lists but doesn't hold inside
 // (looked for by its file name, like the main one). Embedded ones are already loaded.
 // A picture made from others, by name: "base.png#rrggbb+layer.png#rrggbb+top.png". "#rrggbb" colours the one
-// before it; each "+" lays another of the same size on top. Worn pictures and model textures may be named like this.
+// before it; each "+" lays another of the same size on top ("+&layer.png": only where the picture under it is
+// already solid, for markings on something with holes). Worn pictures and model textures may be named like this.
 inline GLuint composePicture(const std::string& name) {
     unsigned char* px = nullptr;
     int w = 0, h = 0;
@@ -2899,7 +2908,9 @@ inline GLuint composePicture(const std::string& name) {
         const size_t hash = part.find('#');
         glm::vec3 colour(1.0f);
         if (hash != std::string::npos && !itemtint::parseHex(part, hash + 1, colour)) colour = glm::vec3(1.0f);
-        const std::string file = findTextureFile(part.substr(0, hash));
+        const bool atop = !part.empty() && part[0] == '&';
+        const size_t start = atop ? 1 : 0;
+        const std::string file = findTextureFile(part.substr(start, hash == std::string::npos ? hash : hash - start));
         int lw = 0, lh = 0, n = 0;
         stbi_set_flip_vertically_on_load(false);
         unsigned char* layer = file.empty() ? nullptr : stbi_load(file.c_str(), &lw, &lh, &n, 4);
@@ -2913,7 +2924,7 @@ inline GLuint composePicture(const std::string& name) {
         }
         if (layer && lw == w && lh == h)
             for (int i = 0; i < w * h; ++i) {
-                const int a = layer[i * 4 + 3];
+                const int a = atop && px[i * 4 + 3] == 0 ? 0 : layer[i * 4 + 3];
                 for (int k = 0; k < 3; ++k) px[i * 4 + k] = static_cast<unsigned char>((layer[i * 4 + k] * a + px[i * 4 + k] * (255 - a)) / 255);
                 px[i * 4 + 3] = static_cast<unsigned char>(std::max<int>(px[i * 4 + 3], a));
             }
@@ -2959,6 +2970,14 @@ inline void loadModelTextures(AnimatedModel& model, const std::string& explicitT
             continue;
         }
         t.id = loadStandardTexture(texPath);
+    }
+    for (ModelTexture& t : model.textures) {       // animated ones: every frame's picture
+        if (!t.frames.empty()) continue;
+        for (const std::string& n : t.frameNames) {
+            const std::string path = resolveAssetPath(n, "textures");
+            const GLuint id = loadStandardTexture(path.empty() ? n : path);
+            if (id) t.frames.push_back(id);
+        }
     }
 }
 
@@ -3037,8 +3056,21 @@ struct BlockModelCacheT {
 inline BlockModelCacheT g_BlockModelCache;
 
 // The block's model, loaded on first use (nullptr if it can't be loaded)
+// A model written in a mod's code without the faces at its top (ends & 1) and bottom (ends & 2) of the block
+inline std::string modelWithoutEnds(const std::string& model, int ends) {
+    nlohmann::json j = nlohmann::json::parse(model.substr(7), nullptr, false);
+    if (!j.is_object() || !j.contains("elements") || !j["elements"].is_array()) return model;
+    for (auto& el : j["elements"]) {
+        if (!el.is_object() || !el.contains("faces") || !el["faces"].is_object()) continue;
+        auto at = [&](const char* k) { return el.contains(k) && el[k].is_array() && el[k].size() == 3 && el[k][1].is_number() ? el[k][1].get<double>() : 8.0; };
+        if ((ends & 1) && at("to") >= 16.0) el["faces"].erase("up");
+        if ((ends & 2) && at("from") <= 0.0) el["faces"].erase("down");
+    }
+    return "inline:" + j.dump();
+}
+
 inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::string& explicitTex = "", bool forItem = false, uint8_t meta = 0,
-                                        const std::string* armPath = nullptr, int armSide = -1) {
+                                        const std::string* armPath = nullptr, int armSide = -1, int hideEnds = 0) {
     std::string path = forItem && !prop.itemModelPath.empty() ? prop.itemModelPath : prop.modelPath;
     if (armPath) { path = *armPath; forItem = false; }      // one arm of a neighbour-aware model (connect_model): cached under its own key
     forItem = forItem && !prop.itemModelPath.empty();     // (no item model: the block's own)
@@ -3046,7 +3078,9 @@ inline BlockModelEntry* blockModelEntry(const BlockProperty& prop, const std::st
     if (!armPath && !forItem && meta < prop.modelByMeta.size() && !prop.modelByMeta[meta].empty()) path = prop.modelByMeta[meta];
     if (path.empty()) return nullptr;
     uint32_t key = (static_cast<uint32_t>(prop.id) << 8) | (prop.modelByMeta.empty() || forItem ? 0u : meta);
-    if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 5) | static_cast<uint32_t>(armSide);   // (sides 0-5 are arms, 16+mask the centres)
+    if (armPath) key = 0x80000000u | (static_cast<uint32_t>(prop.id) << 7) | (static_cast<uint32_t>(hideEnds) << 5)
+                       | static_cast<uint32_t>(armSide);   // (sides 0-5 are arms, 16+mask the centres; hideEnds: see connect_hide_between)
+    if (hideEnds != 0 && path.rfind("inline:", 0) == 0) path = modelWithoutEnds(path, hideEnds);
     auto& s_BlockModels = g_BlockModelCache.block; auto& s_ItemModels = g_BlockModelCache.item;
     auto& s_FailedBlockModels = g_BlockModelCache.failedBlock; auto& s_FailedItemModels = g_BlockModelCache.failedItem;
     // (a stack's own picture: one more copy of the item's model for each picture met)
@@ -3182,11 +3216,27 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
             if (blockConnectSide(prop, bx, by, bz, side, *blockAt) != 0) joinedMask |= 1 << side;
         }
     }
+    // connect_hide_between: where the block above or below covers an end of the post or of an arm, that face is left
+    // out, or the two lie in the same place and flicker. vertical(side): 1 = not the top face, 2 = not the bottom one.
+    bool stackUp = false, stackDown = false;
+    if (prop.connectHideBetween && blockAt) {
+        auto& reg = BlockRegistry::getInstance();
+        auto family = [&](BlockId id) { return id != 0 && (id == prop.id || (!prop.joins.empty() && reg.getBlock(id).joins == prop.joins
+                                                                             && reg.getBlock(id).connectHideBetween)); };
+        stackUp = family((*blockAt)(bx, by + 1, bz));
+        stackDown = family((*blockAt)(bx, by - 1, bz));
+    }
+    auto vertical = [&](int side) {
+        int f = 0;
+        if (stackUp && (side < 0 || blockConnectSide(prop, bx, by + 1, bz, side, *blockAt) != 0)) f |= 1;
+        if (stackDown && (side < 0 || blockConnectSide(prop, bx, by - 1, bz, side, *blockAt) != 0)) f |= 2;
+        return f;
+    };
     BlockModelEntry* e = nullptr;
     if (joinedMask != 0 && !prop.centerModels[joinedMask].empty())
-        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[joinedMask], 16 + joinedMask);
+        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[joinedMask], 16 + joinedMask, vertical(-1));
     else if (joinedMask == 0 && !prop.centerModels[0].empty())
-        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[0], 16);
+        e = blockModelEntry(prop, explicitTex, false, 0, &prop.centerModels[0], 16, vertical(-1));
     if (!e) e = blockModelEntry(prop, explicitTex, false, meta);
     if (!e) return;
     std::shared_ptr<AnimatedModel> model = e->model;
@@ -3240,7 +3290,7 @@ inline void loadAndDrawBlockModel(const BlockProperty& prop,
                     se->model->draw(modelShaderProgram, sm);
                 }
             }
-            BlockModelEntry* ae = blockModelEntry(prop, explicitTex, false, 0, &armPath, side);
+            BlockModelEntry* ae = blockModelEntry(prop, explicitTex, false, 0, &armPath, side, side < 4 ? vertical(side) : 0);
             if (!ae) continue;
             glm::mat4 am = glm::translate(glm::mat4(1.0f), worldPos);
             if (side < 4) am = glm::rotate(am, glm::radians(-90.0f * static_cast<float>(side)), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -3429,6 +3479,11 @@ inline fs::path settingsFile() {
 
 inline void loadSettings() {
     g_Settings = readConfFile(settingsFile());
+    if (const auto it = g_Settings.find("simulation_distance"); it != g_Settings.end()) {   // the player's Simulation Distance
+        const int n = std::clamp(std::atoi(it->second.c_str()), 2, 12);
+        g_BlockMods.randomTickRadius = n;
+        g_BlockMods.activeRadius = std::min(n, 3);
+    }
 }
 
 inline bool saveSettings() {
@@ -3957,7 +4012,8 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
     lua->new_usertype<ChunkData>("Chunk",
         "set_block", &ChunkData::setBlock, "setBlock", &ChunkData::setBlock,
         "get_block", &ChunkData::getLocalBlock, "getBlock", &ChunkData::getLocalBlock,
-        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut,
+        "set_block_with_meta", &ChunkData::setBlockWithMeta, "keep_caves_out", &ChunkData::keepCavesOut, "keep", &ChunkData::keep,
+        "skip_terrain_passes", &ChunkData::skipPasses, "set_terrain_tag", &ChunkData::setTerrainTag, "set_terrain_ore_scale", &ChunkData::setOreScale,
         "set_metadata", &ChunkData::setMetadata, "get_metadata", &ChunkData::getLocalMetadata,
             // chunk:set_tint(x, z, r, g, b [, "grass" | "foliage"]) - biome colour (0..255 or 0..1)
             "set_tint", [](ChunkData& c, int x, int z, float r, float g, float b, sol::optional<std::string> channel) {
@@ -3983,11 +4039,19 @@ inline std::unique_ptr<sol::state> makeWorldGenLua(
         return sol::make_object(ts, it->second);
     };
     engine["set_storage"] = [](sol::variadic_args) {};
+    // The files the open world carries (read only), so generation can follow them: read_world_data,
+    // list_world_data, and get_active_world to tell one world from another.
+    worldfiles::install(engine, []() { return *std::atomic_load(&g_WorldGenDir); });
+    engine["get_active_world"] = []() { return std::filesystem::path(*std::atomic_load(&g_WorldGenDir)).filename().string(); };
+    engine["world_session"] = []() { return g_WorldGenSession.load(); };
     basic_mapgen::installLuaApi(*lua);
     auto world = lua->create_named_table("world");
     world["get_caves_enabled"] = []() { return CaveGenerator::isEnabled(); };
     world["set_caves_enabled"] = [](sol::variadic_args) {};   // the main thread's setting wins
     world["set_cave_settings"] = [](sol::variadic_args) {};   // same
+    world["set_height"] = [](sol::variadic_args) {};
+    world["set_terrain"] = [](sol::variadic_args) {};
+    world["get_old_terrain"] = [](int cx, int cz, sol::this_state ts) { return terrain::oldTerrain(cx, cz, ts); };
     world["get_cave_settings"] = [](sol::this_state ts) { return caveSettingsTable(ts); };
     dims::installLua(*lua);   // (before the noop tables: dimensions.register is real here)
     structure::installData(*lua, true);   // structure.read_mod_file (JSON trees, structures, loot...) works on the generator threads too
@@ -4316,7 +4380,27 @@ inline int keyForAction(const std::string& action) {
 }
 
 // True while the key bound to `action` is held. Use this instead of glfwGetKey for game controls.
+inline int settingInt(const std::string& name, int fallback);
+// "Toggle" instead of "Hold" for sneak and sprint (settings toggle_sneak, toggle_sprint): a press flips a latch,
+// which stays on while menus are open. updateHeldToggles() runs once a frame.
+inline bool g_SneakLatch = false, g_SprintLatch = false;
+inline bool actionKeyDown(GLFWwindow* window, const std::string& action);
 inline bool isActionDown(GLFWwindow* window, const std::string& action) {
+    if (action == "sneak" && settingInt("toggle_sneak", 0) != 0) return g_SneakLatch;
+    if (action == "sprint" && settingInt("toggle_sprint", 0) != 0) return g_SprintLatch;
+    return actionKeyDown(window, action);
+}
+inline void updateHeldToggles(GLFWwindow* window, bool playing) {
+    static bool sneakWas = false, sprintWas = false;
+    const bool sneak = actionKeyDown(window, "sneak"), sprint = actionKeyDown(window, "sprint");
+    const bool listening = playing && glfwGetInputMode(window, GLFW_CURSOR) == GLFW_CURSOR_DISABLED;
+    if (listening && sneak && !sneakWas) g_SneakLatch = !g_SneakLatch;
+    if (listening && sprint && !sprintWas) g_SprintLatch = !g_SprintLatch;
+    sneakWas = sneak;
+    sprintWas = sprint;
+    if (!playing) g_SneakLatch = g_SprintLatch = false;
+}
+inline bool actionKeyDown(GLFWwindow* window, const std::string& action) {
     if (gamepad::actionDown(action)) return true;   // a controller button bound to it (Gamepad.h)
     const int key = keyForAction(action);
     if (isMouseKey(key)) return glfwGetMouseButton(window, key - kMouseKeyBase) == GLFW_PRESS;
@@ -4430,6 +4514,8 @@ const VideoSetting kVideoSettings[] = {
     { "renderer",         0,   1, 1 },   // graphics API: 0 = OpenGL, 1 = Vulkan; read at start-up (rhi::chooseApi), so it applies after a restart
     { "main_hand",        0,   1, 1 },   // 0 = right, 1 = left (left-handed players)
     { "auto_jump",        0,   1, 1 },   // 1 = walking into a ledge one block high jumps onto it
+    { "toggle_sneak",     0,   1, 1 },   // 1 = a press of Sneak switches it on or off instead of holding
+    { "toggle_sprint",    0,   1, 1 },   // 1 = the same for Sprint
     { "view_bobbing",     0,   1, 1 },   // 1 = the camera and hand sway while walking (Minecraft View Bobbing); 0 = steady
     { "brightness",       0, 100, 5 },   // 0 = moody, 50 = the game's own, 100 = bright (Minecraft's gamma)
     { "light_quality",    0,   2, 1 },   // traced lighting and BlockSmith Shaders: 0 off, 1 low, 2 high
@@ -4458,6 +4544,13 @@ const VideoSetting kVideoSettings[] = {
     { "chat_width",      40, 100, 10 },  // chat: width of the box, percent
     { "chat_lines",       5,  20, 1 },   // chat: lines shown while it is open
     { "chat_opacity",    10, 100, 10 },  // chat: how solid it is drawn, percent
+    { "chat_spacing",     0, 100, 10 },  // chat: extra room between lines, percent of a line
+    { "chat_delay",       0,  60, 5 },   // chat: tenths of a second before what players say appears
+    { "simulation_distance", 2, 12, 1 }, // chunks around a player in which random ticks and ABMs run
+    { "autosave_indicator", 0, 1, 1 },   // 1 = a mark shows in the corner while the world is saved (singleplayer)
+    { "lightning_flashes", 0, 1, 1 },    // 0 = the sky does not flash (sky.flash), for those who are troubled by flashing lights
+    { "entity_distance", 50, 500, 25 },  // how far off creatures and items are still drawn, percent
+    { "directional_audio", 0, 1, 1 },    // 1 = sounds are placed around the head, for headphones (HRTF)
     { "volume_master",    0, 100, 5 },
     { "volume_music",     0, 100, 5 },
     { "volume_effects",   0, 100, 5 },
@@ -4505,7 +4598,15 @@ inline int currentVideoSetting(const std::string& id) {
     if (id == "chat_width") return std::clamp(settingInt(id, 100), 40, 100);
     if (id == "chat_lines") return std::clamp(settingInt(id, 14), 5, 20);
     if (id == "chat_opacity") return std::clamp(settingInt(id, 100), 10, 100);
+    if (id == "chat_spacing") return std::clamp(settingInt(id, 0), 0, 100);
+    if (id == "chat_delay") return std::clamp(settingInt(id, 0), 0, 60);
+    if (id == "simulation_distance") return std::clamp(settingInt(id, 6), 2, 12);
+    if (id == "lightning_flashes") return settingInt(id, 1) != 0 ? 1 : 0;
+    if (id == "autosave_indicator") return settingInt(id, 1) != 0 ? 1 : 0;
+    if (id == "directional_audio") return settingInt(id, 0) != 0 ? 1 : 0;
+    if (id == "entity_distance") return std::clamp(settingInt(id, 100), 50, 500);
     if (id == "view_bobbing") return std::clamp(settingInt(id, 1), 0, 1);
+    if (id == "toggle_sneak" || id == "toggle_sprint") return std::clamp(settingInt(id, 0), 0, 1);
     if (id == "auto_jump") return gameAutoJump() < 0 ? 0 : std::clamp(settingInt(id, gameAutoJump()), 0, 1);
     if (id == "brightness") return settingInt(id, 50);
     // (never more than this graphics card can take: GpuCheck.h)
@@ -4565,6 +4666,10 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "chat_width") ChatSystem::widthShare = value / 100.0f;
     else if (id == "chat_lines") ChatSystem::openLines = value;
     else if (id == "chat_opacity") ChatSystem::opacity = value / 100.0f;
+    else if (id == "chat_spacing") ChatSystem::lineSpacing = value / 100.0f;
+    else if (id == "chat_delay") ChatSystem::delaySeconds = value / 10.0f;
+    else if (id == "simulation_distance") { g_BlockMods.randomTickRadius = std::clamp(value, 2, 12); g_BlockMods.activeRadius = std::clamp(value, 2, 3); }
+    else if (id == "entity_distance") g_EntityDistance = value / 100.0f;
     else if (id == "anisotropic") { g_Anisotropy = std::clamp(value, 0, 4); for (unsigned int page : g_BlockPage) if (page) rhi::setTextureArrayAnisotropy(page, g_Anisotropy > 0 ? (1 << g_Anisotropy) : 0); }
     else if (id == "anti_aliasing") g_AntiAlias = std::clamp(value, 0, 2);
     else if (id == "auto_performance") { g_AutoPerf = value != 0; g_AutoPerfDistance = value >= 2; if (!g_AutoPerfDistance) g_PerfDrawScale = 1.0f; if (!g_AutoPerf) { g_PerfLodStart = 8; g_PerfDrawScale = 1.0f; } }
@@ -4588,6 +4693,7 @@ inline void applyVideoSetting(const std::string& id, int value) {
     else if (id == "items_3d") g_Items3D = value != 0;
     else if (id == "max_fps") g_MaxFps = value >= 260 ? 0 : value;
     else if (id == "udp_input") g_UdpInput.setMode(static_cast<UdpInput::Mode>(std::clamp(value, 0, 2)), udpInputPorts());
+    else if (id == "directional_audio") g_Audio.setDirectional(value != 0);
     else if (id.rfind("volume_", 0) == 0) g_Audio.setVolume(id.substr(7), value / 100.0f);   // master, music...
 }
 
@@ -4748,7 +4854,7 @@ inline void addClientModWorldApi(ClientMods& cm) {
     client["get_block"] = [near3, blockName](int x, int y, int z, sol::this_state ts) {
         sol::state_view lv(ts);
         const glm::ivec3 p(x, y, z);
-        if (!g_WorldInstance || !near3(x, y, z) || (y >= 0 && y < CHUNK_HEIGHT && !g_WorldInstance->isLoaded(p))) {
+        if (!g_WorldInstance || !near3(x, y, z) || (g_WorldInstance->inHeight(y) && !g_WorldInstance->isLoaded(p))) {
             return std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, sol::lua_nil));
         }
         return std::make_tuple(sol::make_object(lv, blockName(g_WorldInstance->getBlockAt(p))),
@@ -4768,7 +4874,7 @@ inline void addClientModWorldApi(ClientMods& cm) {
         sol::state_view lv(ts);
         const auto nil = std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, sol::lua_nil));
         if (!g_WorldInstance || !near2(x, z) || !g_WorldInstance->isLoaded(glm::ivec3(x, 0, z))) return nil;
-        for (int y = CHUNK_HEIGHT - 1; y >= 0; --y) {
+        for (int y = g_WorldInstance->maxY(); y >= g_WorldInstance->minY(); --y) {
             const BlockId id = g_WorldInstance->getBlockAt(glm::ivec3(x, y, z));
 
             if (id != 0) return std::make_tuple(sol::make_object(lv, y), sol::make_object(lv, blockName(id)));
@@ -4882,12 +4988,21 @@ inline std::string blockDisplayName(const BlockProperty& b) {
     }
     return out;
 }
-// "mod:name", like Luanti's item names: the mod that registered it, then its name
+// "mod:name", item names: the mod that registered it, then its name
 std::string blockFullName(const BlockProperty& b);
 
 inline void registerBlockFromLua(const std::string& name, float r, float g, float b, sol::object texObj, sol::object overlayObj, sol::optional<sol::table> propsTable) {
     if (!g_CurrentModPath.empty()) g_BlockMod[name] = fs::path(g_CurrentModPath).filename().string();
     g_MakeConnectedLayers = [](int layer) { return makeConnectedLayers(layer); };
+    g_AddTextureVariant = [](int base, int layer) {
+        const int top = static_cast<int>(g_LayerSources.size());
+        if (base < 0 || layer < 0 || base >= top || layer >= top) return;
+        auto& list = g_LayerVariants[base];
+        for (int v : list) if (v == layer) return;
+        list.push_back(layer);
+        g_LayerSources[layer].like = g_LayerSources[base].requested;
+        uploadLayer(layer, g_LayerSources[layer]);
+    };
     registerBlockDefinition(name, r, g, b, texObj, overlayObj, propsTable,
                             [](const std::string& path) { return loadTextureToLayer(path); });
 }
@@ -5270,7 +5385,7 @@ inline void runAmbientEffects(const World& world, const glm::vec3& player, float
     int calls = 0;
     for (int i = 0; i < samples && calls < 64; ++i) {
         const glm::ivec3 p(c.x + d(rng), c.y + d(rng), c.z + d(rng));
-        if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+        if (!world.inHeight(p.y)) continue;
         const BlockId id = world.getBlockAt(p);
 
         if (id == 0 || g_AmbientByBlock[id].empty()) continue;
@@ -6489,6 +6604,8 @@ inline void resetForReload() {
     FluidRegistry::get().reset();
     light::invalidateBlockLights();
     CaveGenerator::reset();
+    worldheight::reset();
+    terrain::reset();
 
     std::cout << "[ReloadDiag] resetForReload cleared block/fluid/light/cave" << std::endl; std::cout.flush();
     // Textures: the block texture array and every picture loaded by name
@@ -6500,6 +6617,7 @@ inline void resetForReload() {
     g_NextTextureLayer = 0;
     g_LayerSources.clear();
     g_ConnectedBase.clear();
+    g_LayerVariants.clear();
     g_BlockModelCache = BlockModelCacheT{};   // (before the pictures go: the models hold them)
     for (const auto& [tex, src] : g_StandardTextureSources) { unsigned int t = tex; rhi::deleteNativeTexture(t); }
     g_StandardTextureSources.clear();
@@ -6526,6 +6644,7 @@ inline void resetForReload() {
     g_ModToOwnServer.clear();
     g_ModStorage.clear();
     publishWorldGenStorage();
+    publishWorldGenDir("");
     g_ModStorageDirty = false;
     g_ModelInstances.clear();
     g_CustomModelBlocks.clear();
@@ -6543,6 +6662,7 @@ inline void resetForReload() {
     g_MoveKeyMask = 0xFF;   // every movement control back (a disabled mod may have frozen some: set_player_controls)
     g_PlaceRepeatSeconds = 0.2f;
     g_EntityReach = 4.5f;
+    g_BlockReach = 6.0f;
     g_LuaInventoryOpen = false;
     g_FirstPerson = FirstPersonView{};
     g_LightSettings = LightSettings{};

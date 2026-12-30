@@ -26,3 +26,15 @@ Rules (the same as the buckets): a source block is exactly one bucket (`capabili
 It is an ordinary provider (`capabilities:world_fluid`, priority -200), so you can `override`, `wrap` (e.g. a pump that only
 works for water) or `disable` it at any time. It works where the rules run; on a joined client the capability returns nil.
 Test: `tests/world_fluids_test.lua`.
+
+## Flow that carries creatures and items
+
+A fluid can push whatever stands in its flowing cells, downhill along the flow. It is off until a game asks for it:
+
+```lua
+engine.set_fluid_push("water", 1.39)                                -- blocks per second
+engine.set_fluid_push("lava", 0.47, { ["mymod:deep"] = 1.39 })      -- and another strength in one dimension
+```
+
+It returns false if no fluid has that name, and 0 turns it off again. Still water (no difference in level around it)
+pushes nothing. It moves entities, dropped items included, not players.

@@ -89,6 +89,8 @@ void WorldRenderer::clear(bool forceRebuild) {
     m_meshes.clear();
     m_bandMeshes.clear();
     m_bandDirty.clear();
+    m_bandInFlight.clear();
+    m_bandUpload.clear();
     m_needsMesh.clear();
     m_needsUpload.clear();
     m_firstUpload.clear();
@@ -125,8 +127,8 @@ void WorldRenderer::update(World& world, const glm::vec3& playerPos) {
     retargetLod(world, playerPos);
     rebuildMeshes(world, playerPos);
     uploadMeshes();
-    rebuildBands(world);
-    g_ChunkBacklog = static_cast<int>(m_needsMesh.size() + m_inFlight.size() + m_needsUpload.size());
+    rebuildBands(world, playerPos);
+    g_ChunkBacklog = static_cast<int>(m_needsMesh.size() + m_inFlight.size() + m_needsUpload.size() + m_bandDirty.size() + m_bandUpload.size());
 }
 
 void WorldRenderer::dropBandMeshes(const ChunkCoord& c) {
@@ -135,27 +137,52 @@ void WorldRenderer::dropBandMeshes(const ChunkCoord& c) {
 }
 
 // Infinite height (api/BandView.h): the blocks of a column above y=255 / below y=0 are meshed band by band, each as a copy of the column with
-// that band's blocks in the normal range, and drawn moved up by band*256. A couple of columns a frame.
-void WorldRenderer::rebuildBands(const World& world) {
+// that band's blocks in the normal range, and drawn moved up by band*256. Nearest columns first, on the mesh workers.
+void WorldRenderer::rebuildBands(const World& world, const glm::vec3& playerPos) {
+    // uploads first, within the same pace as the columns'
+    const auto upStart = Clock::now();
+    for (auto it = m_bandUpload.begin(); it != m_bandUpload.end();) {
+        if (elapsedMs(upStart) >= m_uploadBudgetMs) break;
+        const auto mIt = m_bandMeshes.find(*it);
+        if (mIt != m_bandMeshes.end() && mIt->second->meshReadyForUpload) mIt->second->uploadMesh();
+        it = m_bandUpload.erase(it);
+    }
     if (m_bandDirty.empty()) return;
+    const ChunkCoord p{floorDiv(static_cast<int>(std::floor(playerPos.x)), CHUNK_WIDTH),
+                       floorDiv(static_cast<int>(std::floor(playerPos.z)), CHUNK_WIDTH)};
+    std::vector<ChunkCoord> order(m_bandDirty.begin(), m_bandDirty.end());
+    std::sort(order.begin(), order.end(), [p](const ChunkCoord& a, const ChunkCoord& b) { return chunkDist2(a, p) < chunkDist2(b, p); });
+    FluidRegistry::get().refresh();
     const auto start = Clock::now();
-    for (auto it = m_bandDirty.begin(); it != m_bandDirty.end();) {
-        const ChunkCoord c = *it;
-        it = m_bandDirty.erase(it);
-        dropBandMeshes(c);
+    const float budget = m_worker ? m_snapshotBudgetMs : m_meshBudgetMs;
+    for (const ChunkCoord& c : order) {
+        if (m_worker && m_bandInFlight.size() >= static_cast<size_t>(m_worker->threadCount()) * 2) break;
         const ChunkData* data = world.chunkData(c);
-        if (!data || !data->hasExtraBands()) continue;
-        FluidRegistry::get().refresh();
-        std::vector<int> bands;
-        for (const auto& kv : data->extraBands()) bands.push_back(kv.first);
-        for (int band : bands) {
-            auto snap = bandview::snapshot(*data, band);
-            auto mesh = std::make_unique<ChunkMesh>();
-            mesh->generateMeshData(*snap->cell[4], false, 0);
-            mesh->uploadMesh();
-            m_bandMeshes[std::make_tuple(c.first, c.second, band)] = std::move(mesh);
+        if (!data || !data->hasExtraBands()) { dropBandMeshes(c); m_bandDirty.erase(c); continue; }
+        const auto busy = m_bandInFlight.lower_bound(std::make_tuple(c.first, c.second, INT_MIN));
+        if (busy != m_bandInFlight.end() && std::get<0>(*busy) == c.first && std::get<1>(*busy) == c.second) continue;   // again when done
+        m_bandDirty.erase(c);
+        const int column = lodFor(c, p, world.renderDistance(), 0);
+        for (const auto& kv : data->extraBands()) {
+            const auto key = std::make_tuple(c.first, c.second, kv.first);
+            auto& mesh = m_bandMeshes[key];
+            if (!mesh) {
+                mesh = std::make_unique<ChunkMesh>();
+                mesh->batchSlot = chunkarena::enabled ? chunkarena::acquireSlot() : -1;
+            }
+            mesh->lodLevel = column;
+            auto snap = bandview::snapshot(*data, kv.first);
+            if (m_worker) {
+                auto job = std::make_unique<MeshWorker::Snapshot>();
+                for (int i = 0; i < 9; ++i) job->cell[i] = std::move(snap->cell[i]);
+                m_worker->submit(c, std::move(job), column, kv.first);
+                m_bandInFlight.insert(key);
+            } else {
+                mesh->generateMeshData(*snap->cell[4], false, column);
+                m_bandUpload.insert(key);
+            }
         }
-        if (elapsedMs(start) >= m_meshBudgetMs) break;
+        if (elapsedMs(start) >= budget) break;
     }
 }
 
@@ -181,7 +208,7 @@ void WorldRenderer::retargetLod(const World& world, const glm::vec3& playerPos) 
     m_lodPlayer = p; m_lodRD = rd; m_lodOn = g_DistantDetail; m_outdoors = outdoors; m_lodStart = g_PerfLodStart;
     for (auto& entry : m_meshes) {
         if (!entry.second || !entry.second->everUploaded) continue;      // (not built yet: it gets the right detail when it is)
-        if (lodFor(entry.first, p, rd, entry.second->lodLevel) != entry.second->lodLevel) m_needsMesh.insert(entry.first);
+        if (lodFor(entry.first, p, rd, entry.second->lodLevel) != entry.second->lodLevel) { m_needsMesh.insert(entry.first); m_bandDirty.insert(entry.first); }
     }
 }
 
@@ -190,6 +217,13 @@ void WorldRenderer::retargetLod(const World& world, const glm::vec3& playerPos) 
 // stays in m_needsMesh and is built again as soon as the first result is in.
 void WorldRenderer::rebuildMeshesAsync(const World& world, const glm::vec3& playerPos) {
     for (MeshWorker::Result& r : m_worker->takeFinished()) {
+        if (r.band != 0) {
+            const auto key = std::make_tuple(r.coord.first, r.coord.second, r.band);
+            m_bandInFlight.erase(key);
+            const auto b = m_bandMeshes.find(key);
+            if (b != m_bandMeshes.end()) { b->second->takeMeshData(*r.mesh); m_bandUpload.insert(key); }
+            continue;
+        }
         m_inFlight.erase(r.coord);
         const auto it = m_meshes.find(r.coord);
         if (it == m_meshes.end()) continue;               // unloaded meanwhile
@@ -564,6 +598,18 @@ void WorldRenderer::collectModelBlocks(const glm::vec3& pos, float radius, std::
             out.push_back(glm::ivec4(c, m.w));
         }
     }
+    for (const auto& entry : m_bandMeshes) {   // (blocks with models above 255 and below 0)
+        const ChunkMesh* mesh = entry.second.get();
+        if (mesh->modelBlocks.empty()) continue;
+        const int ox = std::get<0>(entry.first) * CHUNK_WIDTH, oy = std::get<2>(entry.first) * CHUNK_HEIGHT, oz = std::get<1>(entry.first) * CHUNK_WIDTH;
+        for (const glm::ivec4& m : mesh->modelBlocks) {
+            const glm::ivec3 c(ox + m.x, oy + m.y, oz + m.z);
+            const glm::vec3 d = glm::vec3(c) + glm::vec3(0.5f) - pos;
+            if (glm::dot(d, d) > r2) continue;
+            if (viewProj && glm::dot(d, d) > margin * margin && !visible(glm::vec3(c) + glm::vec3(0.5f), margin)) continue;
+            out.push_back(glm::ivec4(c, m.w));
+        }
+    }
 }
 
 void WorldRenderer::collectMirrors(const glm::vec3& pos, float radius, std::vector<glm::ivec4>& out) const {
@@ -578,6 +624,14 @@ void WorldRenderer::collectMirrors(const glm::vec3& pos, float radius, std::vect
         if (glm::dot(nearest - pos, nearest - pos) > r2) continue;
         for (const glm::ivec4& m : mesh->mirrors) {
             const glm::ivec3 c(static_cast<int>(o.x) + m.x, m.y, static_cast<int>(o.z) + m.z);
+            const glm::vec3 d = glm::vec3(c) + glm::vec3(0.5f) - pos;
+            if (glm::dot(d, d) <= r2) out.push_back(glm::ivec4(c, m.w));
+        }
+    }
+    for (const auto& entry : m_bandMeshes) {
+        const int ox = std::get<0>(entry.first) * CHUNK_WIDTH, oy = std::get<2>(entry.first) * CHUNK_HEIGHT, oz = std::get<1>(entry.first) * CHUNK_WIDTH;
+        for (const glm::ivec4& m : entry.second->mirrors) {
+            const glm::ivec3 c(ox + m.x, oy + m.y, oz + m.z);
             const glm::vec3 d = glm::vec3(c) + glm::vec3(0.5f) - pos;
             if (glm::dot(d, d) <= r2) out.push_back(glm::ivec4(c, m.w));
         }

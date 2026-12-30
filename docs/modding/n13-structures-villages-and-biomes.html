@@ -182,7 +182,7 @@ Tests: <code>tests/structures_test.lua</code> (plain Lua, no engine).</p>
 })
 </code></pre>
 <p>Or the same table as JSON in your mod: <code>file = "structures/hut.json"</code> (<code>{ "palette": {...}, "layers": [[...]] }</code>). A flat list also works:
-<code>template = { blocks = { { x, y, z, "name" }, ... } }</code>.</p>
+<code>template = { blocks = { { x, y, z, "name" },... } }</code>.</p>
 <p><strong>The palette.</strong> A character maps to
 * a block name: <code>"planks_oak"</code>
 * <code>"air"</code>: clears the block
@@ -290,7 +290,7 @@ biomes.pick({ temperature = 0.2, humidity = 0.8 }) --&gt; &quot;mymod:cherry_gro
 <li>A game that already names its biomes plainly declares them with <code>biomes.declare("plains", {...})</code> (Craft &amp; Ruin does, in <code>terrain_gen/biomes.lua</code>).</li>
 <li>The registry does <strong>not</strong> choose where biomes appear: the game's terrain code does. <code>biomes.pick</code> is there for games that want data-driven choice
   (the simple mapgen, new games); today Craft &amp; Ruin's own generator still has its own table and the registry describes it.</li>
-<li>With a <code>surface</code>, the biome is also given to <code>engine.register_biome</code> for the engine's simple Luanti-style mapgen.</li>
+<li>With a <code>surface</code>, the biome is also given to <code>engine.register_biome</code> for the engine's simple mapgen.</li>
 </ul>
 <h3 id="n13-from-luanti-and-minecraft">From Luanti and Minecraft<a class="hash" href="#n13-from-luanti-and-minecraft" aria-label="Link to this section">#</a></h3>
 <div class="table-wrap"><table>
@@ -303,11 +303,11 @@ biomes.pick({ temperature = 0.2, humidity = 0.8 }) --&gt; &quot;mymod:cherry_gro
 <tbody>
 <tr>
 <td><code>core.register_biome{ name, node_top, heat_point, humidity_point }</code></td>
-<td><code>biomes.register(id, { surface = {...}, temperature = ..., humidity = ... })</code></td>
+<td><code>biomes.register(id, { surface = {...}, temperature =..., humidity =... })</code></td>
 </tr>
 <tr>
-<td><code>core.register_decoration{ deco_type = "schematic", schematic = ..., place_on = ..., biomes = ..., sidelen, fill_ratio }</code></td>
-<td><code>structures.register(id, { template = ..., generate = { biomes, spacing, chance } })</code></td>
+<td><code>core.register_decoration{ deco_type = "schematic", schematic =..., place_on =..., biomes =..., sidelen, fill_ratio }</code></td>
+<td><code>structures.register(id, { template =..., generate = { biomes, spacing, chance } })</code></td>
 </tr>
 <tr>
 <td><code>core.place_schematic(pos, schematic, rotation)</code></td>

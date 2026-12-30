@@ -41,6 +41,8 @@ struct PhysicsMul {
     float lift = 0.0f;      // above 0: rises at this many blocks a second instead of falling (levitation)
     float maxFall = 0.0f;   // above 0: never falls faster than this (blocks a second)
     bool glide = false;     // gliding on wings (engine.set_player_gliding): ends on landing or in a fluid
+    float size = 1.0f;      // how big the player is: hitbox, eyes and model (engine.set_player_body)
+    float step = 0.0f;      // above 0: walks up ledges this high, instead of the game's step_height
 };
 extern PhysicsMul g_LocalPhysics;   // what this computer's own player uses (set by engine.set_player_physics, or by the server)
 

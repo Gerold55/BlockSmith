@@ -133,8 +133,8 @@ Order and position do not matter. Using the same item twice means you need two o
 ### Needing a workbench: `station`
 
 ```lua
-recipes.register("mymod:chest", { ..., station = "workbench" })                  -- one place
-recipes.register("mymod:anvil", { ..., station = { "workbench", "smithy" } })    -- any of these
+recipes.register("mymod:chest", {..., station = "workbench" })                  -- one place
+recipes.register("mymod:anvil", {..., station = { "workbench", "smithy" } })    -- any of these
 ```
 A recipe without a station can be made anywhere (including the 2x2 inventory grid). With a station it only matches
 when the crafting screen says it is that station. Stations are just names: a screen of yours can pass
@@ -148,7 +148,7 @@ recipes.register("mymod:cake", {
     replacements = { bucket_milk = "bucket" },          -- the bucket is given back
 })
 ```
-Luanti's `{ { "bucket_milk", "bucket" } }` is accepted too. The crafting screen hands the replacement to the player.
+the usual `{ { "bucket_milk", "bucket" } }` is accepted too. The crafting screen hands the replacement to the player.
 
 ---
 
@@ -227,7 +227,7 @@ Load it from your `init.lua`:
 recipes.load_file("recipes.json")      -- a file inside your mod's folder
 ```
 
-Or from a table you built: `recipes.load({ ["ruby:x"] = { ... } })`. (A JSON *list* of recipes also works if each one has an
+Or from a table you built: `recipes.load({ ["ruby:x"] = {... } })`. (A JSON *list* of recipes also works if each one has an
 `"id"` field.) A mistake in a recipe is an error that names the recipe id and what is wrong, so you find it straight away.
 
 ---
@@ -248,7 +248,7 @@ recipes.override("ruby:pickaxe", { pattern = { "rrr", " s " }, key = { r = "ruby
 Details worth knowing:
 
 - **`override` takes fields the way you write a recipe**: `output = "bread 2"`, `count = 2`, `station = "..."`,
-  `cooktime` / `burntime`, `pattern` + `key`, `recipe = ...`, `ingredients = ...`. Anything you do not mention stays as it
+  `cooktime` / `burntime`, `pattern` + `key`, `recipe =...`, `ingredients =...`. Anything you do not mention stays as it
   was. An explicit `count` wins over a number inside `output = "name N"`.
 - **`remove` and `override` by id work from a mod that loads before the game's mods too**: the change is remembered
   and applied when the recipe appears, so load order is not something to worry about.
@@ -329,11 +329,11 @@ You do not need survival's screen. Any screen, machine or command can ask:
 ```lua
 -- Which recipe does this grid make?
 local r = recipes.match{ w = 3, h = 3, cells = { "log_oak", "", "", "", "", "", "", "", "" }, station = "workbench" }
--- r = { id = "survival:planks_oak", output = { item = "planks_oak", count = 4 }, replacements = { ... } } or nil
+-- r = { id = "survival:planks_oak", output = { item = "planks_oak", count = 4 }, replacements = {... } } or nil
 
 -- Or: what must I take out of the grid, and what do I hand the player?
-local plan = recipes.craft{ w = 2, h = 2, cells = { ... } }
---   plan.take = cell numbers that lose one item      plan.give = { { item = "...", count = n }, ... }   (output + replacements)
+local plan = recipes.craft{ w = 2, h = 2, cells = {... } }
+--   plan.take = cell numbers that lose one item      plan.give = { { item = "...", count = n },... }   (output + replacements)
 recipes.cooking_for("iron_ore")     --> { output = { item, count }, time, id }  or nil
 recipes.fuel_time("coal")           --> seconds (0 = not a fuel)
 ```
@@ -398,7 +398,7 @@ If your mod still calls `survival.register_craft` (Craft & Ruin's old name), it 
 
 | Before | After |
 |---|---|
-| `survival.register_craft({ output = "x", recipe = {...} })` | `recipes.register_craft{ id = "mymod:x", output = "x", recipe = {...} }` (or `survival.register_craft({ id = "mymod:x", ... })`, which is the same) |
+| `survival.register_craft({ output = "x", recipe = {...} })` | `recipes.register_craft{ id = "mymod:x", output = "x", recipe = {...} }` (or `survival.register_craft({ id = "mymod:x",... })`, which is the same) |
 | two recipes for the same output | give each its own id: `mymod:x_from_a`, `mymod:x_from_b` |
 | recipes made inside `on_update` or after loading | fine; give them an id, otherwise the id is `_runtime_:name` |
 | `survival.find_recipe`, `survival.list_recipes` | `recipes.match`, `recipes.list` |
@@ -425,7 +425,7 @@ The console prints a line starting with `[Recipes]` for the usual mistakes, nami
 | It works one way round but not mirrored | You set `mirror = false`. |
 | `pattern letter 'x' has no entry in key` | A letter in `pattern` is missing from `key` (a space is the only letter that needs no entry). |
 | `unknown recipe type 'brewing'` | Call `recipes.register_type("brewing", {...})` before registering recipes of that type. |
-| `[Registry] ... registers ids in the 'x' namespace` | The id's namespace is not your mod's name. Use your mod's folder name, or `registry.allow_namespace("x")` if it is on purpose. |
+| `[Registry]... registers ids in the 'x' namespace` | The id's namespace is not your mod's name. Use your mod's folder name, or `registry.allow_namespace("x")` if it is on purpose. |
 | `remove_output` did not remove my own recipe | It only hides recipes registered before the call. Call it before your own `register`. |
 | A second recipe replaced the first | Same id twice. Give each recipe its own id. |
 | `recipes.override` seems to do nothing | The id is probably wrong (a typo is silent, because the change may be for a recipe that appears later). `/explain the:id` tells you whether the recipe exists and which changes apply. |

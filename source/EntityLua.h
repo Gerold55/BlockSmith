@@ -19,6 +19,7 @@
 
 #include <sol/sol.hpp>
 #include "AttackCharge.h"
+#include "Block.h"
 #include "Entities.h"
 #include "World.h"
 #include "Dimensions.h"
@@ -81,6 +82,7 @@ function M:set_yaw(deg) E._set_yaw(self.id, deg) end
 -- Walks forward (the way it faces) at `speed` blocks/s; 0 stops. Jumps 1-block steps.
 function M:walk(speed) E._walk(self.id, speed or 0) end
 function M:stop() E._walk(self.id, 0) end
+function M:set_pushable(on) E._pushable(self.id, on ~= false) end   -- false: bumping into it moves it no more
 -- Finds a way there (round trees and walls, up 1-block steps, never through gaps it can't
 -- fit) and follows it. Fine to call every tick: it only plans again when the goal moves.
 -- Returns false if there's no way at all.
@@ -157,6 +159,8 @@ function M:detach() E._detach(self.id) end
 function M:get_attached() local p, x, y, z = E._get_attached(self.id) if p == 0 then return nil end return p, x, y, z end
 function M:get_children() return E._children(self.id) end
 function M:set_max_drop(blocks) E._max_drop(self.id, blocks or -1) end
+--- Blocks its paths may lead through, for it to open on the way (a list of names; nil: none)
+function M:set_path_through(names) E._path_through(self.id, names) end
 function M:set_persistent(on) E._persist(self.id, on ~= false) end
 function M:set_worn(slot, picture) return E._wear(self.id, slot, picture or "") end
 function M:get_worn(slot) local p = E._worn(self.id, slot) if p == "" then return nil end return p end
@@ -176,8 +180,25 @@ function M:get_rotation() local _, p, r = E._get_look(self.id) return p, r end
 function M:get_health() return E._health(self.id) end
 function M:get_max_health() return E._max_health(self.id) end
 function M:set_health(h) E._set_health(self.id, h) end
+function M:set_max_health(h) E._set_max_health(self.id, h) end     -- this one creature's
+function M:set_speed_factor(f) E._speed_factor(self.id, f or 1) end -- 1 = its usual walking speed
+function M:set_damage_scale(f) E._damage_scale(self.id, f or 1) end  -- every hit it takes, times this (0 = none)
+function M:set_absorption(points) E._absorb(self.id, points or 0) end -- points that soak up damage before health
+function M:get_absorption() return E._get_absorb(self.id) end
+-- who it shoves and is shoved by: "always", "never", "own" (only the same group), "others"
+function M:set_push_rule(group, rule) E._push_rule(self.id, group or "", ({ always = 0, never = 1, own = 2, others = 3 })[rule] or 0) end
 -- Hurts it like a hit (red flash, knockback away from the attacker if given); 0 health = it dies
-function M:damage(amount, attacker) E._damage(self.id, amount or 1, attacker) end
+-- def.on_damage(self, amount, attacker) -> number: the damage to take instead (armour, a shell); 0 = none
+function M:damage(amount, attacker)
+    amount = amount or 1
+    local def = E._defs[self.name]
+    if def and def.on_damage then
+        local n = def.on_damage(self, amount, attacker)
+        if type(n) == "number" then amount = n end
+        if amount <= 0 then return end
+    end
+    E._damage(self.id, amount, attacker)
+end
 function M:remove() E._remove(self.id) end
 function M:is_alive() return E._exists(self.id) end
 
@@ -283,7 +304,10 @@ public:
             t.stepHeight = std::clamp(def.get_or("step_height", t.stepHeight), 0.0f, 2.0f);
             t.gravity = def.get_or("gravity", t.gravity);
             t.sinks = def.get_or("sinks", t.sinks);
+            t.floatDepth = def.get_or("float_depth", t.floatDepth);
+            t.despawnDistance = def.get_or("despawn_distance", t.despawnDistance);
             t.collides = def.get_or("collides", t.collides);
+            t.fullBright = def.get_or("full_bright", t.fullBright);
             t.autoJump = def.get_or("auto_jump", t.autoJump);
             t.pushable = def.get_or("knockback", t.pushable);
             t.solid = def.get_or("solid", t.solid);
@@ -330,6 +354,7 @@ public:
         E["_set_yaw"] = [mgr](uint32_t id, float deg) {
             if (Entity* e = mgr->get(id); e && std::isfinite(deg)) e->yaw = std::fmod(std::fmod(deg, 360.0f) + 360.0f, 360.0f);
         };
+        E["_pushable"] = [mgr](uint32_t id, bool on) { if (Entity* e = mgr->get(id)) e->noPush = !on; };
         E["_walk"] = [mgr](uint32_t id, float speed) {
             Entity* e = mgr->get(id);
             if (!e || !std::isfinite(speed)) return;
@@ -427,6 +452,18 @@ public:
         // self:set_persistent(true): a mob that would despawn stays, and is saved with the world
         // self:set_max_drop(blocks): how far down its paths will jump (nil: the type's own max_drop, 3 unless it says)
         E["_max_drop"] = [mgr](uint32_t id, int n) { if (Entity* e = mgr->get(id)) e->maxDrop = n < 0 ? -1 : std::min(n, 24); };
+        E["_path_through"] = [mgr](uint32_t id, sol::optional<sol::table> names) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            auto set = std::make_shared<std::unordered_set<uint16_t>>();
+            if (names)
+                for (const auto& [k, v] : *names)
+                    if (v.is<std::string>()) {
+                        const BlockId b = BlockRegistry::getInstance().getBlockId(v.as<std::string>());
+                        if (b != 0) set->insert(static_cast<uint16_t>(b));
+                    }
+            e->pathThrough = set->empty() ? nullptr : std::move(set);
+        };
         E["_persist"] = [mgr](uint32_t id, bool on) { if (Entity* e = mgr->get(id)) e->persistent = on; };
         E["_wear"] = [mgr](uint32_t id, const std::string& slot, const std::string& picture) {
             Entity* e = mgr->get(id);
@@ -537,6 +574,7 @@ public:
         E["_max_health"] = [mgr](uint32_t id) {
             const Entity* e = mgr->get(id);
             const EntityType* t = e ? mgr->type(e->type) : nullptr;
+            if (t && e->maxHealthOwn > 0.0f) return e->maxHealthOwn;
             return t ? t->maxHealth : 0.0f;
         };
         E["_set_health"] = [self, mgr](uint32_t id, float h) {
@@ -545,6 +583,30 @@ public:
             e->health = h;
             e->touch();
             if (h <= 0.0f) self->kill(id, "");
+        };
+        E["_speed_factor"] = [mgr](uint32_t id, float f) {
+            Entity* e = mgr->get(id);
+            if (e && std::isfinite(f)) e->speedFactor = std::clamp(f, 0.0f, 10.0f);
+        };
+        E["_push_rule"] = [mgr](uint32_t id, const std::string& group, int rule) {
+            Entity* e = mgr->get(id);
+            if (!e) return;
+            e->pushGroup = group.substr(0, 64);
+            e->pushRule = std::clamp(rule, 0, 3);
+        };
+        E["_damage_scale"] = [mgr](uint32_t id, float f) {
+            if (Entity* e = mgr->get(id); e && std::isfinite(f)) e->damageScale = std::clamp(f, 0.0f, 100.0f);
+        };
+        E["_absorb"] = [mgr](uint32_t id, float points) {
+            if (Entity* e = mgr->get(id); e && std::isfinite(points)) e->absorption = std::clamp(points, 0.0f, 2048.0f);
+        };
+        E["_get_absorb"] = [mgr](uint32_t id) { const Entity* e = mgr->get(id); return e ? e->absorption : 0.0f; };
+        E["_set_max_health"] = [mgr](uint32_t id, float h) {
+            Entity* e = mgr->get(id);
+            if (!e || !std::isfinite(h)) return;
+            e->maxHealthOwn = std::clamp(h, 1.0f, 1024.0f);
+            e->health = std::min(e->health, e->maxHealthOwn);
+            e->touch();
         };
         E["_damage"] = [self, mgr](uint32_t id, float amount, sol::optional<std::string> attacker) {
             Entity* e = mgr->get(id);
@@ -610,7 +672,7 @@ public:
             return self->drop(item, count, glm::vec3(x, y, z));
         };
 
-        // entities.register_spawn{ name, on = {blocks}, min_light, max_light, min_y, max_y,
+        // entities.register_spawn{ name, on = {blocks}, min_light, max_light, max_block_light, min_y, max_y,
         //   chance, group = n or {min, max}, max_nearby, when = "day"|"night"|"any", sky = true,
         //   dimensions = { "overworld", ... } or "*" (default: the overworld) }
         E["register_spawn"] = [mgr](sol::table def) {
@@ -622,6 +684,7 @@ public:
             }
             r.minLight = std::clamp(def.get_or("min_light", r.minLight), 0, 15);
             r.maxLight = std::clamp(def.get_or("max_light", r.maxLight), 0, 15);
+            r.maxBlockLight = std::clamp(def.get_or("max_block_light", r.maxBlockLight), 0, 15);
             r.minY = def.get_or("min_y", r.minY);
             r.maxY = def.get_or("max_y", r.maxY);
             r.chance = std::clamp(def.get_or("chance", r.chance), 0.0f, 1.0f);
@@ -756,7 +819,7 @@ private:
         for (uint32_t id : mgr.trySpawning(dt, world, positions, light, day,
                                            m_host.spawningEnabled ? m_host.spawningEnabled() : true,
                                            m_host.skyVisible)) {
-            activate(id, sol::lua_nil);
+            activate(id, sol::lua_nil, true);
             announceSpawn(id, "natural");
         }
         forgetRemoved();
@@ -938,7 +1001,7 @@ private:
     }
 
     // Makes its self table and runs on_spawn(self, data)
-    void activate(uint32_t id, sol::object data) {
+    void activate(uint32_t id, sol::object data, bool natural = false) {
         const Entity* e = m_host.manager->get(id);
         if (!e) return;
         sol::state_view L(*m_lua);
@@ -947,6 +1010,7 @@ private:
         selfT["id"] = id;
         selfT["name"] = e->type;
         selfT[sol::metatable_key] = E["_methods"];
+        if (natural) selfT["natural"] = true;   // put there by register_spawn's spawner (self.natural in on_spawn)
         E["_active"][id] = selfT;
         callDef(id, "on_spawn", [](sol::protected_function_result&) {}, data);
     }

@@ -141,3 +141,22 @@ when the next step would leave the water). `nav.pick_air / pick_water` give a po
 ## Two (or more) people on one vehicle: `seats`
 
 `riding.apply(def, { seats = 2, seat_spacing = 0.8, ... })` gives a vehicle more than one seat. The first person to right-click drives; the next right-click sits behind them (the driver sits a little forward, passengers behind, `seat_spacing` blocks apart). Sneak to get off. If the driver gets off, the first passenger takes the controls. `riding.dismount(self, name)` removes one person, `riding.dismount_all(self)` everybody (it is called when the vehicle dies or loses its saddle), `riding.riders(self)` lists everyone on board (driver first) and `self.passengers` is the list behind the driver. The event `riding:mount` now carries `passenger = true|false`. All boats (`transport.register_boat`, so the reef skiff and raft too) are made with `seats = 2`.
+
+
+## More for mobs: health, speed, pushing, paths, names
+
+- `self:set_max_health(h)` changes what a mob can hold (its health is set separately with `self:set_health`).
+- `self:set_speed_factor(f)` scales how fast it walks: 1 is its own speed, 0.5 half. It applies until changed.
+- `self:set_damage_scale(f)` multiplies every hit this one takes, from players and from `self:damage`: 0.8 is a fifth
+  less (a resistance effect), 0 takes nothing, 2 twice as much.
+- `self:set_absorption(points)` gives it points that soak up damage before its health; `self:get_absorption()` says how
+  many are left. Neither is saved with the world: set them again when the creature is loaded.
+- `self:set_push_rule(group, rule)` puts the mob in a group and says how it pushes others: `"always"` (the default), `"never"`, `"own"` (only its own group) or `"others"` (only other groups).
+- `self:set_path_through(names)` lets `go_to` plan its way through those blocks even though they are solid, for creatures that open doors. `nil` clears it. Opening the door is still your code.
+- In a mob's definition: `float_depth` (how deep in blocks it sits when floating; small values stand high on a liquid) and `despawn_distance` (how far from every player it must be before it may despawn).
+- Name tags: `self:set_nametag(text)`. A game may put colour around a team's prefix and suffix in the text.
+
+## Entities that shine
+
+`full_bright = true` in `entities.register` draws the entity at full brightness however dark its surroundings are
+(its own picture only: it does not light up the blocks around it).

@@ -99,3 +99,9 @@ Old saves and old readers are unaffected: height 0..255 still uses `TEXT` / `BDA
 
 Verified (Linux dedicated server): text and data set at y=300 and y=-20 read back, vanish when the block is replaced, and survive stop + restart.
 Not tested: a joined client reading band text/data from the chunk packet (same writer/reader as the save), signs drawn above 255 on screen.
+
+## A deeper main world (v71)
+
+`world.set_height(min_y, max_y)` (see docs/MODDING.md) makes the bands inside that range part of the normal world: they are
+generated with the chunk, lit together with y 0..255, meshed like it, and fluids, mobs, spawning and the void follow
+`world.minY()`. The "not done yet" notes above about lighting between bands do not apply inside the game's range.

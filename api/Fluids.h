@@ -39,6 +39,8 @@ struct FluidDef {
     bool  infinite = true;       // a gap between 2 sources becomes a source (water yes, lava no)
     bool  swimmable = true;      // players swim in it instead of walking
     float swimSpeed = 2.2f;      // movement speed while in it (blocks/s)
+    float push = 0.0f;           // how fast its flow carries creatures and items (blocks/s; 0 = not at all)
+    std::map<std::string, float> pushIn;   // another strength in some dimensions
 
     // Filled by FluidRegistry::refresh() from the block names (0 = block doesn't exist)
     BlockId sourceId = 0;
@@ -87,6 +89,11 @@ public:
     const FluidDef* byName(const std::string& name) const;
     const std::vector<FluidDef>& fluids() const { return m_fluids; }
     const FluidReaction* reaction(const std::string& fluid, const std::string& touching) const;
+    // engine.set_fluid_push: false if there is no fluid of that name
+    bool setPush(const std::string& name, float push, const std::map<std::string, float>& in) {
+        for (FluidDef& f : m_fluids) if (f.name == name) { f.push = push; f.pushIn = in; return true; }
+        return false;
+    }
 
     // Reads a cell's fluid state from its block id and metadata.
     FluidCell cell(BlockId blockId, uint8_t meta) const;

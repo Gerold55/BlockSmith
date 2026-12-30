@@ -55,20 +55,54 @@ else()
     set(BLOCKSMITH_SODIUM_TARGET blocksmith_sodium)
 endif()
 
-# vcpkg ships Lua as unofficial-lua, other platforms use CMake's FindLua
-find_package(unofficial-lua CONFIG QUIET)
-if (TARGET unofficial::lua::lua)
-    set(VOXEL_LUA_TARGET unofficial::lua::lua)
+# Lua: BlockSmith is built on Lua 5.4. sol2, which binds the engine to Lua, doesn't support 5.5, and
+# mods written for 5.4 can fail to load there. vcpkg's "lua" package has moved on to 5.5, so on Windows
+# the engine downloads Lua 5.4.8 and builds it itself (the same way as ENet below). Linux and macOS use
+# the system's 5.4 if there is one; -DBLOCKSMITH_BUNDLED_LUA=ON builds the engine's own there as well.
+if (WIN32)
+    set(BLOCKSMITH_BUNDLED_LUA_DEFAULT ON)
 else()
-    find_package(Lua 5.4 REQUIRED)
+    set(BLOCKSMITH_BUNDLED_LUA_DEFAULT OFF)
+endif()
+option(BLOCKSMITH_BUNDLED_LUA "Build Lua 5.4 as part of BlockSmith" ${BLOCKSMITH_BUNDLED_LUA_DEFAULT})
+if (NOT BLOCKSMITH_BUNDLED_LUA)
+    find_package(Lua 5.4 QUIET)
+endif()
+if (NOT BLOCKSMITH_BUNDLED_LUA AND Lua_FOUND AND LUA_VERSION_STRING MATCHES "^5\\.4")
     add_library(voxel_lua IMPORTED INTERFACE)
     target_include_directories(voxel_lua INTERFACE ${LUA_INCLUDE_DIR})
     target_link_libraries(voxel_lua INTERFACE ${LUA_LIBRARIES})
     set(VOXEL_LUA_TARGET voxel_lua)
-endif()
-
-if (NOT unofficial-lua_FOUND AND NOT Lua_FOUND)
-    message(FATAL_ERROR "Could not find unofficial-lua (VCPKG) or Lua library")
+else()
+    include(FetchContent)
+    FetchContent_Declare(blocksmith_lua54
+        URL https://codeload.github.com/lua/lua/tar.gz/refs/tags/v5.4.8
+        URL_HASH SHA256=d85b70a65f43c5d2254944d58d625e822c8e2e10d9c6a3bd9b5b657e46376a19
+        DOWNLOAD_NAME lua-5.4.8.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(blocksmith_lua54)     # (Lua has no CMakeLists.txt: this only unpacks it)
+    file(GLOB BLOCKSMITH_LUA_SOURCES "${blocksmith_lua54_SOURCE_DIR}/*.c")
+    list(FILTER BLOCKSMITH_LUA_SOURCES EXCLUDE REGEX "/(lua|onelua|ltests)\\.c$")
+    # The headers on their own, with the C++ wrapper the release archive would have (lua.hpp)
+    set(BLOCKSMITH_LUA_INCLUDE "${CMAKE_BINARY_DIR}/lua54/include")
+    foreach(header lua.h luaconf.h lualib.h lauxlib.h)
+        configure_file("${blocksmith_lua54_SOURCE_DIR}/${header}" "${BLOCKSMITH_LUA_INCLUDE}/${header}" COPYONLY)
+    endforeach()
+    file(WRITE "${BLOCKSMITH_LUA_INCLUDE}/lua.hpp"
+         "extern \"C\" {\n#include \"lua.h\"\n#include \"lualib.h\"\n#include \"lauxlib.h\"\n}\n")
+    add_library(blocksmith_lua STATIC ${BLOCKSMITH_LUA_SOURCES})
+    # BEFORE: ahead of any other lua.h on the include path (vcpkg's installed 5.5, say)
+    target_include_directories(blocksmith_lua BEFORE PUBLIC "${BLOCKSMITH_LUA_INCLUDE}")
+    if (UNIX)
+        if (APPLE)
+            target_compile_definitions(blocksmith_lua PRIVATE LUA_USE_MACOSX)
+        else()
+            target_compile_definitions(blocksmith_lua PRIVATE LUA_USE_LINUX)
+        endif()
+        target_link_libraries(blocksmith_lua PUBLIC m ${CMAKE_DL_LIBS})
+    endif()
+    set(VOXEL_LUA_TARGET blocksmith_lua)
+    message(STATUS "BlockSmith: building its own Lua 5.4.8")
 endif()
 
 # ENet (multiplayer networking) - downloaded and built automatically the first time
@@ -287,11 +321,6 @@ if (WIN32)
     target_link_libraries(BlockSmith PRIVATE ws2_32 winmm shell32)
 endif()
 
-if (TARGET unofficial::lua::lua)
-    target_link_libraries(BlockSmith PRIVATE unofficial::lua::lua)
-else()
-    target_link_libraries(BlockSmith PRIVATE ${LUA_LIBRARY})
-endif()
 
 endif()   # NOT BLOCKSMITH_SERVER_ONLY (the game)
 

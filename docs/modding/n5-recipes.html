@@ -282,8 +282,8 @@ grid both accept it as long as it fits, and it also matches <strong>mirrored</st
 </code></pre>
 <p>Order and position do not matter. Using the same item twice means you need two of it (<code>{ "ice", "ice", "ice" }</code>).</p>
 <h4 id="n5-needing-a-workbench-station">Needing a workbench: <code>station</code><a class="hash" href="#n5-needing-a-workbench-station" aria-label="Link to this section">#</a></h4>
-<pre><code class="language-lua">recipes.register(&quot;mymod:chest&quot;, { ..., station = &quot;workbench&quot; })                  -- one place
-recipes.register(&quot;mymod:anvil&quot;, { ..., station = { &quot;workbench&quot;, &quot;smithy&quot; } })    -- any of these
+<pre><code class="language-lua">recipes.register(&quot;mymod:chest&quot;, {..., station = &quot;workbench&quot; })                  -- one place
+recipes.register(&quot;mymod:anvil&quot;, {..., station = { &quot;workbench&quot;, &quot;smithy&quot; } })    -- any of these
 </code></pre>
 <p>A recipe without a station can be made anywhere (including the 2x2 inventory grid). With a station it only matches
 when the crafting screen says it is that station. Stations are just names: a screen of yours can pass
@@ -294,7 +294,7 @@ when the crafting screen says it is that station. Stations are just names: a scr
     replacements = { bucket_milk = &quot;bucket&quot; },          -- the bucket is given back
 })
 </code></pre>
-<p>Luanti's <code>{ { "bucket_milk", "bucket" } }</code> is accepted too. The crafting screen hands the replacement to the player.</p>
+<p>the usual <code>{ { "bucket_milk", "bucket" } }</code> is accepted too. The crafting screen hands the replacement to the player.</p>
 <hr>
 <h3 id="n5-every-field-of-a-recipe">Every field of a recipe<a class="hash" href="#n5-every-field-of-a-recipe" aria-label="Link to this section">#</a></h3>
 <div class="table-wrap"><table>
@@ -419,7 +419,7 @@ Use the <strong>same field names</strong> as in Lua. The file is a map of id to 
 <p>Load it from your <code>init.lua</code>:</p>
 <pre><code class="language-lua">recipes.load_file(&quot;recipes.json&quot;)      -- a file inside your mod's folder
 </code></pre>
-<p>Or from a table you built: <code>recipes.load({ ["ruby:x"] = { ... } })</code>. (A JSON <em>list</em> of recipes also works if each one has an
+<p>Or from a table you built: <code>recipes.load({ ["ruby:x"] = {... } })</code>. (A JSON <em>list</em> of recipes also works if each one has an
 <code>"id"</code> field.) A mistake in a recipe is an error that names the recipe id and what is wrong, so you find it straight away.</p>
 <hr>
 <h3 id="n5-changing-and-removing-recipes-also-other-mods">Changing and removing recipes (also other mods')<a class="hash" href="#n5-changing-and-removing-recipes-also-other-mods" aria-label="Link to this section">#</a></h3>
@@ -434,7 +434,7 @@ recipes.override(&quot;ruby:pickaxe&quot;, { pattern = { &quot;rrr&quot;, &quot;
 <p>Details worth knowing:</p>
 <ul>
 <li><strong><code>override</code> takes fields the way you write a recipe</strong>: <code>output = "bread 2"</code>, <code>count = 2</code>, <code>station = "..."</code>,
-  <code>cooktime</code> / <code>burntime</code>, <code>pattern</code> + <code>key</code>, <code>recipe = ...</code>, <code>ingredients = ...</code>. Anything you do not mention stays as it
+  <code>cooktime</code> / <code>burntime</code>, <code>pattern</code> + <code>key</code>, <code>recipe =...</code>, <code>ingredients =...</code>. Anything you do not mention stays as it
   was. An explicit <code>count</code> wins over a number inside <code>output = "name N"</code>.</li>
 <li><strong><code>remove</code> and <code>override</code> by id work from a mod that loads before the game's mods too</strong>: the change is remembered
   and applied when the recipe appears, so load order is not something to worry about.</li>
@@ -490,11 +490,11 @@ Results are copies: changing them does nothing, use <code>override</code>.</p>
 <p>You do not need survival's screen. Any screen, machine or command can ask:</p>
 <pre><code class="language-lua">-- Which recipe does this grid make?
 local r = recipes.match{ w = 3, h = 3, cells = { &quot;log_oak&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot;, &quot;&quot; }, station = &quot;workbench&quot; }
--- r = { id = &quot;survival:planks_oak&quot;, output = { item = &quot;planks_oak&quot;, count = 4 }, replacements = { ... } } or nil
+-- r = { id = &quot;survival:planks_oak&quot;, output = { item = &quot;planks_oak&quot;, count = 4 }, replacements = {... } } or nil
 
 -- Or: what must I take out of the grid, and what do I hand the player?
-local plan = recipes.craft{ w = 2, h = 2, cells = { ... } }
---   plan.take = cell numbers that lose one item      plan.give = { { item = &quot;...&quot;, count = n }, ... }   (output + replacements)
+local plan = recipes.craft{ w = 2, h = 2, cells = {... } }
+--   plan.take = cell numbers that lose one item      plan.give = { { item = &quot;...&quot;, count = n },... }   (output + replacements)
 recipes.cooking_for(&quot;iron_ore&quot;)     --&gt; { output = { item, count }, time, id }  or nil
 recipes.fuel_time(&quot;coal&quot;)           --&gt; seconds (0 = not a fuel)
 </code></pre>
@@ -612,7 +612,7 @@ recipes.remove_output(&quot;shears&quot;)                                   -- n
 <tbody>
 <tr>
 <td><code>survival.register_craft({ output = "x", recipe = {...} })</code></td>
-<td><code>recipes.register_craft{ id = "mymod:x", output = "x", recipe = {...} }</code> (or <code>survival.register_craft({ id = "mymod:x", ... })</code>, which is the same)</td>
+<td><code>recipes.register_craft{ id = "mymod:x", output = "x", recipe = {...} }</code> (or <code>survival.register_craft({ id = "mymod:x",... })</code>, which is the same)</td>
 </tr>
 <tr>
 <td>two recipes for the same output</td>
@@ -670,7 +670,7 @@ with <code>item</code> and <code>count</code>. Use <code>#tag</code> where a dat
 <td>Call <code>recipes.register_type("brewing", {...})</code> before registering recipes of that type.</td>
 </tr>
 <tr>
-<td><code>[Registry] ... registers ids in the 'x' namespace</code></td>
+<td><code>[Registry]... registers ids in the 'x' namespace</code></td>
 <td>The id's namespace is not your mod's name. Use your mod's folder name, or <code>registry.allow_namespace("x")</code> if it is on purpose.</td>
 </tr>
 <tr>

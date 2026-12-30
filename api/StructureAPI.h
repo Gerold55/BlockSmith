@@ -279,7 +279,7 @@ inline size_t placeInWorld(World& w, const Region& r, const glm::ivec3& origin, 
         for (int z = 0; z < r.size.z; ++z)
             for (int y = 0; y < r.size.y; ++y) {
                 const glm::ivec3 p = origin + glm::ivec3(x, y, z);
-                if (p.y < 0 || p.y >= CHUNK_HEIGHT) continue;
+                if (!w.inHeight(p.y)) continue;
                 const size_t i = r.index(x, y, z);
                 const BlockId id = r.ids[i]; const uint8_t meta = r.metas[i];
                 if (id == 0 && !o.air) continue;
@@ -306,7 +306,7 @@ inline size_t placeInChunk(ChunkData& c, int cx, int cz, const Region& r, const 
         for (int z = az; z < bz; ++z)
             for (int y = 0; y < r.size.y; ++y) {
                 const int wy = origin.y + y;
-                if (wy < 0 || wy >= CHUNK_HEIGHT) continue;
+                if (wy < worldheight::overworld().lo || wy > worldheight::overworld().hi) continue;
                 const int lx = origin.x + x - x0, lz = origin.z + z - z0;
                 const size_t i = r.index(x, y, z);
                 const BlockId id = r.ids[i];
@@ -592,7 +592,7 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         const Region r = prepared(src, o);
         const glm::ivec3 origin = originOf(r, p, o);
         const glm::ivec3 top = origin + r.size - glm::ivec3(1);
-        const glm::ivec3 lo(origin.x, std::max(origin.y, 0), origin.z), hi(top.x, std::min(top.y, CHUNK_HEIGHT - 1), top.z);
+        const glm::ivec3 lo(origin.x, std::max(origin.y, w->minY()), origin.z), hi(top.x, std::min(top.y, w->maxY()), top.z);
         if (hi.y >= lo.y && !w->regionLoaded(lo, hi))
             return std::make_tuple(sol::make_object(lv, sol::lua_nil), sol::make_object(lv, std::string("part of it isn't loaded")));
         return std::make_tuple(sol::make_object(lv, placeInWorld(*w, r, origin, o)), sol::make_object(lv, sol::lua_nil));
@@ -603,8 +603,8 @@ inline void install(sol::state_view lua, std::function<World*()> worldNow, std::
         const glm::ivec3 p = posFrom(a, what), q = posFrom(b, what);
         mn = glm::min(p, q);
         mx = glm::max(p, q);
-        mn.y = std::max(mn.y, 0);
-        mx.y = std::min(mx.y, CHUNK_HEIGHT - 1);
+        mn.y = std::max(mn.y, w->minY());
+        mx.y = std::min(mx.y, w->maxY());
         if (mx.y < mn.y) return false;
         const glm::ivec3 s = mx - mn + glm::ivec3(1);
         if (static_cast<double>(s.x) * s.y * s.z > static_cast<double>(kMaxEdit))

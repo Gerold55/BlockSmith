@@ -151,7 +151,7 @@ void BlockModifiers::randomTicks(float dt, World& world, const std::vector<glm::
     for (const auto& c : chunks) {
         const ChunkData* chunk = world.chunkData(World::ChunkCoord{c.first, c.second});
         if (!chunk) continue;
-        for (int section = 0; section < CHUNK_HEIGHT / 16; ++section) {
+        for (int section = world.minY() / 16; section <= world.maxY() / 16; ++section) {
             for (int n = 0; n < ticks * speed; ++n) {
                 const uint32_t r = random();
                 const int x = r & 15, z = (r >> 4) & 15, y = section * 16 + ((r >> 8) & 15);
@@ -251,8 +251,8 @@ void BlockModifiers::scanChunk(World& world, const World::ChunkCoord& c, const s
     if (!chunk) return;
     auto& reg = BlockRegistry::getInstance();
     const int bx = c.first * CHUNK_WIDTH, bz = c.second * CHUNK_WIDTH;
-    int lo = CHUNK_HEIGHT, hi = -1;
-    for (int i : due) { lo = std::min(lo, std::max(0, m_abms[i].minY)); hi = std::max(hi, std::min(CHUNK_HEIGHT - 1, m_abms[i].maxY)); }
+    int lo = world.maxY() + 1, hi = world.minY() - 1;
+    for (int i : due) { lo = std::min(lo, std::max(world.minY(), m_abms[i].minY)); hi = std::max(hi, std::min(world.maxY(), m_abms[i].maxY)); }
     if (hi < lo) return;
 
     struct Hit { int abm; int x, y, z; };
@@ -275,7 +275,7 @@ void BlockModifiers::scanChunk(World& world, const World::ChunkCoord& c, const s
                         for (int dx = -1; dx <= 1; ++dx) for (int dy = -1; dy <= 1; ++dy) for (int dz = -1; dz <= 1; ++dz) {
                             if (!dx && !dy && !dz) continue;
                             const int ny = y + dy;
-                            if (ny < 0 || ny >= CHUNK_HEIGHT) continue;
+                            if (!world.inHeight(ny)) continue;
                             const BlockId n = chunk->getBlock(x + dx, ny, z + dz);
 
                             if (a.isNeighbor[n]) has = true;
@@ -327,7 +327,7 @@ void BlockModifiers::runLBMs(World& world, const World::ChunkCoord& c, bool from
     const int bx = c.first * CHUNK_WIDTH, bz = c.second * CHUNK_WIDTH;
     for (int x = 0; x < CHUNK_WIDTH; ++x)
         for (int z = 0; z < CHUNK_WIDTH; ++z)
-            for (int y = 0; y < CHUNK_HEIGHT; ++y) {
+            for (int y = world.minY(); y <= world.maxY(); ++y) {
                 const BlockId id = chunk->getLocalBlock(x, y, z);
 
                 for (LBM* l : run) if (l->isNode[id]) hits.push_back({l, bx + x, y, bz + z});

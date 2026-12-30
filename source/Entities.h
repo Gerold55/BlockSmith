@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class World;
@@ -32,12 +33,17 @@ struct EntityType {
     int maxDrop = 3;             // the furthest down its paths will step off an edge, in blocks
     bool gravity = true;
     bool sinks = false;          // goes to the bottom of water and walks there instead of floating
+    float despawnDistance = 128.0f;   // one that despawns goes at once this far from every player
+    float floatDepth = -1.0f;    // blocks of it under the surface when it floats (< 0: about half its body); 0 = it walks on top
     bool collides = true;        // stopped by blocks (false: flies through everything)
     bool autoJump = true;        // walking into a 1-block step jumps it
+    // blocks its paths may lead through, to be opened on the way (doors): set for one mob by self:set_path_through
+    std::shared_ptr<const std::unordered_set<uint16_t>> pathThrough;
     bool pushable = true;        // knocked back when hit
     // Bumps into other entities and players instead of walking through them (Minecraft's entity
     // pushing): overlapping bodies are nudged apart. false: passes through (ghosts, small critters)
     bool solid = true;
+    bool fullBright = false;     // full_bright = true: drawn at full light whatever is around it (it glows)
     bool despawn = false;        // removed when no player is near (most hostile mobs)
     bool isItem = false;         // a dropped item (engine-made, "__item")
     // Looks (only the games that draw it use these)
@@ -99,13 +105,22 @@ struct Entity {
     std::string offhand;                       // and in its other hand, "item@bone" (self:set_offhand_item)
     bool persistent = false;                   // never despawns, and is saved (self:set_persistent)
     int maxDrop = -1;                          // self:set_max_drop (-1 = the type's)
+    std::shared_ptr<const std::unordered_set<uint16_t>> pathThrough;    // self:set_path_through
     // The hitbox is the type's times this (self:set_scale(f, true) sets it with the model's size: a baby is small to hit and to fit through gaps)
     float hitScale = 1.0f;
+    float maxHealthOwn = 0.0f;                 // self:set_max_health (0 = the type's)
+    float damageScale = 1.0f;   // self:set_damage_scale: share of every hit it takes
+    float absorption = 0.0f;    // self:set_absorption: points that soak up damage before health
+    float speedFactor = 1.0f;                  // self:set_speed_factor: how much of its walking speed it gets
+    // self:set_push_rule(group, rule): 0 pushes anything, 1 nothing, 2 only its own group, 3 only other groups
+    std::string pushGroup;
+    int pushRule = 0;
     // Per-instance model / texture ("" = the type's own): a mob variant without registering a second type
     std::string model, texture;
     // Attached to another entity (a rider, a parrot on a shoulder-high mob...): each step it is put at the parent's
     // position + offset (turned with the parent's yaw), and it does not walk, fall or get pushed by itself.
     uint32_t attachedTo = 0;
+    bool noPush = false;      // (entity:set_pushable(false)): nothing moves it by bumping - a ridden mount, say
     glm::vec3 attachOffset{0.0f};
     bool attachFollowYaw = true;
     std::string item;            // dropped items: what it is
@@ -135,6 +150,7 @@ struct EntityView {
     uint8_t hurtCount = 0;
     uint32_t tint = 0;
     bool glowing = false;
+    bool fullBright = false;
     float width = 0.6f, height = 1.0f;   // the hitbox (clicking it; a box if the model is unknown)
     float scale = 1.0f, pitch = 0.0f, roll = 0.0f;   // per-instance look
     std::vector<BoneTurn> bones;
@@ -153,6 +169,7 @@ struct SpawnRule {
     std::vector<std::string> onBlocks;   // standing on one of these ("" = anything solid)
     int minLight = 0, maxLight = 15;     // engine.get_light_level at its feet
     int minY = -1000000, maxY = 1000000;
+    int maxBlockLight = 15;              // light from blocks alone (torches and the like) at its feet
     float chance = 1.0f;                 // of spawning when a spot qualifies
     int groupMin = 1, groupMax = 1;
     int maxNearby = 6;                   // no more of this type than this within 48 blocks
