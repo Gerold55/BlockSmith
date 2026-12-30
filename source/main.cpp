@@ -16,6 +16,10 @@
 #include "ItemCooldowns.h"
 #include "SafeSpawn.h"   // v64
 
+static void handle_char_input(GLFWwindow* win, unsigned int codepoint);
+static void handle_key_input(GLFWwindow* win, int key, int scancode, int action, int mods);
+static void open_inventory(GLFWwindow* win);
+
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 int main(int argc, char** argv) {
     // Remember where the game's .exe is: BlockSmithServer is built next to it (My Servers screen)
@@ -187,250 +191,8 @@ int main(int argc, char** argv) {
         EngineContext ctx;
         glfwSetWindowUserPointer(window, &ctx);
 
-        glfwSetCharCallback(window, [](GLFWwindow* win, unsigned int codepoint) {
-            if (g_ChatSystem && g_ChatSystem->isOpen) {
-                g_ChatSystem->handleCharInput(codepoint);
-                return;
-            }
-            uidraw::addChar(codepoint);           // ui.get_typed_text(), for every screen
-
-            EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-
-            // Settings screen text fields (player name)
-            if (settingsOpen()) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_settings_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            // Creative inventory search box (inventory.lua decides if it wants the character)
-            if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeChar(codepoint)) {
-                return;
-            }
-
-            // Multiplayer screen text fields (player name, server address)
-            if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_multiplayer_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            // World select screen text fields (world name / seed)
-            if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                std::string ch;
-                if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
-                if (c) callLuaUI(c->lua, "handle_world_select_char", static_cast<int>(codepoint), ch);
-                return;
-            }
-
-            if (c && c->lua) {
-                try {
-                    sol::state* lua = c->lua;
-                    sol::function charLua = (*lua)["on_char_input"];
-                    if (charLua.valid()) charLua(codepoint);
-                } catch (...) {}
-            }
-        });
-
-        glfwSetKeyCallback(window, [](GLFWwindow* win, int key, int scancode, int action, int mods) {
-            EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-            if (!c) return;
-            if (action == GLFW_PRESS) gamepad::noteKeyboard();   // key pressed: keyboard mode (Gamepad.h)
-            if (action == GLFW_PRESS && key == GLFW_KEY_F11) { fullscreen::toggle(win); return; }   // F11: full screen on every screen (Fullscreen.h)
-            modapi::onKey(key, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
-                          glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_key(key, action, mods) for mods
-            // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
-            if (action == GLFW_PRESS && key == GLFW_KEY_B && (mods & GLFW_MOD_CONTROL)) {
-                if (callLuaUI(c->lua, "on_narrator_key", key, mods)) return;
-            }
-            if (!(g_ChatSystem && g_ChatSystem->isOpen)) {
-                uidraw::addKey(key, action, mods);   // ui.get_key_events(), for every screen
-                if (action == GLFW_PRESS) uidraw::noteShortcut(key, mods, glfwGetTime());   // Ctrl+C/X/V: clipboard allowed
-            }
-
-            if (g_ChatSystem && g_ChatSystem->isOpen) {
-                g_ChatSystem->handleKeyInput(key, scancode, action, mods, win);
-                return;
-            }
-
-            // Settings (title screen or pause menu): Lua gets every key first, so it can
-            // capture a key for rebinding. Otherwise Escape closes the settings.
-            if (settingsOpen()) {
-                if (callLuaUI(c->lua, "handle_settings_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) closeSettings();
-                return;
-            }
-
-            // While typing in the creative search box, inventory.lua gets the keys first
-            // (so 'E', 'T' or Escape don't close the inventory / open chat mid-typing).
-            if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeKey(key, action, mods)) {
-                return;
-            }
-
-            // World select: Lua gets the key first; otherwise Escape goes back to the title
-            if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                if (callLuaUI(c->lua, "handle_world_select_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Multiplayer screen: same idea
-            if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                if (callLuaUI(c->lua, "handle_multiplayer_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Mods screen: same idea
-            if (g_CurrentGameState == GameState::MODS) {
-                if (callLuaUI(c->lua, "handle_mods_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            // Texture packs screen
-            if (g_CurrentGameState == GameState::LANGUAGE) {
-                if (callLuaUI(c->lua, "handle_language_key", key, action, mods)) return;
-            }
-            if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
-                if (callLuaUI(c->lua, "handle_texture_packs_key", key, action, mods)) return;
-                if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
-                return;
-            }
-
-            if (g_CurrentGameState == GameState::MENU && action == GLFW_PRESS) {
-                if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(win, true);
-                return;
-            }
-            // Stuck loading (the ground under the player can't be loaded): Esc leaves the world
-            if (g_CurrentGameState == GameState::LOADING && g_SpawnChunkWaiting && action == GLFW_PRESS &&
-                key == GLFW_KEY_ESCAPE) {
-                g_SpawnChunkWaiting = false;
-                sol::protected_function quit = (*c->lua)["engine"]["quit_to_menu"];
-                if (quit.valid()) quit();
-                return;
-            }
-
-            // Client mods see the keys pressed while playing (they can't take them away)
-            if (g_CurrentGameState == GameState::PLAYING && g_ClientMods && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
-                g_ClientMods->key(key, action, mods);
-            }
-
-            // Game mods see the keys pressed while playing too: on_key(key, action, mods)
-            if (g_CurrentGameState == GameState::PLAYING && c && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
-                callLuaUI(c->lua, "on_key", key, action, mods);
-            }
-
-            // A mod's screen is open (engine.set_inventory_open / toggle_main_inventory): it sees
-            // every key first. handle_inventory_key(key, action, mods) -> true keeps the key (so a
-            // text field can take E, or Escape can leave the field before closing the screen)
-            if (g_CurrentGameState == GameState::PLAYING && g_LuaInventoryOpen && !g_Paused &&
-                !(g_ChatSystem && g_ChatSystem->isOpen)) {
-                if (callLuaUI(c->lua, "handle_inventory_key", key, action, mods)) return;
-            }
-
-            if (g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS) {
-                // While paused, only Escape does anything (it resumes the game)
-                if (g_Paused) {
-                    if (g_ClientMods && g_ClientMods->screenOpen() && g_ClientMods->screenKey(key, action, mods)) return;   // a client mod's screen
-                    if (key == GLFW_KEY_ESCAPE) {
-                        g_Paused = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                    }
-                    return;
-                }
-
-                // Keys come from the Controls settings (see keyActions())
-                // (not while an inventory is open: the creative inventory's search box and the mods' screens use those keys)
-                if ((key == keyForAction("chat") || key == keyForAction("command")) && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
-                    // The chat system expects T (plain chat) or Slash (starts with "/")
-                    g_ChatSystem->openChat(win, key == keyForAction("command") ? GLFW_KEY_SLASH : GLFW_KEY_T);
-                    return;
-                }
-
-                // Up: the chat opens with what you sent last, ready to send again
-                if (key == GLFW_KEY_UP && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen() && g_ChatSystem->hasHistory()) {
-                    g_ChatSystem->openWithLastSent(win);
-                    return;
-                }
-
-                if (key == keyForAction("hide_hud")) {
-                    g_HudHidden = !g_HudHidden;
-                    return;
-                }
-
-                if (key == keyForAction("third_person")) {
-                    // Like Minecraft: first person -> behind the player -> in front of them -> first person
-                    if (!g_ThirdPerson) { g_ThirdPerson = true; g_ThirdPersonFront = false; }
-                    else if (!g_ThirdPersonFront) g_ThirdPersonFront = true;
-                    else { g_ThirdPerson = false; g_ThirdPersonFront = false; }
-                    return;
-                }
-
-                if (key == keyForAction("debug_info")) {
-                    g_ShowDebugInfo = !g_ShowDebugInfo;
-                    return;
-                }
-
-                if (key == keyForAction("inventory")) {
-                    // Creative, with a mod's screen open (e.g. the survival inventory, opened from the
-                    // creative one's Inventory tab): E just closes it
-                    if (g_Creative && g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                        g_LuaInventoryOpen = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    // Survival: no creative menu (free blocks); a mod may show its own inventory
-                    if (!g_Creative && !g_Inventory.isCreativeOpen()) {
-                        // toggle_main_inventory() -> true if it's now open
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) {
-                            auto r = toggleInv();
-                            g_LuaInventoryOpen = r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
-                            glfwSetInputMode(win, GLFW_CURSOR, g_LuaInventoryOpen ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
-                        }
-                        return;
-                    }
-                    // Use native C++ inventory toggle & cursor update
-                    g_Inventory.toggleCreative();
-                    int currentMode = glfwGetInputMode(win, GLFW_CURSOR);
-                    if (currentMode == GLFW_CURSOR_DISABLED) glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                    else glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-
-                    try {
-                        sol::state* lua = c->lua;
-                        sol::function toggleInv = (*lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                    } catch (...) {}
-                    return;
-                }
-
-                if (key == GLFW_KEY_ESCAPE && camera::director().skip()) return;   // v43: Escape skips a skippable cutscene
-                if (key == GLFW_KEY_ESCAPE) {
-                    // Escape closes the inventory first; otherwise it opens the pause menu
-                    if (g_LuaInventoryOpen) {
-                        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
-                        if (toggleInv.valid()) toggleInv();
-                        g_LuaInventoryOpen = false;
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    if (g_Inventory.isCreativeOpen()) {
-                        g_Inventory.setCreativeOpen(false);
-                        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                        return;
-                    }
-                    g_Paused = true;
-                    glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-                }
-            }
-        });
+        glfwSetCharCallback(window, handle_char_input);
+        glfwSetKeyCallback(window, handle_key_input);
 
         rhi::setDepthTest(true);
         rhi::setBlend(rhi::Blend::Alpha);
@@ -4551,3 +4313,253 @@ int main(int argc, char** argv) {
     return 0;
 }
 
+void handle_char_input(GLFWwindow* win, unsigned int codepoint)
+{
+    if (g_ChatSystem && g_ChatSystem->isOpen) {
+        g_ChatSystem->handleCharInput(codepoint);
+        return;
+    }
+    uidraw::addChar(codepoint);           // ui.get_typed_text(), for every screen
+
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+
+    // Settings screen text fields (player name)
+    if (settingsOpen()) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_settings_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    // Creative inventory search box (inventory.lua decides if it wants the character)
+    if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeChar(codepoint)) {
+        return;
+    }
+
+    // Multiplayer screen text fields (player name, server address)
+    if (g_CurrentGameState == GameState::MULTIPLAYER) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_multiplayer_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    // World select screen text fields (world name / seed)
+    if (g_CurrentGameState == GameState::WORLD_SELECT) {
+        std::string ch;
+        if (codepoint < 128) ch.push_back(static_cast<char>(codepoint));
+        if (c) callLuaUI(c->lua, "handle_world_select_char", static_cast<int>(codepoint), ch);
+        return;
+    }
+
+    if (c && c->lua) {
+        try {
+            sol::state* lua = c->lua;
+            sol::function charLua = (*lua)["on_char_input"];
+            if (charLua.valid()) charLua(codepoint);
+        } catch (...) {}
+    }
+}
+
+void handle_key_input(GLFWwindow* win, int key, int scancode, int action, int mods)
+{
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+    if (!c) return;
+    if (action == GLFW_PRESS) gamepad::noteKeyboard();   // key pressed: keyboard mode (Gamepad.h)
+    if (action == GLFW_PRESS && key == GLFW_KEY_F11) { fullscreen::toggle(win); return; }   // F11: full screen on every screen (Fullscreen.h)
+    modapi::onKey(key, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
+                  glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_key(key, action, mods) for mods
+    // Ctrl+B (Ctrl+Shift+B) is the narrator's, on every screen: narrator.lua's on_narrator_key
+    if (action == GLFW_PRESS && key == GLFW_KEY_B && (mods & GLFW_MOD_CONTROL)) {
+        if (callLuaUI(c->lua, "on_narrator_key", key, mods)) return;
+    }
+    if (!(g_ChatSystem && g_ChatSystem->isOpen)) {
+        uidraw::addKey(key, action, mods);   // ui.get_key_events(), for every screen
+        if (action == GLFW_PRESS) uidraw::noteShortcut(key, mods, glfwGetTime());   // Ctrl+C/X/V: clipboard allowed
+    }
+
+    if (g_ChatSystem && g_ChatSystem->isOpen) {
+        g_ChatSystem->handleKeyInput(key, scancode, action, mods, win);
+        return;
+    }
+
+    // Settings (title screen or pause menu): Lua gets every key first, so it can
+    // capture a key for rebinding. Otherwise Escape closes the settings.
+    if (settingsOpen()) {
+        if (callLuaUI(c->lua, "handle_settings_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) closeSettings();
+        return;
+    }
+
+    // While typing in the creative search box, inventory.lua gets the keys first
+    // (so 'E', 'T' or Escape don't close the inventory / open chat mid-typing).
+    if (g_CurrentGameState == GameState::PLAYING && g_Inventory.handleCreativeKey(key, action, mods)) {
+        return;
+    }
+
+    // World select: Lua gets the key first; otherwise Escape goes back to the title
+    if (g_CurrentGameState == GameState::WORLD_SELECT) {
+        if (callLuaUI(c->lua, "handle_world_select_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Multiplayer screen: same idea
+    if (g_CurrentGameState == GameState::MULTIPLAYER) {
+        if (callLuaUI(c->lua, "handle_multiplayer_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Mods screen: same idea
+    if (g_CurrentGameState == GameState::MODS) {
+        if (callLuaUI(c->lua, "handle_mods_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    // Texture packs screen
+    if (g_CurrentGameState == GameState::LANGUAGE) {
+        if (callLuaUI(c->lua, "handle_language_key", key, action, mods)) return;
+    }
+    if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
+        if (callLuaUI(c->lua, "handle_texture_packs_key", key, action, mods)) return;
+        if (action == GLFW_PRESS && key == GLFW_KEY_ESCAPE) g_CurrentGameState = GameState::MENU;
+        return;
+    }
+
+    if (g_CurrentGameState == GameState::MENU && action == GLFW_PRESS) {
+        if (key == GLFW_KEY_ESCAPE) glfwSetWindowShouldClose(win, true);
+        return;
+    }
+    // Stuck loading (the ground under the player can't be loaded): Esc leaves the world
+    if (g_CurrentGameState == GameState::LOADING && g_SpawnChunkWaiting && action == GLFW_PRESS &&
+        key == GLFW_KEY_ESCAPE) {
+        g_SpawnChunkWaiting = false;
+        sol::protected_function quit = (*c->lua)["engine"]["quit_to_menu"];
+        if (quit.valid()) quit();
+        return;
+    }
+
+    // Client mods see the keys pressed while playing (they can't take them away)
+    if (g_CurrentGameState == GameState::PLAYING && g_ClientMods && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        g_ClientMods->key(key, action, mods);
+    }
+
+    // Game mods see the keys pressed while playing too: on_key(key, action, mods)
+    if (g_CurrentGameState == GameState::PLAYING && c && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen) && glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED) {
+        callLuaUI(c->lua, "on_key", key, action, mods);
+    }
+
+    // A mod's screen is open (engine.set_inventory_open / toggle_main_inventory): it sees
+    // every key first. handle_inventory_key(key, action, mods) -> true keeps the key (so a
+    // text field can take E, or Escape can leave the field before closing the screen)
+    if (g_CurrentGameState == GameState::PLAYING && g_LuaInventoryOpen && !g_Paused &&
+        !(g_ChatSystem && g_ChatSystem->isOpen)) {
+        if (callLuaUI(c->lua, "handle_inventory_key", key, action, mods)) return;
+    }
+
+    if (g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS) {
+        // While paused, only Escape does anything (it resumes the game)
+        if (g_Paused) {
+            if (g_ClientMods && g_ClientMods->screenOpen() && g_ClientMods->screenKey(key, action, mods)) return;   // a client mod's screen
+            if (key == GLFW_KEY_ESCAPE) {
+                g_Paused = false;
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+            }
+            return;
+        }
+
+        // Keys come from the Controls settings (see keyActions())
+        // (not while an inventory is open: the creative inventory's search box and the mods' screens use those keys)
+        if ((key == keyForAction("chat") || key == keyForAction("command")) && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
+            // The chat system expects T (plain chat) or Slash (starts with "/")
+            g_ChatSystem->openChat(win, key == keyForAction("command") ? GLFW_KEY_SLASH : GLFW_KEY_T);
+            return;
+        }
+
+        // Up: the chat opens with what you sent last, ready to send again
+        if (key == GLFW_KEY_UP && !g_LuaInventoryOpen && !g_Inventory.isCreativeOpen() && g_ChatSystem->hasHistory()) {
+            g_ChatSystem->openWithLastSent(win);
+            return;
+        }
+
+        if (key == keyForAction("hide_hud")) {
+            g_HudHidden = !g_HudHidden;
+            return;
+        }
+
+        if (key == keyForAction("third_person")) {
+            // Like Minecraft: first person -> behind the player -> in front of them -> first person
+            if (!g_ThirdPerson) { g_ThirdPerson = true; g_ThirdPersonFront = false; }
+            else if (!g_ThirdPersonFront) g_ThirdPersonFront = true;
+            else { g_ThirdPerson = false; g_ThirdPersonFront = false; }
+            return;
+        }
+
+        if (key == keyForAction("debug_info")) {
+            g_ShowDebugInfo = !g_ShowDebugInfo;
+            return;
+        }
+
+        if (key == keyForAction("inventory")) open_inventory(win);
+
+        if (key == GLFW_KEY_ESCAPE && camera::director().skip()) return;   // v43: Escape skips a skippable cutscene
+        if (key == GLFW_KEY_ESCAPE) {
+            // Escape closes the inventory first; otherwise it opens the pause menu
+            if (g_LuaInventoryOpen) {
+                sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+                if (toggleInv.valid()) toggleInv();
+                g_LuaInventoryOpen = false;
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                return;
+            }
+            if (g_Inventory.isCreativeOpen()) {
+                g_Inventory.setCreativeOpen(false);
+                glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+                return;
+            }
+            g_Paused = true;
+            glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+    }
+}
+
+void open_inventory(GLFWwindow* win)
+{
+    EngineContext* c = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+    // Creative, with a mod's screen open (e.g. the survival inventory, opened from the
+    // creative one's Inventory tab): E just closes it
+    if (g_Creative && g_LuaInventoryOpen && !g_Inventory.isCreativeOpen()) {
+        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) toggleInv();
+        g_LuaInventoryOpen = false;
+        glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        return;
+    }
+    // Survival: no creative menu (free blocks); a mod may show its own inventory
+    if (!g_Creative && !g_Inventory.isCreativeOpen()) {
+        // toggle_main_inventory() -> true if it's now open
+        sol::protected_function toggleInv = (*c->lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) {
+            auto r = toggleInv();
+            g_LuaInventoryOpen = r.valid() && r.get_type() == sol::type::boolean && r.get<bool>();
+            glfwSetInputMode(win, GLFW_CURSOR, g_LuaInventoryOpen ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
+        }
+        return;
+    }
+    // Use native C++ inventory toggle & cursor update
+    g_Inventory.toggleCreative();
+    int currentMode = glfwGetInputMode(win, GLFW_CURSOR);
+    if (currentMode == GLFW_CURSOR_DISABLED) glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+    else glfwSetInputMode(win, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+
+    try {
+        sol::state* lua = c->lua;
+        sol::function toggleInv = (*lua)["toggle_main_inventory"];
+        if (toggleInv.valid()) toggleInv();
+    } catch (...) {}
+    return;
+}
