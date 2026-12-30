@@ -19,6 +19,7 @@
 static void handle_char_input(GLFWwindow* win, unsigned int codepoint);
 static void handle_key_input(GLFWwindow* win, int key, int scancode, int action, int mods);
 static void open_inventory(GLFWwindow* win);
+static void handle_mouse_input(GLFWwindow* win, int button, int action, int mods);
 
 static std::vector<glm::ivec4> g_SeeModelCells;   // see-through model blocks found this frame (drawn in the see-through pass)
 int main(int argc, char** argv) {
@@ -716,159 +717,7 @@ int main(int argc, char** argv) {
             }
         });
 
-        glfwSetMouseButtonCallback(window, [](GLFWwindow* win, int button, int action, int mods) {
-            if (action == GLFW_PRESS) gamepad::noteKeyboard();   // click: mouse mode (Gamepad.h)
-            modapi::onMouseButton(button, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
-                                  glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_mouse_button(button, action, mods)
-            // ui.get_mouse_events(): presses and releases (with double-clicks), for every screen
-            if (action == GLFW_PRESS || action == GLFW_RELEASE) {
-                uidraw::MouseEvent e;
-                e.button = button;
-                e.pressed = action == GLFW_PRESS;
-                e.mods = mods;
-                int fw = 0, fh = 0;
-                glfwGetFramebufferSize(win, &fw, &fh);
-                glfwGetCursorPos(win, &e.x, &e.y);
-                scaleCursorToFramebuffer(win, e.x, e.y, fw, fh);
-                uidraw::addMouse(e);
-            }
-            // Chat open: a click on a web address in it ("Open this link?" first)
-            if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS &&
-                (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
-                int fw = 0, fh = 0;
-                glfwGetFramebufferSize(win, &fw, &fh);
-                double mx = 0.0, my = 0.0;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, fw, fh);
-                // (a right-click on a log line copies that line; a left-click starts selecting / opens a link)
-                if (button == GLFW_MOUSE_BUTTON_RIGHT ? g_ChatSystem->handleRightClick(mx, my, win)
-                                                      : g_ChatSystem->handleMouseClick(mx, my, win)) return;
-            }
-            // Settings > Controls waiting for a new key: any mouse button can be the answer.
-            // handle_settings_mouse(code) -> true = used (code = 1000 + button, as keybinds store it)
-            if (action == GLFW_PRESS && settingsOpen()) {
-                EngineContext* sctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (sctx && sctx->lua) {
-                    sol::protected_function f = (*sctx->lua)["handle_settings_mouse"];
-                    if (f.valid()) {
-                        auto r = f(kMouseKeyBase + button);
-                        if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] handle_settings_mouse: " << err.what() << std::endl; }
-                        else if (r.get_type() == sol::type::boolean && r.get<bool>()) return;
-                    }
-                }
-            }
-            // A mod's inventory screen: handle_inventory_click(mx, my, W, H, "left"|"right", shift)
-            if (g_LuaInventoryOpen && g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS &&
-                (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
-                EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (!ctx) return;
-                int sw, sh;
-                glfwGetFramebufferSize(win, &sw, &sh);
-                double mx, my;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, sw, sh);
-                callLuaUI(ctx->lua, "handle_inventory_click", mx, my, sw, sh,
-                          std::string(button == GLFW_MOUSE_BUTTON_LEFT ? "left" : "right"),
-                          (mods & GLFW_MOD_SHIFT) != 0);
-                return;
-            }
-            if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
-                EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
-                if (!ctx) return;
-
-                int sw, sh;
-                glfwGetFramebufferSize(win, &sw, &sh);
-                double mx, my;
-                glfwGetCursorPos(win, &mx, &my);
-                scaleCursorToFramebuffer(win, mx, my, sw, sh);
-
-                if (g_CurrentGameState == GameState::MENU && g_MainMenu) {
-                    std::string actionResult;
-                    {
-                        sol::object luaTitle = (*ctx->lua)["render_main_menu"];
-                        if (luaTitle.valid() && luaTitle.get_type() == sol::type::function) {
-                            callLuaUI(ctx->lua, "handle_main_menu_click", mx, my, sw, sh);   // main_menu.lua
-                        } else {
-                            actionResult = g_MainMenu->handleMouseClick(mx, my, sw, sh);
-                        }
-                    }
-                    if (actionResult == "play") {
-                        // Singleplayer -> world selection screen (world_select.lua)
-                        g_CurrentGameState = GameState::WORLD_SELECT;
-                        callLuaUI(ctx->lua, "on_world_select_opened");
-                    } else if (actionResult == "update") {
-                        // The new version's download page, in the player's own browser (they clicked
-                        // it). Only an https GitHub page or the version file's own site gets here
-                        // (UpdateCheck.h), and WebLink opens only a plain, safe address.
-                        if (g_Updates && !g_Updates->info().download.empty() &&
-                            !weblink::open(g_Updates->info().download)) {
-                            std::cerr << "[Update] Couldn't open " << g_Updates->info().download << std::endl;
-                        }
-                    } else if (actionResult == "multiplayer") {
-                        // Multiplayer -> server list (multiplayer.lua)
-                        g_CurrentGameState = GameState::MULTIPLAYER;
-                        callLuaUI(ctx->lua, "on_multiplayer_opened");
-                    } else if (actionResult == "mods") {
-                        // Mods -> installed mods screen (mods_menu.lua)
-                        g_CurrentGameState = GameState::MODS;
-                        callLuaUI(ctx->lua, "on_mods_opened");
-                    } else if (actionResult == "language") {
-                        g_CurrentGameState = GameState::LANGUAGE;
-                        callLuaUI(ctx->lua, "on_language_opened");
-                    } else if (actionResult == "texturepacks") {
-                        // Textures -> texture pack picker (texture_packs.lua)
-                        g_CurrentGameState = GameState::TEXTURE_PACKS;
-                        callLuaUI(ctx->lua, "on_texture_packs_opened");
-                    } else if (actionResult == "settings") {
-                        // Settings -> key bindings and video settings (settings_menu.lua)
-                        g_CurrentGameState = GameState::SETTINGS;
-                        callLuaUI(ctx->lua, "on_settings_opened");
-                    } else if (actionResult == "quit") {
-                        glfwSetWindowShouldClose(win, true);
-                    }
-                } else if (settingsOpen()) {
-                    // (the player's own click: the only thing allowed to change their lighting and
-                    // bloom - see setVideoSetting)
-                    g_PlayerSettingsClick = true;
-                    callLuaUI(ctx->lua, "handle_settings_click", mx, my, sw, sh);
-                    g_PlayerSettingsClick = false;
-                } else if (g_CurrentGameState == GameState::WORLD_SELECT) {
-                    callLuaUI(ctx->lua, "handle_world_select_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::MULTIPLAYER) {
-                    callLuaUI(ctx->lua, "handle_multiplayer_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::MODS) {
-                    callLuaUI(ctx->lua, "handle_mods_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::LANGUAGE) {
-                    callLuaUI(ctx->lua, "handle_language_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
-                    callLuaUI(ctx->lua, "handle_texture_packs_click", mx, my, sw, sh);
-                } else if (g_CurrentGameState == GameState::PLAYING && g_Paused) {
-                    // Forwarded to handle_pause_click in pause_menu.lua
-                    try {
-                        sol::protected_function clickFn = (*ctx->lua)[(g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_click" : "handle_pause_click"];
-                        if (clickFn.valid()) {
-                            sol::protected_function_result res = clickFn(mx, my, sw, sh);
-                            if (!res.valid()) {
-                                sol::error err = res;
-                                std::cerr << "[Pause Lua] handle_pause_click: " << err.what() << std::endl;
-                            }
-                        }
-                    } catch (...) {}
-                } else if (g_CurrentGameState == GameState::PLAYING && g_Inventory.isCreativeOpen()) {
-                    // Forwarded to handle_creative_click in inventory.lua
-                    g_Inventory.handleCreativeClick(mx, my, static_cast<float>(sw), static_cast<float>(sh), "left",
-                                                    (mods & GLFW_MOD_SHIFT) != 0);   // shift-click: to the trash
-
-                    try {
-                        sol::state* lua = ctx->lua;
-                        sol::function handleInvClick = (*lua)["handle_inventory_click"];
-                        if (handleInvClick.valid()) {
-                            handleInvClick(mx, my, sw, sh);
-                        }
-                    } catch (...) {}
-                }
-            }
-        });
+        glfwSetMouseButtonCallback(window, handle_mouse_input);
 
         float lastFrameTime = static_cast<float>(glfwGetTime());
         bool leftMousePressedLast = false;
@@ -4562,4 +4411,159 @@ void open_inventory(GLFWwindow* win)
         if (toggleInv.valid()) toggleInv();
     } catch (...) {}
     return;
+}
+
+void handle_mouse_input(GLFWwindow* win, int button, int action, int mods)
+{
+    if (action == GLFW_PRESS) gamepad::noteKeyboard();   // click: mouse mode (Gamepad.h)
+    modapi::onMouseButton(button, action, mods, g_CurrentGameState == GameState::PLAYING && !g_Paused && !(g_ChatSystem && g_ChatSystem->isOpen) &&
+                          glfwGetInputMode(win, GLFW_CURSOR) == GLFW_CURSOR_DISABLED);   // on_mouse_button(button, action, mods)
+    // ui.get_mouse_events(): presses and releases (with double-clicks), for every screen
+    if (action == GLFW_PRESS || action == GLFW_RELEASE) {
+        uidraw::MouseEvent e;
+        e.button = button;
+        e.pressed = action == GLFW_PRESS;
+        e.mods = mods;
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(win, &fw, &fh);
+        glfwGetCursorPos(win, &e.x, &e.y);
+        scaleCursorToFramebuffer(win, e.x, e.y, fw, fh);
+        uidraw::addMouse(e);
+    }
+    // Chat open: a click on a web address in it ("Open this link?" first)
+    if (g_ChatSystem && g_ChatSystem->isOpen && action == GLFW_PRESS &&
+        (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
+        int fw = 0, fh = 0;
+        glfwGetFramebufferSize(win, &fw, &fh);
+        double mx = 0.0, my = 0.0;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, fw, fh);
+        // (a right-click on a log line copies that line; a left-click starts selecting / opens a link)
+        if (button == GLFW_MOUSE_BUTTON_RIGHT ? g_ChatSystem->handleRightClick(mx, my, win)
+                                              : g_ChatSystem->handleMouseClick(mx, my, win)) return;
+    }
+    // Settings > Controls waiting for a new key: any mouse button can be the answer.
+    // handle_settings_mouse(code) -> true = used (code = 1000 + button, as keybinds store it)
+    if (action == GLFW_PRESS && settingsOpen()) {
+        EngineContext* sctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (sctx && sctx->lua) {
+            sol::protected_function f = (*sctx->lua)["handle_settings_mouse"];
+            if (f.valid()) {
+                auto r = f(kMouseKeyBase + button);
+                if (!r.valid()) { sol::error err = r; std::cerr << "[Lua] handle_settings_mouse: " << err.what() << std::endl; }
+                else if (r.get_type() == sol::type::boolean && r.get<bool>()) return;
+            }
+        }
+    }
+    // A mod's inventory screen: handle_inventory_click(mx, my, W, H, "left"|"right", shift)
+    if (g_LuaInventoryOpen && g_CurrentGameState == GameState::PLAYING && action == GLFW_PRESS &&
+        (button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT)) {
+        EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (!ctx) return;
+        int sw, sh;
+        glfwGetFramebufferSize(win, &sw, &sh);
+        double mx, my;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, sw, sh);
+        callLuaUI(ctx->lua, "handle_inventory_click", mx, my, sw, sh,
+                  std::string(button == GLFW_MOUSE_BUTTON_LEFT ? "left" : "right"),
+                  (mods & GLFW_MOD_SHIFT) != 0);
+        return;
+    }
+    if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+        EngineContext* ctx = static_cast<EngineContext*>(glfwGetWindowUserPointer(win));
+        if (!ctx) return;
+
+        int sw, sh;
+        glfwGetFramebufferSize(win, &sw, &sh);
+        double mx, my;
+        glfwGetCursorPos(win, &mx, &my);
+        scaleCursorToFramebuffer(win, mx, my, sw, sh);
+
+        if (g_CurrentGameState == GameState::MENU && g_MainMenu) {
+            std::string actionResult;
+            {
+                sol::object luaTitle = (*ctx->lua)["render_main_menu"];
+                if (luaTitle.valid() && luaTitle.get_type() == sol::type::function) {
+                    callLuaUI(ctx->lua, "handle_main_menu_click", mx, my, sw, sh);   // main_menu.lua
+                } else {
+                    actionResult = g_MainMenu->handleMouseClick(mx, my, sw, sh);
+                }
+            }
+            if (actionResult == "play") {
+                // Singleplayer -> world selection screen (world_select.lua)
+                g_CurrentGameState = GameState::WORLD_SELECT;
+                callLuaUI(ctx->lua, "on_world_select_opened");
+            } else if (actionResult == "update") {
+                // The new version's download page, in the player's own browser (they clicked
+                // it). Only an https GitHub page or the version file's own site gets here
+                // (UpdateCheck.h), and WebLink opens only a plain, safe address.
+                if (g_Updates && !g_Updates->info().download.empty() &&
+                    !weblink::open(g_Updates->info().download)) {
+                    std::cerr << "[Update] Couldn't open " << g_Updates->info().download << std::endl;
+                }
+            } else if (actionResult == "multiplayer") {
+                // Multiplayer -> server list (multiplayer.lua)
+                g_CurrentGameState = GameState::MULTIPLAYER;
+                callLuaUI(ctx->lua, "on_multiplayer_opened");
+            } else if (actionResult == "mods") {
+                // Mods -> installed mods screen (mods_menu.lua)
+                g_CurrentGameState = GameState::MODS;
+                callLuaUI(ctx->lua, "on_mods_opened");
+            } else if (actionResult == "language") {
+                g_CurrentGameState = GameState::LANGUAGE;
+                callLuaUI(ctx->lua, "on_language_opened");
+            } else if (actionResult == "texturepacks") {
+                // Textures -> texture pack picker (texture_packs.lua)
+                g_CurrentGameState = GameState::TEXTURE_PACKS;
+                callLuaUI(ctx->lua, "on_texture_packs_opened");
+            } else if (actionResult == "settings") {
+                // Settings -> key bindings and video settings (settings_menu.lua)
+                g_CurrentGameState = GameState::SETTINGS;
+                callLuaUI(ctx->lua, "on_settings_opened");
+            } else if (actionResult == "quit") {
+                glfwSetWindowShouldClose(win, true);
+            }
+        } else if (settingsOpen()) {
+            // (the player's own click: the only thing allowed to change their lighting and
+            // bloom - see setVideoSetting)
+            g_PlayerSettingsClick = true;
+            callLuaUI(ctx->lua, "handle_settings_click", mx, my, sw, sh);
+            g_PlayerSettingsClick = false;
+        } else if (g_CurrentGameState == GameState::WORLD_SELECT) {
+            callLuaUI(ctx->lua, "handle_world_select_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::MULTIPLAYER) {
+            callLuaUI(ctx->lua, "handle_multiplayer_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::MODS) {
+            callLuaUI(ctx->lua, "handle_mods_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::LANGUAGE) {
+            callLuaUI(ctx->lua, "handle_language_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::TEXTURE_PACKS) {
+            callLuaUI(ctx->lua, "handle_texture_packs_click", mx, my, sw, sh);
+        } else if (g_CurrentGameState == GameState::PLAYING && g_Paused) {
+            // Forwarded to handle_pause_click in pause_menu.lua
+            try {
+                sol::protected_function clickFn = (*ctx->lua)[(g_ClientMods && g_ClientMods->screenOpen()) ? "__client_screen_click" : "handle_pause_click"];
+                if (clickFn.valid()) {
+                    sol::protected_function_result res = clickFn(mx, my, sw, sh);
+                    if (!res.valid()) {
+                        sol::error err = res;
+                        std::cerr << "[Pause Lua] handle_pause_click: " << err.what() << std::endl;
+                    }
+                }
+            } catch (...) {}
+        } else if (g_CurrentGameState == GameState::PLAYING && g_Inventory.isCreativeOpen()) {
+            // Forwarded to handle_creative_click in inventory.lua
+            g_Inventory.handleCreativeClick(mx, my, static_cast<float>(sw), static_cast<float>(sh), "left",
+                                            (mods & GLFW_MOD_SHIFT) != 0);   // shift-click: to the trash
+
+            try {
+                sol::state* lua = ctx->lua;
+                sol::function handleInvClick = (*lua)["handle_inventory_click"];
+                if (handleInvClick.valid()) {
+                    handleInvClick(mx, my, sw, sh);
+                }
+            } catch (...) {}
+        }
+    }
 }
